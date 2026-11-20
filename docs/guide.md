@@ -1719,7 +1719,9 @@ step that was running when the page closed comes back as pending.
     visible, when a run ends, and on a one-minute timer. The timer stays
     because events only come from the server that made the change: a commit made
     by hand, or a change made by the other server (dev and prod share
-    `~/.llama-mui`), sends nothing, so only the timer catches it. The Sessions panel
+    `~/.llama-mui`), sends nothing, so only the timer catches it. The git calls behind the list are read-only,
+    quiet and lock-free, and the timer is never made faster; guard tests fail
+    if a new call per worktree or a faster poll is added. The Sessions panel
     follows it, so a session saved or deleted in another window changes its
     row without reloading, and the list is read again after a dropped
     connection. The page opens one `/api/events`
@@ -2737,3 +2739,125 @@ The command lives in `server/why/`, one file per source (chat, timeline)
 and one that builds the text. It starts no program. It is not recovery code: recovery never
 reads the audit, so recovery code must not import it. A new source is added by
 adding it to the report's list of sources.
+
+## Servers, ports and protocols: details
+
+Moved from `AGENTS.md` to keep it short. The rules still apply.
+
+- **https is HTTP/2, with HTTP/1.1 as the fallback.** Vite's https server speaks
+  HTTP/2 on its own. `server/main.ts` uses `node:http2` `createSecureServer`
+  with `allowHTTP1: true`, so a client that can't do HTTP/2 (older browsers, a
+  `curl --http1.1`) still gets served. The plain http servers are HTTP/1.1 only.
+- **Why both https and http.** Only https gives a page a secure context (the
+  microphone needs one, and so do phones at a network address). Plain http on
+  the loopback exists so `inspect_page` opens the app without a certificate
+  warning. The certificate is self-signed and made at startup (`server/cert.ts`).
+- **Don't assume HTTP/1.1 in server code.** An HTTP/2 request has no `Host`
+  header: the address arrives as `:authority`. The cross-site check in
+  `server/plugin.ts` (`isCrossSite`) reads `host`, then `:authority`; without
+  that fallback it refused the app's own requests over Vite's https with
+  "Cross-site requests aren't allowed". HTTP/2 also forbids a `Connection`
+  header, so the event stream in `server/events.ts` leaves it out when
+  `req.httpVersion` is `2.0`.
+- **Per-connection code has to cover HTTP/2 sessions.** `guardNetwork` in
+  `server/lan.ts` also watches the server's `session` event and closes the
+  session, since an HTTP/2 connection's socket can be read but not closed
+  directly. The timeouts in `limits()` and the shutdown in `trackConnections`
+  (`server/main.ts`) exist for the same reason: an HTTP/2 server has neither
+  `closeAllConnections` nor its own timeout settings.
+- **Ports are strict in dev.** Vite uses `strictPort`, so a busy 5175 is an
+  error, not a quiet move to another port. A stuck old Vite on 5175 can accept
+  connections and never answer; find it with `lsof -nP -iTCP:5175 -sTCP:LISTEN`.
+- **A refused cross-site request is logged** as `api.cross-site-refused` in the
+  server log (method, path, host, origin, `Sec-Fetch-Site`, referer; nothing
+  else), so a false refusal can be traced.
+- **Vite's warnings and errors are logged too**, as `vite.warn` and
+  `vite.error` in the server log (colors stripped, first lines only, length
+  capped), next to Node's `process.warning`. The terminal output is unchanged.
+
+## The audit log: recovery and searching (from AGENTS.md)
+
+- **The audit is write-only for the app. Recovery must never read it.** Deciding
+  whether a run is live, settling a dead one, and the "files changed" list in the
+  interrupted note all work from the run record in `session.json` (owner, check-in
+  time, changed files) and nothing else. The audit may be pruned, is not written
+  while auditing fails, and is not shared state between servers. Recovery code
+  (`server/restart.ts`, `server/runRecord.ts`, `settleStale` in `server/runHub.ts`)
+  must not import `server/audit.ts` or read `~/.llama-mui/audit`;
+  `server/__tests__/recoveryNeverReadsAudit.test.ts` fails if it does. If recovery
+  needs a fact, put it in the run record, written in its own call apart from the
+  audit line.
+- **To see everything for a chat, search for its id:**
+  `grep <id> ~/.llama-mui/audit/*.log`. Every line caused by a chat carries it
+  (a thread's run id is `<chat>:<n>`, so searching the chat id finds those too).
+  Lines with none are on purpose: startup, the certificate, background timers and
+  anything else not caused by a chat.
+
+## Other devices and terminal commands: original wording (from AGENTS.md)
+
+The server has no login, and its tools run commands, so a device that isn't this
+computer must be paired first (`server/phones.ts`). The first gate is
+`server/lan.ts`, which closes connections from other devices while they aren't allowed
+(Settings → Phone). The second is in
+`server/plugin.ts`: every request under `/api` is let in only from this
+computer (loopback, no proxy header) or with a paired device's cookie, and only
+`POST /api/pair` is open. A new route is behind it automatically; keep routes
+under `/api`, and don't add one that skips `isAllowed`. Page code must run over
+plain `http` at a network address (a phone's case), so don't use features that
+need a secure context without a fallback: `crypto.randomUUID` (use `newId` in
+`src/uuid.ts`) and `navigator.clipboard` (use `copyText` in `src/clipboard.ts`).
+
+- A command you hand the user for their terminal must never wait for input,
+  since a tab stuck waiting leaves its Run button disabled. Put `--no-pager`
+  right after `git` for `show`, `log` and `diff` (the pager holds the tab open
+  at `(END)` when the output is taller than the panel), use `-m` on every commit
+  (no editor opens), and avoid interactive flags (`-i`, `add -p`). Put it in the
+  command itself: don't ask the user to change their git config, which should
+  keep behaving as usual when they run git themselves. Commands run through a
+  tool, or through llama-mui's `run_command`, have no terminal and never page.
+
+## Before designing a change: original wording (from AGENTS.md)
+
+- Read the section of `docs/guide.md` for the area first, and search the code
+  by the problem ("what already shrinks what is sent?"), not only by the words
+  in the request: the code may name the same thing differently (what the UI
+  calls compacting, `src/toolResults.ts` calls clearing and the cut).
+- Before writing or planning, name which vendors the change touches and which
+  module each piece goes in. If a plan step edits shared code to handle one
+  vendor's quirk, stop and fix the plan first (see the vendor principle above).
+- Say in your first message what already exists and how the change fits it.
+  When a rule of the same kind is there, extend it or reuse its constants
+  instead of adding a second one.
+
+## Styling and layout: original wording (from AGENTS.md)
+
+## Styling
+
+- **Container and text sizes are rem, or relative.** Text, icons, spinners,
+  widths, heights and spacing alike, so the whole UI scales with the browser's
+  font size. Use MUI's text styles (`body1`, `body2`, `caption`) and the
+  theme's spacing units (one unit is 0.5rem), or `rem` / `em` / `%` where a
+  value has to be written out. The page's text is `body1`; don't set a
+  different size for text that sits in the chat or the plan.
+- **Borders are px.** Border widths and radii stay in px so a hairline stays
+  crisp and corners keep their shape at any font size. No need to ask.
+- **Any other px: stop and ask Miguel first.** Say what it is and why rem
+  won't do (an SVG attribute, a library prop that takes only a number); don't
+  add it quietly.
+- **Approved exceptions, already in the code:** the coordinates inside the
+  empty-chat drawings (`transformOrigin` in px, the few-pixel wobble offsets,
+  text sized inside a viewBox), which are the drawing's own units and scale
+  with it; and MUI's breakpoints, which the library takes in px. A new
+  drawing follows the same pattern; anything else is new, so ask.
+
+## Layout and the phone keyboard
+
+- **A screen with a message box uses the shared chat layout component**
+  (`ChatLayout`), not its own boxes.
+- **Size from the visible height it gives you** (`useVisibleHeight`), never
+  from the full screen: no `vh`, `dvh` or media queries on screen height. The
+  full screen doesn't shrink when the phone keyboard opens.
+- **Never position anything by a fraction of the chat area's height.** Place
+  it from the message box, using the layout's slots.
+- **The layout's shared values live in one place**, in the layout component.
+  Change them there; don't copy them elsewhere.

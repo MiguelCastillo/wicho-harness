@@ -94,6 +94,12 @@ human to catch a violation is itself a failure of the principle.
     the stable servers.
 
   Don't add to this list without saying so here.
+- **Looking at worktrees must stay cheap.** The work list and the per-chat
+  worktree checks use only read-only, quiet, lock-free git calls. They refresh
+  on the server's `work` event, with a slow (60 s) backup timer; never poll
+  faster. A new git call per worktree needs the call-count test updated and a
+  stated reason. Guards: `gitLoadGuards`, `gitCallCount`, `workRefreshGuards`,
+  `worktreeStatusMoments`.
 
 **This file is loaded into every chat by the app.** When a chat's working
 directory has an `AGENTS.md`, its text goes into the model's system prompt whole
@@ -147,17 +153,15 @@ a minute is a stuck process: tell Miguel, and don't delete it yourself.
 
 ## Other devices
 
-The server has no login, and its tools run commands, so a device that isn't this
-computer must be paired first (`server/phones.ts`). The first gate is
-`server/lan.ts`, which closes connections from other devices while they aren't allowed
-(Settings → Phone). The second is in
-`server/plugin.ts`: every request under `/api` is let in only from this
-computer (loopback, no proxy header) or with a paired device's cookie, and only
-`POST /api/pair` is open. A new route is behind it automatically; keep routes
-under `/api`, and don't add one that skips `isAllowed`. Page code must run over
-plain `http` at a network address (a phone's case), so don't use features that
-need a secure context without a fallback: `crypto.randomUUID` (use `newId` in
-`src/uuid.ts`) and `navigator.clipboard` (use `copyText` in `src/clipboard.ts`).
+The server has no login and its tools run commands, so another device must be
+paired first (`server/phones.ts`). Gate one: `server/lan.ts` closes connections
+from other devices unless Settings → Phone allows them. Gate two:
+`server/plugin.ts` lets a request under `/api` in only from this computer
+(loopback, no proxy header) or with a paired device's cookie; only
+`POST /api/pair` is open. Keep routes under `/api` and never skip `isAllowed`.
+Page code runs over plain `http` at a network address, so use no secure-context
+feature without a fallback: `newId` (`src/uuid.ts`) not `crypto.randomUUID`,
+`copyText` (`src/clipboard.ts`) not `navigator.clipboard`.
 
 ## Servers, ports and protocols
 
@@ -198,34 +202,26 @@ HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`) and stop it when done.
 
 ## Styling
 
-- **Container and text sizes are rem, or relative.** Text, icons, spinners,
-  widths, heights and spacing alike, so the whole UI scales with the browser's
-  font size. Use MUI's text styles (`body1`, `body2`, `caption`) and the
-  theme's spacing units (one unit is 0.5rem), or `rem` / `em` / `%` where a
-  value has to be written out. The page's text is `body1`; don't set a
-  different size for text that sits in the chat or the plan.
-- **Borders are px.** Border widths and radii stay in px so a hairline stays
-  crisp and corners keep their shape at any font size. No need to ask.
-- **Any other px: stop and ask Miguel first.** Say what it is and why rem
-  won't do (an SVG attribute, a library prop that takes only a number); don't
-  add it quietly.
-- **Approved exceptions, already in the code:** the coordinates inside the
-  empty-chat drawings (`transformOrigin` in px, the few-pixel wobble offsets,
-  text sized inside a viewBox), which are the drawing's own units and scale
-  with it; and MUI's breakpoints, which the library takes in px. A new
-  drawing follows the same pattern; anything else is new, so ask.
+- **Container and text sizes are rem, or relative** (text, icons, widths,
+  heights, spacing), so the UI scales with the browser's font size. Use MUI's
+  text styles (`body1`, `body2`, `caption`) and theme spacing (one unit is
+  0.5rem), or `rem` / `em` / `%`. Chat and plan text is `body1`; don't size it.
+- **Borders are px** (widths and radii); no need to ask.
+- **Any other px: stop and ask Miguel first**, saying what it is and why rem
+  won't do (an SVG attribute, a number-only library prop).
+- **Approved exceptions:** coordinates inside the empty-chat drawings (their
+  own units, scaling with the drawing; new drawings follow the same pattern)
+  and MUI's breakpoints. Anything else is new, so ask.
 
 ## Layout and the phone keyboard
 
-- **A screen with a message box uses the shared chat layout component**
-  (`ChatLayout`), not its own boxes.
-- **Size from the visible height it gives you** (`useVisibleHeight`), never
-  from the full screen: no `vh`, `dvh` or media queries on screen height. The
-  full screen doesn't shrink when the phone keyboard opens.
-- **Never position anything by a fraction of the chat area's height.** Place
-  it from the message box, using the layout's slots.
-- **The layout's shared values live in one place**, in the layout component.
-  Change them there; don't copy them elsewhere.
+- **A screen with a message box uses the shared `ChatLayout`**, not its own boxes.
+- **Size from the visible height it gives you** (`useVisibleHeight`): no `vh`,
+  `dvh` or screen-height media queries (the full screen doesn't shrink when the
+  phone keyboard opens).
+- **Never position anything by a fraction of the chat area's height**; place it
+  from the message box, using the layout's slots.
+- **The layout's shared values live in the layout component only.**
 
 ## The audit log
 
