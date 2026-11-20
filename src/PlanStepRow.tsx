@@ -130,7 +130,17 @@ export function PlanStepRow({
           cursor: expandable ? "pointer" : undefined,
         }}
       >
-        <Box sx={{ pt: 0.25 }}>{STATUS_ICON[s.status]}</Box>
+        {/* As tall as the first line of text, so the icon centres on that line
+            whatever its size, and stays there when notes grow the row. */}
+        <Box
+          sx={(t) => ({
+            display: "flex",
+            alignItems: "center",
+            height: `${t.typography.body1.lineHeight}em`,
+          })}
+        >
+          {STATUS_ICON[s.status]}
+        </Box>
         <Box sx={{ flexGrow: 1, minWidth: 0 }}>
           {editing?.i === i ? (
             // Two fields, so the edit ends only when focus leaves both.
