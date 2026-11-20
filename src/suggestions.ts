@@ -39,7 +39,7 @@ export function visibleCount(hasTodosButton: boolean, shortScreen: boolean): num
 
 // The creatures that can show above the empty chat's message, each in its
 // own EmptyChat<Name>.tsx; EmptyChatCreature has the matching components.
-export const CREATURES = ["whale", "llama", "snail", "robot", "owl", "crab"] as const;
+export const CREATURES = ["whale", "llama", "snail", "robot", "owl", "crab", "flamingo", "penguin", "hedgehog", "beaver", "axolotl", "chameleon", "pufferfish", "booby", "tapir", "platypus", "redpanda", "tarsier", "seahorse"] as const;
 export type Creature = (typeof CREATURES)[number];
 
 // Which one shows this time, evenly.
