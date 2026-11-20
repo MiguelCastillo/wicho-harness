@@ -85,7 +85,7 @@ export default function PhoneSection() {
       <Box>
         <Typography variant="h5">Phone</Typography>
         <Typography color="text.secondary">
-          Open llama-mui on your phone by scanning a code. The phone must be on the same network as this computer. The code
+          Open Tapirino on your phone by scanning a code. The phone must be on the same network as this computer. The code
           works once, for five minutes.
         </Typography>
       </Box>
@@ -112,7 +112,7 @@ export default function PhoneSection() {
 
       {info && !info.reachable ? (
         <Alert severity="info">
-          Only this computer can reach llama-mui. Turn on "Let other devices connect" so a phone can pair. Turning it off
+          Only this computer can reach Tapirino. Turn on "Let other devices connect" so a phone can pair. Turning it off
           again closes the connections from other devices; paired phones stay paired and can connect again once it is on.
         </Alert>
       ) : !info ? null : info.addresses.length === 0 ? (
@@ -130,7 +130,7 @@ export default function PhoneSection() {
           )}
           {code && left > 0 ? (
             <>
-              <QrCode text={url} label="QR code that pairs a phone with llama-mui" />
+              <QrCode text={url} label="QR code that pairs a phone with Tapirino" />
               <Typography variant="body2" color="text.secondary">
                 Scan it with your phone's camera. Expires in {minutes(left)}.
               </Typography>

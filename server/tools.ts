@@ -109,7 +109,7 @@ const GROUPS: Group[] = [
       'folders the user attached are in "Chat update" notes on their messages; the latest one is current. ' +
       "If the user asks about other files or folders on this computer and gives " +
       "their absolute path, call the disk tools with it: the user is asked to allow it. If they name one without " +
-      'its path ("my notes", "the llama-mui project"), don\'t guess paths: call locate_path and they\'ll pick it. ' +
+      'its path ("my notes", "the Tapirino project"), don\'t guess paths: call locate_path and they\'ll pick it. ' +
       "Mention which files you looked at.",
   },
   {

@@ -8,7 +8,7 @@
 // does return: the title, ids, each plan step's status and note, how the last
 // run ended, the queue's size and pause, and the run record's owner.
 //
-// `root` is the llama-mui data folder (default ~/.llama-mui), so a test can
+// `root` is the Tapirino data folder (default ~/.llama-mui), so a test can
 // point it at a temp folder.
 
 import { readdir, readFile } from "node:fs/promises";

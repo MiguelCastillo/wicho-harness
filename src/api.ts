@@ -703,7 +703,7 @@ export const getToolContext = (
     ...(projectInstructions !== undefined ? { projectInstructions } : {}),
   });
 
-// Using llama-mui from a phone (see server/phones.ts). Managing is for the
+// Using Tapirino from a phone (see server/phones.ts). Managing is for the
 // computer running it; a phone only ever calls pairDevice.
 export interface PairedDevice {
   id: string;

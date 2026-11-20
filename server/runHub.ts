@@ -272,7 +272,7 @@ export function flushAnnounce(id: string) {
 }
 
 // One queue per session id, and inside it a lock file shared with other
-// llama-mui processes on this folder (lockSession), held only while `fn` runs.
+// Tapirino processes on this folder (lockSession), held only while `fn` runs.
 // Don't call a locked function from inside another.
 const tails = new Map<string, Promise<unknown>>();
 export function locked<T>(id: string, fn: () => Promise<T>): Promise<T> {

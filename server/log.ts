@@ -1,6 +1,6 @@
 // The server's log: one JSON object per line in ~/.llama-mui/logs/server-<day>.log,
-// for finding out afterwards what happened between llama-mui and a model
-// server (a reply cut off, a server that stopped answering, llama-mui itself
+// for finding out afterwards what happened between Tapirino and a model
+// server (a reply cut off, a server that stopped answering, Tapirino itself
 // restarting). A line is `{ "t": ISO time, "pid", "event", ...fields }`.
 //
 // What goes in: when requests to a model server start and how they ended, when
@@ -27,7 +27,7 @@ const fileFor = (d: Date) => path.join(logsDir(), `server-${d.toISOString().slic
 export function logHint(now = new Date()): string {
   const file = fileFor(now);
   const quoted = /[^\w./-]/.test(file) ? `'${file}'` : file;
-  return `llama-mui log: ${file}\n  follow it with: tail -f ${quoted}`;
+  return `Tapirino log: ${file}\n  follow it with: tail -f ${quoted}`;
 }
 
 let ensured: string | null = null;

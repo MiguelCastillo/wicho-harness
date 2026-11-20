@@ -1,7 +1,25 @@
-# llama-mui: the full guide
+# Tapirino: the full guide
 
-How llama-mui works, in detail. The [README](../README.md) is the short version,
+How Tapirino works, in detail. The [README](../README.md) is the short version,
 and [AGENTS.md](../AGENTS.md) is for changing the code.
+
+## Names kept from before the rename
+
+The app used to be called llama-mui. Its name is now Tapirino everywhere a
+person or the model reads it, but a few names that are not the app's name still
+say llama-mui, on purpose:
+
+- the data folder `~/.llama-mui` (chats, settings, keys file, rules, skills,
+  logs, audit);
+- the folder `~/.config/llama-mui` (and `AppData\Roaming\llama-mui` on Windows)
+  that holds the key unlocking the saved API keys;
+- the environment variables `LLAMA_MUI_*` (`LLAMA_MUI_HOME`, `LLAMA_MUI_CHROME`,
+  `LLAMA_MUI_SECRET_KEY`, `LLAMA_MUI_PERSONAS_DIR`, `LLAMA_MUI_SKILLS_DIR`);
+- the browser storage keys that start with `llama-mui:`.
+
+They stay so existing chats, keys, rules and settings are not orphaned: a new
+folder or key name would make the app look in an empty place. Renaming them
+needs a separate migration that moves the old data first.
 
 ## Settings
 
@@ -13,7 +31,7 @@ that unlocks them is in `~/.config/llama-mui/secret.key` (under
 `AppData\Roaming\llama-mui` on Windows), outside `~/.llama-mui`, so copying or
 backing up `~/.llama-mui` doesn't copy usable keys. On a server or in a
 container, set `LLAMA_MUI_SECRET_KEY` (32 random bytes, base64) instead of the
-file. Like `ssh` with a private key, llama-mui refuses a `secret.key` that other
+file. Like `ssh` with a private key, Tapirino refuses a `secret.key` that other
 users can read and tells you the `chmod 600` to run. If the unlocking key is
 lost, Settings asks for the keys again; keys from an older `settings.json` are
 moved into `.keys` and checked on the first start. This doesn't stop a program
@@ -48,7 +66,7 @@ turning it off closes the connections from other devices that are open (replies
 and runs that are going aren't touched). Nothing on the network is let in until
 it is paired: in **Settings → Phone**, **Show QR code** makes a code for one phone,
 good once, for five minutes. Scan it with the phone's camera; the phone opens
-llama-mui and is signed in with a cookie that lasts a year. Requests from this
+Tapirino and is signed in with a cookie that lasts a year. Requests from this
 computer itself need nothing, as before; any other device's `/api` request is
 refused (401) without that cookie, and only this computer can make codes or
 manage devices (a paired phone can't pair more phones). Paired devices are
@@ -455,7 +473,7 @@ When nothing exists at the path or in its folder (the model guessed), the
 prompt says "File not found" or "Directory not found" and offers to choose the
 right file or folder in the system dialog instead: whatever you pick is
 attached, and the model is told to use it.
-When you name something without its path ("find llama mui"), the model calls
+When you name something without its path ("find tapirino"), the model calls
 `locate_path` instead of guessing, and the reply pauses with the same Choose
 file / Choose folder buttons, and, for a folder, the Recent list.
 When the chat has no working directory, a folder asked for this way comes
@@ -594,7 +612,7 @@ inputs and links, with their names) and, if the model gave a `script`, the
 JSON result of running that JavaScript in the page (say, the size of each
 button). There is no screenshot, and nothing is clicked or typed. It uses the
 Chrome already installed (found through `LLAMA_MUI_CHROME`, then the usual
-places on macOS, Linux and Windows); llama-mui downloads no browser, and if
+places on macOS, Linux and Windows); Tapirino downloads no browser, and if
 none is found the tool says to install Chrome or set that variable. Pages on
 `localhost`, `127.0.0.1` and `[::1]` open without asking; any other site asks
 you first, because a page can run code. Each call uses a new empty browser
@@ -1694,7 +1712,7 @@ step that was running when the page closed comes back as pending.
     `~/.llama-mui/locks/session-<id>.lock` (`server/fileLock.ts`), and lets go
     when the write is done, so the revision check and the write after it can't
     be split by the other server. A save that finds the lock held waits up to
-    3 seconds, then is refused with "Another llama-mui process is updating
+    3 seconds, then is refused with "Another Tapirino process is updating
     this session right now. Try again in a moment." A lock a crashed server
     left behind clears itself: it is taken over when the process that made it
     is gone, or when it is more than 30 seconds old. What the lock does not
@@ -1799,7 +1817,7 @@ step that was running when the page closed comes back as pending.
   arrow on it folds or unfolds it, and the browser remembers what you chose.
 - Models load only when you ask. A llama server in router mode would load a
   model on its own when a request names it, so before every request (a
-  message, a plan step, its check, Resend) llama-mui asks the server whether
+  message, a plan step, its check, Resend) Tapirino asks the server whether
   the model is loaded, and sends nothing if it isn't: your message stays in the
   box, with a note to load it from the model menu. Opening an old chat picks
   its model, but doesn't load it.
@@ -1993,7 +2011,7 @@ images and Think.
   model keeps what the list said, and is asked again a few seconds later or when
   the list is read with the model loaded. The server has no "thinks" flag, so
   Think is shown unless the model's template has no `enable_thinking` (the
-  variable llama-mui sends); a template that always thinks has no switch to turn.
+  variable Tapirino sends); a template that always thinks has no switch to turn.
   `reasoning_effort_levels` is read but not used yet (Qwen's is empty, and it
   has no effort control); llama's thinking rule is unchanged.
 - **Where it shows**: the paperclip (above), the model picker (small image, PDF
@@ -2157,20 +2175,20 @@ a beta) that its docs don't say, found by measuring:
 
 - With the `trigger` near the prompt's size, Anthropic stops clearing as
   soon as the prompt is under it, so how many it clears depends on sizes and
-  drifts from one request to the next, which breaks the cache. llama-mui
+  drifts from one request to the next, which breaks the cache. Tapirino
   therefore decides when the chat is long itself, and sends the trigger far
   below any real prompt (1,024 tokens), with `keep` set to exactly the
   results it wants kept; Anthropic then clears all but `keep`, every time.
 - `clear_at_least` is left out: when a request can't clear that much,
   nothing is cleared for it at all and the whole history goes again.
 
-**Why Anthropic does it on Claude, not llama-mui.** Claude's thinking blocks
+**Why Anthropic does it on Claude, not Tapirino.** Claude's thinking blocks
 carry a signature bound to the exact conversation before them. Editing an
 earlier message would make every later thinking block fail that check:
 Anthropic drops them or refuses the request ("bound to a different
 conversation"). Anthropic's own clearing happens after the check, so
-llama-mui sends the history unchanged and Anthropic swaps in the notes. On
-llama.cpp, whose thinking isn't signed, llama-mui builds the shorter request
+Tapirino sends the history unchanged and Anthropic swaps in the notes. On
+llama.cpp, whose thinking isn't signed, Tapirino builds the shorter request
 itself.
 
 **Replayed over the saved chats** (31 Claude chats, 12 llama.cpp chats,
@@ -2415,7 +2433,7 @@ it can touch real chats.
 
 ## The server's log
 
-llama-mui's server (the one `npm run prod` or `npm run dev` starts, not the page)
+Tapirino's server (the one `npm run prod` or `npm run dev` starts, not the page)
 writes a log to `~/.llama-mui/logs/server-<day>.log`, one JSON object per line,
 and keeps two weeks of it. It is for finding out afterwards why a reply was cut
 off or a step "couldn't be checked". The server prints where today's log is, and
@@ -2437,7 +2455,7 @@ the `tail -f` command that follows it, when it starts. Each line has `t` (time),
   `step`. The kind is also saved on the chat (and the run record) so the chat says
   "You stopped this reply" and so on; the kinds are in `src/runEnd.ts`.
 - `upstream.start` (only for requests that aren't GETs) and `upstream.end`: every
-  request llama-mui forwards to a model server. `upstream.end` says how it ended in
+  request Tapirino forwards to a model server. `upstream.end` says how it ended in
   `outcome`: `done`; `client-closed` (whoever asked hung up: Stop, a closed tab, a
   stopped run, a shutdown); `upstream-error` (the model server's connection broke
   mid-reply: `error` and `cause` say how, and `idleMs` is how long it had been
@@ -2446,7 +2464,7 @@ the `tail -f` command that follows it, when it starts. Each line has `t` (time),
   `taken-over`), or `unknown` when nothing explained the hang-up (a closed tab, a
   dropped connection). It is found through the chat named in the request, and only
   counts if it was given after the request started. It also has `ms`, `headersMs`,
-  `firstByteMs`, `bytes`, and `via` (`browser`, or `server` for calls llama-mui
+  `firstByteMs`, `bytes`, and `via` (`browser`, or `server` for calls Tapirino
   makes itself, which is what plan runs and chat replies are). A GET that went
   fine and fast isn't logged. A Messages API reply (`/v1/messages`) also has
   `model` and `tokens`: `{ input, cacheRead, cacheWrite, output }`, read from
@@ -2506,7 +2524,7 @@ logged without its query. `jq` reads it well:
 
 ## The audit log
 
-Apart from the server's log, llama-mui keeps an audit log of what the model and
+Apart from the server's log, Tapirino keeps an audit log of what the model and
 the pages did that matters afterwards: which tools ran, what asked for approval,
 who or what approved it, which requests were refused. It is for answering "what
 happened to my files and commands, and who allowed it".
@@ -2542,7 +2560,7 @@ A failure to write a line never stops a reply or a request.
 - `command.run`: a saved shell command run by the "check" button, which uses no
   tool and no approval: command, folder, exit code and time. `process.start` is
   retired: it is no longer written (old files still hold it), because every
-  program llama-mui starts now leaves an `io.exec` line instead.
+  program Tapirino starts now leaves an `io.exec` line instead.
 - `io.exec`, `io.fetch`, `io.fs`, `io.fs.batch`: the lowest layer. Every program
   started, every network request made and every file or folder changed by the
   server goes through one wrapper in `server/io/` and leaves one of these lines,
@@ -2814,7 +2832,7 @@ need a secure context without a fallback: `crypto.randomUUID` (use `newId` in
   (no editor opens), and avoid interactive flags (`-i`, `add -p`). Put it in the
   command itself: don't ask the user to change their git config, which should
   keep behaving as usual when they run git themselves. Commands run through a
-  tool, or through llama-mui's `run_command`, have no terminal and never page.
+  tool, or through Tapirino's `run_command`, have no terminal and never page.
 
 ## Before designing a change: original wording (from AGENTS.md)
 

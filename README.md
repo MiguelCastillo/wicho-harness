@@ -1,7 +1,7 @@
-# llama-mui
+# Tapirino
 
 A chat app for your own llama.cpp server that does the legwork on code changes.
-Describe what you want; llama-mui reads your code, writes the plan, and works
+Describe what you want; Tapirino reads your code, writes the plan, and works
 through it step by step, so you review instead of doing it yourself.
 
 ## What you get
@@ -14,7 +14,7 @@ through it step by step, so you review instead of doing it yourself.
 - **Give the model hands.** It can browse and search your files, edit them (you
   approve each change as a diff), run commands (you approve each one), and
   look things up on the web.
-- **Plan first.** llama-mui reads your code and writes the plan
+- **Plan first.** Tapirino reads your code and writes the plan
   before it touches anything. You review it, adjust any step, and set it
   running. It works through the steps one at a time and checks each, so you step
   in to review and redirect, not to do the work. Rerun any step.

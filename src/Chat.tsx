@@ -2894,7 +2894,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
           >
             <Box sx={{ minWidth: 0, maxWidth: "10rem", display: narrow ? "none" : "block" }}>
               <Typography variant="h6" sx={{ lineHeight: 1.2 }} noWrap>
-                Llama MUI
+                Tapirino
               </Typography>
             </Box>
             <TextField

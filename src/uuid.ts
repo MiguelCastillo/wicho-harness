@@ -1,5 +1,5 @@
 // A random id in UUID v4 form. crypto.randomUUID only exists in secure
-// contexts (https, or localhost), and a phone opens llama-mui over plain http
+// contexts (https, or localhost), and a phone opens Tapirino over plain http
 // at this computer's network address, so it's missing there; getRandomValues
 // is available everywhere.
 export function newId(): string {

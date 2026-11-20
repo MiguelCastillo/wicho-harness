@@ -184,7 +184,7 @@ function serve(req: Connect.IncomingMessage, res: Parameters<Connect.NextHandleF
       if (ok) return route(r);
       why.reason = "unpaired";
       sendJson(res, 401, {
-        error: "This device isn't paired. On the computer running llama-mui, open Settings → Phone and scan the code.",
+        error: "This device isn't paired. On the computer running Tapirino, open Settings → Phone and scan the code.",
         reason: "unpaired",
       });
     })
@@ -235,11 +235,11 @@ export function whenServing(httpServer: Server | null, app?: RequestListener, ht
       const address = loopback.address();
       const origin = selfOrigin(address);
       if (origin) setApiOrigin(origin);
-      if (httpPort && address && typeof address === "object") console.log(`llama-mui listening on http://127.0.0.1:${address.port} (this computer only)`);
+      if (httpPort && address && typeof address === "object") console.log(`Tapirino listening on http://127.0.0.1:${address.port} (this computer only)`);
     };
     loopback.once("error", (e: NodeJS.ErrnoException) => {
       log("server.http-error", { code: e.code, error: e.message, port: httpPort });
-      console.error(`llama-mui: http on 127.0.0.1:${httpPort} didn't start (${e.code === "EADDRINUSE" ? "port in use; set HTTP_PORT" : e.message}); using another port`);
+      console.error(`Tapirino: http on 127.0.0.1:${httpPort} didn't start (${e.code === "EADDRINUSE" ? "port in use; set HTTP_PORT" : e.message}); using another port`);
       loopback.listen(0, "127.0.0.1", started);
     });
     loopback.listen(httpPort, "127.0.0.1", started);

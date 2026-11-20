@@ -62,7 +62,7 @@ export function findChrome(
 
 export const NO_CHROME =
   "Chrome wasn't found on this computer, so the page can't be opened. Tell the user to install Google Chrome, " +
-  "or to set the LLAMA_MUI_CHROME environment variable to the path of a Chrome or Chromium program and restart llama-mui. " +
+  "or to set the LLAMA_MUI_CHROME environment variable to the path of a Chrome or Chromium program and restart Tapirino. " +
   "fetch_url can still read the page's HTML as text.";
 
 // Cuts text to `max` characters and says so.

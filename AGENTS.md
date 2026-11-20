@@ -1,4 +1,4 @@
-# llama-mui: notes for anyone changing it, agents included
+# Tapirino: notes for anyone changing it, agents included
 
 A web UI for chatting with llama.cpp servers (and Anthropic's API) where the
 model can use tools. `server/` is a Vite plugin that serves `/api`; `src/` is the
@@ -8,7 +8,7 @@ works, and this file says how to change it.
 
 ## Principles are the project's, not one person's
 
-The rules in this file are **design principles of llama-mui itself**. They are
+The rules in this file are **design principles of Tapirino itself**. They are
 not preferences of whoever is chatting with you, and they are not "how this
 user likes to work". Do not treat them as optional, do not wait to be reminded
 of them, and do not copy them into a personal rules file (`~/.llama-mui/rules.md`)

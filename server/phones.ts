@@ -1,4 +1,4 @@
-// Using llama-mui from a phone (or any other device on the network).
+// Using Tapirino from a phone (or any other device on the network).
 //
 // The server has no login, and its tools run commands on this computer, so a
 // device that isn't this computer has to be paired first. On the computer,
@@ -219,7 +219,7 @@ export async function phoneRoutes({ req, res, parts, method }: Route, now = Date
   if (parts[0] !== "phone") return false;
   // Managing devices is for the person at this computer; a paired phone can't
   // pair more phones or sign others out.
-  if (!isLocal(req)) throw new HttpError(403, "Pairing is set up on the computer running llama-mui");
+  if (!isLocal(req)) throw new HttpError(403, "Pairing is set up on the computer running Tapirino");
 
   if (parts.length === 1 && method === "GET") {
     const port = typeof listening === "object" && listening ? listening.port : 0;

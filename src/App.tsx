@@ -61,7 +61,7 @@ export default function App() {
       <Stack sx={{ alignItems: "center", p: 3, mt: 8 }}>
         <Alert severity="info" sx={{ maxWidth: "26rem" }}>
           <Typography variant="body1">This device isn't paired.</Typography>
-          On the computer running llama-mui, open Settings → Phone, show the QR code and scan it with this device.
+          On the computer running Tapirino, open Settings → Phone, show the QR code and scan it with this device.
         </Alert>
       </Stack>
     );

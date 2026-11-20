@@ -124,7 +124,7 @@ export class AccessNeeded extends Error {
   }
 }
 
-// Thrown by locate_path: the model knows what the user means ("the llama-mui
+// Thrown by locate_path: the model knows what the user means ("the Tapirino
 // project") but not where it is. Chat asks the user to pick it; the call
 // never runs on the server.
 export class LocateNeeded extends Error {

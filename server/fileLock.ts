@@ -1,5 +1,5 @@
 // A lock file for the time one process is updating something on disk that
-// another llama-mui process could update too (two servers on one
+// another Tapirino process could update too (two servers on one
 // ~/.llama-mui, say the dev server and the prod one). The lock is held only
 // while the update runs, and a lock a crashed process left behind can't block
 // anyone for long:
@@ -100,7 +100,7 @@ export async function withFileLock<T>(name: string, fn: () => Promise<T>): Promi
       continue;
     }
     if (Date.now() > deadline) {
-      throw new HttpError(503, "Another llama-mui process is updating this session right now. Try again in a moment.", {
+      throw new HttpError(503, "Another Tapirino process is updating this session right now. Try again in a moment.", {
         reason: "busy",
       });
     }

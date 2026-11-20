@@ -1,7 +1,7 @@
 // The production server: serves the built client from dist/ and the same /api as
 // the Vite plugin (server/plugin.ts), in a plain Node process. Unlike `vite`, it
 // isn't restarted when a source file changes, so replies streaming from a llama
-// server (and runs) survive edits to llama-mui's own files. Run it with
+// server (and runs) survive edits to Tapirino's own files. Run it with
 // `npm run prod`; HTTPS_PORT and HTTP_PORT come from the environment. It
 // listens twice: https on every interface, port HTTPS_PORT (default 5173; other
 // devices are let in only when Settings → Phone allows it, see lan.ts;
@@ -84,7 +84,7 @@ async function serveStatic(dist: string, req: IncomingMessage, res: ServerRespon
   }
   const index = path.join(dist, "index.html");
   if (!(await isFile(index))) {
-    return plain(res, 503, "llama-mui hasn't been built yet. Run `npm run build` (or `npx vite build`), then start this server again.");
+    return plain(res, 503, "Tapirino hasn't been built yet. Run `npm run build` (or `npx vite build`), then start this server again.");
   }
   const pathname = new URL(req.url ?? "/", "http://x").pathname;
   const target = resolveInside(dist, pathname);
@@ -205,26 +205,26 @@ function main() {
 
   server.on("error", (e: NodeJS.ErrnoException) => {
     log("server.error", { code: e.code, error: e.message, host, port: httpsPort });
-    console.error(e.code === "EADDRINUSE" ? `llama-mui: ${host}:${httpsPort} is already in use. Set HTTPS_PORT to another port.` : `llama-mui: ${e.message}`);
+    console.error(e.code === "EADDRINUSE" ? `Tapirino: ${host}:${httpsPort} is already in use. Set HTTPS_PORT to another port.` : `Tapirino: ${e.message}`);
     process.exit(1);
   });
 
   server.listen(httpsPort, host, () => {
     const a = server.address();
     const where = a && typeof a === "object" ? `${a.address}:${a.port}` : `${host}:${httpsPort}`;
-    console.log(`llama-mui listening on https://${where} (pid ${process.pid})`);
+    console.log(`Tapirino listening on https://${where} (pid ${process.pid})`);
   });
 
   let closing = false;
   const shutdown = (signal: string) => {
     if (closing) {
       log("server.shutdown", { signal, again: true, upstream: openRequests() });
-      console.log(`llama-mui: ${signal} again, exiting now`);
+      console.log(`Tapirino: ${signal} again, exiting now`);
       process.exit(1);
     }
     closing = true;
     log("server.shutdown", { signal, open, upstream: openRequests(), runs: liveRunIds(), reason: "restart", graceMs: GRACE_MS });
-    console.log(`llama-mui shutting down (${signal}): ${open} request${open === 1 ? "" : "s"} still open, ${GRACE_MS / 1000}s to finish`);
+    console.log(`Tapirino shutting down (${signal}): ${open} request${open === 1 ? "" : "s"} still open, ${GRACE_MS / 1000}s to finish`);
     const finish = async () => {
       await stopAllRuns().catch(() => {});
       process.exit(0);

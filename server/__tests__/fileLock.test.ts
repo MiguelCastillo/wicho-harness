@@ -62,7 +62,7 @@ describe("withFileLock", () => {
       await vi.advanceTimersByTimeAsync(4000);
       const err = await result;
       expect(err.status).toBe(503);
-      expect(err.message).toMatch(/another llama-mui process is updating/i);
+      expect(err.message).toMatch(/another Tapirino process is updating/i);
       // Not ours, so not deleted.
       expect(await files()).toContain("f.lock");
     } finally {

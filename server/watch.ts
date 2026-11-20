@@ -5,7 +5,7 @@
 // say "loaded" to "unloaded": in router mode that is a model's process having
 // stopped, which is what "Failed to read connection" on the server's side
 // usually comes down to). Put next to the server's own log, the times tell
-// whether llama-mui lost a server or the server lost a model.
+// whether Tapirino lost a server or the server lost a model.
 //
 // Anthropic's API isn't watched: there is nothing to learn from it.
 

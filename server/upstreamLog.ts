@@ -1,4 +1,4 @@
-// What the log (log.ts) says about each request llama-mui forwards to a model
+// What the log (log.ts) says about each request Tapirino forwards to a model
 // server, from the proxies in connectors.ts and modelAdmin.ts. One `upstream.end`
 // line per request says how it ended:
 //
@@ -12,7 +12,7 @@
 //                     silent: a long gap before a break means it stalled first)
 //   connect-failed    the model server couldn't be reached at all
 //
-// `via` is "browser" for a page and "server" for a call llama-mui made itself
+// `via` is "browser" for a page and "server" for a call Tapirino made itself
 // (plan runs and replies run here). Only what is safe to keep goes in: the
 // connector's name, the path without its query, and numbers.
 //

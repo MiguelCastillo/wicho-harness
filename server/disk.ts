@@ -358,17 +358,17 @@ const locatePath: ToolSpec = {
   group: "disk",
   effect: "none",
   label: "Ask where things are",
-  summary: "Ask you to pick a file or folder the model only knows by name, like \"the llama-mui project\".",
+  summary: "Ask you to pick a file or folder the model only knows by name, like \"the Tapirino project\".",
   definition: fn(
     "locate_path",
     "Ask the user to pick a file or folder they mentioned without its full path, like \"my notes\" or \"the " +
-      "llama-mui project\". They choose it in a file dialog, it's attached to the chat (or, for a folder in a chat with no working " +
+      "Tapirino project\". They choose it in a file dialog, it's attached to the chat (or, for a folder in a chat with no working " +
       "directory, they may make it the working directory), and you get its path. " +
       "Use this instead of guessing paths.",
     {
       type: "object",
       properties: {
-        description: { type: "string", description: "What to find, in the user's words, e.g. \"the llama-mui project\"." },
+        description: { type: "string", description: "What to find, in the user's words, e.g. \"the Tapirino project\"." },
         kind: { type: "string", enum: ["file", "folder"], description: "Whether it's a file or a folder." },
       },
       required: ["description", "kind"],

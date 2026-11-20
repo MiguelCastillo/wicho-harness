@@ -125,7 +125,7 @@ export default function Welcome() {
   return (
     <Stack spacing={2} sx={{ maxWidth: "35rem", mx: "auto", mt: { xs: 4, sm: 12 }, px: 2, pb: 4 }}>
       <Typography variant="h5" component="h1">
-        Welcome to llama-mui. Two things and you're ready.
+        Welcome to Tapirino. Two things and you're ready.
       </Typography>
       <Step done={steps.connect} title="Connect a server">
         Add your llama.cpp server, or an Anthropic API key.{" "}

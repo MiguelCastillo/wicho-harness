@@ -154,7 +154,7 @@ describe("log", () => {
   it("tells where today's log is and the command to follow it", () => {
     const hint = logHint(new Date("2026-11-06T12:00:00Z"));
     const file = path.join(logsDir(), "server-2026-11-06.log");
-    expect(hint).toContain(`llama-mui log: ${file}`);
+    expect(hint).toContain(`Tapirino log: ${file}`);
     expect(hint).toContain(`tail -f ${file}`);
   });
 
