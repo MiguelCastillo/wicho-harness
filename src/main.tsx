@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { CssBaseline, ThemeProvider, createTheme } from "@mui/material";
 import { blue } from "@mui/material/colors";
 import App from "./App";
+import { tooltipDefaultProps } from "./tooltipDefaults";
 
 // The app's one switch color, in both schemes: MUI's dark-mode primary.
 const SWITCH_ON = blue[200];
@@ -20,6 +21,8 @@ const theme = createTheme({
   // chat's width follows this size.
   typography: { body1: { fontSize: "1.0625rem" } },
   components: {
+    // How every tooltip opens (see tooltipDefaults.ts for why).
+    MuiTooltip: { defaultProps: tooltipDefaultProps() },
     MuiSwitch: {
       styleOverrides: {
         switchBase: {
