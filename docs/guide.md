@@ -166,8 +166,8 @@ far (`context`, written in the same call, so a thread started later has it), `li
 (`todos`), so copying that file carries them; chat applies each call to the
 session, as it does for `update_plan`, since the server never writes that file.
 
-In the **My Todos** list on the new-chat page, each row has a start box, an
-open-chat icon, **Done** and **Remove**. **Done** is a state change: the todo
+In the **My Todos** list on the new-chat page, each row has plain text (tapping it
+does nothing), then **Start**, an open-chat icon, **Done** and **Remove**. A todo starts only from the **Start** button. **Done** is a state change: the todo
 stays in its chat's file with status `done` and drops off the list (the same as
 the model's `complete_todo`). **Remove** deletes the todo from its chat. Both go
 through one server route (`POST /api/sessions/<id>/todos/<todoId>`, logic in
@@ -2210,7 +2210,9 @@ far, and from then on it is sent that summary instead of the older messages.
 **Nothing is deleted:** every message stays in the saved chat and on screen, and
 compaction adds two messages and changes only `contextStart` and `usage` among
 the fields that exist. A divider marks the **history start**, the point where
-what the model sees begins. Old messages stay readable above it.
+what the model sees begins. Old messages stay readable above it. Nothing else
+ever moves the history start: starting a todo makes a new chat, and no action
+clears a chat (`src/__tests__/noContextClear.test.ts`).
 
 In `session.json`, after one compaction, it looks like this:
 

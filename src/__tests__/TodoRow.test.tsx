@@ -12,10 +12,11 @@ const row = (p: Partial<Parameters<typeof TodoRow>[0]> = {}) =>
   );
 
 describe("a todo row", () => {
-  it("has the start box, open-chat, Done and Remove, each named", () => {
+  it("has Start, open-chat, Done and Remove, each named", () => {
     const html = row();
     expect(html).toContain("Fix the bug");
     expect(html).toContain("Chat A · 1h ago");
+    expect(html).toContain('aria-label="Start: Fix the bug"');
     expect(html).toContain('aria-label="Open session: Chat A"');
     expect(html).toContain('aria-label="Done: Fix the bug"');
     expect(html).toContain('aria-label="Remove: Fix the bug"');
@@ -41,7 +42,7 @@ describe("a todo row", () => {
   it("puts the action buttons in a row after the text, like the other cards", () => {
     const html = row();
     const text = html.indexOf("Fix the bug");
-    for (const label of ["Open chat", "Done", "Remove"]) {
+    for (const label of ["Start", "Open chat", "Done", "Remove"]) {
       expect(html.indexOf(`>${label}</button>`)).toBeGreaterThan(text);
     }
   });

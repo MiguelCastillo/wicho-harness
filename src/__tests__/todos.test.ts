@@ -60,18 +60,18 @@ describe("startAction", () => {
   const ready = { model: true, busy: false };
   const todo = { sessionId: "s1", todoId: "a1", summary: "fix it" };
 
-  it("sends a starter at once, with no boundary", () => {
-    expect(startAction({ text: "Quiz me" }, ready)).toEqual({ kind: "send", text: "Quiz me", boundary: false });
+  it("sends a starter at once", () => {
+    expect(startAction({ text: "Quiz me" }, ready)).toEqual({ kind: "send", text: "Quiz me" });
   });
 
-  it("works on a todo in its session behind a boundary", () => {
+  it("sends a todo with no boundary: its session is only read, never changed", () => {
     expect(startAction(todo, ready)).toEqual({
       kind: "send",
       text: "Let's work on this todo: fix it",
       sessionId: "s1",
       todoId: "a1",
-      boundary: true,
     });
+    expect(startAction(todo, ready)).not.toHaveProperty("boundary");
   });
 
   it("fills instead when there is no model or it is busy", () => {
@@ -81,7 +81,6 @@ describe("startAction", () => {
       text: "Let's work on this todo: fix it",
       sessionId: "s1",
       todoId: "a1",
-      boundary: false,
     });
   });
 });
@@ -112,7 +111,6 @@ describe("settleStart", () => {
       text: "Let's work on this todo: fix it",
       sessionId: "s1",
       todoId: "a1",
-      boundary: false,
     });
   });
 

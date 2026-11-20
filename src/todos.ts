@@ -42,17 +42,16 @@ export function todoGroups(sessions: TodoSession[]): TodoGroup[] {
 }
 
 // What a click on the empty chat starts: a starter's text, or a todo (its
-// session, id and summary; the description is in the session, read once it opens).
+// session, id and summary; the description is in that session, read when it starts).
 export type Start = { text: string } | { sessionId: string; todoId: string; summary: string };
 
-// What to do about it: "send" the text now (after opening the todo's session
-// and setting a context boundary there), or "fill" the message box instead.
+// What to do about it: "send" the text now (in the open chat, once the
+// todo's description is read from its session), or "fill" the message box instead.
 export interface StartAction {
   kind: "send" | "fill";
   text: string;
   sessionId?: string;
   todoId?: string;
-  boundary: boolean;
 }
 
 // A start sends at once only when a model is chosen and nothing is generating;
@@ -65,10 +64,9 @@ export function startAction(start: Start, ready: { model: boolean; busy: boolean
       text: todoText(start.summary),
       sessionId: start.sessionId,
       todoId: start.todoId,
-      boundary: send,
     };
   }
-  return { kind: send ? "send" : "fill", text: start.text, boundary: false };
+  return { kind: send ? "send" : "fill", text: start.text };
 }
 
 // Once the todo's session has loaded (`todos` are its own): if it didn't load,
@@ -79,7 +77,7 @@ export function settleStart(
   todos: { id: string; summary: string; description: string; context?: string }[] = [],
 ): StartAction {
   if (action.kind !== "send" || !action.sessionId) return action;
-  if (!sessionLoaded) return { ...action, kind: "fill", boundary: false };
+  if (!sessionLoaded) return { ...action, kind: "fill" };
   const todo = todos.find((t) => t.id === action.todoId);
   return todo ? { ...action, text: todoText(todo.summary, todo.description, todo.context) } : action;
 }

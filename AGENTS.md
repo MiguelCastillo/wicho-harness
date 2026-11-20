@@ -58,6 +58,12 @@ human to catch a violation is itself a failure of the principle.
   rewrites it. Until the chat has answered, its controls show nothing. If an
   item is unavailable, the app names the stored value, says nothing was sent
   or changed, and waits.
+- **The app never clears or cuts a chat's history by itself.** Not on its own
+  and not as a side effect of another action (starting a todo, opening a chat,
+  restarting). To begin fresh, make a new chat. Only the compaction the user
+  turns on may move a chat's history start (`contextStart`). Enforced by
+  `src/__tests__/noContextClear.test.ts` ("nothing but compaction moves a
+  chat's history start").
 - **Tools serve the agent's workflow.** A tool takes simple arguments and returns
   something the model can act on. A failure says what to do next (see the
   missing-path error in `runTool`). Ask for approval only where the user is
@@ -79,11 +85,9 @@ human to catch a violation is itself a failure of the principle.
     including the `sessions/<id>/worktrees` exception;
   - the block on `settings.json`, `.keys` and the key file (`isSettingsFile`);
   - the home-folder rule in `create_worktree`, and the approval `remove_worktree` asks for;
-  - the connection check in `server/lan.ts`: the servers listen on every interface and
-    close a connection from any device but this computer unless Settings → Phone allows
-    it, because binding only to the loopback would mean rebinding a server that runs hold open;
-  - the host check in `inspect_page` (`server/inspect.ts`): localhost opens freely, any other host asks first,
-    because a page runs code in Chrome and a sandbox or network rule should be what limits that;
+  - the connection check in `server/lan.ts`: servers listen on every interface and
+    close connections from other devices unless Settings → Phone allows it;
+  - the host check in `inspect_page` (`server/inspect.ts`): localhost opens freely, any other host asks first;
   - the dangerous-commands list (`src/dangerousCommands.ts`, "Dangerous commands always ask" in the guide):
     a command matching an active entry always asks, whatever the approval setting, and only
     `enabled: false` read from settings skips it. Plain text matching; the real fix is sandboxing
@@ -112,11 +116,10 @@ here"):
   The final round's steps line appears above the answer when the reply ends.
   With Show steps off, no steps lines are drawn.
 - The **live line** is a status line at the bottom: spinner, what the model is
-  doing now, the time. It says "Running" and the call's title while a tool
-  call runs (with Show steps off, "Working…", since a call is a step), "Writing…"
-  while text streams, "Thinking…" otherwise. It never repeats text already in
-  the chat. It holds nothing and doesn't open, shows with Show steps on or off,
-  and goes away when the reply ends. Never draw the history inside it.
+  doing now, the time ("Running" and the call's title, or "Working…" with Show
+  steps off; "Writing…" while text streams; "Thinking…" otherwise). It never
+  repeats text already in the chat, holds nothing, doesn't open, and goes away
+  when the reply ends. Never draw the history inside it.
 - Don't guess what a streaming text is (the answer, or text before tool calls)
   by drawing something and then taking it back. If the page can't know yet,
   draw nothing new for it until it can.
@@ -125,14 +128,11 @@ here"):
 
 A saved key lives encrypted in `~/.llama-mui/.keys` (AES-256-GCM, `server/secrets.ts`)
 and in the headers of requests to its own server, and nowhere else: not in
-`settings.json` (older versions kept it there; `load()` moves it out and checks
-it first), not in a response to the browser (it's only told whether a connector
-has one, `hasKey`), not in a prompt or a tool result, not in a log, and not in
-`session.json`. The key that unlocks `.keys` is random and lives outside
-`~/.llama-mui`, in `~/.config/llama-mui/secret.key` (or `LLAMA_MUI_SECRET_KEY`),
-so copying `~/.llama-mui` copies nothing usable. That also makes a session
-exportable by copying its folder. Code that writes session data must never be
-handed a key; the app doesn't scrub anything for you.
+`settings.json` (`load()` moves older ones out), not in a response to the browser
+(only `hasKey`), not in a prompt, tool result, log or `session.json`. The key that
+unlocks `.keys` lives outside `~/.llama-mui`, in `~/.config/llama-mui/secret.key`
+(or `LLAMA_MUI_SECRET_KEY`), so copying `~/.llama-mui` copies nothing usable.
+Code that writes session data must never be handed a key; nothing scrubs for you.
 
 ## Session files
 
@@ -176,36 +176,22 @@ Never stop or restart the dev-stable servers (5170-5173) to test a change: run
 a copy from a worktree on spare ports (for example `MANAGER_PORT=5160
 HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`) and stop it when done.
 
-- **https is HTTP/2, with HTTP/1.1 as the fallback.** Vite's https server speaks
-  HTTP/2 on its own. `server/main.ts` uses `node:http2` `createSecureServer`
-  with `allowHTTP1: true`, so a client that can't do HTTP/2 (older browsers, a
-  `curl --http1.1`) still gets served. The plain http servers are HTTP/1.1 only.
-- **Why both https and http.** Only https gives a page a secure context (the
-  microphone needs one, and so do phones at a network address). Plain http on
-  the loopback exists so `inspect_page` opens the app without a certificate
-  warning. The certificate is self-signed and made at startup (`server/cert.ts`).
+- **https is HTTP/2, with HTTP/1.1 as the fallback** (`server/main.ts` uses
+  `createSecureServer` with `allowHTTP1: true`; Vite does HTTP/2 itself). Plain
+  http is HTTP/1.1 only. Only https gives a page a secure context (microphone,
+  phones); plain http on the loopback lets `inspect_page` skip the self-signed
+  certificate warning (`server/cert.ts`).
 - **Don't assume HTTP/1.1 in server code.** An HTTP/2 request has no `Host`
-  header: the address arrives as `:authority`. The cross-site check in
-  `server/plugin.ts` (`isCrossSite`) reads `host`, then `:authority`; without
-  that fallback it refused the app's own requests over Vite's https with
-  "Cross-site requests aren't allowed". HTTP/2 also forbids a `Connection`
-  header, so the event stream in `server/events.ts` leaves it out when
-  `req.httpVersion` is `2.0`.
-- **Per-connection code has to cover HTTP/2 sessions.** `guardNetwork` in
-  `server/lan.ts` also watches the server's `session` event and closes the
-  session, since an HTTP/2 connection's socket can be read but not closed
-  directly. The timeouts in `limits()` and the shutdown in `trackConnections`
-  (`server/main.ts`) exist for the same reason: an HTTP/2 server has neither
-  `closeAllConnections` nor its own timeout settings.
-- **Ports are strict in dev.** Vite uses `strictPort`, so a busy 5175 is an
-  error, not a quiet move to another port. A stuck old Vite on 5175 can accept
-  connections and never answer; find it with `lsof -nP -iTCP:5175 -sTCP:LISTEN`.
-- **A refused cross-site request is logged** as `api.cross-site-refused` in the
-  server log (method, path, host, origin, `Sec-Fetch-Site`, referer; nothing
-  else), so a false refusal can be traced.
-- **Vite's warnings and errors are logged too**, as `vite.warn` and
-  `vite.error` in the server log (colors stripped, first lines only, length
-  capped), next to Node's `process.warning`. The terminal output is unchanged.
+  header (the address is `:authority`; `isCrossSite` in `server/plugin.ts`
+  reads both) and may not carry a `Connection` header (`server/events.ts`
+  leaves it out when `req.httpVersion` is `2.0`). Per-connection code must
+  cover HTTP/2 sessions too (`guardNetwork`, `limits()`, `trackConnections`):
+  an HTTP/2 socket can't be closed directly and the server has no
+  `closeAllConnections`.
+- **Ports are strict in dev** (`strictPort`): a busy 5175 is an error. Find a
+  stuck Vite with `lsof -nP -iTCP:5175 -sTCP:LISTEN`.
+- **Refusals and Vite problems are logged** as `api.cross-site-refused`,
+  `vite.warn` and `vite.error` in the server log (no bodies, no secrets).
 - **Check both protocols after a server change:**
   `curl -sk --http2 https://localhost:<port>/` and `--http1.1`, and plain
   `curl http://127.0.0.1:<port>/`, each should answer 200.
@@ -266,10 +252,8 @@ HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`) and stop it when done.
   needs a fact, put it in the run record, written in its own call apart from the
   audit line.
 - **To see everything for a chat, search for its id:**
-  `grep <id> ~/.llama-mui/audit/*.log`. Every line caused by a chat carries it
-  (a thread's run id is `<chat>:<n>`, so searching the chat id finds those too).
-  Lines with none are on purpose: startup, the certificate, background timers and
-  anything else not caused by a chat.
+  `grep <id> ~/.llama-mui/audit/*.log` (a thread's run id is `<chat>:<n>`, so
+  it matches too).
 
 ## Vendors and wires
 
@@ -283,16 +267,11 @@ HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`) and stop it when done.
   server read a stream the same way. The log never holds reply text.
 - **Deciding what a piece of the stream means is vendor-specific too.** Claude's
   thinking blocks, signatures and progress notes are read by Claude's connector;
-  the Messages wire is shared with llama.cpp, so it collects a block's text and
-  signature and asks the connector what the block is (reasoning, a progress
-  note, or can't tell). llama.cpp's connector answers "reasoning" without
-  looking at a signature. The same goes for the server log's line readers:
-  vendor-specific reading comes from the connector, not from the shared reader.
-- **`src/api.ts` is the page's shared client**, not a vendor's: the calls to the
-  server (settings, connectors, sessions, tools, phones, usage) and the shared
-  types. For a chat it prepares the request (repair, clearing, images) and hands
-  it to the connector's wire. It holds no vendor-specific logic; it may carry a
-  vendor's data (Claude's saved thinking blocks) without reading it.
+  the shared Messages wire collects a block and asks the connector what it is.
+  The same goes for the server log's line readers.
+- **`src/api.ts` is the page's shared client**, not a vendor's: calls to the
+  server and the shared types. It prepares a chat's request and hands it to the
+  connector's wire; it holds no vendor-specific logic.
 - **To add a vendor, write one connector module** and register it in the
   connection index; reuse an existing wire if the vendor speaks that protocol.
   Keep this code pure (no React, no I/O beyond the stream).
@@ -307,9 +286,8 @@ HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`) and stop it when done.
 - Before writing or planning, name which vendors the change touches and which
   module each piece goes in. If a plan step edits shared code to handle one
   vendor's quirk, stop and fix the plan first (see the vendor principle above).
-- Say in your first message what already exists and how the change fits it.
-  When a rule of the same kind is there, extend it or reuse its constants
-  instead of adding a second one.
+- Say in your first message what already exists and how the change fits it;
+  extend a rule of the same kind instead of adding a second one.
 
 ## Working here
 
@@ -317,7 +295,7 @@ HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`) and stop it when done.
   its folder is what dev-stable builds from (a restart builds whatever files
   are there), so don't edit or commit there. Call `create_worktree` with base
   `main`, work and test in it (on spare ports), and merge into `main` only when
-  the checks pass and the user asks. The user restarts dev-stable when ready.
+  the checks pass and the user asks.
 - Check with `npx tsc --noEmit -p . && npx vitest run`.
 - **The open chat's data lives only in the session store** (`src/sessionStore.ts`):
   draw from its subscription, read `store.get()` in code that runs across waits,
@@ -332,12 +310,8 @@ HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`) and stop it when done.
   (`server/log.ts`; `docs/guide.md`, "The server's log"): never put a key, header, prompt
   or reply in a line.
 - Git commands that write (`commit`, `branch`, `reset`) are the user's to run in
-  some setups; give the command as one line and let them run it.
-- A command you hand the user for their terminal must never wait for input,
-  since a tab stuck waiting leaves its Run button disabled. Put `--no-pager`
-  right after `git` for `show`, `log` and `diff` (the pager holds the tab open
-  at `(END)` when the output is taller than the panel), use `-m` on every commit
-  (no editor opens), and avoid interactive flags (`-i`, `add -p`). Put it in the
-  command itself: don't ask the user to change their git config, which should
-  keep behaving as usual when they run git themselves. Commands run through a
-  tool, or through llama-mui's `run_command`, have no terminal and never page.
+  some setups; give the command as one line.
+- A command you hand the user for their terminal must never wait for input:
+  `--no-pager` right after `git` for `show`, `log` and `diff`, `-m` on every
+  commit, no interactive flags (`-i`, `add -p`), and don't ask them to change
+  their git config. Commands run through a tool have no terminal and never page.

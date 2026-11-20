@@ -10,9 +10,10 @@ import { ago } from "./SessionsPanel";
 import type { Start, TodoGroup } from "./todos";
 
 // "My Todos…" under the empty chat's suggestions: opens every open todo from
-// past sessions as a list of boxes, newest session first. A box starts that todo
-// in its session (onStart: the chat opens the session, sets a context boundary
-// and sends the todo). Its icon only opens the session; Done and Remove ask the
+// past sessions as a list of boxes, newest session first. A box's Start button starts that todo
+// in the chat that is open (onStart: it reads the todo from its session and
+// sends it as a message; the todo's session is not opened or changed); pressing the text does
+// nothing. Open chat only opens the session; Done and Remove ask the
 // server (onEdit) and the list follows its answer. Shows nothing when there are
 // no groups, unless the dialog is already open.
 export default function MyTodos({

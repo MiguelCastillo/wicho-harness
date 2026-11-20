@@ -570,9 +570,8 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // the live tokens per second beside the counter. llama.cpp streams about
   // one token per piece. A ref, since it changes on every piece.
   const streamRate = useRef<StreamRate>({ pieces: 0, first: 0 });
-  // contextStart is where what the model sees begins: a todo started in this
-  // chat moves it to the end (see clearContext), and earlier messages stay on
-  // screen but aren't sent any more.
+  // contextStart is where what the model sees begins: only compaction moves
+  // it (earlier messages stay on screen but aren't sent any more).
   const [prefs, setPrefs] = useState<Preferences | null>(null);
   // Kept in this browser, so it is known before the first draw (see showSteps.ts).
   const showSteps = useShowSteps();
@@ -2795,48 +2794,33 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   const hasContext = messages.length > contextStart;
   const showIndicator = hasContext && !!prefs?.showContextMeter;
 
-  // The context boundary a todo started in this chat makes. There is no button
-  // for it any more.
-  const clearContext = () => {
-    updateSession((s) => ({ contextStart: s.messages.length, usage: null }));
-    // The model reprocesses its history from here anyway, so this is the cheap
-    // moment to bring the system prompt up to date: it names the working
-    // directory as it is now, the persona's text as its file is now (the
-    // persona itself stays), and the next reply's update lists the attachments.
-    updateSession({ promptDir: undefined, personaText: undefined, projectInstructions: undefined });
-  };
-
   // A click on the empty chat's suggestions: a starter is sent as the first
-  // message; a todo opens its session, starts a new thread there (the same
-  // context boundary as Clear) and sends "Let's work on this todo: <summary>"
-  // plus its description once the session has loaded. The session opens
-  // asynchronously, so the start waits as `pendingStart` and the effect below
-  // runs it once the right session has loaded: boundary first, then (in the
-  // next render, which has the new contextStart) the send. When it can't go
-  // (no model, busy, session didn't load), the text is put in the message box.
-  const [pendingStart, setPendingStart] = useState<StartAction | null>(null);
-  const startFromEmpty = (start: Start) => {
+  // message of this chat; a todo is sent here too, as "Let's work on this
+  // todo: <summary>" plus the description and notes saved with it. The todo's
+  // own chat is only read for those (it is never opened or changed), and this
+  // chat is already new and empty, so no history is cleared or cut. When it
+  // can't go (no model, busy, the todo's chat can't be read, or you moved to
+  // another chat meanwhile), the text is put in the message box instead.
+  const startFromEmpty = async (start: Start) => {
     const action = startAction(start, { model: !!model && !!connector, busy: runActive });
-    if (action.sessionId && action.sessionId !== sessionId) openSession(action.sessionId);
-    if (action.kind === "fill") box.fill(action.text);
-    else setPendingStart(action);
-  };
-  useEffect(() => {
-    if (!pendingStart || !loaded || (pendingStart.sessionId && pendingStart.sessionId !== sessionId)) return;
-    const action = settleStart(pendingStart, loadedOk.current, store.get().todos);
-    if (action.kind === "fill") {
-      setPendingStart(null);
-      box.fill(action.text);
-    } else if (action.boundary) {
-      clearContext();
-      setPendingStart({ ...action, boundary: false });
-    } else {
-      setPendingStart(null);
-      send(action.text, undefined, () => {}).then((sent) => {
-        if (!sent) box.fill(action.text);
-      });
+    if (action.kind === "fill") return box.fill(action.text);
+    let text = action.text;
+    if (action.sessionId) {
+      const from = sessionId;
+      let todos: { id: string; summary: string; description: string; context?: string }[] | undefined;
+      try {
+        todos = (await getSession(action.sessionId)).todos;
+      } catch {
+        todos = undefined;
+      }
+      if (openId.current !== from) return;
+      const settled = settleStart(action, !!todos, todos);
+      if (settled.kind === "fill") return box.fill(settled.text);
+      text = settled.text;
     }
-  }, [pendingStart, loaded, sessionId]);
+    const sent = await send(text, undefined, () => {});
+    if (!sent) box.fill(text);
+  };
 
   return (
     <ChatLayout
