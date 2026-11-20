@@ -55,6 +55,7 @@ import type { Answer, Ask, RunnerEnv, RunnerHandle } from "../src/runnerTypes.ts
 import { autoApproves } from "../src/autoApprove.ts";
 import { matchDangerous } from "../src/dangerousCommands.ts";
 import { readForDecision } from "./dangerousSetting.ts";
+import { planState } from "./allowedActions.ts";
 import { type EndKind } from "../src/runEnd.ts";
 import { noteAbort } from "./upstreamLog.ts";
 import { audit, noteSession } from "./audit.ts";
@@ -647,7 +648,13 @@ async function launch(
   // The revision and the run record are the hub's, not part of the session.
   const { revision: _revision, run: _run, ...saved } = disk;
   const session = (turn ? { ...saved, messages: Array.isArray(saved.messages) ? saved.messages : [] } : { ...saved, planMovedIn: false }) as Session;
-  if (!turn && !session.plan?.some((st) => st.status === "pending")) {
+  // The same rule that decides whether the card offers Run or Continue
+  // (planState), so a button is never offered that the start then refuses: the
+  // next step that isn't done may be pending, failed or waiting. A pending
+  // step anywhere still counts, as it did before (a step marked running by a
+  // run on another server must reach the owner check below, not be called
+  // "nothing to run").
+  if (!turn && !(session.plan && (planState(session.plan, false).unfinished || session.plan.some((st) => st.status === "pending")))) {
     throw new HttpError(409, "There's no step left to run in this plan.", { reason: "nothing to run" });
   }
 

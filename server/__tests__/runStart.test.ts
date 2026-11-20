@@ -223,6 +223,39 @@ describe("the run command's starter", () => {
     expect(hub.liveRun("done")).toBeNull();
   });
 
+  it("starts a plan whose only open step failed or waits, as the card's Continue offers", async () => {
+    for (const status of ["failed", "waiting"]) {
+      const id = `last-${status}`;
+      putFile(id, {
+        ...makeSession(id, 2),
+        revision: 1,
+        planMovedIn: true,
+        plan: [
+          { id: "s1", text: "a", status: "done" },
+          { id: "s2", text: "b", status },
+        ],
+      });
+      // Accepted, not refused with "nothing to run". (The fake run only walks
+      // pending steps, so it ends at once; the real one starts at the first
+      // step that isn't done.)
+      expect(await start(id)).toEqual({ sessionId: id });
+    }
+  });
+
+  it("still refuses a plan whose next open step is disputed: it waits for the user", async () => {
+    putFile("disputed", {
+      ...makeSession("disputed", 2),
+      revision: 1,
+      planMovedIn: true,
+      plan: [
+        { id: "s1", text: "a", status: "done" },
+        { id: "s2", text: "b", status: "disputed" },
+      ],
+    });
+    expect(await refusal(start("disputed"))).toMatchObject({ status: 409, extra: { reason: "nothing to run" } });
+    expect(hub.liveRun("disputed")).toBeNull();
+  });
+
   it("answers with the session it runs in: the one it was sent to", async () => {
     saved("a");
     expect(await start("a")).toEqual({ sessionId: "a" });
