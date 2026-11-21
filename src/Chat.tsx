@@ -1282,6 +1282,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // saved copy is shown first, and the run's own session replaces it as soon as
   // the server's event stream has sent it (see mirrorView).
   const loadSession = (id: string) => {
+    jumpOnOpen.current = id;
     setLoaded(false);
     setHeldPort(null);
     setServerActions([]);
@@ -1506,6 +1507,21 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     box.scrollTop += card.getBoundingClientRect().top - box.getBoundingClientRect().top - topRoom;
     lastScrollTop.current = box.scrollTop;
   }, [loaded, sessionId]);
+
+  // Opening a chat starts at its newest message: once its messages are drawn,
+  // the box is put at the bottom at once, before the page paints, instead of
+  // starting at the top and easing down (stickToBottom). Set by loadSession and
+  // used once. It runs before the plan-card effect above, so opening a chat at
+  // its plan still lands on the card.
+  const jumpOnOpen = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!loaded || jumpOnOpen.current !== sessionId) return;
+    jumpOnOpen.current = null;
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    lastScrollTop.current = el.scrollTop;
+  }, [messages, loaded, sessionId]);
 
   // Switches to another chat, saving this one first unless it was deleted.
   // Nothing blocks it: a plan or a reply keeps running on the server while
