@@ -3,6 +3,10 @@ import { modelAnswer } from "./capabilityFixtures";
 import { countRequest, streamChat, type ChatMessage } from "../api";
 import { countBuckets } from "../contextBuckets";
 import { toolResultStub } from "../toolResults";
+import { connection } from "../connections";
+
+const llama = connection("llama");
+const claude = connection("anthropic");
 
 const removedNote = toolResultStub("load_skill", 800);
 
@@ -44,15 +48,15 @@ describe("streamChat counts what it sends", () => {
     serve();
     const reply = await run({ messages: history, tools: [tool] });
     const sent = history.filter((m) => !m.cutOff);
-    expect(reply.usage!.buckets).toEqual(countRequest(sent, [tool]));
-    expect(reply.usage!.buckets).not.toEqual(countRequest(history, [tool]));
+    expect(reply.usage!.buckets).toEqual(countRequest(sent, [tool], undefined, llama));
+    expect(reply.usage!.buckets).not.toEqual(countRequest(history, [tool], undefined, llama));
     expect(reply.usage!.buckets!.skills).toBeGreaterThan(0);
     expect(reply.usage!.buckets!.system).toBe(100);
   });
 
   it("counts a skill the app replaced by the removed note as the note's size", () => {
     const replaced: ChatMessage[] = history.map((m) => (m.role === "tool" ? { ...m, content: removedNote } : m));
-    const b = countRequest(replaced, undefined);
+    const b = countRequest(replaced, undefined, undefined, llama);
     expect(b.skills).toBe(countBuckets("", undefined, [{ role: "assistant", content: "", toolCalls: [{ id: "k1", name: "load_skill" }] }, { role: "tool", toolCallId: "k1", content: removedNote }]).skills);
   });
 
@@ -68,7 +72,7 @@ describe("streamChat counts what it sends", () => {
   });
 
   it("counts a user message with its update and note", () => {
-    const b = countRequest([{ role: "user", content: "a", update: "b".repeat(40), note: "c".repeat(40) }], undefined);
+    const b = countRequest([{ role: "user", content: "a", update: "b".repeat(40), note: "c".repeat(40) }], undefined, undefined, llama);
     expect(b.conversation).toBe(countBuckets("", undefined, [{ role: "user", content: "a\n\n" + "b".repeat(40) + "\n\n" + "c".repeat(40) }]).conversation);
   });
 
@@ -79,5 +83,30 @@ describe("streamChat counts what it sends", () => {
     expect(buckets).toBeDefined();
     expect(rest).toEqual({ contextTokens: 11, promptTokens: 10, inputTokens: 10, outputTokens: 1, cacheReadTokens: 0 });
     expect(reply.toolCalls).toEqual([]);
+  });
+});
+
+describe("a reply that kept its Claude blocks is counted as they are sent", () => {
+  const blocks: any[] = [
+    { type: "thinking", thinking: "T".repeat(4000), signature: "sig" },
+    { type: "text", text: "hello" },
+    { type: "tool_use", id: "k1", name: "read_file", input: { path: "a" } },
+  ];
+  const withBlocks: ChatMessage = { role: "assistant", content: "hello", blocks, toolCalls: [{ id: "k1", name: "read_file", arguments: '{"path":"a"}' }] };
+  const { blocks: _b, ...plain } = withBlocks;
+
+  it("Claude counts the saved blocks, thinking included, and not the text plus calls", () => {
+    const b = countRequest([withBlocks], undefined, undefined, claude);
+    const flat = countRequest([plain], undefined, undefined, claude);
+    expect(b.conversation).toBeGreaterThanOrEqual(1000);
+    expect(flat.conversation).toBeLessThan(20);
+  });
+
+  it("Claude counts a reply without blocks as text plus calls", () => {
+    expect(countRequest([plain], undefined, undefined, claude)).toEqual(countRequest([plain], undefined, undefined, llama));
+  });
+
+  it("llama.cpp never counts blocks", () => {
+    expect(countRequest([withBlocks], undefined, undefined, llama)).toEqual(countRequest([plain], undefined, undefined, llama));
   });
 });

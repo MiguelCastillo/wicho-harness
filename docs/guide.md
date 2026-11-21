@@ -2297,11 +2297,26 @@ the four estimates.
 - **The tools figure** is taken from a request that carried tool definitions.
   A turn's last request carries none, and keeps the previous figure rather
   than dropping to zero.
+- **A message is counted as its vendor sends it.** A Claude reply that kept
+  its saved blocks (thinking with its signature, text, tool calls) is sent as
+  those blocks, so the blocks are what is counted, thinking included. Every
+  other message counts as its text plus its tool calls' names and arguments;
+  llama.cpp never counts blocks. Shared code asks the connector how big a
+  message is as sent.
 - **Vendor-side clearing**: llama.cpp clears nothing on the server, so nothing
-  is taken off. Anthropic clears old tool results on its own side and reports
-  the cleared tokens; the Claude connector takes them off Skills and
-  Conversation in proportion to their estimated sizes (never below zero).
-  Shared code only asks the connector.
+  is taken off. Anthropic clears the oldest tool results on its own side and
+  says how many it cleared. The Claude connector takes the app's own estimate
+  of exactly those first results off Skills (if the result was a skill) or
+  Conversation, and adds back a small size for the placeholder left in each
+  one. The count is clamped to the results there are and never goes below
+  zero. Anthropic's own count of cleared tokens is not used, because it is in
+  real tokens and the buckets are estimates. Shared code only asks the
+  connector.
+- **What the not-accounted-for row now holds**: the error of the
+  1-token-per-4-characters estimate, plus the model's own reply tokens (the
+  server's total includes them, and no part of the request does). Calibration
+  (scaling the estimates to the server's real counts) is not built; whether it
+  is needed is decided after measuring the gap on real chats.
 - **Where it is kept**: as optional extra fields on the chat's stored usage,
   for the latest request only. Compaction clears it with the rest of the usage;
   chats saved before it existed have none and show only the total. The page

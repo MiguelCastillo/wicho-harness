@@ -4,7 +4,8 @@
 // bucket) without being assigned, this fails.
 import { describe, expect, it } from "vitest";
 import { breakdownRows, countBuckets, SKILL_TOOL, type Buckets } from "../contextBuckets";
-import type { ChatMessage } from "../api";
+import { countRequest, type ChatMessage } from "../api";
+import { connection } from "../connections/index";
 
 const BUCKETS = ["system", "tools", "skills", "conversation"] as const;
 // Every role a message can have (the role type in api.ts). A new role must be
@@ -33,6 +34,21 @@ describe("every request piece has a bucket", () => {
     ];
     expect(countBuckets("", undefined, calls(SKILL_TOOL)).skills).toBeGreaterThan(90);
     expect(countBuckets("", undefined, calls("read_file")).skills).toBe(0);
+  });
+
+  it("an assistant reply that kept its blocks is counted as they are sent, in conversation", () => {
+    const blocks = [
+      { type: "thinking", thinking: "t".repeat(4000), signature: "sig" },
+      { type: "text", text: "x".repeat(400) },
+    ];
+    const msg = { role: "assistant", content: "x".repeat(400), blocks } as ChatMessage;
+    const asked = (kind: "anthropic" | "llama") => countRequest([msg], undefined, undefined, connection(kind));
+    // Claude sends the blocks, so the 4,000 thinking characters count too.
+    expect(asked("anthropic").conversation).toBeGreaterThan(1000);
+    // llama.cpp never sends blocks: only the text counts.
+    expect(asked("llama").conversation).toBeLessThan(200);
+    const b = asked("anthropic");
+    expect(BUCKETS.filter((k) => b[k] > 0)).toEqual(["conversation"]);
   });
 
   it("the estimates plus the leftover equal the server's total, whatever the total", () => {

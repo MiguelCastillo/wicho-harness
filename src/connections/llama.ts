@@ -1,5 +1,5 @@
 import { completionsWire, messagesWire } from "./wires.ts";
-import { type Capabilities, type Connection, InvalidOptions, type ModelOptions, type Purpose, readErrorMessage } from "./types.ts";
+import { type Capabilities, type Connection, InvalidOptions, type ModelOptions, type Purpose, plainChars, readErrorMessage } from "./types.ts";
 
 // llama.cpp. Think asks the chat template for a reasoning phase before the
 // answer (llama.cpp ignores `thinking: {type: "disabled"}`; its template takes
@@ -77,6 +77,8 @@ export const llama: Connection = {
   clearsToolResultsHere: true,
   // Nothing is cleared on llama.cpp's side, so the buckets stand as counted.
   accountClearing: (buckets) => buckets,
+  // Sent as text and tool calls; saved Claude blocks are never sent here.
+  sentChars: plainChars,
   // llama.cpp has nothing worth retrying.
   maxRetries: 0,
   errorMessage: readErrorMessage,

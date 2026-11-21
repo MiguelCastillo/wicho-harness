@@ -22,7 +22,7 @@ export { closeOpenToolCalls } from "./closeOpenToolCalls.ts";
 // Wording that failureLine (src/agent/helpers.ts) recognises.
 export { EMPTY_REPLY, STREAM_ERROR } from "./connections/wires/messages.ts";
 export { readUsage } from "./connections/wires/completions.ts";
-import { countBuckets, type Buckets } from "./contextBuckets.ts";
+import { countBuckets, toolResultSizes, type Buckets, type ToolResultSize } from "./contextBuckets.ts";
 import { type Connection, type Capabilities, type Effort, type Experiments, type ModelOptions, type Purpose, capabilitiesFromList, connection } from "./connections/index.ts";
 import { type Cleared, type CutState, clearOldToolResults, clearedBy, requestCount, rereads, resultCount } from "./toolResults.ts";
 export { EFFORTS, type Effort, isEffort, type ModelOptions, type Purpose, type Capabilities, type Experiments } from "./connections/index.ts";
@@ -1376,27 +1376,35 @@ export async function streamChat(req: ChatRequest, onDelta: (d: StreamDelta) => 
   // What is really sent, counted in buckets (contextBuckets.ts) before the
   // wire reshapes it. A request without tool definitions (a turn's last one)
   // keeps the tools figure the caller passes from the one before.
-  const buckets = countRequest(repaired.messages, req.tools, req.toolsTokens);
   const conn = connection(req.kind);
+  const buckets = countRequest(repaired.messages, req.tools, req.toolsTokens, conn);
+  const results = toolResultSizes(sizedMessages(repaired.messages, conn));
   const reply = await conn.wire(repaired.api).stream(repaired, onDelta, signal, { keepToolResults: keep });
-  return withClearing(reply, cleared, here, buckets, conn);
+  return withClearing(reply, cleared, here, buckets, results, conn);
+}
+
+// The request's messages without the system ones, each with the size its
+// connection sends it at (a user message with its update and note).
+function sizedMessages(messages: ChatMessage[], conn: Connection) {
+  return messages
+    .filter((m) => m.role !== "system")
+    .map((m) => (m.role === "user" ? { ...m, content: [m.content, m.update, m.note].filter(Boolean).join("\n\n") } : m))
+    .map((m) => ({ ...m, sentChars: conn.sentChars(m) }));
 }
 
 // The buckets of a request's final messages. System messages are the system
 // bucket; a user message is sent with its update and note, so they count too.
-export function countRequest(messages: ChatMessage[], tools: unknown[] | undefined, previousTools?: number): Buckets {
+// Each message's size is what the connection says it sends (sentChars).
+export function countRequest(messages: ChatMessage[], tools: unknown[] | undefined, previousTools: number | undefined, conn: Connection): Buckets {
   const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
-  const rest = messages
-    .filter((m) => m.role !== "system")
-    .map((m) => (m.role === "user" ? { ...m, content: [m.content, m.update, m.note].filter(Boolean).join("\n\n") } : m));
-  const buckets = countBuckets(system, tools, rest);
+  const buckets = countBuckets(system, tools, sizedMessages(messages, conn));
   return tools?.length || previousTools === undefined ? buckets : { ...buckets, tools: previousTools };
 }
 
 // The reply's usage with what leaving old results out did (see Usage), and the
 // buckets with the connection's own clearing taken off. On Claude Anthropic's
 // own counts win when it reported them.
-function withClearing(reply: ChatReply, cleared: Cleared, here: boolean, buckets: Buckets, conn: Connection): ChatReply {
+function withClearing(reply: ChatReply, cleared: Cleared, here: boolean, buckets: Buckets, sizes: ToolResultSize[], conn: Connection): ChatReply {
   if (!reply.usage) return reply;
   const results = here ? cleared.results : (reply.usage.clearedResults ?? 0);
   const tokens = here ? cleared.tokens : (reply.usage.clearedTokens ?? 0);
@@ -1406,7 +1414,7 @@ function withClearing(reply: ChatReply, cleared: Cleared, here: boolean, buckets
     ...reply,
     usage: {
       ...usage,
-      buckets: conn.accountClearing(buckets, reply.usage.clearedTokens ?? 0),
+      buckets: conn.accountClearing(buckets, sizes, reply.usage.clearedResults ?? 0),
       ...(results ? { clearedResults: results, clearedTokens: tokens } : {}),
       ...(again ? { rereads: again } : {}),
     },

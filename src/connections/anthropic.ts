@@ -1,7 +1,7 @@
 
 import { messagesWire } from "./wires.ts";
 import { signatureLabel } from "./anthropicSignature.ts";
-import { EFFORTS, type Capabilities, type Connection, type Effort, InvalidOptions, type ModelOptions, isEffort, readErrorMessage } from "./types.ts";
+import { EFFORTS, type Capabilities, type Connection, type Effort, InvalidOptions, type ModelOptions, isEffort, plainChars, readErrorMessage } from "./types.ts";
 
 // Anthropic's API. What a model takes comes from its own capabilities (the
 // Models API: GET /v1/models/<id>), so a model only gets the settings it
@@ -114,6 +114,9 @@ export function readCapabilities(model: any): Capabilities {
   return out;
 }
 
+// What Anthropic leaves in place of a cleared tool result, as a rough size.
+export const CLEARED_PLACEHOLDER_TOKENS = 5;
+
 export const anthropic: Connection = {
   // Anthropic serves only Messages, whatever the API says.
   wire: () => messagesWire,
@@ -195,17 +198,37 @@ export const anthropic: Connection = {
   },
   // Anthropic clears them (context_management in fields).
   clearsToolResultsHere: false,
-  // Anthropic reports how many input tokens it cleared. Old tool results are
-  // skills (opened skills) and conversation, so the cleared tokens come off
-  // those two in proportion to their estimated sizes, never below zero and
-  // never more than they hold. System and tools are never cleared.
-  accountClearing(buckets, clearedTokens) {
-    const held = buckets.skills + buckets.conversation;
-    const cleared = Math.min(Math.max(0, Math.floor(clearedTokens) || 0), held);
-    if (cleared === 0 || held === 0) return buckets;
-    const fromSkills = Math.min(buckets.skills, Math.round((cleared * buckets.skills) / held));
-    const fromConversation = Math.min(buckets.conversation, cleared - fromSkills);
-    return { ...buckets, skills: buckets.skills - fromSkills, conversation: buckets.conversation - fromConversation };
+  // Anthropic clears the oldest tool results first and reports how many (not
+  // by our estimate). So the cleared ones are exactly the first N results of
+  // the request: each comes off its own bucket (skills or conversation) by its
+  // own estimated size, and a small placeholder stays in its place. N is held
+  // between 0 and the number of results; no bucket goes below zero.
+  accountClearing(buckets, results, cleared) {
+    const n = Math.min(Math.max(0, Math.floor(cleared) || 0), results.length);
+    if (n === 0) return buckets;
+    let skills = buckets.skills;
+    let conversation = buckets.conversation;
+    for (const r of results.slice(0, n)) {
+      const removed = Math.max(0, r.tokens - CLEARED_PLACEHOLDER_TOKENS);
+      if (r.skill) skills -= Math.min(skills, removed);
+      else conversation -= Math.min(conversation, removed);
+    }
+    return { ...buckets, skills, conversation };
+  },
+  // A reply that kept its saved blocks is sent as they were (thinking, text,
+  // tool calls), so that is what it weighs; thinking is the biggest part. The
+  // signature is opaque and left out. Without blocks it is the plain shape.
+  sentChars(m) {
+    if (!m.blocks?.length) return plainChars(m);
+    let n = 0;
+    for (const b of m.blocks as any[]) {
+      if (b.type === "thinking") n += (b.thinking ?? "").length;
+      else if (b.type === "redacted_thinking") n += (b.data ?? "").length;
+      else if (b.type === "text") n += (b.text ?? "").length;
+      else if (b.type === "tool_use") n += (b.name ?? "").length + JSON.stringify(b.input ?? {}).length;
+      else n += JSON.stringify(b).length;
+    }
+    return n;
   },
   // The SDK retries Anthropic's 429s and 529s; its default stands.
   maxRetries: undefined,

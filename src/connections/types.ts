@@ -4,8 +4,8 @@
 // holds all of it; the rest of the app asks (see index.ts) and never checks
 // the kind itself. No React, no I/O: pure, so the page and the server share it.
 
-import type { Api, ChatReply, ChatRequest, StreamDelta, Usage } from "../api.ts";
-import type { Buckets } from "../contextBuckets.ts";
+import type { Api, ChatMessage, ChatReply, ChatRequest, StreamDelta, Usage } from "../api.ts";
+import type { Buckets, ToolResultSize } from "../contextBuckets.ts";
 import type { Tap } from "./tap.ts";
 
 // How much effort Claude puts into a reply (the API's output_config.effort).
@@ -167,11 +167,17 @@ export interface Connection {
   // clearOldToolResults in toolResults.ts). False where the server does it.
   clearsToolResultsHere: boolean;
   // How a server that clears old tool results on its own side is taken off the
-  // context buckets, given the tokens it reported cleared in its usage. Returns
-  // the buckets to show (never below zero). Every connection answers; one that
-  // clears nothing returns the buckets as they are. Shared code calls this and
-  // never works out the clearing itself.
-  accountClearing(buckets: Buckets, clearedTokens: number): Buckets;
+  // context buckets. It gets the request's tool results in sent order (each with
+  // its estimated size and whether it is a skill) and how many the server said
+  // it cleared. Returns the buckets to show (never below zero). Every
+  // connection answers; one that clears nothing returns the buckets as they
+  // are. Shared code calls this and never works out the clearing itself.
+  accountClearing(buckets: Buckets, results: ToolResultSize[], cleared: number): Buckets;
+  // How many characters this message is as this connection sends it (the
+  // context buckets estimate from it). A connection that sends a message in a
+  // shape of its own (Claude's saved blocks) answers for that shape; the
+  // others answer plainChars. Shared code asks and never reads a vendor field.
+  sentChars(message: ChatMessage): number;
   // How many times the SDK retries a failed request (never a stream under
   // way). Undefined leaves the SDK's own default.
   maxRetries: number | undefined;
@@ -198,6 +204,12 @@ export interface ThinkingBlock {
   signature?: string;
 }
 export type ThinkingKind = "reasoning" | "progress" | "unknown";
+
+// A message as the plain chat shape sends it: its text plus each tool call's
+// name and arguments.
+export function plainChars(m: Pick<ChatMessage, "content" | "toolCalls">): number {
+  return m.content.length + (m.toolCalls ?? []).reduce((n, c) => n + c.name.length + (c.arguments ?? "").length, 0);
+}
 
 // llama.cpp's errors are {error: {message}}, Anthropic's {type, error: {message}};
 // the OpenAI SDK hands over the inner object, {message}. All three are read here.
