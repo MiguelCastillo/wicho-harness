@@ -20,6 +20,8 @@ import {
   ListItemText,
   MenuItem,
   Paper,
+  Tab,
+  Tabs,
   Stack,
   TextField,
   Toolbar,
@@ -82,6 +84,8 @@ export default function Settings({
 }) {
   // Unknown sections (old links) fall back to the first.
   const current = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0];
+  // Phones get a scrolling tab strip under the top bar; the computer keeps the side list.
+  const isPhone = useMediaQuery((t) => t.breakpoints.down("md"));
   return (
     <Box sx={{ minHeight: "100dvh", display: "flex", flexDirection: "column" }}>
       <AppBar position="static">
@@ -93,6 +97,36 @@ export default function Settings({
           </Tooltip>
           <Typography variant="h6">Settings</Typography>
         </Toolbar>
+        {isPhone && (
+          <Tabs
+            value={current.id}
+            onChange={(_, value) => (location.hash = settingsHash(String(value), welcome))}
+            // One row, scrolling sideways on a phone; the tabs keep their size.
+            variant="scrollable"
+            allowScrollButtonsMobile
+            sx={{
+              minHeight: "2.75rem",
+              "& .MuiTab-root": {
+                minHeight: "unset",
+                flexShrink: 0,
+                py: 0.75,
+                px: 1.25,
+                textTransform: "none",
+                fontSize: "0.8125rem",
+                whiteSpace: "nowrap",
+              },
+            }}
+          >
+              {SECTIONS.map((s) => (
+                <Tab key={s.id} value={s.id} icon={s.icon} iconPosition="start" label={s.label} />
+              ))}
+              <Tab
+                value="getting-started"
+                label="Getting started"
+                onClick={() => setWelcomeHidden(false)}
+              />
+          </Tabs>
+        )}
       </AppBar>
       {welcome && (
         <Alert
@@ -122,9 +156,12 @@ export default function Settings({
           </Stack>
         </Alert>
       )}
-      <Container maxWidth="lg" sx={{ py: 3 }}>
+      <Container maxWidth="lg" sx={{ py: { xs: 2, md: 3 } }}>
         <Stack direction={{ xs: "column", md: "row" }} spacing={3}>
-          <List component="nav" sx={{ width: { md: 180 }, flexShrink: 0 }}>
+          <List
+            component="nav"
+            sx={{ width: { md: 180 }, flexShrink: 0, display: { xs: "none", md: "block" } }}
+          >
             {SECTIONS.map((s) => (
               <ListItemButton
                 key={s.id}
