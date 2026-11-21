@@ -124,6 +124,12 @@ export function track(req: IncomingMessage, res: ServerResponse, connector: stri
   // The request's own fields (thinking settings and the like), once seen.
   let sentFields: Record<string, unknown> = {};
 
+  // Streaming a reply through a pipeline puts about 7 "close" handlers of
+  // Node's own on an HTTP/2 response, and the callers here add 4 more, so the
+  // default limit of 10 printed a false "possible memory leak" warning. The
+  // handlers go away with the response; nothing builds up across requests.
+  res.setMaxListeners(Math.max(res.getMaxListeners(), 20));
+
   // Closed before the reply was fully written, and not because the model
   // server's body broke (the pipeline closes the response then): the other
   // side went away.
