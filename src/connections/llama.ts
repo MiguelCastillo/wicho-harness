@@ -25,7 +25,13 @@ export function thinks(options: ModelOptions | undefined, purpose: Purpose): boo
 export function readList(entry: any): Capabilities | undefined {
   const modalities = entry?.architecture?.input_modalities;
   if (!Array.isArray(modalities) || !modalities.length) return undefined;
-  return { adaptiveThinking: false, efforts: [], images: modalities.includes("image") };
+  // Video is set only when the list says so; nothing is shown for "no".
+  return {
+    adaptiveThinking: false,
+    efforts: [],
+    images: modalities.includes("image"),
+    ...(modalities.includes("video") ? { video: true } : {}),
+  };
 }
 
 export function readProps(props: any, fromList?: Capabilities): Capabilities {

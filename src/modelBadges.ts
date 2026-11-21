@@ -4,10 +4,11 @@ import type { Capabilities } from "./connections/index.ts";
 // icon for each thing it can do, only when its server says it can (a model
 // that says nothing shows nothing, never a "no"), and a note for a Claude model
 // Anthropic has deprecated. The context size is already on the picker's second line.
-export type Badge = "images" | "pdf" | "thinking";
+export type Badge = "images" | "video" | "pdf" | "thinking";
 
 export const BADGE_TITLES: Record<Badge, string> = {
   images: "Reads images",
+  video: "Reads video",
   pdf: "Reads PDFs",
   thinking: "Thinks before answering",
 };
@@ -15,6 +16,7 @@ export const BADGE_TITLES: Record<Badge, string> = {
 export function badgesOf(caps: Capabilities | undefined): Badge[] {
   const out: Badge[] = [];
   if (caps?.images === true) out.push("images");
+  if (caps?.video === true) out.push("video");
   if (caps?.pdf === true) out.push("pdf");
   if (caps?.thinking === true) out.push("thinking");
   return out;

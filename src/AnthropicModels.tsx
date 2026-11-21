@@ -14,7 +14,7 @@ import DefaultButton from "./DefaultButton";
 import { type Connector, type Effort, type Model, type ModelSettings, listModels } from "./api";
 import ExperimentalSection from "./ExperimentalSection";
 import ModelKnobs from "./ModelKnobs";
-import ModelBadgeIcons from "./ModelBadgeIcons";
+import ModelHeader from "./ModelHeader";
 import { lifecycleNote } from "./modelBadges";
 
 // Anthropic's API: the Claude models the key can use, to pick from in chat.
@@ -55,27 +55,46 @@ export default function AnthropicModels({
         <Paper variant="outlined">
           <List disablePadding>
             {models.map((m, i) => (
-              <ListItem key={m.id} divider={i < models.length - 1} sx={{ gap: 2 }}>
+              // A small card on a phone (details, then star and Effort); one row on a wider screen.
+              <ListItem
+                key={m.id}
+                divider={i < models.length - 1}
+                sx={{
+                  gap: { xs: 1, sm: 2 },
+                  flexDirection: { xs: "column", sm: "row" },
+                  alignItems: { xs: "stretch", sm: "center" },
+                }}
+              >
                 <ListItemText
-                  primary={m.name ?? m.id}
+                  sx={{ minWidth: 0, m: 0 }}
+                  slotProps={{ primary: { sx: { overflowWrap: "anywhere" } }, secondary: { sx: { overflowWrap: "anywhere" } } }}
+                  primary={<ModelHeader capabilities={m.capabilities}>{m.name ?? m.id}</ModelHeader>}
                   secondary={
                     <>
                       <Typography component="span" variant="body2" sx={{ fontFamily: "monospace" }}>
                         {m.id}
                       </Typography>
                       {m.contextSize ? ` · ${m.contextSize.toLocaleString()}-token context` : ""}
-                      <ModelBadgeIcons capabilities={m.capabilities} />
                       {lifecycleNote(m.capabilities) && (
-                        <Typography component="span" variant="body2" color="warning.main" sx={{ ml: 1 }}>
+                        <Typography component="span" variant="body2" color="warning.main" sx={{ display: "block", mt: 0.5 }}>
                           {lifecycleNote(m.capabilities)}
                         </Typography>
                       )}
                     </>
                   }
                 />
-                <DefaultButton id={m.id} current={connector.defaultModel} change={changeDefault} />
-                {/* Effort, when this model takes it (its own capabilities say). */}
-                <ModelKnobs kind="anthropic" id={m.id} capabilities={m.capabilities} settings={settingsFor(m.id)} change={changeSetting} />
+                <Stack
+                  direction="row"
+                  sx={{ flexShrink: 0, alignItems: "center", gap: 1 }}
+                >
+                  {/* Effort, when this model takes it (its own capabilities say),
+                      fills the line; the star sits at the end. A model with no
+                      Effort leaves the space empty so the star stays put. */}
+                  <Box sx={{ flex: 1, minWidth: "8rem", "& .MuiTextField-root": { width: "100%" } }}>
+                    <ModelKnobs kind="anthropic" id={m.id} capabilities={m.capabilities} settings={settingsFor(m.id)} change={changeSetting} />
+                  </Box>
+                  <DefaultButton id={m.id} current={connector.defaultModel} change={changeDefault} />
+                </Stack>
               </ListItem>
             ))}
           </List>

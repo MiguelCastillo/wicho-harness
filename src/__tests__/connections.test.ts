@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LIST_ENTRY, MODELS, PLAIN_PROPS, QWEN_PROPS } from "./capabilityFixtures";
+import { badgesOf } from "../modelBadges";
 import { InvalidOptions, type Purpose, capabilitiesFromList, connection, optionsFor, readCapabilities, readList, readModelOptions, readProps, validateShape } from "../connections/index";
 
 // Each connection kind's module: the settings a model has, whether a settings
@@ -63,6 +64,11 @@ describe("the common facts", () => {
   it("reads llama.cpp's list: images from input_modalities, nothing when it says none", () => {
     expect(readList(LIST_ENTRY)).toMatchObject({ images: true });
     expect(readList({ architecture: { input_modalities: ["text"] } })).toMatchObject({ images: false });
+    // Video is set only when the list says so, and gets its own badge after images.
+    const withVideo = readList({ architecture: { input_modalities: ["text", "image", "video"] } });
+    expect(withVideo).toMatchObject({ images: true, video: true });
+    expect(readList({ architecture: { input_modalities: ["text", "image"] } })?.video).toBeUndefined();
+    expect(badgesOf(withVideo)).toEqual(["images", "video"]);
     expect(readList({ architecture: {} })).toBeUndefined();
     expect(readList({ id: "x" })).toBeUndefined();
     expect(capabilitiesFromList(LIST_ENTRY)?.images).toBe(true);

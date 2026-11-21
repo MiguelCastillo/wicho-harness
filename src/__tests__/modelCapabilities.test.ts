@@ -77,7 +77,7 @@ describe("listModels", () => {
     const [loaded, idle] = await listModels("c1");
     expect(asked.filter((u) => u.includes("/props?"))).toEqual(["/api/c/c1/props?model=loaded&autoload=false"]);
     expect(loaded.capabilities).toMatchObject({ images: true, thinking: true });
-    expect(idle.capabilities).toEqual({ adaptiveThinking: false, efforts: [], images: true });
+    expect(idle.capabilities).toEqual({ adaptiveThinking: false, efforts: [], images: true, video: true });
     expect(idle.capabilities?.thinking).toBeUndefined();
   });
 });

@@ -52,6 +52,7 @@ export interface Capabilities {
   efforts: Effort[];
   // Common facts, filled where the connection knows them.
   images?: boolean; // reads images
+  video?: boolean; // reads video (llama.cpp's list says so; set only when true)
   pdf?: boolean; // reads PDFs
   thinking?: boolean; // thinks (Claude: any thinking; llama.cpp: its template has a thinking switch)
   contextSize?: number; // tokens of context it can take

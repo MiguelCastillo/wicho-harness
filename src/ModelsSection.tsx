@@ -29,9 +29,10 @@ import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import StopIcon from "@mui/icons-material/Stop";
 import AnthropicModels from "./AnthropicModels";
 import ModelKnobs from "./ModelKnobs";
-import ModelBadgeIcons from "./ModelBadgeIcons";
+import ModelHeader from "./ModelHeader";
 import DefaultButton from "./DefaultButton";
 import { getSavedModelsConnectorId, pickModelsConnector, setSavedModelsConnectorId } from "./modelsConnector";
+import { modelNameParts } from "./modelNameParts";
 import {
   type Connector,
   type Effort,
@@ -296,36 +297,62 @@ export default function ModelsSection() {
           {/* Model list */}
           <Paper variant="outlined">
             <List disablePadding>
-              {models.map((m, i) => (
-                <ListItem key={m.id} divider={i < models.length - 1} sx={{ gap: 2 }}>
+              {models.map((m, i) => {
+                const { family, quant } = modelNameParts(m.id);
+                const author = m.id.split(":")[0].includes("/") ? m.id.split(":")[0].split("/")[0] : "";
+                return (
+                // On a phone each model is a small card: the name and status on
+                // top, one grey details line, then the buttons and Think. On a
+                // wider screen it's one row, as before.
+                <ListItem
+                  key={m.id}
+                  divider={i < models.length - 1}
+                  sx={{
+                    gap: { xs: 1, sm: 2 },
+                    flexDirection: { xs: "column", sm: "row" },
+                    alignItems: { xs: "stretch", sm: "center" },
+                  }}
+                >
                   <ListItemText
-                    sx={{ minWidth: 0 }}
+                    sx={{ minWidth: 0, m: 0 }}
                     primary={
-                      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
-                        <Typography sx={{ fontFamily: "monospace", overflowWrap: "anywhere" }}>{m.id}</Typography>
-                        <Chip
-                          size="small"
-                          variant="outlined"
-                          label={m.status}
-                          color={m.status === "loaded" ? "success" : "default"}
-                        />
-                        {connector?.defaultModel === m.id && <Chip size="small" color="primary" label="default" />}
-                      </Stack>
+                      <ModelHeader capabilities={m.capabilities}>
+                        <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                          <Typography sx={{ overflowWrap: "anywhere" }}>{family}</Typography>
+                          <Chip
+                            size="small"
+                            variant="outlined"
+                            label={m.status}
+                            color={m.status === "loaded" ? "success" : "default"}
+                          />
+                          {connector?.defaultModel === m.id && <Chip size="small" color="primary" label="default" />}
+                        </Stack>
+                      </ModelHeader>
                     }
+                    // Author, quant, context and source on one wrapping line.
                     // n/a: unloaded and started without --ctx-size, so the
                     // server doesn't say until it's loaded (see contextSize).
+                    // "preset": defined in the server's preset file; "cache": downloaded.
                     secondary={
                       <>
-                        {(m.contextSize ? `${m.contextSize.toLocaleString()}-token context` : "Context n/a") +
-                          // "preset": defined in the server's preset file; "cache": downloaded.
-                          (m.source ? ` · ${m.source}` : "")}
-                        <ModelBadgeIcons capabilities={m.capabilities} />
+                        {[
+                          author,
+                          quant,
+                          m.contextSize ? `${m.contextSize.toLocaleString()}-token context` : "Context n/a",
+                          m.source,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </>
                     }
+                    slotProps={{ secondary: { sx: { overflowWrap: "anywhere" } } }}
                   />
-                  {/* Delete, then Load / Unload, then Think. Grey like the app's other
-                      action icons (color means a state, like the "loaded" chip).
-                      A row without Delete keeps its space, so play/stop line up. */}
+                  {/* The buttons on the left, Think on the right. */}
+                  <Stack
+                    direction="row"
+                    sx={{ flexShrink: 0, alignItems: "center", justifyContent: "space-between", gap: 2 }}
+                  >
+                  {/* Star, delete, then Load / Unload. */}
                   <Stack direction="row" spacing={0.5} sx={{ flexShrink: 0 }}>
                     <DefaultButton id={m.id} current={connector?.defaultModel} change={changeDefault} />
                     {/* The server can only delete downloaded models, and not while loaded. */}
@@ -364,8 +391,10 @@ export default function ModelsSection() {
                     )}
                   </Stack>
                   <ModelKnobs kind={connector?.kind} id={m.id} capabilities={m.capabilities} settings={settingsFor(m.id)!} change={changeSetting} />
+                  </Stack>
                 </ListItem>
-              ))}
+                );
+              })}
 
               {/* Delete confirmation dialog - outside the list */}
               {deleting && (
