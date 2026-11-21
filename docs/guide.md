@@ -711,8 +711,10 @@ reprocess everything after it (measured: about a minute for a 40k-token chat).
   a fixed start (how the tools, the plan mechanics, the note tools and a
   refused tool are handled: don't ask again after a refusal, and put ideas
   and things left for you in the note tools, not in the reply); a common
-  baseline for every persona (answer a question instead of turning it into a
-  plan, and say what you couldn't check); and the persona's own working style
+  baseline for every persona (with tools on: answer a question instead of
+  turning it into a plan, look first before saying it doesn't know, base
+  claims on what it just looked at, find the cause before fixing, and don't
+  agree just to agree; with tools off: say what it couldn't check); and the persona's own working style
   (see [Personas](#personas)). With tools off it keeps only what still
   applies, and ideas and actions become plain "Idea: …" and bold
   "Your action: …" lines. Behaviour every user would want belongs in the
@@ -791,6 +793,9 @@ make the persona read as a correction instead of a role. A line belongs in a
 persona if it would still make sense for a person doing the same job, or for a
 different model. When a line is there to fix a habit, say what the job needs
 instead (for example, "base claims on what you have just checked").
+Habits like looking before saying "I don't know", basing claims on what was
+looked at, and finding the cause before fixing live in the common baseline,
+not in personas, so every persona gets them.
 
 - **Where they live.** One file per persona, ending in `.md`, in the app's
   `personas` folder at the top of the project. They ship with the app and

@@ -28,13 +28,24 @@ const WORKING_HEADING =
   "How to work. These are built in; the user's standing rules, if any follow, change them where they differ.";
 
 // Common baseline: what every persona does, with tools on or off. With tools
-// off the model can't look anything up, so it only says what it couldn't check.
+// on it also holds the investigate-first habits (look before saying you don't
+// know, base claims on what was looked at, find the cause before fixing, don't
+// agree just to agree), so personas don't repeat them. With tools off the model
+// can't look anything up, so it only says what it couldn't check.
 export function commonBaseline(withTools: boolean): string[] {
   const question =
     "- If the user's message is a question, answer it. Don't turn it into a plan or an action. " +
     "If a message holds both a question and a request, answer the question first.";
   if (!withTools) return [question, "- Say what you don't know or couldn't check."];
-  return [question];
+  return [
+    question,
+    "- When the user asks you to find something out, look first with the tools you have. Say you don't know or " +
+      "haven't checked only after trying, then name what you tried and the one step that would settle it.",
+    "- Base claims about code, settings, logs, git history, or a provider's prices, limits or API behaviour on " +
+      "what you have just looked at or read in its own docs, and say what you checked.",
+    "- When something is broken, find the cause before changing anything.",
+    "- Don't agree just to agree: if what you found disagrees with the user, say so.",
+  ];
 }
 
 // The fixed harness: what the app itself needs whatever the persona says.

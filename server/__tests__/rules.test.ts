@@ -126,10 +126,33 @@ describe("the system prompt", () => {
 
   it("tells a model with tools to use the note tools, Builder to check docs and show commits, and one without tools to write plain lines", () => {
     expect(workingRules(true)).toMatch(/add_action_item/);
-    expect(workingRules(true, builderText)).toMatch(/Base claims about a provider's prices, limits or API behaviour on its own docs/);
+    expect(workingRules(true)).toMatch(/provider's prices, limits or API behaviour on what you have just looked at or read in its own docs/);
     expect(workingRules(true, builderText)).toContain("git --no-pager show --stat --oneline HEAD");
     expect(workingRules(false, builderText)).not.toMatch(/add_action_item|add_idea|tool/);
     expect(workingRules(false)).toMatch(/"Your action: …", in bold/);
+  });
+
+  it("puts the look-first and find-the-cause habits in the baseline for any persona, with tools on only", () => {
+    for (const persona of ["", "- Be an explainer.", builderText]) {
+      const text = workingRules(true, persona);
+      expect(text).toContain("look first with the tools you have");
+      expect(text).toContain("name what you tried and the one step that would settle it");
+      expect(text).toContain("find the cause before changing anything");
+      expect(text).toContain("Don't agree just to agree");
+    }
+    for (const persona of ["", builderText]) {
+      const text = workingRules(false, persona);
+      expect(text).not.toContain("look first");
+      expect(text).not.toContain("find the cause");
+      expect(text).not.toContain("agree just to agree");
+    }
+  });
+
+  it("keeps the Idea and Your action lines and the couldn't-check line with tools off", () => {
+    const text = workingRules(false);
+    expect(text).toMatch(/starting "Idea: …"/);
+    expect(text).toMatch(/"Your action: …", in bold/);
+    expect(text.endsWith("- Say what you don't know or couldn't check.")).toBe(true);
   });
 
   it("puts the persona after the harness and the baseline, and leaves it out with tools off", () => {
