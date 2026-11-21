@@ -107,34 +107,39 @@ export default function EmptyChatPenguin() {
         <svg viewBox="0 0 96 64" style={{ display: "block", width: CREATURE_WIDTH, height: CREATURE_HEIGHT, overflow: "visible", pointerEvents: "none" }}>
           <g className="waddle" style={{ transformOrigin: "48px 64px" }}>
             <g className="hopper" style={{ transformOrigin: "48px 64px" }}>
-              {/* The feet: two orange paddles pointing forward, one lifting while the other is down. */}
+              {/* The feet: two orange paddles tucked under the body and pointing forward, one
+                  lifting while the other is down. Drawn first so the body sits on top of them. */}
               <g className="footA">
-                <path className="hit" onMouseEnter={flapNow} d="M40 62 C46 60.5 52 62 54 63.4 C54 64 52 64 40 64 Z" fill={ORANGE} />
+                <path className="hit" onMouseEnter={flapNow} d="M40 60 C46 59 52 60.6 54 62.8 C54.2 64 52 64 40 64 C38.6 64 38.6 60.6 40 60 Z" fill={DEEP} />
               </g>
               <g className="footB">
-                <path className="hit" onMouseEnter={flapNow} d="M50 62 C56 60.5 62 62 64 63.4 C64 64 62 64 50 64 Z" fill={DEEP} />
+                <path className="hit" onMouseEnter={flapNow} d="M49 60 C55 59 61 60.6 63 62.8 C63.2 64 61 64 49 64 C47.6 64 47.6 60.6 49 60 Z" fill={ORANGE} />
               </g>
-              {/* A short stubby tail at the back. */}
-              <path d="M32 54 C28 57 28 60 31 61.5 C36 61.5 40 60 41 57 Z" fill={BLACK} />
-              {/* The body: an upright torpedo, narrow at the shoulders and widest low down, with a
-                  black back and a white belly on the front. */}
-              <path className="hit" onMouseEnter={flapNow} d="M47 16 C55 16 59.5 24 61.5 34 C63.5 45 61.5 60 47 60 C32.5 60 30.5 45 32.5 34 C34.5 24 39 16 47 16 Z" fill={BLACK} />
-              <path d="M52.5 19.5 C61 23 64 42 58 55.5 C54 60 46 60 42 57 C48 52 50 36 52.5 19.5 Z" fill={WHITE} />
-              {/* The head swings together with the beak when it lifts. */}
+              {/* A short tail tucked low at the back. */}
+              <path d="M34 54 C30 56.5 28.6 60.4 30 62 C33.6 62.2 37.4 61 40 58.6 Z" fill={BLACK} />
+              {/* The body: a plump upright egg, widest low down, with a black back. */}
+              <path className="hit" onMouseEnter={flapNow} d="M47 20 C57 20 62 30 63 40 C64.4 52 60 61.4 47 61.4 C34 61.4 29.6 52 31 40 C32 30 37 20 47 20 Z" fill={BLACK} />
+              {/* The white belly: one smooth oval down the front, from under the chin to the feet. */}
+              <path d="M53.5 24 C59.6 27 62.6 39 61.8 49 C61.2 57 56.6 60.4 50.4 60.4 C45.6 60.4 43.4 57.8 44.2 53.6 C46.6 45 48.8 32 53.5 24 Z" fill={WHITE} />
+              {/* The head swings together with the beak when it lifts. It overlaps the top of the
+                  body, so the two read as one shape with no neck. */}
               <g className="head" style={{ transformOrigin: "50px 26px" }}>
-                <circle className="hit" onMouseEnter={flapNow} cx="51" cy="16" r="10" fill={BLACK} />
-                {/* A pale cheek patch, the beak (orange, with a darker underside), and the eye. */}
-                <path d="M54 19 C58 18.4 60 21 59 24 C56 24.6 53 22.6 54 19 Z" fill={WHITE} />
-                <path d="M59 14.2 C65 14.6 69.5 17.4 70.5 19.4 C66 20.4 62 20.4 59 20 Z" fill={ORANGE} />
-                <path d="M59 19.6 C63 20.2 67 20 70.3 19.5 C67 21.8 62.4 22 59 21 Z" fill={DEEP} />
-                <g className="eye" style={{ transformOrigin: "55px 14px" }}>
-                  <circle cx="55" cy="14" r="1.9" fill={WHITE} />
-                  <circle cx="55.5" cy="14" r="1" fill={BLACK} />
+                <circle className="hit" onMouseEnter={flapNow} cx="49" cy="17" r="11" fill={BLACK} />
+                {/* A soft rosy cheek under the eye. */}
+                <ellipse cx="53.6" cy="20.4" rx="1.9" ry="1.15" fill="#f08a8a" opacity={0.7} />
+                {/* The beak: a short pointed wedge, orange on top with a darker lower half. */}
+                <path d="M58.5 14.6 C63 14.6 67.4 16.4 69 18 C65 18.6 61.6 18.6 58.5 18.2 Z" fill={ORANGE} />
+                <path d="M58.5 18.2 C61.6 18.6 65 18.6 68.6 18.2 C65.6 20 61.6 20.4 58.5 19.8 Z" fill={DEEP} />
+                {/* The eye: a white ring round a dark pupil with a tiny highlight. */}
+                <g className="eye" style={{ transformOrigin: "53.6px 14px" }}>
+                  <circle cx="53.6" cy="14" r="2.4" fill={WHITE} />
+                  <circle cx="54" cy="14" r="1.35" fill={BLACK} />
+                  <circle cx="54.5" cy="13.4" r="0.45" fill={WHITE} />
                 </g>
               </g>
-              {/* The flipper: a small black wing hanging from the shoulder, swinging out when it flaps. */}
-              <g className="flipper" style={{ transformOrigin: "42px 28px" }}>
-                <path className="hit" onMouseEnter={flapNow} d="M43 27 C37 30 33 40 34 49 C37 48 42 42 45 33 Z" fill="#14171c" />
+              {/* The flipper: a tapered black wing hanging from the shoulder, swinging out when it flaps. */}
+              <g className="flipper" style={{ transformOrigin: "44px 30px" }}>
+                <path className="hit" onMouseEnter={flapNow} d="M44 29 C39 31 35.6 40 36 50 C36.2 52 37.6 52.2 38.6 50.6 C42 45 45 38 46 32 Z" fill="#14171c" />
               </g>
             </g>
           </g>
