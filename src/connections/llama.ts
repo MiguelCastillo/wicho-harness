@@ -75,6 +75,8 @@ export const llama: Connection = {
   // llama.cpp has no server-side clearing, so the request is built without
   // the old tool results (toolResults.ts).
   clearsToolResultsHere: true,
+  // Nothing is cleared on llama.cpp's side, so the buckets stand as counted.
+  accountClearing: (buckets) => buckets,
   // llama.cpp has nothing worth retrying.
   maxRetries: 0,
   errorMessage: readErrorMessage,

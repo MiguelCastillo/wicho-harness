@@ -120,6 +120,23 @@ describe("a side question during a plan", () => {
     ]);
   });
 
+  it("leaves the chat's stored context breakdown as it was", async () => {
+    const buckets = { system: 1, tools: 2, skills: 3, conversation: 4 };
+    const run = await runPlan("a", { usage: { contextTokens: 100, buckets } as any });
+    await vi.waitFor(() => expect(handles.has("a")).toBe(true));
+    const usingTurn = async (config: RunTurnConfig, cb: RunTurnCallbacks) => {
+      cb.setUsage({ contextTokens: 9999, buckets: { system: 9, tools: 9, skills: 9, conversation: 9 } });
+      return fakeTurn(config, cb);
+    };
+    const { done } = await startAside("a", env, "Why?", { turn: usingTurn });
+    finishReply();
+    await done;
+    expect(handles.get("a")!.getSession().usage).toEqual({ contextTokens: 100, buckets });
+    finish("a", "s1");
+    finish("a", "s2");
+    await run.done;
+  });
+
   it("survives the plan writing back its own list of messages", async () => {
     const run = await runPlan();
     await vi.waitFor(() => expect(handles.has("a")).toBe(true));

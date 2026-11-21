@@ -195,6 +195,18 @@ export const anthropic: Connection = {
   },
   // Anthropic clears them (context_management in fields).
   clearsToolResultsHere: false,
+  // Anthropic reports how many input tokens it cleared. Old tool results are
+  // skills (opened skills) and conversation, so the cleared tokens come off
+  // those two in proportion to their estimated sizes, never below zero and
+  // never more than they hold. System and tools are never cleared.
+  accountClearing(buckets, clearedTokens) {
+    const held = buckets.skills + buckets.conversation;
+    const cleared = Math.min(Math.max(0, Math.floor(clearedTokens) || 0), held);
+    if (cleared === 0 || held === 0) return buckets;
+    const fromSkills = Math.min(buckets.skills, Math.round((cleared * buckets.skills) / held));
+    const fromConversation = Math.min(buckets.conversation, cleared - fromSkills);
+    return { ...buckets, skills: buckets.skills - fromSkills, conversation: buckets.conversation - fromConversation };
+  },
   // The SDK retries Anthropic's 429s and 529s; its default stands.
   maxRetries: undefined,
   errorMessage: readErrorMessage,

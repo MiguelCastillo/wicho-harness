@@ -1,5 +1,6 @@
 import { Fragment, memo, useCallback, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import ChatUsageButton from "./ChatUsageButton";
+import ContextBreakdown from "./ContextBreakdown";
 import ProjectInstructionsLine from "./ProjectInstructionsLine";
 import { projectLineTurnStart } from "./projectLineTurn";
 import type { ProjectInstructionsFixed, WorkEntry } from "./api";
@@ -5342,6 +5343,11 @@ function ContextMeter({ usage, contextSize }: { usage: Usage; contextSize?: numb
           color={color}
           sx={{ height: 4, borderRadius: 2 }}
         />
+      )}
+      {usage.buckets && (
+        <Box sx={{ mt: 1.5 }}>
+          <ContextBreakdown total={usage.contextTokens} buckets={usage.buckets} />
+        </Box>
       )}
     </Box>
   );

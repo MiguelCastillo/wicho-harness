@@ -607,6 +607,51 @@ describe("makeReply", () => {
   });
 });
 
+describe("the stored context breakdown", () => {
+  const first = { system: 10, tools: 20, skills: 30, conversation: 40 };
+  const second = { system: 11, tools: 20, skills: 0, conversation: 80 };
+  const turnWith = (buckets: typeof first) =>
+    mockRunTurn.mockImplementation(async (config: RunTurnConfig, cb: RunTurnCallbacks) => {
+      const messages = [...config.forgotten, ...config.history, user(config.text), assistant("Done.")];
+      cb.setMessages(messages);
+      cb.setUsage({ contextTokens: 500, buckets });
+      return { ok: true, messages, attached: config.attached };
+    });
+
+  it("is stored with the total after a reply, and replaced by the next reply", async () => {
+    const h = makeHandle();
+    turnWith(first);
+    await makeReply(h.handle)("one", [], {});
+    expect(h.session().usage).toEqual({ contextTokens: 500, buckets: first });
+    turnWith(second);
+    await makeReply(h.handle)("two", [], {});
+    expect(h.session().usage).toEqual({ contextTokens: 500, buckets: second });
+  });
+
+  it("is cleared by a compaction, with the total", async () => {
+    const earlier = [user("a"), assistant("b")];
+    const h = makeHandle({ messages: earlier, usage: { contextTokens: 500, buckets: first } });
+    mockRunTurn.mockImplementation(async (config: RunTurnConfig, cb: RunTurnCallbacks) => {
+      const messages = [...config.history, { ...user(config.text), compaction: true }, { ...assistant("S"), compaction: true }];
+      cb.setMessages(messages);
+      cb.setUsage({ contextTokens: 900, buckets: second });
+      return { ok: true, messages, attached: config.attached };
+    });
+    await makeReply(h.handle)("summarize", earlier, { compact: true });
+    expect(h.session().usage).toBeNull();
+  });
+
+  it("survives a save and a load, and an old chat file has none and opens", async () => {
+    const { withSessionDefaults } = await import("../sessionDefaults");
+    const saved = JSON.parse(JSON.stringify(makeHandle({ usage: { contextTokens: 500, buckets: first } }).session()));
+    expect(withSessionDefaults(saved).usage).toEqual({ contextTokens: 500, buckets: first });
+    const old = JSON.parse(JSON.stringify(makeHandle({ usage: { contextTokens: 500 } }).session()));
+    const opened = withSessionDefaults(old);
+    expect(opened.usage).toEqual({ contextTokens: 500 });
+    expect(opened.usage).not.toHaveProperty("buckets");
+  });
+});
+
 describe("makeReply for a compaction", () => {
   // The turn answers the way runTurn does when told to compact: its messages
   // carry `compaction`.

@@ -71,6 +71,10 @@ human to catch a violation is itself a failure of the principle.
   turns on may move a chat's history start (`contextStart`). Enforced by
   `src/__tests__/noContextClear.test.ts` ("nothing but compaction moves a
   chat's history start").
+- **Every piece of a chat request belongs to exactly one context bucket**
+  (system, tools, skills, conversation), decided where the piece is made, never
+  guessed from text. A new kind of request text must name its bucket
+  (`everyRequestPieceHasABucket`; guide, "What fills the context").
 - **Tools serve the agent's workflow.** A tool takes simple arguments and returns
   something the model can act on. A failure says what to do next (see the
   missing-path error in `runTool`). Ask for approval only where the user is

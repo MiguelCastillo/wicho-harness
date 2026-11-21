@@ -47,7 +47,7 @@ export const SMALL_RESULT_CHARS = 1_000;
 
 type Message = { role: string; content: string; toolCalls?: { id: string; name: string; arguments?: string }[]; toolCallId?: string };
 
-const tokensOf = (chars: number) => Math.ceil(chars / 4);
+export const tokensOf = (chars: number) => Math.ceil(chars / 4);
 
 // Inside one reply: how many of its results, oldest first, are left out,
 // given their sizes in characters. Replayed from the reply's first result, so

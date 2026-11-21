@@ -5,6 +5,7 @@
 // the kind itself. No React, no I/O: pure, so the page and the server share it.
 
 import type { Api, ChatReply, ChatRequest, StreamDelta, Usage } from "../api.ts";
+import type { Buckets } from "../contextBuckets.ts";
 import type { Tap } from "./tap.ts";
 
 // How much effort Claude puts into a reply (the API's output_config.effort).
@@ -165,6 +166,12 @@ export interface Connection {
   // Whether the app leaves old tool results out of the request itself (see
   // clearOldToolResults in toolResults.ts). False where the server does it.
   clearsToolResultsHere: boolean;
+  // How a server that clears old tool results on its own side is taken off the
+  // context buckets, given the tokens it reported cleared in its usage. Returns
+  // the buckets to show (never below zero). Every connection answers; one that
+  // clears nothing returns the buckets as they are. Shared code calls this and
+  // never works out the clearing itself.
+  accountClearing(buckets: Buckets, clearedTokens: number): Buckets;
   // How many times the SDK retries a failed request (never a stream under
   // way). Undefined leaves the SDK's own default.
   maxRetries: number | undefined;

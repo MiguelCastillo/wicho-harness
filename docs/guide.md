@@ -2265,6 +2265,84 @@ heavy chat. The 30,000-token start is an estimate from message text, so it
 ignores the system prompt and tool definitions. Compaction (below) is what
 shortens a chat for good.
 
+## What fills the context
+
+The context ring's popover shows, besides the total the server reports, where
+those tokens come from. Every piece of a request belongs to exactly one of four
+buckets:
+
+- **System**: the system prompt (including the skills list), the project
+  instructions file, the standing rules, the persona, and the attached/off note
+  the app adds.
+- **Tools**: the tool definitions. All of them are sent when tools are on,
+  including ones switched off.
+- **Skills**: only the text of skills the model has opened (results of the
+  skill-loading tool). It is decided by a recorded fact: the call that
+  produced the result was the skill-loading tool, found by the call's id and
+  name. Never guessed from the text.
+- **Conversation**: everything else.
+
+A fifth row, **not accounted for**, is the server's real total minus the sum of
+the four estimates.
+
+- **The count is made on the request that is really sent**: in the one place
+  that sends chat requests, after cut-off replies are dropped, unanswered calls
+  closed, images stripped and old tool results replaced by the removed note
+  (a skill replaced by the note counts as the note's size), and before the
+  vendor's wire reshapes anything. Only the main reply loop's requests reach
+  the chat; plan-step checks, naming, thread reports and side questions don't.
+- **The numbers are rough**: about 1 token per 4 characters. Tool definitions
+  are rendered by the model server's own template, so their true size differs.
+  The not-accounted-for row absorbs the gap.
+- **The tools figure** is taken from a request that carried tool definitions.
+  A turn's last request carries none, and keeps the previous figure rather
+  than dropping to zero.
+- **Vendor-side clearing**: llama.cpp clears nothing on the server, so nothing
+  is taken off. Anthropic clears old tool results on its own side and reports
+  the cleared tokens; the Claude connector takes them off Skills and
+  Conversation in proportion to their estimated sizes (never below zero).
+  Shared code only asks the connector.
+- **Where it is kept**: as optional extra fields on the chat's stored usage,
+  for the latest request only. Compaction clears it with the rest of the usage;
+  chats saved before it existed have none and show only the total. The page
+  draws what is stored and works out nothing.
+- **A new kind of text in a request must name its bucket.** The guard test
+  `everyRequestPieceHasABucket` fails if a counted piece has none, or if the
+  four estimates plus the leftover don't equal the server's total.
+
+### What happens to opened skills (subtle, on purpose for now)
+
+The skills list and the text of an opened skill are different things, and only
+the text can go.
+
+- **The list stays.** It is part of the system prompt, which is built again for
+  every message, so after any clearing or compaction the model still knows which
+  skills exist.
+- **The text of an opened skill is an ordinary tool result.** Nothing marks it
+  as special, so it goes the way any tool result goes:
+  - **Old tool results being left out** (the clearing described above): past
+    about 30,000 tokens the app stops sending old results and sends the note
+    "Removed to save space... Call the tool again if you need it" in their place.
+    On Claude, Anthropic does this on its side and the app can't exempt a tool.
+  - **Compaction**: the opened skill is in the stretch the summary replaces. The
+    compaction instructions (`prompts/compaction-instructions.md`) never mention
+    skills, so the summary only keeps whatever the model chose to write down
+    about them, and nothing says which skills had been open.
+- **The model must open it again.** That costs the same tokens as the first
+  time. This is the accepted trade-off for now: a skill's text is expensive to
+  carry in every request, and the list is cheap.
+- **The risk is quiet drift, not cost.** After a compaction nothing tells the
+  model its skill text is gone, so it may carry on from the summary alone and
+  stop following the skill without noticing. The removed-result note does say
+  to call the tool again; a compaction summary does not. If this shows up, the
+  cheap fix is a line in the compaction instructions asking the summary to name
+  the skills that were open and to reopen them when needed.
+- **The Skills row shows the cost.** It counts what is sent right now, so it
+  drops when a skill's text is replaced by the note or by a summary.
+
+Keeping opened skills from being cleared as old tool results is a separate
+todo; this section only counts them and records the behaviour.
+
 ## Compaction
 
 When a chat gets nearly full, the model writes a summary of the conversation so

@@ -270,6 +270,9 @@ export async function runTurn(
 
   try {
     let lastToolResults: number[] = [];
+    // The tools' estimated size from the last request that carried them: the
+    // turn's last request has none, and keeps this figure (see countRequest).
+    let toolsTokens: number | undefined;
     const ran = new Map<string, number>();
     const watch = new ProgressWatch();
     let stopReason: string | null = null;
@@ -307,6 +310,7 @@ export async function runTurn(
           purpose: turnPurpose(round, { planning, planStep: !!planStep, aside: !!config.aside }),
           ...(clearCount !== undefined ? { clearCount } : {}),
           tools: toolsOn && !lastTurn ? toolDefinitions : undefined,
+          ...(toolsTokens !== undefined ? { toolsTokens } : {}),
           images: imagesBase64,
         },
         (d) => {
@@ -326,6 +330,7 @@ export async function runTurn(
 
       const toolCalls: ToolCall[] = lastTurn ? [] : asked;
       if (replyUsage) setUsage(replyUsage);
+      if (replyUsage?.buckets && toolsOn && !lastTurn) toolsTokens = replyUsage.buckets.tools;
       if (streamRate.first) {
         pieces += streamRate.pieces;
         streamedMs += performance.now() - streamRate.first;

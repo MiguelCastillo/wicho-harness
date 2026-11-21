@@ -554,7 +554,9 @@ describe("streamChat with the Messages API", () => {
     expect(text).toBe("Reading it.");
     expect(reasoning).toBe("Need the file.");
     expect(r.toolCalls).toEqual([{ id: "t1", name: "read_file", arguments: '{"path":"README.md"}' }]);
-    expect(r.usage).toEqual({
+    expect(r.usage?.buckets).toBeDefined();
+    expect({ ...r.usage, buckets: undefined }).toEqual({
+      buckets: undefined,
       contextTokens: 105,
       promptTokens: 10,
       inputTokens: 10,
@@ -718,7 +720,9 @@ describe("streamChat with the Chat Completions API", () => {
     expect(reasoning).toBe("Need the file.");
     expect(reply.blocks).toBeUndefined();
     expect(reply.toolCalls).toEqual([{ id: "t1", name: "read_file", arguments: '{"path":"README.md"}' }]);
-    expect(reply.usage).toEqual({
+    const { buckets, ...usage } = reply.usage!;
+    expect(buckets).toBeDefined();
+    expect(usage).toEqual({
       contextTokens: 105,
       tokensPerSecond: 42,
       promptTokens: 10,
