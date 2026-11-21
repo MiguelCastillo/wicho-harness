@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Box } from "@mui/material";
 import { keyframes } from "@mui/material/styles";
+import { CREATURE_HEIGHT, CREATURE_WIDTH } from "./creatureSize";
 
 // A platypus for the empty chat, a sibling of the beaver, the penguin and the others:
 // it sits low above "How can I help you?" and paddles slowly, its webbed feet taking turns,
@@ -15,12 +16,12 @@ const bob = keyframes({
 });
 // The feet take turns paddling: each one swings back and forth, half a cycle apart.
 const paddleA = keyframes({
-  "0%, 100%": { transform: "rotate(-14deg)" },
-  "50%": { transform: "rotate(14deg)" },
+  "0%, 100%": { transform: "rotate(-10deg)" },
+  "50%": { transform: "rotate(10deg)" },
 });
 const paddleB = keyframes({
-  "0%, 100%": { transform: "rotate(14deg)" },
-  "50%": { transform: "rotate(-14deg)" },
+  "0%, 100%": { transform: "rotate(10deg)" },
+  "50%": { transform: "rotate(-10deg)" },
 });
 // The tail swishes from side to side (seen from the side, it tips up and down about its root).
 const swish = keyframes({
@@ -35,13 +36,13 @@ const blink = keyframes({
 // The dive: the head tips down on the neck, the bill wiggles, then it lifts again.
 const dive = keyframes({
   "0%": { transform: "rotate(0deg)" },
-  "20%": { transform: "rotate(26deg)" },
-  "30%": { transform: "rotate(20deg)" },
-  "40%": { transform: "rotate(30deg)" },
-  "50%": { transform: "rotate(20deg)" },
-  "60%": { transform: "rotate(30deg)" },
-  "70%": { transform: "rotate(22deg)" },
-  "88%": { transform: "rotate(-5deg)" },
+  "20%": { transform: "rotate(12deg)" },
+  "30%": { transform: "rotate(8deg)" },
+  "40%": { transform: "rotate(14deg)" },
+  "50%": { transform: "rotate(8deg)" },
+  "60%": { transform: "rotate(14deg)" },
+  "70%": { transform: "rotate(10deg)" },
+  "88%": { transform: "rotate(-4deg)" },
   "100%": { transform: "rotate(0deg)" },
 });
 // Reduced motion: nothing animates (the hover's timer still ends).
@@ -50,13 +51,19 @@ const still = { "@media (prefers-reduced-motion: reduce)": { animation: "none" }
 const DIVE_MS = 1600; // the length of the dive animation above
 
 // A fixed palette, so it reads as a platypus whatever the theme colour is.
-const FUR = "#7a5236";
-const FUR_DARK = "#5c3b25";
-const BELLY = "#b99572";
-const BILL = "#7d746a";
-const BILL_DARK = "#5f574f";
-const FOOT = "#a4825f";
-const EYE = "#1c1612";
+const FUR = "#6b4a2e"; // dark brown back and head
+const FUR_DARK = "#4a3322"; // tail, feet, fur strokes
+const FUR_LIGHT = "#85603e"; // lighter fur strokes on the back
+const TAIL = "#5a3d26"; // the furry tail, a shade darker than the body
+const BELLY = "#c9a06a"; // golden-tan underside and chin
+const PALE = "#e3cba0"; // the small pale spot under the eye
+const BILL = "#434a54"; // dark slate bill
+const BILL_SHEEN = "#6a717b";
+const BILL_LOWER = "#5a616b"; // the lower half of the bill, a little lighter
+const BILL_DARK = "#23272d";
+const FOOT = "#4a3322";
+const CLAW = "#1f1610";
+const EYE = "#14100c";
 
 export default function EmptyChatPlatypus() {
   // Hovering starts a dive; a timer as long as the animation clears the flag, so it finishes
@@ -74,11 +81,11 @@ export default function EmptyChatPlatypus() {
       aria-hidden
       sx={{
         position: "absolute",
-        // 4rem tall (the platypus is 64px of strip); its bottom edge sits just above the heading, whatever height that wraps to.
+        // CREATURE_HEIGHT tall (the platypus is drawn in a 96x64 box scaled to it); its bottom edge sits just above the heading, whatever height that wraps to.
         bottom: "calc(100% + 0.75rem)",
         left: 0,
         right: 0,
-        height: "4rem",
+        height: CREATURE_HEIGHT,
         display: "flex",
         justifyContent: "center",
         alignItems: "flex-end",
@@ -100,51 +107,66 @@ export default function EmptyChatPlatypus() {
         }}
       >
         {/* Drawn in a 96x64 box standing on y=64, seen from the side, facing right. */}
-        <svg width="96" height="64" viewBox="0 0 96 64" style={{ display: "block", overflow: "visible", pointerEvents: "none" }}>
-          {/* A few water ripples under the feet. */}
-          <path d="M6 63 L20 63 M72 63 L88 63" stroke="#8fb3c4" strokeWidth="0.8" strokeLinecap="round" opacity="0.7" />
-          {/* The far feet, behind the body, a shade darker. */}
-          <path d="M26 52 L34 52 L35 58 C40 59 43 62 41 64 C37 64.6 31 64.6 25 64 C27 61 27 57 26 52 Z" fill={FUR_DARK} />
-          <path d="M48 52 L56 52 L57 58 C62 59 65 62 63 64 C59 64.6 53 64.6 47 64 C49 61 49 57 48 52 Z" fill={FUR_DARK} />
+        <svg viewBox="0 0 96 64" style={{ display: "block", overflow: "visible", pointerEvents: "none", width: CREATURE_WIDTH, height: CREATURE_HEIGHT }}>
+          {/* A few water ripples at the water line. */}
+          <path d="M4 63 L18 63 M74 63 L90 63 M78 59.6 L88 59.6 M8 60 L14 60" stroke="#8fb3c4" strokeWidth="0.8" strokeLinecap="round" opacity="0.7" />
+          {/* The far front foot, behind the chest, still. */}
+          <path transform="translate(-6 0)" d="M52 53 L58 52 C63 53 67 55 69 58 L67.6 60 L65.4 58.8 L65.6 60.8 L62.6 59.6 L61.4 61 L58.6 59 C54 58 52 56 52 53 Z" fill="#33231a" />
+          <g transform="translate(-5 0)">
           <g className="bob" style={{ transformOrigin: "48px 64px" }}>
-            {/* The tail: a broad flat paddle dragging behind, hinged where it meets the body, with a crosshatch texture. */}
-            <g className="tail" style={{ transformOrigin: "24px 46px" }}>
-              <path className="hit" onMouseEnter={diveNow} d="M24 40 C16 38 7 40 4 46 C2.6 51 6 55 12 55.4 C17 55.6 21 53 25 50 Z" fill={FUR_DARK} />
-              <path d="M7 44 L13 53 M11 41.6 L18 52 M16 40.6 L22 49 M5 49 L9 54 M7 52 L14 43 M11 54 L19 43 M16 53 L23 44" stroke={FUR} strokeWidth="0.7" fill="none" strokeLinecap="round" />
+            {/* The tail: a broad flat paddle covered in fur (no scales, unlike a beaver's), trailing low behind, hinged at the body. */}
+            <g className="tail" style={{ transformOrigin: "16px 53px" }}>
+              <path className="hit" onMouseEnter={diveNow} d="M17 47.6 C12 47.4 7 50.4 5.6 55 C5 58 7.4 60 11 60 C14 60 17 58.8 20 56.4 Z" fill={TAIL} />
+              <path d="M10 51.8 C12 51.2 13.6 51.2 15.6 51.6 M8 55.4 C10.6 54.8 13 54.8 15.4 55.2 M9 58 C11.4 57.6 13.6 57.6 16 58" stroke={FUR_LIGHT} strokeWidth="0.7" fill="none" strokeLinecap="round" opacity="0.7" />
             </g>
-            {/* The body: plump and furry, with a paler belly. */}
-            <path className="hit" onMouseEnter={diveNow} d="M18 42 C15 24 30 10 46 10 C62 10 69 22 69 38 C69 52 58 58 44 58 C30 58 19 54 18 42 Z" fill={FUR} />
-            <path d="M24 49 C30 56 56 58 66 46 C66 54 58 58.4 44 58.4 C32 58.4 25 55 24 49 Z" fill={BELLY} />
-            {/* Fur strokes over the back and flank. */}
-            <path d="M26 24 C28 22.4 30 22 32 22.4 M38 15 C40 14 42 14 44 14.4 M50 14 C52 14.2 54 15 55.6 16.2 M30 34 C32 33 34 33 36 33.6 M44 28 C46 27 48 27 50 27.6 M54 36 C56 35.4 58 35.6 59.6 36.4 M24 42 C26 41.4 28 41.6 29.6 42.4" stroke={FUR_DARK} strokeWidth="1" fill="none" strokeLinecap="round" />
-            {/* The near feet: short stubby legs with big webbed paddles, swinging in turns. */}
-            {/* The feet are drawn 2.8 up so that, swinging, their toes stay inside the strip. */}
-            <g className="footA" style={{ transformOrigin: "37px 55px" }}>
-              <g transform="translate(0 -2.8)">
-                <path className="hit" onMouseEnter={diveNow} d="M31 50 L42 50 L43 57 C49 58 52 61.6 50 64 C45 64.8 37 64.8 29 64 C31 61 32 56 31 50 Z" fill={FOOT} />
-                <path d="M44 61 L38.4 63.8 M46.6 62.4 L41 64.2 M38 62.6 L34 64" stroke={FUR_DARK} strokeWidth="0.7" strokeLinecap="round" />
+            {/* The body: long, low and flat like an otter's, a gentle curve over the back that runs straight on into the head, with a golden-tan belly. */}
+            <path className="hit" onMouseEnter={diveNow} d="M12 54 C12 47 20 42 32 41 C44 40 56 41.6 63 45 C67 47 69 50 68.4 54 C67.6 58 62 60.6 52 60.8 L28 60.6 C18 60.2 12 58 12 54 Z" fill={FUR} />
+            <path d="M15 56 C22 59.4 34 60.8 46 60.8 C56 60.8 64 59 68 55 C64 57.4 56 58.4 46 58.4 C34 58.4 22 57.8 15 56 Z" fill={BELLY} />
+            {/* Soft fur strokes over the back and flank. */}
+            <path d="M20 48 C22 47 24 46.8 26 47.2 M30 44 C32 43.4 34 43.2 36 43.4 M42 42.6 C44 42.4 46 42.6 48 43 M54 44 C56 44.4 58 45.2 59.6 46.2 M26 53 C28 52.4 30 52.4 32 52.8 M38 49.6 C40 49 42 49 44 49.4 M46 54.4 C48 54 50 54 51.6 54.6 M16 52 C18 51.6 20 51.6 21.6 52.2" stroke={FUR_LIGHT} strokeWidth="0.9" fill="none" strokeLinecap="round" />
+            {/* The hind foot behind, a webbed paddle with fanned toes and small claws, swinging. */}
+            <g className="footB" style={{ transformOrigin: "34px 54px" }}>
+              {/* Drawn 2.5 up so that, swinging, the claws stay inside the strip. */}
+              <g transform="translate(0 -2.5)">
+              <path className="hit" onMouseEnter={diveNow} d="M38 53 L32 52.4 C27 53 22 55.6 20 58.6 L21.6 60.6 L23.6 59.4 L24 61.2 L27 60 L28 61.4 L30.6 59.6 L33 60.4 C36 58.6 38.6 56 38 53 Z" fill={FOOT} />
+              <path d="M31 55 L22 59.4 M31.4 56 L25.4 60 M32 56.6 L29 60 M33 57 L32 59.8" stroke={FUR} strokeWidth="0.5" strokeLinecap="round" opacity="0.8" />
+              <path d="M20 58.6 L19.2 59.6 M21.6 60.6 L21 61.6 M24 61.2 L23.8 62.2 M28 61.4 L28.2 62.4 M31 60.2 L31.4 61.2" stroke={CLAW} strokeWidth="0.8" strokeLinecap="round" />
+                          </g>
+            </g>
+            {/* The near front leg: short and sprawled out to the side, dark like the feet, with the webbed foot splayed out in front of the chest. */}
+            <g transform="translate(-6 0)">
+            <path className="hit" onMouseEnter={diveNow} d="M57 48 C60 47 65 48 66 50 L66 53 L58 54 C56.6 52.4 56.4 50 57 48 Z" fill={FUR_DARK} />
+            <path d="M59 50 L60 52 M62 49.6 L62.4 52 M64.4 50.4 L64.4 52.4" stroke={FUR} strokeWidth="0.6" strokeLinecap="round" />
+            <g className="footA" style={{ transformOrigin: "62px 54px" }}>
+              {/* Drawn 2.5 up so that, swinging, the claws stay inside the strip. */}
+              <g transform="translate(0 -2.5)">
+              <path className="hit" onMouseEnter={diveNow} d="M58 53 L65 52.4 C71 53.4 76 56 78 59 L76.4 61 L74.4 59.8 L74.6 61.6 L71.6 60.4 L70.6 61.8 L68 60 L65 61 C61 59.6 58 57 58 53 Z" fill={FOOT} />
+              <path d="M62 55 L77 59.4 M62 56 L73.6 60.6 M62.4 56.6 L70.4 60.8 M62.6 57.4 L66.6 60.4" stroke={FUR} strokeWidth="0.5" strokeLinecap="round" opacity="0.8" />
+              <path d="M78 59 L79 59.8 M76.4 61 L77 62 M74.6 61.6 L74.8 62.6 M70.6 61.8 L70.6 62.8 M65 61 L64.6 62" stroke={CLAW} strokeWidth="0.8" strokeLinecap="round" />
+                          </g>
+            </g>
+            </g>
+            {/* The head and bill swing together about the base of the neck when it dives. The head is small and low, level with the back, so body and head read as one streamlined shape. */}
+            <g className="head" style={{ transformOrigin: "63px 50px" }}>
+              <path className="hit" onMouseEnter={diveNow} d="M58 44.6 C62 42.6 70 42.6 74 45.4 C76.6 47.4 77 51.4 75.6 54 C73.6 57 68 58.4 62 57.6 C58 56.8 56 48 58 44.6 Z" fill={FUR} />
+              <path d="M61 43.6 C63 43 65 42.8 67 43" stroke={FUR_LIGHT} strokeWidth="0.8" fill="none" strokeLinecap="round" />
+              {/* The golden-tan chin. */}
+              <path d="M59.6 53.6 C63 56 70 56.4 76 53.6 C75.6 56.6 72 58.4 67 58.4 C62.4 58.4 59.8 56.4 59.6 54.6 Z" fill={BELLY} />
+              {/* The long, thin duck bill: flat, a little wider toward the rounded tip, an upper half over a lighter lower half, the nostrils on top near the tip, and a soft fold where it meets the fur. */}
+              <path d="M75 53.2 C81 53.6 88 53.4 93 52.6 C91 54.6 85 55.8 79 55.6 C76.8 55.6 75.4 54.8 75 53.2 Z" fill={BILL_LOWER} />
+              <path className="hit" onMouseEnter={diveNow} d="M74 46.4 C80 46 87 46.6 92.6 48 C95.6 48.8 96.2 51.6 93.8 52.6 C88 53.6 80 53.8 74 53.6 Z" fill={BILL} />
+              <path d="M75.4 53.6 C81 54 87 53.8 93 52.6" stroke={BILL_DARK} strokeWidth="0.5" fill="none" strokeLinecap="round" />
+              <path d="M77 47.2 C82 46.8 87 47.2 91.6 48.4" stroke={BILL_SHEEN} strokeWidth="0.8" fill="none" strokeLinecap="round" />
+              <ellipse cx="89" cy="48" rx="0.8" ry="0.45" fill={BILL_DARK} />
+              <path d="M76 46.6 C77 49 77 52 76 54.4" stroke={BILL_DARK} strokeWidth="0.6" fill="none" strokeLinecap="round" opacity="0.6" />
+              {/* A small dark eye set high on the head, with a pale spot under it. */}
+              <ellipse cx="71.6" cy="49.4" rx="1.2" ry="0.6" fill={PALE} />
+              <g className="eye" style={{ transformOrigin: "70.6px 47px" }}>
+                <circle cx="70.6" cy="47" r="1.1" fill={EYE} />
+                <circle cx="71" cy="46.6" r="0.35" fill="#f6f1ea" />
               </g>
             </g>
-            <g className="footB" style={{ transformOrigin: "58px 55px" }}>
-              <g transform="translate(0 -2.8)">
-                <path className="hit" onMouseEnter={diveNow} d="M52 50 L63 50 L64 57 C70 58 73 61.6 71 64 C66 64.8 58 64.8 50 64 C52 61 53 56 52 50 Z" fill={FOOT} />
-                <path d="M65 61 L59.4 63.8 M67.6 62.4 L62 64.2 M59 62.6 L55 64" stroke={FUR_DARK} strokeWidth="0.7" strokeLinecap="round" />
-              </g>
-            </g>
-            {/* The head and bill swing together on the neck when it dives. */}
-            <g className="head" style={{ transformOrigin: "62px 34px" }}>
-              <path className="hit" onMouseEnter={diveNow} d="M58 17 C64 10 77 12 78 23 C79 33 72 38 63 37 C57 35 54 24 58 17 Z" fill={FUR} />
-              <path d="M60 20 C62 18.6 64 18.4 66 18.8 M62 29 C63.6 28 65.4 28 67 28.6" stroke={FUR_DARK} strokeWidth="0.9" fill="none" strokeLinecap="round" />
-              {/* The big flat duck-like bill: wide, with a darker lower edge and two nostrils. */}
-              <path className="hit" onMouseEnter={diveNow} d="M74 24.4 C82 22.6 90 24 93.4 28 C95 30 94.4 32.4 92.6 33.4 C88 35.6 80 35.8 74 35 Z" fill={BILL} />
-              <path d="M74.4 33.6 C80 35 88 34.6 92.8 32.6 C91 35.4 83 37.4 74.6 36.4 Z" fill={BILL_DARK} />
-              <ellipse cx="87.4" cy="26.8" rx="1.1" ry="0.7" fill={BILL_DARK} />
-              <ellipse cx="90.6" cy="27.8" rx="1" ry="0.65" fill={BILL_DARK} />
-              <g className="eye" style={{ transformOrigin: "69px 22px" }}>
-                <circle cx="69" cy="22" r="2" fill={EYE} />
-                <circle cx="69.7" cy="21.3" r="0.65" fill="#f6f1ea" />
-              </g>
-            </g>
+          </g>
           </g>
         </svg>
       </Box>

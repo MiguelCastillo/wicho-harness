@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Box } from "@mui/material";
 import { keyframes } from "@mui/material/styles";
+import { CREATURE_HEIGHT, CREATURE_WIDTH } from "./creatureSize";
 
 // A Malayan tapir for the empty chat, a sibling of the penguin, the flamingo and the
 // beaver: it stands above "How can I help you?", black in front and pale grey behind,
@@ -61,12 +62,16 @@ const GREY = "#d3d4d6";
 const SHADE = "#b4b6ba";
 const WHITE = "#f6f4ef";
 
-// Shapes shared by the drawing and the clip that cuts the pale part (96x64 box, ground at y=64).
-const BODY = "M8 34 C6 18 16 5 30 5 C40 5 46 12 54 14 C58 16 58 30 56 40 C54 48 48 48 40 48 C26 48 12 48 8 34 Z";
-const REAR_NEAR = "M9 36 L26 36 L25 52 Q26 56 25 60 L25 62 Q25 64 23 64 L13 64 Q11 64 11 62 L12 58 Q9 52 9 36 Z";
-const REAR_FAR = "M20 38 L36 38 L35 52 Q36 56 35 60 L35 62 Q35 64 33 64 L23 64 Q21 64 21 62 L22 58 Q19 52 20 38 Z";
-const FRONT_NEAR = "M38 38 L55 38 L54 52 Q55 56 54 60 L54 62 Q54 64 52 64 L42 64 Q40 64 40 62 L41 58 Q38 52 38 38 Z";
-const FRONT_FAR = "M45 38 L61 38 L60 52 Q61 56 60 60 L60 62 Q60 64 58 64 L48 64 Q46 64 46 62 L47 58 Q44 52 45 38 Z";
+// Shapes shared by the drawing and the clip that cuts the pale saddle (96x64 box, ground at y=64).
+// A rounded barrel, the back arching highest over the hips, the belly line near y=45.
+const BODY = "M10 34 C9 24 16 15 28 15 C38 15 48 17 56 21 C62 25 63 36 60 43 C57 47 50 46 40 46 C26 46 11 45 10 34 Z";
+// Slim legs with a knee in front and a hock behind (the far ones are these, moved over).
+const REAR_LEG = "M16 38 C13 44 17 49 19 53 L20 58 L20.5 61 L20.5 64 L25.5 64 L25.5 61 L25.5 57 C25.5 53 27 51 29 48 C30 45 30.5 41 30 38 Z";
+const FRONT_LEG = "M47 40 L56 40 C56 46 55 49 54.5 52 L55 57 L54.5 61 L55 64 L50 64 L50 61 L50.5 57 L49.5 53 C48 48 47 44 47 40 Z";
+// A small split hoof: x0 is the left edge of a 5-unit-wide foot.
+const hoof = (x0: number) => `M${x0} 61.5 H${x0 + 5} V64 H${x0 + 2.8} L${x0 + 2.5} 62.8 L${x0 + 2.2} 64 H${x0} Z`;
+const FAR_HIND = 7; // how far the far legs sit from the near ones
+const FAR_FRONT = 5;
 
 export default function EmptyChatTapir() {
   // Hovering starts the hard sniff; a timer as long as the animation clears the flag, so
@@ -84,11 +89,11 @@ export default function EmptyChatTapir() {
       aria-hidden
       sx={{
         position: "absolute",
-        // 4rem tall (the tapir is 64px); its bottom edge sits just above the heading, whatever height that wraps to.
+        // CREATURE_HEIGHT tall (the tapir is drawn in a 96x64 box scaled to it); its bottom edge sits just above the heading, whatever height that wraps to.
         bottom: "calc(100% + 0.75rem)",
         left: 0,
         right: 0,
-        height: "4rem",
+        height: CREATURE_HEIGHT,
         display: "flex",
         justifyContent: "center",
         alignItems: "flex-end",
@@ -113,49 +118,46 @@ export default function EmptyChatTapir() {
         }}
       >
         {/* Drawn in a 96x64 box standing on y=64, seen from the side, facing right. */}
-        <svg width="96" height="64" viewBox="0 0 96 64" style={{ display: "block", overflow: "visible", pointerEvents: "none" }}>
+        <svg viewBox="0 0 96 64" style={{ display: "block", overflow: "visible", pointerEvents: "none", width: CREATURE_WIDTH, height: CREATURE_HEIGHT }}>
           <defs>
-            {/* The pale part is cut to the body and the rear legs, so the black/pale boundary follows their shapes. */}
+            {/* The pale saddle is cut to the body, so its edge follows the body's outline. */}
             <clipPath id="tapirPaleClip">
               <path d={BODY} />
-              <path d={REAR_NEAR} />
-              <path d={REAR_FAR} />
             </clipPath>
           </defs>
-          <g className="body" style={{ transformOrigin: "30px 64px" }}>
+          <g className="body" style={{ transformOrigin: "40px 64px" }}>
             {/* A tiny tail at the rump. */}
-            <path d="M9 24 C4 24 2 29 4 33 C6 31 8 30.5 10 30 Z" fill={SHADE} />
-            {/* The far legs, a shade apart from the near ones. */}
-            <path className="hit" onMouseEnter={sniffNow} d={REAR_FAR} fill={SHADE} />
-            <path className="hit" onMouseEnter={sniffNow} d={FRONT_FAR} fill="#3a3d43" />
-            {/* The body: a pear, the rump higher and rounder than the shoulders, black all over first... */}
+            <path d="M11 24 C8 24 7 28 8 31 C9.5 29.5 11 29 12 28.5 Z" fill={SHADE} />
+            {/* The far legs, a shade lighter than the near ones. */}
+            <path className="hit" onMouseEnter={sniffNow} d={REAR_LEG} transform={`translate(${FAR_HIND} 0)`} fill="#3a3d43" />
+            <path className="hit" onMouseEnter={sniffNow} d={FRONT_LEG} transform={`translate(${FAR_FRONT} 0)`} fill="#3a3d43" />
+            {/* The barrel body, black first... */}
             <path className="hit" onMouseEnter={sniffNow} d={BODY} fill={BLACK} />
-            <path className="hit" onMouseEnter={sniffNow} d={REAR_NEAR} fill={BLACK} />
-            <path className="hit" onMouseEnter={sniffNow} d={FRONT_NEAR} fill={BLACK} />
-            {/* ...then pale grey from mid-body back, with a curved edge. */}
+            <path className="hit" onMouseEnter={sniffNow} d={REAR_LEG} fill={BLACK} />
+            <path className="hit" onMouseEnter={sniffNow} d={FRONT_LEG} fill={BLACK} />
+            {/* ...then the pale saddle: a rounded front edge just behind the shoulders, over the back and down the sides, wrapping to the rump with a black band of hindquarters left below it. */}
             <g clipPath="url(#tapirPaleClip)">
-              <path d="M0 0 H33 C38 12 30 24 35 34 C38 42 33 54 36 66 H0 Z" fill={GREY} />
-              <path d="M0 40 H36 V48 H0 Z" fill={SHADE} opacity="0.35" />
+              <path d="M0 0 H46 C50 10 49 24 47 32 C46 40 47 50 44 52 L28 52 C22 50 18 44 12 40 L0 40 Z" fill={GREY} />
             </g>
-            {/* Knees and little hooves. */}
-            <path d="M12 62 H24 V64 H12 Z M22 62 H34 V64 H22 Z M41 62 H53 V64 H41 Z M48 62 H60 V64 H48 Z" fill="#101114" />
+            {/* Small split hooves. */}
+            <path d={`${hoof(20.5)} ${hoof(20.5 + FAR_HIND)} ${hoof(50)} ${hoof(50 + FAR_FRONT)}`} fill="#101114" />
             {/* The head, snout and ear swing together when it sniffs. */}
-            <g className="head" style={{ transformOrigin: "54px 24px" }}>
-              <path className="hit" onMouseEnter={sniffNow} d="M50 13 C58 8 68 10 72 16 C75 20 76 26 76 30 L74 38 C70 42 60 42 54 38 C50 32 48 18 50 13 Z" fill={BLACK} />
-              {/* The snout: a long soft trunk-like nose drooping past the mouth, with a pale tip. */}
-              <g className="snout" style={{ transformOrigin: "72px 22px" }}>
-                <path className="hit" onMouseEnter={sniffNow} d="M70 20 C78 18 84 22 85 30 C86 38 88 46 87 52 C86 56 81 56 81 52 C81 46 80 38 77 33 C74 31 72 33 70 34 Z" fill={BLACK} />
-                <path d="M81.2 48 C82 46.6 86.4 46.6 87 48.6 C87.4 53 86 56 84 56 C82 56 80.8 53 81.2 48 Z" fill={SHADE} />
-                <circle cx="84.6" cy="52" r="0.7" fill={BLACK} />
+            <g className="head" style={{ transformOrigin: "56px 26px" }}>
+              {/* One long wedge: a thick neck sloping forward and down into a head that hangs below the back. */}
+              <path className="hit" onMouseEnter={sniffNow} d="M52 18 C60 19 67 25 75 33 L80 38 L81 47 C78 50 72 49 66 46 C61 44 58 42 55 40 Z" fill={BLACK} />
+              {/* The nose tip: a modest overhang with a notch at the nostril and a pale lip. */}
+              <g className="snout" style={{ transformOrigin: "79px 40px" }}>
+                <path className="hit" onMouseEnter={sniffNow} d="M78 37 C84 37 88.5 42 89 47 C89 49.5 87 50 85.5 49.5 L84.5 47.5 L83 49.8 C81 50.5 79.5 49 79 47 Z" fill={BLACK} />
+                <path d="M86 44 C88 45 89.5 47 89 49 C88 50 86.5 50 85.5 49.5 C86.5 48 86.5 46 86 44 Z" fill={GREY} />
+                <circle cx="86.5" cy="43.5" r="0.6" fill={BLACK} />
               </g>
-              {/* The ear: small and round with a white rim. */}
-              <g className="ear" style={{ transformOrigin: "56px 13px" }}>
-                <circle className="hit" onMouseEnter={sniffNow} cx="56" cy="10" r="4.4" fill={BLACK} />
-                <path d="M51.8 9 C52.2 5.8 54.6 5.2 56.2 5.4 C58.6 5.8 60 7.6 60.2 9 C57.6 7.6 54.4 7.6 51.8 9 Z" fill={WHITE} />
+              {/* The ear: a small upright oval with a thin white rim, tucked at the top-back of the head. */}
+              <g className="ear" style={{ transformOrigin: "60px 23px" }}>
+                <ellipse className="hit" onMouseEnter={sniffNow} cx="60" cy="20" rx="2.4" ry="3.6" fill={BLACK} stroke={WHITE} strokeWidth="0.7" />
               </g>
-              <g className="eye" style={{ transformOrigin: "66px 21px" }}>
-                <circle cx="66" cy="21" r="1.8" fill={WHITE} />
-                <circle cx="66.4" cy="21" r="1.1" fill="#0c0d10" />
+              <g className="eye" style={{ transformOrigin: "71px 37px" }}>
+                <circle cx="71" cy="37" r="1.1" fill={WHITE} />
+                <circle cx="71.2" cy="37" r="0.7" fill="#0c0d10" />
               </g>
             </g>
           </g>

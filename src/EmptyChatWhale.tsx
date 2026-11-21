@@ -42,9 +42,10 @@ const drop = keyframes({
 const spoutFade = keyframes({ "0%, 100%": { opacity: 0 }, "40%, 60%": { opacity: 0.8 } });
 
 // Long body, big head on the right, a flat underside tapering to a tail stock
-// that curves up at the left.
+// that curves up at the left. A small swept-back dorsal fin sits two-thirds of
+// the way back, as on a humpback or blue whale (the throat grooves make it a rorqual).
 const BODY =
-  "M86 25 C86 14 76 8 62 8 C48 8 34 12 24 19 C18 18 12 17 9 13 L13 17 C20 23 28 33 40 36 C54 38 74 37 82 31 C85 29 86 27 86 25 Z";
+  "M86 25 C86 14 76 8 62 8 C50 8 42 10.5 38 12 C35.5 11 33 9.5 30.5 9 C31 11 30.8 13 30 14.5 C28 16 26 17.5 24 19 C18 18 12 17 9 13 L13 17 C20 23 28 33 40 36 C54 38 74 37 82 31 C85 29 86 27 86 25 Z";
 
 const still = { "@media (prefers-reduced-motion: reduce)": { animation: "none" } };
 
@@ -115,7 +116,7 @@ export default function EmptyChatWhale() {
             <path className="hit" onMouseEnter={blow} d={BODY} fill="currentColor" fillOpacity={0.6} />
             {/* Pale belly with throat grooves, kept inside the body. */}
             <g clipPath="url(#whale-body)">
-              <path className="belly" d="M90 27 C80 30 70 30 62 30 C48 31 34 31 22 26 L22 46 L90 46 Z" />
+              <path className="belly" d="M88 27 C80 30 70 30 62 30 C48 31 34 31 22 26 L22 44 L88 44 Z" />
               <g fill="none" stroke="currentColor" strokeOpacity={0.35} strokeWidth="0.7" strokeLinecap="round">
                 <path d="M64 30.5 C66 33 66 35 65 37" />
                 <path d="M70 30.5 C72 33 72 35 71 37" />

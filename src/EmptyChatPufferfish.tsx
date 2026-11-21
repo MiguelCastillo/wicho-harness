@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Box } from "@mui/material";
 import { keyframes } from "@mui/material/styles";
+import { CREATURE_HEIGHT, CREATURE_WIDTH } from "./creatureSize";
 
 // A pufferfish for the empty chat, a sibling of the penguin, the flamingo and the others:
 // a round, chubby yellow-tan fish above "How can I help you?" that bobs gently, flaps its
@@ -54,16 +55,17 @@ const INK = "#2b2418";
 const WHITE = "#fffaf0";
 
 // The spines: where each sits on the body edge (x, y), which way it points out (degrees
-// from straight up), and how far it lies back when flat (negative turns it backward on
-// top, positive on the belly).
+// from straight up, along the body's outward normal there), and how far it lies back
+// toward the tail when flat (negative turns it backward on top, positive on the belly).
+// The rearmost ones sit forward of the small dorsal and anal fins.
 const SPINES = [
-  { x: 32.4, y: 32, a: -38, lie: -70 },
-  { x: 40.5, y: 28, a: -16, lie: -70 },
-  { x: 48, y: 27, a: 0, lie: -70 },
+  { x: 36.5, y: 29.8, a: -26, lie: -70 },
+  { x: 42.5, y: 27.6, a: -11, lie: -70 },
+  { x: 49.5, y: 27, a: 3, lie: -70 },
   { x: 57.3, y: 28.6, a: 20, lie: -70 },
   { x: 64.9, y: 33.1, a: 43, lie: -70 },
-  { x: 37, y: 59, a: 24, lie: 70 },
-  { x: 29, y: 52.5, a: 53, lie: 70 },
+  { x: 62, y: 57.1, a: 148, lie: 70 },
+  { x: 35, y: 57.7, a: 210, lie: 70 },
 ];
 
 export default function EmptyChatPufferfish() {
@@ -82,11 +84,11 @@ export default function EmptyChatPufferfish() {
       aria-hidden
       sx={{
         position: "absolute",
-        // 4rem tall (the fish is 64px); its bottom edge sits just above the heading, whatever height that wraps to.
+        // CREATURE_HEIGHT tall (see creatureSize.ts); its bottom edge sits just above the heading, whatever height that wraps to.
         bottom: "calc(100% + 0.75rem)",
         left: 0,
         right: 0,
-        height: "4rem",
+        height: CREATURE_HEIGHT,
         display: "flex",
         justifyContent: "center",
         alignItems: "flex-end",
@@ -110,14 +112,17 @@ export default function EmptyChatPufferfish() {
         }}
       >
         {/* Drawn in a 96x64 box standing on y=64, seen from the side, facing right. */}
-        <svg width="96" height="64" viewBox="0 0 96 64" style={{ display: "block", overflow: "visible", pointerEvents: "none" }}>
+        <svg viewBox="0 0 96 64" style={{ width: CREATURE_WIDTH, height: CREATURE_HEIGHT, display: "block", overflow: "visible", pointerEvents: "none" }}>
           <g className="bob">
             {/* Puffing swells everything about the belly line, so the ball grows up and out. */}
             <g className="puff" style={{ transformOrigin: "48px 60px" }}>
-              {/* The tail fin at the back, wagging about where it joins the body. */}
+              {/* The tail fin at the back, a rounded fan (a puffer's tail is not forked), wagging about where it joins the body. */}
               <g className="tail" style={{ transformOrigin: "28px 44px" }}>
-                <path className="hit" onMouseEnter={puffNow} d="M28 40 C22 36 17 33 14 34 C17 40 17 48 14 54 C17 55 22 52 28 48 Z" fill={DARK} />
+                <path className="hit" onMouseEnter={puffNow} d="M28 40 C23.5 36.5 20.5 34 18.5 34.5 C16.5 40 16.5 48 18.5 53.5 C20.5 54 23.5 51.5 28 48 Z" fill={DARK} />
               </g>
+              {/* The small dorsal fin on top and the matching anal fin below, set far back near the tail as on a real puffer; their roots hide behind the body. */}
+              <path d="M29.5 35 C28 31 28.5 28.5 30 27.5 C32 28.5 33.6 30 34.5 31 Z" fill={DARK} />
+              <path d="M29.5 53 C28 56.5 28.5 59 30 60 C32 59 33.6 57.8 34 56.6 Z" fill={DARK} />
               {/* The body: a round tan ball with a paler belly underneath. */}
               <ellipse className="hit" onMouseEnter={puffNow} cx="48" cy="44" rx="22" ry="17" fill={TAN} />
               <path d="M27 48 C36 58 60 59 69 48 C66 56 58 61 48 61 C38 61 30 56 27 48 Z" fill={BELLY} />
@@ -143,8 +148,9 @@ export default function EmptyChatPufferfish() {
                 <circle cx="60.9" cy="38.2" r="2.3" fill={INK} />
                 <circle cx="61.6" cy="37.3" r="0.8" fill={WHITE} />
               </g>
-              {/* The tiny pursed mouth at the front. */}
-              <ellipse cx="69.6" cy="46" rx="1.7" ry="1.4" fill="#a2552e" />
+              {/* The small beak-like mouth at the front (a puffer's fused teeth), with the line where it closes. */}
+              <path d="M68.8 44.2 C70.8 44 72 45 72 46.2 C72 47.4 70.8 48.4 68.8 48.2 Z" fill="#a2552e" />
+              <path d="M69.8 46.2 L72 46.2" stroke={INK} strokeWidth="0.5" strokeLinecap="round" fill="none" />
             </g>
           </g>
         </svg>

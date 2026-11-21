@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { Box } from "@mui/material";
 import { keyframes } from "@mui/material/styles";
+import { CREATURE_HEIGHT, CREATURE_WIDTH } from "./creatureSize";
 
 // A red panda for the empty chat, a sibling of the penguin, the flamingo and the hedgehog:
 // it stands above "How can I help you?" in rust-red fur with a cream face mask, white
-// cheeks, dark legs and a big ringed tail curling up behind it. The tail sways and curls,
+// cheeks, pointed white-rimmed ears, dark legs and a big ringed tail held out behind it. The tail sways and curls,
 // an ear flicks now and then, it blinks and breathes slowly. Hover it and it stands up
 // tall on its hind legs for a moment, then settles back down. Same strip and placement as
 // the others, so the message doesn't move.
@@ -69,11 +70,11 @@ export default function EmptyChatRedPanda() {
       aria-hidden
       sx={{
         position: "absolute",
-        // 4rem tall (the panda is 64px); its bottom edge sits just above the heading, whatever height that wraps to.
+        // CREATURE_HEIGHT tall (the panda is drawn in a 96x64 box scaled to it); its bottom edge sits just above the heading, whatever height that wraps to.
         bottom: "calc(100% + 0.75rem)",
         left: 0,
         right: 0,
-        height: "4rem",
+        height: CREATURE_HEIGHT,
         display: "flex",
         justifyContent: "center",
         alignItems: "flex-end",
@@ -95,17 +96,17 @@ export default function EmptyChatRedPanda() {
         }}
       >
         {/* Drawn in a 96x64 box standing on y=64, seen from the side, facing right. */}
-        <svg width="96" height="64" viewBox="0 0 96 64" style={{ display: "block", overflow: "visible", pointerEvents: "none" }}>
+        <svg viewBox="0 0 96 64" style={{ display: "block", overflow: "visible", pointerEvents: "none", width: CREATURE_WIDTH, height: CREATURE_HEIGHT }}>
           <g transform="translate(4 0)">
             <g className="rise" style={{ transformOrigin: "38px 64px" }}>
-              {/* The big tail: a thick rust stroke curling up behind, narrowing to a dark tip, with soft rings over it. */}
-              <g className="tail" style={{ transformOrigin: "28px 44px" }}>
-                <g className="tailtip" style={{ transformOrigin: "28px 44px" }}>
-                  <path className="hit" onMouseEnter={standNow} d="M28 44 C8 52 0 36 6 24" fill="none" stroke={RUST} strokeWidth="13" strokeLinecap="round" />
-                  <path className="hit" onMouseEnter={standNow} d="M6 24 C9 16 13 11 17 7" fill="none" stroke={RUST} strokeWidth="10" strokeLinecap="round" />
-                  <path d="M28 44 C8 52 0 36 6 24" fill="none" stroke={DEEPRUST} strokeOpacity="0.55" strokeWidth="13" strokeDasharray="3 6.4" />
-                  <path d="M6 24 C9 16 13 11 17 7" fill="none" stroke={DEEPRUST} strokeOpacity="0.55" strokeWidth="10" strokeDasharray="2.6 5.2" />
-                  <circle cx="17" cy="7" r="4.6" fill={DARK} />
+              {/* The big tail: a thick rust stroke held out behind from the rump, drooping a little and lifting at the end to a dark tip, with pale buff rings over it (a red panda carries its tail level, not curled over its back like a squirrel). */}
+              <g className="tail" style={{ transformOrigin: "26px 40px" }}>
+                <g className="tailtip" style={{ transformOrigin: "26px 40px" }}>
+                  <path className="hit" onMouseEnter={standNow} d="M26 40 C16 44 8 48 5 43" fill="none" stroke={RUST} strokeWidth="13" strokeLinecap="round" />
+                  <path className="hit" onMouseEnter={standNow} d="M5 43 C3.5 39 4 35 6 32" fill="none" stroke={RUST} strokeWidth="10" strokeLinecap="round" />
+                  <path d="M26 40 C16 44 8 48 5 43" fill="none" stroke={CREAM} strokeOpacity="0.45" strokeWidth="13" strokeDasharray="3 5" />
+                  <path d="M5 43 C3.5 39 4 35 6 32" fill="none" stroke={CREAM} strokeOpacity="0.45" strokeWidth="10" strokeDasharray="2.4 4" />
+                  <circle cx="6" cy="32" r="4.6" fill={DARK} />
                 </g>
               </g>
               {/* The far legs, darker, behind the body, each ending in a small paw. */}
@@ -128,14 +129,14 @@ export default function EmptyChatRedPanda() {
               <path className="hit" onMouseEnter={standNow} d="M54 52 C53.6 56 54.4 59 54.6 62 L62.4 62 C62.4 59 62 56 62 52 Z" fill={DARK} />
               <ellipse className="hit" onMouseEnter={standNow} cx="58.6" cy="62.5" rx="6" ry="2.5" fill={DARK} />
               <path d="M56.2 61.4 L56 63.6 M58.7 61.2 L58.7 63.8 M61.2 61.4 L61.4 63.6" fill="none" stroke="#6b4a40" strokeWidth="0.8" strokeLinecap="round" />
-              {/* The head: rust, white-trimmed ears, white cheeks and brows, a short pointed snout with a black nose. */}
+              {/* The head: rust, big upright white-rimmed ears with rounded points (not round bear ears), white cheeks and brows, a short pointed snout with a black nose. */}
               <g className="ear" style={{ transformOrigin: "64px 24px" }}>
-                <circle className="hit" onMouseEnter={standNow} cx="64" cy="19.4" r="5.4" fill={WHITE} />
-                <circle cx="64" cy="20.6" r="4.2" fill={DEEPRUST} />
+                <path className="hit" onMouseEnter={standNow} d="M59 24 C59.5 19 61 15 63.5 13 C66.5 14 69 18 69.5 23 Z" fill={WHITE} />
+                <path d="M60.8 23 C61.2 19.5 62.4 16.5 63.8 15.2 C65.6 16.4 67.2 19.2 67.6 22.6 Z" fill={DEEPRUST} />
               </g>
               <g className="ear" style={{ transformOrigin: "79px 24px" }}>
-                <circle className="hit" onMouseEnter={standNow} cx="79" cy="20.4" r="4.8" fill={WHITE} />
-                <circle cx="79" cy="21.5" r="3.7" fill={DEEPRUST} />
+                <path className="hit" onMouseEnter={standNow} d="M74.5 23 C75.5 18.5 77.5 15 80.5 13.6 C82.5 16 83.6 19.5 83.4 23.5 Z" fill={WHITE} />
+                <path d="M76.3 22.4 C77 19.4 78.5 16.8 80.4 15.8 C81.6 17.8 82.2 20 82 22.6 Z" fill={DEEPRUST} />
               </g>
               <ellipse className="hit" onMouseEnter={standNow} cx="72" cy="29" rx="12.5" ry="10.5" fill={RUST} />
               <path className="hit" onMouseEnter={standNow} d="M76 28 C82 27 87 30 89.4 32 C89.6 36 86 39.4 80 39.4 C76 39.4 74 36 74 32 Z" fill={CREAM} />

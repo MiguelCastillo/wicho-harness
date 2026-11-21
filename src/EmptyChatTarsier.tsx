@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Box } from "@mui/material";
 import { keyframes } from "@mui/material/styles";
+import { CREATURE_HEIGHT, CREATURE_WIDTH } from "./creatureSize";
 
 // A tarsier for the empty chat, a sibling of the penguin, the flamingo and the others:
 // it clings to a thin upright branch above "How can I help you?", its long fingers
@@ -75,11 +76,11 @@ export default function EmptyChatTarsier() {
       aria-hidden
       sx={{
         position: "absolute",
-        // 4rem tall (the tarsier is 64px); its bottom edge sits just above the heading, whatever height that wraps to.
+        // CREATURE_HEIGHT tall (the tarsier is drawn in a 96x64 box scaled to it); its bottom edge sits just above the heading, whatever height that wraps to.
         bottom: "calc(100% + 0.75rem)",
         left: 0,
         right: 0,
-        height: "4rem",
+        height: CREATURE_HEIGHT,
         display: "flex",
         justifyContent: "center",
         alignItems: "flex-end",
@@ -106,13 +107,15 @@ export default function EmptyChatTarsier() {
         }}
       >
         {/* Drawn in a 96x64 box standing on y=64, seen from the side, facing right. */}
-        <svg width="96" height="64" viewBox="0 0 96 64" style={{ display: "block", overflow: "visible", pointerEvents: "none" }}>
+        <svg viewBox="0 0 96 64" style={{ display: "block", overflow: "visible", pointerEvents: "none", width: CREATURE_WIDTH, height: CREATURE_HEIGHT }}>
           {/* The thin upright branch it clings to, in front of it. */}
           <rect x="63" y="0.5" width="4" height="63.5" rx="2" fill={BRANCH} />
-          {/* The long thin tail, swaying from its base, with a small tuft at the tip. */}
+          {/* The very long, thin, bare tail: it hangs down from under the body and trails off
+              to the left, about twice the body's length, swaying from its base, with a small
+              tuft at the tip. */}
           <g className="tail" style={{ transformOrigin: "40px 54px" }}>
-            <path d="M40 54 C30 58 26 52 26 44 C26 38 28 34 30 32" fill="none" stroke={DARK} strokeWidth="2" strokeLinecap="round" />
-            <path d="M30 33 C26 30 26 25 29 24 C32 26 33 30 31 34 Z" fill={FUR} />
+            <path d="M40 54 C36 59 30 61 22 61 C15 61 10 60 6.5 57.5" fill="none" stroke={DARK} strokeWidth="1.6" strokeLinecap="round" />
+            <path d="M7.4 58.4 C4 57 2 54.4 2.6 52.4 C5.6 52.6 8 55 8.6 57.6 Z" fill={FUR} />
           </g>
           {/* The body: an upright, slim shape clinging, with a paler belly. */}
           <ellipse className="hit" onMouseEnter={startNow} cx="47" cy="42" rx="10" ry="16" fill={FUR} />

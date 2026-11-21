@@ -71,15 +71,19 @@ const LEGS = [
   [46, "legA", false, false],
   [54, "legB", true, false],
 ] as const;
-const HIP = 42;
-const KNEE = 53; // the carpus, or the hock
+// The hips start just inside the body's lower edge, so the legs below it are
+// about as long as the body is deep, as on a real llama.
+const HIP = 38;
+const KNEE = 52; // the carpus, or the hock
 const FEET = 64;
 
-// Fluffy body with a scalloped, cloud-like outline.
+// Fluffy body with a scalloped, cloud-like outline: about two and a half times
+// as long as it is deep, carried high on the legs.
 const BODY =
-  "M62.0 30.0 Q66.6 34.1 58.5 36.5 Q58.4 41.2 49.0 41.3 Q44.2 45.3 36.0 43.0 Q27.8 45.3 23.0 41.3 Q13.6 41.2 13.5 36.5 Q5.4 34.1 10.0 30.0 Q5.4 25.9 13.5 23.5 Q13.6 18.8 23.0 18.7 Q27.8 14.7 36.0 17.0 Q44.2 14.7 49.0 18.7 Q58.4 18.8 58.5 23.5 Q66.6 25.9 62.0 30.0 Z";
-// A long neck leaning forward, thick at the base and thin at the head.
-const NECK = "M44 30 C50 20 60 8 69 -1 L77 3 C72 10 68 20 66 32 Z";
+  "M62.0 30.0 Q66.6 33.3 58.5 35.2 Q58.4 39.0 49.0 39.0 Q44.2 42.2 36.0 40.4 Q27.8 42.2 23.0 39.0 Q13.6 39.0 13.5 35.2 Q5.4 33.3 10.0 30.0 Q5.4 26.7 13.5 24.8 Q13.6 21.0 23.0 21.0 Q27.8 17.8 36.0 19.6 Q44.2 17.8 49.0 21.0 Q58.4 21.0 58.5 24.8 Q66.6 26.7 62.0 30.0 Z";
+// A long neck rising almost upright from the front of the body, thicker at the
+// base; its top follows the underside of the head, so the head sits on it.
+const NECK = "M50 26 C56 15 65 3 72 -6.5 Q75 -4 77.5 -2.6 C74 7 69 20 66 32 Z";
 const HEART = "M0 0.8 C-2.8 -1.2 -1.6 -3.4 0 -2.2 C1.6 -3.4 2.8 -1.2 0 0.8 Z";
 
 // Wool-coloured upper part, then a thinner, darker lower part with a hoof. The lower
@@ -169,9 +173,10 @@ export default function EmptyChatLlama() {
             {/* Face and ears: a darker tone than the wool. */}
             <g opacity={0.8} fill="currentColor">
               <g stroke="none">
-                {/* Long banana ears, curving in toward each other. */}
-                <path d="M73 -10 C70 -17 72 -24 77 -28 C77.5 -22 78 -15 78 -10 Z" />
-                <path d="M84 -10 C87 -17 85 -24 80 -28 C79.5 -22 79 -15 79 -10 Z" />
+                {/* Banana ears on the back of the skull, above the eye, curving in
+                    toward each other; about two-thirds as long as the head. */}
+                <path d="M72.5 -10 C70 -14.5 71 -19.5 75.5 -23 C76 -18.5 76.8 -14 77 -10 Z" />
+                <path d="M81.5 -10 C84 -14.5 83 -19.5 78.5 -23 C78 -18.5 77.5 -14 77.5 -10 Z" />
                 <g className="hit" onMouseEnter={puff}>
                   <ellipse cx="80" cy="-7" rx="8.5" ry="5" transform="rotate(15 80 -7)" />
                   <ellipse cx="86.5" cy="-3.5" rx="3.6" ry="3" />
@@ -186,7 +191,7 @@ export default function EmptyChatLlama() {
               <g stroke="none">
                 <path className="hit" onMouseEnter={puff} d={NECK} />
                 <path className="hit" onMouseEnter={puff} d={BODY} />
-                <path d="M75 -9 Q76 -14 79 -12 Q82 -15 83.5 -9 Z" />
+                <path d="M73.5 -9.5 Q74.5 -14 77.2 -12.5 Q80 -14.5 81 -9.5 Z" />
               </g>
             </g>
             {/* A hint of a split upper lip, and the eye, well back from the snout. */}

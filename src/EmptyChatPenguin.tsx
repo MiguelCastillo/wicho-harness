@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Box } from "@mui/material";
 import { keyframes } from "@mui/material/styles";
+import { CREATURE_HEIGHT, CREATURE_WIDTH } from "./creatureSize";
 
 // A penguin for the empty chat, a sibling of the flamingo, the hedgehog and the beaver:
 // it stands above "How can I help you?" and waddles gently from side to side, its feet
@@ -74,11 +75,11 @@ export default function EmptyChatPenguin() {
       aria-hidden
       sx={{
         position: "absolute",
-        // 4rem tall (the penguin is 64px); its bottom edge sits just above the heading, whatever height that wraps to.
+        // CREATURE_HEIGHT tall; its bottom edge sits just above the heading, whatever height that wraps to.
         bottom: "calc(100% + 0.75rem)",
         left: 0,
         right: 0,
-        height: "4rem",
+        height: CREATURE_HEIGHT,
         display: "flex",
         justifyContent: "center",
         alignItems: "flex-end",
@@ -103,21 +104,22 @@ export default function EmptyChatPenguin() {
         }}
       >
         {/* Drawn in a 96x64 box standing on y=64, seen from the side, facing right. */}
-        <svg width="96" height="64" viewBox="0 0 96 64" style={{ display: "block", overflow: "visible", pointerEvents: "none" }}>
+        <svg viewBox="0 0 96 64" style={{ display: "block", width: CREATURE_WIDTH, height: CREATURE_HEIGHT, overflow: "visible", pointerEvents: "none" }}>
           <g className="waddle" style={{ transformOrigin: "48px 64px" }}>
             <g className="hopper" style={{ transformOrigin: "48px 64px" }}>
               {/* The feet: two orange paddles pointing forward, one lifting while the other is down. */}
               <g className="footA">
-                <path className="hit" onMouseEnter={flapNow} d="M40 62 C46 60.5 52 62 54 63.6 C54 64.4 52 64.4 40 64.4 Z" fill={ORANGE} />
+                <path className="hit" onMouseEnter={flapNow} d="M40 62 C46 60.5 52 62 54 63.4 C54 64 52 64 40 64 Z" fill={ORANGE} />
               </g>
               <g className="footB">
-                <path className="hit" onMouseEnter={flapNow} d="M50 62 C56 60.5 62 62 64 63.6 C64 64.4 62 64.4 50 64.4 Z" fill={DEEP} />
+                <path className="hit" onMouseEnter={flapNow} d="M50 62 C56 60.5 62 62 64 63.4 C64 64 62 64 50 64 Z" fill={DEEP} />
               </g>
               {/* A short stubby tail at the back. */}
               <path d="M32 54 C28 57 28 60 31 61.5 C36 61.5 40 60 41 57 Z" fill={BLACK} />
-              {/* The body: a black back, with a white belly on the front. */}
-              <ellipse className="hit" onMouseEnter={flapNow} cx="47" cy="38" rx="16" ry="22" fill={BLACK} />
-              <path d="M52 20 C64 24 66 44 58 56 C54 60.5 46 60.5 42 57 C48 52 50 36 52 20 Z" fill={WHITE} />
+              {/* The body: an upright torpedo, narrow at the shoulders and widest low down, with a
+                  black back and a white belly on the front. */}
+              <path className="hit" onMouseEnter={flapNow} d="M47 16 C55 16 59.5 24 61.5 34 C63.5 45 61.5 60 47 60 C32.5 60 30.5 45 32.5 34 C34.5 24 39 16 47 16 Z" fill={BLACK} />
+              <path d="M52.5 19.5 C61 23 64 42 58 55.5 C54 60 46 60 42 57 C48 52 50 36 52.5 19.5 Z" fill={WHITE} />
               {/* The head swings together with the beak when it lifts. */}
               <g className="head" style={{ transformOrigin: "50px 26px" }}>
                 <circle className="hit" onMouseEnter={flapNow} cx="51" cy="16" r="10" fill={BLACK} />

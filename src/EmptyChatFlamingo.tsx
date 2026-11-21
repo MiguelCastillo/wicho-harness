@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Box } from "@mui/material";
 import { keyframes } from "@mui/material/styles";
+import { CREATURE_HEIGHT, CREATURE_WIDTH } from "./creatureSize";
 
 // A flamingo for the empty chat, a sibling of the hedgehog and the beaver: it stands
 // above "How can I help you?" on one thin leg, the other folded up, swaying slowly,
@@ -66,11 +67,11 @@ export default function EmptyChatFlamingo() {
       aria-hidden
       sx={{
         position: "absolute",
-        // 4rem tall (the flamingo is 64px); its bottom edge sits just above the heading, whatever height that wraps to.
+        // CREATURE_HEIGHT tall; its bottom edge sits just above the heading, whatever height that wraps to.
         bottom: "calc(100% + 0.75rem)",
         left: 0,
         right: 0,
-        height: "4rem",
+        height: CREATURE_HEIGHT,
         display: "flex",
         justifyContent: "center",
         alignItems: "flex-end",
@@ -92,30 +93,33 @@ export default function EmptyChatFlamingo() {
         }}
       >
         {/* Drawn in a 96x64 box standing on y=64, seen from the side, facing right. */}
-        <svg width="96" height="64" viewBox="0 0 96 64" style={{ display: "block", overflow: "visible", pointerEvents: "none" }}>
+        <svg viewBox="0 0 96 64" style={{ display: "block", width: CREATURE_WIDTH, height: CREATURE_HEIGHT, overflow: "visible", pointerEvents: "none" }}>
           <g className="sway" style={{ transformOrigin: "44px 64px" }}>
-            {/* The standing leg: thin, straight down to a small foot on the ground. */}
-            <path className="hit" onMouseEnter={tuckNow} d="M44 44 L44 63" fill="none" stroke={LEG} strokeWidth="1.8" strokeLinecap="round" />
-            <path d="M44 63.4 L49.5 63.4" fill="none" stroke={LEG} strokeWidth="1.6" strokeLinecap="round" />
-            {/* The folded leg: the knee points back, the foot is tucked up under the belly. */}
+            {/* The standing leg: long and thin, longer than the body, straight down from under the
+                body past a knobbly ankle joint (the "backward knee") to a small foot on the ground. */}
+            <path className="hit" onMouseEnter={tuckNow} d="M44 41 L44.4 52 L44 63" fill="none" stroke={LEG} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+            <circle cx="44.4" cy="52" r="1.25" fill={LEG} />
+            <path d="M44 63.1 L49.5 63.1" fill="none" stroke={LEG} strokeWidth="1.6" strokeLinecap="round" />
+            {/* The folded leg: the ankle joint points back, the foot is tucked up under the belly. */}
             <path
               className="hit"
               onMouseEnter={tuckNow}
-              d="M39 44 L33.5 51 L41 50.5"
+              d="M39 40.5 L33 49.5 L41.5 47.5"
               fill="none"
               stroke={LEG}
               strokeWidth="1.6"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
+            <circle cx="33" cy="49.5" r="1.1" fill={LEG} />
             {/* The tail: a short point at the back, darker at the tip. */}
-            <path d="M24 31 C17 33 12 38 11 42 C17 42 23 41 27 40 Z" fill={PINK} />
-            <path d="M11 42 C14 41.5 16 40 17.5 38 C15 38.5 12.5 40 11 42 Z" fill={DEEP} />
-            {/* The body: a plump oval with a paler belly and a darker folded wing. */}
-            <ellipse className="hit" onMouseEnter={tuckNow} cx="40" cy="34" rx="18" ry="11" fill={PINK} />
-            <path d="M26 39 C32 46 48 47 57 40 C50 43 34 44 26 39 Z" fill={PALE} />
-            <path d="M24 31 C30 27 44 27 53 32 C49 41 36 43 27 38 C24 36 23 33 24 31 Z" fill={DEEP} />
-            <path d="M30 33 C36 31 44 32 49 34 M29 36 C35 35 42 36 46 37.5" fill="none" stroke={PINK} strokeOpacity={0.7} strokeWidth="0.9" strokeLinecap="round" />
+            <path d="M24 30 C17 32 12 36 11 40 C17 40 23 39 27 38 Z" fill={PINK} />
+            <path d="M11 40 C14 39.5 16 38 17.5 36 C15 36.5 12.5 38 11 40 Z" fill={DEEP} />
+            {/* The body: a compact oval (small next to the legs and neck) with a paler belly and a darker folded wing. */}
+            <ellipse className="hit" onMouseEnter={tuckNow} cx="40" cy="32.5" rx="17" ry="9" fill={PINK} />
+            <path d="M26 35.5 C32 42 47 42.5 55 36.5 C49 39.5 34 40.5 26 35.5 Z" fill={PALE} />
+            <path d="M24.5 30 C30 26 44 26 53 30.5 C49 38.5 36 40 27.5 36 C24.5 34.5 23.6 32 24.5 30 Z" fill={DEEP} />
+            <path d="M30 31.5 C36 29.5 44 30.5 49 32.5 M29.5 34.5 C35 33.5 42 34.5 46 35.8" fill="none" stroke={PINK} strokeOpacity={0.7} strokeWidth="0.9" strokeLinecap="round" />
             {/* The neck and head swing together about the shoulders. */}
             <g className="neck" style={{ transformOrigin: "52px 30px" }}>
               <g className="bob" style={{ transformOrigin: "52px 30px" }}>
@@ -130,11 +134,12 @@ export default function EmptyChatFlamingo() {
                   strokeLinecap="round"
                 />
                 <path d="M51 30.2 C62 29.5 62.5 23.5 56.5 20.6" fill="none" stroke={PALE} strokeOpacity={0.6} strokeWidth="1" strokeLinecap="round" />
-                {/* The head, the eye, and a hooked beak bending down with a black tip. */}
+                {/* The head, the eye, and the beak: straight out from the face, then bent sharply
+                    down at the middle, the bent half black. */}
                 <g>
                   <circle className="hit" onMouseEnter={tuckNow} cx="63" cy="7" r="3.6" fill={PINK} />
-                  <path d="M64.5 4.4 C71 4 76 7 77.6 13 C74.6 10.8 70 10.2 64.8 10.6 Z" fill={PALE} />
-                  <path d="M73.2 6.2 C76 7.8 77.5 10.4 77.6 13 C76 11.8 74.4 11.2 72.4 10.8 C73.6 9.6 73.9 7.8 73.2 6.2 Z" fill={DARK} />
+                  <path d="M64.5 4.2 C68.5 3.9 71.5 4.6 73 6.2 C74.8 8 76.6 10.6 77.4 13.6 C75.4 11.8 73 10.8 70.6 10.4 C68.5 10.2 66.5 10.4 64.8 10.6 Z" fill={PALE} />
+                  <path d="M72.6 5.7 C74.6 7.6 76.6 10.6 77.4 13.6 C75.8 12.2 74 11.2 72 10.6 C73.3 9.2 73.5 7.4 72.6 5.7 Z" fill={DARK} />
                   <g className="eye" style={{ transformOrigin: "64px 6.2px" }}>
                     <circle cx="64" cy="6.2" r="1.2" fill={DARK} />
                     <circle cx="64.4" cy="5.8" r="0.4" fill="#fff" />

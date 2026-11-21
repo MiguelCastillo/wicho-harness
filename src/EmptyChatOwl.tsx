@@ -62,9 +62,14 @@ const still = { "@media (prefers-reduced-motion: reduce)": { animation: "none" }
 // A darker tone than the body, for pupils, beak and feet.
 const DARK = "color-mix(in srgb, currentColor 55%, black)";
 
-const BODY = "M30 44 C30 28 38 22 48 22 C58 22 66 28 66 44 C66 56 58 63 48 63 C38 63 30 56 30 44 Z";
-const WING_L = "M31 34 C25 40 25 54 33 60 C35 52 35 42 34 34 Z";
-const WING_R = "M65 34 C71 40 71 54 63 60 C61 52 61 42 62 34 Z";
+// Pear-shaped, as a perched owl sits: narrow at the shoulders, widest low down,
+// with a flat-ish base on the feet (not a round ball).
+const BODY = "M31 42 C31 28 38 22 48 22 C58 22 65 28 65 42 C67 50 66 58 60 62 C55 64 41 64 36 62 C30 58 29 50 31 42 Z";
+const WING_L = "M31 36 C24 42 24 55 33 61 C35 53 35 43 33 36 Z";
+const WING_R = "M65 36 C72 42 72 55 63 61 C61 53 61 43 63 36 Z";
+// The facial disc: two rounded lobes around the eyes meeting in a dip above the
+// beak and a point below it, the owl's defining face.
+const DISC = "M48 21 C44 16 31 17 30 29 C29 37 38 42 48 43 C58 42 67 37 66 29 C65 17 52 16 48 21 Z";
 
 export default function EmptyChatOwl() {
   // Hovering starts the puff and the bubble; the flag clears when the bubble's
@@ -100,11 +105,11 @@ export default function EmptyChatOwl() {
             ...(hooting && { animation: `${puff} 1s ease-in-out`, ...still }),
           },
           "& .wingL": {
-            transformOrigin: "32px 34px",
+            transformOrigin: "32px 36px",
             ...(hooting && { animation: `${liftLeft} 1s ease-in-out`, ...still }),
           },
           "& .wingR": {
-            transformOrigin: "64px 34px",
+            transformOrigin: "64px 36px",
             ...(hooting && { animation: `${liftRight} 1s ease-in-out`, ...still }),
           },
           "& .head": {
@@ -125,6 +130,7 @@ export default function EmptyChatOwl() {
           },
           "& .eyewhite": { fill: theme.palette.background.paper },
           "& .belly": { fill: theme.palette.background.paper, fillOpacity: 0.35 },
+          "& .disc": { fill: theme.palette.background.paper, fillOpacity: 0.3, stroke: "currentColor", strokeOpacity: 0.55 },
           "& .beak, & .toe": { fill: DARK },
           "& .hit": { pointerEvents: "auto" },
           "& .bubble": {
@@ -169,7 +175,7 @@ export default function EmptyChatOwl() {
             <g className="body">
               <path className="hit" onMouseEnter={hoot} d={BODY} fill="currentColor" fillOpacity={0.6} />
               {/* Lighter belly with a few feather marks. */}
-              <ellipse className="belly" cx="48" cy="49" rx="10.5" ry="12.5" />
+              <ellipse className="belly" cx="48" cy="50" rx="12" ry="12.5" />
               <g fill="none" stroke="currentColor" strokeOpacity={0.45} strokeWidth="0.9" strokeLinecap="round">
                 <path d="M42 45 q2.2 2.2 4.4 0 q2.2 2.2 4.4 0 q2.2 2.2 4.4 0" />
                 <path d="M43.5 51 q2.2 2.2 4.4 0 q2.2 2.2 4.4 0" />
@@ -183,6 +189,8 @@ export default function EmptyChatOwl() {
                 <path d="M32 24 L30 10 L43 18 Z" fill="currentColor" fillOpacity={0.75} />
                 <path d="M64 24 L66 10 L53 18 Z" fill="currentColor" fillOpacity={0.75} />
                 <ellipse className="hit" onMouseEnter={hoot} cx="48" cy="30" rx="19" ry="16" fill="currentColor" fillOpacity={0.6} />
+                {/* The pale facial disc with a darker rim, framing the eyes. */}
+                <path className="disc" d={DISC} strokeWidth="1.1" strokeLinejoin="round" />
                 {/* Two big forward-facing eyes with pupils; they blink together. */}
                 <g className="eyes">
                   <circle className="eyewhite" cx="40" cy="30" r="8" />
@@ -192,8 +200,8 @@ export default function EmptyChatOwl() {
                   <circle cx="41.2" cy="29" r="1" fill="#fff" fillOpacity={0.9} />
                   <circle cx="57.2" cy="29" r="1" fill="#fff" fillOpacity={0.9} />
                 </g>
-                {/* Small triangular beak between the eyes. */}
-                <path className="beak" d="M45.5 34 L50.5 34 L48 39.5 Z" />
+                {/* Short beak between the eyes, hooked down at the tip. */}
+                <path className="beak" d="M45.5 33.5 Q48 32 50.5 33.5 Q50.8 37 48.4 40 Q48.6 37.5 46.8 36.5 Z" />
               </g>
             </g>
             {/* Speech bubble above the head: it sits in the perched group, so it rocks with the owl. */}

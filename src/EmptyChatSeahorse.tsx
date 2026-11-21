@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Box } from "@mui/material";
 import { keyframes } from "@mui/material/styles";
+import { CREATURE_HEIGHT, CREATURE_WIDTH } from "./creatureSize";
 
 // A seahorse for the empty chat, a sibling of the flamingo, the penguin and the others:
 // it floats upright above "How can I help you?", bobbing gently, its back fin fluttering,
@@ -76,11 +77,11 @@ export default function EmptyChatSeahorse() {
       aria-hidden
       sx={{
         position: "absolute",
-        // 4rem tall (the seahorse is 64px); its bottom edge sits just above the heading, whatever height that wraps to.
+        // CREATURE_HEIGHT tall (the seahorse is drawn in a 96x64 box scaled to it); its bottom edge sits just above the heading, whatever height that wraps to.
         bottom: "calc(100% + 0.75rem)",
         left: 0,
         right: 0,
-        height: "4rem",
+        height: CREATURE_HEIGHT,
         display: "flex",
         justifyContent: "center",
         alignItems: "flex-end",
@@ -101,24 +102,26 @@ export default function EmptyChatSeahorse() {
         }}
       >
         {/* Drawn in a 96x64 box, seen from the side, facing right, floating upright. */}
-        <svg width="96" height="64" viewBox="0 0 96 64" style={{ display: "block", overflow: "visible", pointerEvents: "none" }}>
+        <svg viewBox="0 0 96 64" style={{ display: "block", overflow: "visible", pointerEvents: "none", width: CREATURE_WIDTH, height: CREATURE_HEIGHT }}>
           <g className="bob">
             <g className="spinner" style={{ transformOrigin: "48px 32px" }}>
               <g transform="translate(-6 0)">
-                {/* The back fin, fluttering behind the body. */}
-                <g className="fin" style={{ transformOrigin: "50px 28px" }}>
-                  <path className="hit" onMouseEnter={spinNow} d="M50 20 C38 21 37 33 50 37 Z" fill={FIN} />
-                  <path d="M50 23 C43 24 42 30 50 33" fill="none" stroke={DEEP} strokeWidth="0.8" strokeLinecap="round" />
+                {/* The small dorsal fin, low on the back just above the tail, fluttering. */}
+                <g className="fin" style={{ transformOrigin: "50px 36px" }}>
+                  <path className="hit" onMouseEnter={spinNow} d="M51 28 C40.5 29 39.5 40.5 49 44 Z" fill={FIN} />
+                  <path d="M51 31 C44.5 32 43.5 38 49.5 41" fill="none" stroke={DEEP} strokeWidth="0.8" strokeLinecap="round" />
                 </g>
-                {/* The tail: a spiral at the bottom, curling and uncurling a little. */}
+                {/* The tail: thick at the base, tapering into a tight coil that curls forward
+                    (towards the belly) to grasp, curling and uncurling a little. */}
                 <g className="tail" style={{ transformOrigin: "50px 46px" }}>
+                  <path className="hit" onMouseEnter={spinNow} d="M50 46 C47 50 44.5 53 43.2 56.4" fill="none" stroke={CORAL} strokeWidth="4" strokeLinecap="round" />
                   <path
                     className="hit"
                     onMouseEnter={spinNow}
-                    d="M50 46 C44 51 41 56 44 59.5 C47 62 51 60 50 57.5 C49.2 55.8 46.8 56.2 47.2 58"
+                    d="M43.2 56.2 C41.6 59.8 44 62 47 61 C49.6 60 49.2 56.4 46.6 56.8 C45 57 45 59 46.4 59.2"
                     fill="none"
                     stroke={CORAL}
-                    strokeWidth="4"
+                    strokeWidth="2.6"
                     strokeLinecap="round"
                   />
                 </g>

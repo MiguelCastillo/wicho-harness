@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { Box } from "@mui/material";
 import { keyframes } from "@mui/material/styles";
+import { CREATURE_HEIGHT, CREATURE_WIDTH } from "./creatureSize";
 
 // An axolotl for the empty chat, a sibling of the penguin, the flamingo and the others:
-// a pale pink salamander lies low above "How can I help you?", its long tail swaying
+// a pale pink salamander lies low above "How can I help you?", three feathery gills on
+// each side of its wide head, a low fin along its back, its long tapering tail swaying
 // slowly, its feathery gills fluttering, blinking now and then and bobbing a little.
 // Hover it and the gills flare out wide while it wiggles. Same strip and placement as
 // the others, so the message doesn't move.
@@ -93,11 +95,11 @@ export default function EmptyChatAxolotl() {
       aria-hidden
       sx={{
         position: "absolute",
-        // 4rem tall (the axolotl is 64px); its bottom edge sits just above the heading, whatever height that wraps to.
+        // CREATURE_HEIGHT tall (see creatureSize.ts); its bottom edge sits just above the heading, whatever height that wraps to.
         bottom: "calc(100% + 0.75rem)",
         left: 0,
         right: 0,
-        height: "4rem",
+        height: CREATURE_HEIGHT,
         display: "flex",
         justifyContent: "center",
         alignItems: "flex-end",
@@ -123,26 +125,34 @@ export default function EmptyChatAxolotl() {
         }}
       >
         {/* Drawn in a 96x64 box standing on y=64, seen from the side, facing right. */}
-        <svg width="96" height="64" viewBox="0 0 96 64" style={{ display: "block", overflow: "visible", pointerEvents: "none" }}>
+        <svg viewBox="0 0 96 64" style={{ width: CREATURE_WIDTH, height: CREATURE_HEIGHT, display: "block", overflow: "visible", pointerEvents: "none" }}>
           <g transform="translate(4 0)">
             <g className="wiggler" style={{ transformOrigin: "44px 64px" }}>
               <g className="bob">
-                {/* The tail: a big flat fin, swaying from where it joins the body. */}
+                {/* The tail: long and tapering to a point, a soft see-through fin above and
+                    below a fleshy core, swaying from where it joins the body. */}
                 <g className="tail" style={{ transformOrigin: "30px 50px" }}>
                   <path
                     className="hit"
                     onMouseEnter={flareNow}
-                    d="M31 42 C22 34 9 34 3 45 C1 52 5 58 12 60.4 C20 62.6 28 60 31 56 Z"
+                    d="M34 41 C24 37.6 12 39.6 1 47 C12 52 23 58 32 58 Z"
                     fill={PINK}
+                    opacity="0.7"
+                    stroke={FRILL}
+                    strokeOpacity="0.3"
+                    strokeWidth="0.8"
                   />
-                  <path d="M29 47 C22 42 12 42 7 49" stroke={BELLY} strokeWidth="1.5" strokeLinecap="round" fill="none" />
-                  <path d="M28 52 C21 52 13 53 8 56" stroke={FRILL} strokeOpacity="0.35" strokeWidth="1" strokeLinecap="round" fill="none" />
+                  <path d="M33 43.4 C24 44.4 13 45.8 3 47 C13 48.8 23 52.4 32 56 Z" fill={PINK} />
+                  <path d="M31 49.6 C22 48.6 12 47.6 4 47" stroke={FRILL} strokeOpacity="0.3" strokeWidth="1" strokeLinecap="round" fill="none" />
                 </g>
-                {/* The back gills, behind the head: the far set, a shade deeper. */}
+                {/* The dorsal fin: a low pale crest along the back, from behind the head to the tail. */}
+                <path d="M60 41.6 C52 35.6 38 35.4 28 41.6 L34 46 L60 46 Z" fill={PINK} opacity="0.7" stroke={FRILL} strokeOpacity="0.3" strokeWidth="0.8" />
+                {/* The back gills, behind the head: the far set of three, a shade deeper. */}
                 <g transform="translate(58 42)">
                   <g className={flaring ? "gills2 flare" : "gills2"} style={{ transformOrigin: "0px 0px" }}>
                     <Gill angle={-70} len={17} hover={flareNow} color={FRILL_DEEP} stalk="#a82c45" />
                     <Gill angle={-40} len={19} hover={flareNow} color={FRILL_DEEP} stalk="#a82c45" />
+                    <Gill angle={-12} len={16} hover={flareNow} color={FRILL_DEEP} stalk="#a82c45" />
                   </g>
                 </g>
                 {/* Four small splayed legs with tiny toes: two behind, two in front. */}
@@ -157,10 +167,10 @@ export default function EmptyChatAxolotl() {
                     <circle key={x} cx={x} cy="63.2" r="0.95" />
                   ))}
                 </g>
-                {/* The body: a long low oval with a paler belly and a soft back ridge. */}
+                {/* The body: a long low oval with a paler belly and a soft sheen along the back. */}
                 <ellipse className="hit" onMouseEnter={flareNow} cx="46" cy="50" rx="24" ry="11" fill={PINK} />
                 <path d="M24 55 C34 63 58 63 68 55 C58 60.4 34 60.4 24 55 Z" fill={BELLY} />
-                <path d="M26 44 C36 39 52 39 62 43" stroke={BELLY} strokeWidth="1.4" strokeLinecap="round" fill="none" opacity="0.8" />
+                <path d="M28 44 C36 40.6 50 40.4 60 43" stroke={BELLY} strokeWidth="1.4" strokeLinecap="round" fill="none" opacity="0.8" />
                 {/* The head: a wide, flat rounded oval, with a big smile, a rosy cheek and the eye. */}
                 <ellipse className="hit" onMouseEnter={flareNow} cx="69" cy="48" rx="16" ry="10.5" fill={PINK} />
                 <path d="M71 54 C77 59.4 83.4 57.6 85 51.6" stroke={DARK} strokeWidth="1.4" strokeLinecap="round" fill="none" />

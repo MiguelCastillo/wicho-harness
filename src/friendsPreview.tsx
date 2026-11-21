@@ -65,7 +65,7 @@ function Friends() {
             {name}
           </Typography>
           {/* The animal sits just above this box, as it does above the real heading. */}
-          <Box sx={{ position: "relative", mt: 9, textAlign: "center" }}>
+          <Box sx={{ position: "relative", mt: 13, textAlign: "center" }}>
             <Animal />
             <Typography variant="h4" component="h1">
               How can I help you?

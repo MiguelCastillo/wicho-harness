@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Box } from "@mui/material";
 import { keyframes } from "@mui/material/styles";
+import { CREATURE_HEIGHT, CREATURE_WIDTH } from "./creatureSize";
 
 // A blue-footed booby for the empty chat, a sibling of the penguin and the flamingo:
 // it stands above "How can I help you?" and marches slowly on the spot, proudly lifting
@@ -87,11 +88,11 @@ export default function EmptyChatBooby() {
       aria-hidden
       sx={{
         position: "absolute",
-        // 4rem tall (the booby is 64px); its bottom edge sits just above the heading, whatever height that wraps to.
+        // CREATURE_HEIGHT tall (see creatureSize.ts); its bottom edge sits just above the heading, whatever height that wraps to.
         bottom: "calc(100% + 0.75rem)",
         left: 0,
         right: 0,
-        height: "4rem",
+        height: CREATURE_HEIGHT,
         display: "flex",
         justifyContent: "center",
         alignItems: "flex-end",
@@ -119,7 +120,7 @@ export default function EmptyChatBooby() {
         }}
       >
         {/* Drawn in a 96x64 box standing on y=64, seen from the side, facing right. */}
-        <svg width="96" height="64" viewBox="0 0 96 64" style={{ display: "block", overflow: "visible", pointerEvents: "none" }}>
+        <svg viewBox="0 0 96 64" style={{ width: CREATURE_WIDTH, height: CREATURE_HEIGHT, display: "block", overflow: "visible", pointerEvents: "none" }}>
           {/* The big blue webbed feet, each a fan with three toes, and a short leg up to the body. */}
           <g className="footA" style={{ transformOrigin: "46px 60px" }}>
             <path d="M44 48 L44 59" stroke={BLUE_DEEP} strokeWidth="2.6" strokeLinecap="round" fill="none" />
@@ -138,8 +139,8 @@ export default function EmptyChatBooby() {
               <path d="M52 27 C64 28 68 38 62 46 C58 50 52 50 48 48 C54 44 55 34 52 27 Z" fill={WHITE} />
               {/* The folded wing along the back, ending in a point over the tail. */}
               <path className="hit" onMouseEnter={danceNow} d="M56 30 C46 28 36 32 24 46 C36 48 48 46 56 38 Z" fill={DARK} />
-              {/* The neck, white, rising to the head. */}
-              <path d="M52 30 C54 22 58 18 62 17 L66 22 C64 28 64 32 60 34 Z" fill={WHITE} />
+              {/* The neck, the same pale streaky brown as the head (a booby's white starts at the breast), rising to the head. */}
+              <path d="M52 30 C54 22 58 18 62 17 L66 22 C64 28 64 32 60 34 Z" fill={FACE} />
               {/* The head tilts about the neck; the long pointed beak goes with it. */}
               <g className="head" style={{ transformOrigin: "62px 20px" }}>
                 <circle className="hit" onMouseEnter={danceNow} cx="63" cy="14" r="7" fill={FACE} />

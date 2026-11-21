@@ -42,9 +42,10 @@ const stalksFade = keyframes({ "0%, 100%": { opacity: 1 }, "30%, 70%": { opacity
 
 const still = { "@media (prefers-reduced-motion: reduce)": { animation: "none" } };
 
-// A long foot tapering to a tail at the left, rising into a rounded head at the right.
+// A long, thick soft foot (8 units deep, so it reads as a body under the shell
+// and not a line) tapering to a tail at the left, rising into a rounded head at the right.
 const BODY =
-  "M2 48 C4 45 8 43 14 43 L68 43 C73 43 76 38 77 32 C78 26 83 24 86 26 C89 28 89 31 90 36 C91 41 92 44 90 46 C89 48 86 48 84 48 Z";
+  "M2 48 C5 44 9 40 16 40 L66 40 C72 40 76 37 77 32 C78 26 83 24 86 26 C89 28 89 31 90 36 C91 41 92 44 90 46 C89 48 86 48 84 48 Z";
 // The shell: a disc on the back with a spiral drawn on it.
 const SPIRAL_INNER = "M38 27 a2 2 0 0 1 4 0 a4 4 0 0 1 -8 0 a6 6 0 0 1 12 0";
 const SPIRAL_OUTER = "M46 27 a8 8 0 0 1 -16 0 a10 10 0 0 1 20 0 a12 12 0 0 1 -24 0 a14 14 0 0 1 28 0";
@@ -120,6 +121,8 @@ export default function EmptyChatSnail() {
                     <circle cx="89" cy="13" r="2.2" fill="currentColor" fillOpacity={0.6} />
                     <circle className="eye" cx="89.4" cy="12.6" r="0.9" />
                   </g>
+                  {/* The short lower feelers at the front of the head, pointing forward and down. */}
+                  <path d="M87 38 L91.5 41.5 M89 36 L94 38" stroke="currentColor" strokeOpacity={0.6} strokeWidth="1.6" strokeLinecap="round" fill="none" />
                 </g>
               </g>
             </g>

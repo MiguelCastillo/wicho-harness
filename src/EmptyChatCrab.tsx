@@ -76,11 +76,14 @@ const still = { "@media (prefers-reduced-motion: reduce)": { animation: "none" }
 
 const DARK = "color-mix(in srgb, currentColor 70%, black)";
 const FEET = 63;
-// Left legs: hip under the shell, knee out to the side, foot down on the ground.
+// Left legs: a crab's four walking legs a side. Each hip sits just inside the
+// shell's lower rim, the knee reaches up and out past the shell's edge, and the
+// foot comes down on the ground further out, so the legs splay sideways.
 const HIPS = [
+  [27, 50],
   [30, 53],
-  [36, 56],
-  [42, 57],
+  [34, 55],
+  [39, 57],
 ] as const;
 
 // The right side is the left one mirrored, so a rotation turns the other way there.
@@ -90,12 +93,13 @@ function Mirror({ on, children }: { on: boolean; children: ReactNode }) {
 
 // Two segments: the upper swings about the hip, the lower bends about the knee.
 function Leg({ hx, hy, phase }: { hx: number; hy: number; phase: "A" | "B" }) {
-  const kx = hx - 9;
+  const kx = hx - 13;
+  const ky = hy - 2;
   return (
     <g className={`upper up${phase}`} style={{ transformOrigin: `${hx}px ${hy}px` }}>
-      <line x1={hx} y1={hy} x2={kx} y2={hy} />
-      <g className={`lower lo${phase}`} style={{ transformOrigin: `${kx}px ${hy}px` }}>
-        <line x1={kx} y1={hy} x2={hx - 12} y2={FEET} strokeWidth="2" />
+      <line x1={hx} y1={hy} x2={kx} y2={ky} />
+      <g className={`lower lo${phase}`} style={{ transformOrigin: `${kx}px ${ky}px` }}>
+        <line x1={kx} y1={ky} x2={hx - 17} y2={FEET} strokeWidth="2" />
       </g>
     </g>
   );
@@ -121,12 +125,13 @@ function Claw({ mirror, snapNow, done }: { mirror: boolean; snapNow: () => void;
       <g className="arm" style={{ transformOrigin: "26px 45px", animationDelay: mirror ? "-1.2s" : undefined }}>
         <g opacity={0.75} fill="currentColor" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
           <line className="hit" onMouseEnter={snapNow} x1="26" y1="45" x2="13" y2="41" strokeWidth="4.6" />
-          <line className="hit" onMouseEnter={snapNow} x1="13" y1="41" x2="9" y2="31" strokeWidth="4.6" />
+          <line className="hit" onMouseEnter={snapNow} x1="13" y1="41" x2="11" y2="31" strokeWidth="4.6" />
+          {/* The claw sits 3 in from the edge, so the arm's sway can't tip it out of the viewBox. */}
           <g stroke="none">
-            <ellipse className="hit" onMouseEnter={snapNow} cx="9" cy="28" rx="8" ry="6" />
-            <path className="hit" onMouseEnter={snapNow} d="M9 26 C11 20 12 14 13 9 C15 15 16 21 15 27 Z" />
-            <g className="pincer" style={{ transformOrigin: "8px 25px" }}>
-              <path className="hit" onMouseEnter={snapNow} d="M8 26 C6 20 5 14 4 9 C2 15 1 21 3 27 Z" />
+            <ellipse className="hit" onMouseEnter={snapNow} cx="11" cy="28" rx="8" ry="6" />
+            <path className="hit" onMouseEnter={snapNow} d="M11 26 C13 20 14 14 15 9 C17 15 18 21 17 27 Z" />
+            <g className="pincer" style={{ transformOrigin: "10px 25px" }}>
+              <path className="hit" onMouseEnter={snapNow} d="M10 26 C8 20 7 14 6 9 C4 15 3 21 5 27 Z" />
             </g>
           </g>
         </g>
@@ -138,8 +143,8 @@ function Claw({ mirror, snapNow, done }: { mirror: boolean; snapNow: () => void;
           strokeLinecap="round"
           onAnimationEnd={(e) => e.target === e.currentTarget && done()}
         >
-          <path d="M3 6 L0 2" />
-          <path d="M14 5 L17 1" />
+          <path d="M5 6 L3 2" />
+          <path d="M16 5 L19 1" />
         </g>
       </g>
     </Mirror>
@@ -216,8 +221,8 @@ export default function EmptyChatCrab() {
             viewBox="0 -10 96 74"
             style={{ display: "block", marginTop: -10, overflow: "visible", pointerEvents: "none" }}
           >
-            <Legs mirror={false} phases={["A", "B", "A"]} />
-            <Legs mirror phases={["B", "A", "B"]} />
+            <Legs mirror={false} phases={["A", "B", "A", "B"]} />
+            <Legs mirror phases={["B", "A", "B", "A"]} />
             {/* A wide, flat shell. */}
             <ellipse className="hit" onMouseEnter={snapNow} cx="48" cy="46" rx="26" ry="12" fill="currentColor" fillOpacity={0.6} />
             <path className="shine" d="M32 41 C38 36 46 35 54 35" fill="none" strokeWidth="1.4" strokeLinecap="round" />

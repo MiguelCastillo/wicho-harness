@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { Box } from "@mui/material";
 import { keyframes } from "@mui/material/styles";
+import { CREATURE_HEIGHT, CREATURE_WIDTH } from "./creatureSize";
 
-// A hedgehog for the empty chat, a sibling of the flamingo and the crab: it shuffles
+// A hedgehog for the empty chat, a sibling of the flamingo and the crab: pale-faced and
+// round, with a dome of pale-tipped spines and a big shiny eye, it shuffles
 // slowly along above "How can I help you?" on little feet, nose twitching, and turns
 // round at each end; hover it and it curls up into a spiky ball, then unrolls. Same
 // strip and placement as the others, so the message doesn't move.
@@ -94,31 +96,81 @@ const bristle = keyframes({
 // Reduced motion: nothing moves; curling is not shown.
 const still = { "@media (prefers-reduced-motion: reduce)": { animation: "none" } };
 
-// A fixed palette so it reads as a hedgehog on any theme colour.
-const SPINE_DARK = "#4a3020";
-const SPINE_LIGHT = "#8a6440";
-const TAN = "#dcb88e";
-const TAN_DEEP = "#c49a6c";
-const BELLY = "#ecd3b0";
+// A fixed palette so it reads as a hedgehog on any theme colour: a pale cream face and
+// belly with a soft dark outline (so it shows on a white page), brown spines with pale tips.
+const SPINE_BASE = "#5a3d2b";
+const SPINE = "#7d5a43";
+const SPINE_TIP = "#ecdcc8";
+const SPINE_EDGE = "#3e2a1e";
+const CREAM = "#f3e9de";
+const PINK = "#f0a8a4";
+const OUTLINE = "#3a2418";
 const INK = "#2a1a10";
 
-// The spines: a jagged crown over the top of the body. Each layer is a ring of long
-// points; `phase` shifts the points so the paler layer shows between the dark ones.
-const crown = (n: number, outX: number, outY: number, inX: number, inY: number, phase: number) => {
-  const cx = 42;
-  const cy = 46;
-  const pts: string[] = [];
-  for (let i = 0; i <= n; i++) {
-    const a = Math.PI * (1.0 + (1.0 * (i + phase)) / n);
-    const out = i % 2 === 0;
-    const rx = out ? outX : inX;
-    const ry = out ? outY : inY;
-    pts.push(`${(cx + rx * Math.cos(a)).toFixed(1)},${(cy + ry * Math.sin(a)).toFixed(1)}`);
-  }
-  return `M${pts.join(" L")} Z`;
+const SPINE_LIGHT = "#94705a";
+
+// The spine coat is a big dome on an oval around (CX, CY), from behind the ear (30
+// degrees, front-top) over the back and down to the rump (about 190 degrees). It is
+// built as stacked rows, like shingles: each row is a band whose top edge is a zigzag
+// of straight, pointed quills leaning back toward the tail, each quill with a pale tip.
+// Inner rows lie on top of outer ones, so only the outer rows' points stick out, and
+// every row's points and pale tips show. The bands close along a curve hidden under the
+// pale belly, so the belly's top edge is where the spines end.
+const CX = 40;
+const CY = 50;
+const RX = 25;
+const RY = 24;
+const f = (n: number) => n.toFixed(1);
+const onRim = (deg: number, s: number) => {
+  const t = (deg * Math.PI) / 180;
+  return { x: CX + RX * s * Math.cos(t), y: CY - RY * s * Math.sin(t), t };
 };
-const SPINES_BACK = crown(22, 38, 34, 27, 21, 0.5);
-const SPINES = crown(18, 35, 31, 25, 19, 0);
+// The way a quill points at `t`: mostly outward, leaning back toward the tail.
+const lean = (t: number) => {
+  const dx = 0.8 * Math.cos(t) - 0.5 * Math.sin(t);
+  const dy = -0.8 * Math.sin(t) - 0.5 * Math.cos(t);
+  const l = Math.hypot(dx, dy);
+  return { dx: dx / l, dy: dy / l };
+};
+// One row: `n` quills of length `len` along the oval scaled by `s`, from angle a0 to a1.
+const row = (s: number, a0: number, a1: number, n: number, len: number) => {
+  const step = (a1 - a0) / n;
+  const first = onRim(a0, s);
+  let prev = first;
+  const edge = [`M${f(first.x)} ${f(first.y)}`];
+  const tips: string[] = [];
+  for (let i = 0; i < n; i++) {
+    const m = onRim(a0 + step * (i + 0.5), s);
+    const { dx, dy } = lean(m.t);
+    const peak = { x: m.x + dx * len, y: m.y + dy * len };
+    const end = onRim(a0 + step * (i + 1), s);
+    edge.push(`L${f(peak.x)} ${f(peak.y)} L${f(end.x)} ${f(end.y)}`);
+    const back = (p: { x: number; y: number }) => `${f(peak.x + (p.x - peak.x) * 0.38)} ${f(peak.y + (p.y - peak.y) * 0.38)}`;
+    tips.push(`M${f(peak.x)} ${f(peak.y)} L${back(prev)} L${back(end)} Z`);
+    prev = end;
+  }
+  // Down from the rump end, then along under the belly to below the face.
+  edge.push(`L${f(prev.x + 1)} 58 C34 58.8 46 57 56 46 Z`);
+  return { band: edge.join(" "), tips: tips.join(" ") };
+};
+// Outer row first; each inner row is smaller, shorter and a shade different so the rows read.
+const ROWS = [
+  { ...row(1, 30, 192, 15, 8), fill: SPINE_BASE },
+  { ...row(0.8, 34, 190, 13, 7.5), fill: SPINE },
+  { ...row(0.6, 40, 188, 10, 7), fill: SPINE_LIGHT },
+  { ...row(0.4, 50, 185, 7, 6), fill: SPINE },
+];
+
+// A stubby leg whose back edge is at x, from under the belly down to the ground, ending
+// in a rounded paw that sticks out forward (toward the face); and its two toe creases.
+// `g` is where it stands: the ground for the near legs, a little higher for the far ones.
+const paw = (x: number, g = 64) =>
+  `M${x} 54 L${x} ${g - 2.4} C${x} ${g - 0.7} ${x + 1} ${g} ${x + 2.6} ${g} L${x + 8.6} ${g} C${x + 10.4} ${g} ${x + 10.6} ${g - 2.4} ${x + 8.8} ${g - 2.9} L${x + 7.6} ${g - 3.2} L${x + 7.6} 54 Z`;
+const toes = (x: number, g = 64) =>
+  `M${x + 6.6} ${g} Q${x + 6.4} ${g - 1.1} ${x + 6.9} ${g - 1.8} M${x + 8.6} ${g} Q${x + 8.4} ${g - 1} ${x + 8.9} ${g - 1.6}`;
+// The far legs stand a little higher, as they are further away, and darker.
+const FAR_GROUND = 62.6;
+const FAR_FUR = "#d6c4b1";
 
 export default function EmptyChatHedgehog() {
   // Hovering starts a curl; a timer as long as the curl clears it, so it unrolls even
@@ -137,11 +189,11 @@ export default function EmptyChatHedgehog() {
       aria-hidden
       sx={{
         position: "absolute",
-        // 4rem tall (the hedgehog is 64px); its bottom edge sits just above the heading, whatever height that wraps to.
+        // CREATURE_HEIGHT tall; its bottom edge sits just above the heading, whatever height that wraps to.
         bottom: "calc(100% + 0.75rem)",
         left: 0,
         right: 0,
-        height: "4rem",
+        height: CREATURE_HEIGHT,
         display: "flex",
         justifyContent: "center",
         alignItems: "flex-end",
@@ -168,47 +220,98 @@ export default function EmptyChatHedgehog() {
               "& .feet": once(lift),
               "& .spines": once(bristle),
             }),
-            "& .shine": { stroke: theme.palette.background.paper, strokeOpacity: 0.3 },
             "& .eyeball": { fill: theme.palette.background.paper },
             "& .hit": { pointerEvents: "auto" },
           })}
         >
           {/* Drawn in a 96x64 box standing on y=64, seen from the side, facing right. */}
-          <svg width="96" height="64" viewBox="0 0 96 64" style={{ display: "block", overflow: "visible", pointerEvents: "none" }}>
-            {/* Four little feet; the far ones are paler. */}
+          <svg viewBox="0 0 96 64" style={{ display: "block", width: CREATURE_WIDTH, height: CREATURE_HEIGHT, overflow: "visible", pointerEvents: "none" }}>
+            {/* Four short stubby legs, each ending in a rounded paw that reaches forward with
+                two little toe creases at its front. Seen from the side: the near front and
+                near back legs stand on the ground, and the far pair, on the other side of
+                the body, peek out just behind them, a little higher and darker. Diagonal
+                legs step together (near front with far back, near back with far front). */}
             <g className="feet" style={{ transformOrigin: "44px 60px" }}>
-              <g fill={TAN_DEEP}>
-                <g className="footB">
-                  <rect x="24" y="58" width="8" height="6" rx="3" fillOpacity={0.45} />
-                  <rect className="hit" onMouseEnter={curlNow} x="58" y="58" width="8" height="6" rx="3" fillOpacity={0.45} />
+              <g stroke={OUTLINE} strokeOpacity={0.55} strokeWidth="0.7" strokeLinejoin="round">
+                <g fill={FAR_FUR}>
+                  <g className="footB">
+                    <path className="hit" onMouseEnter={curlNow} d={paw(53, FAR_GROUND)} />
+                    <path d={toes(53, FAR_GROUND)} fill="none" strokeLinecap="round" />
+                  </g>
+                  <g className="footA">
+                    <path d={paw(25, FAR_GROUND)} />
+                    <path d={toes(25, FAR_GROUND)} fill="none" strokeLinecap="round" />
+                  </g>
                 </g>
-                <g className="footA">
-                  <rect className="hit" onMouseEnter={curlNow} x="32" y="58" width="9" height="6" rx="3" fillOpacity={0.75} />
-                  <rect className="hit" onMouseEnter={curlNow} x="66" y="58" width="9" height="6" rx="3" fillOpacity={0.75} />
+                <g fill={CREAM}>
+                  <g className="footA">
+                    <path className="hit" onMouseEnter={curlNow} d={paw(57)} />
+                    <path d={toes(57)} fill="none" strokeLinecap="round" />
+                  </g>
+                  <g className="footB">
+                    <path className="hit" onMouseEnter={curlNow} d={paw(29)} />
+                    <path d={toes(29)} fill="none" strokeLinecap="round" />
+                  </g>
                 </g>
               </g>
             </g>
             {/* The body and spines swell into a ball when curled, growing from the ground. */}
             <g className="rock">
               <g className="ball" style={{ transformOrigin: "42px 64px" }}>
-                <ellipse className="hit" onMouseEnter={curlNow} cx="42" cy="46" rx="26" ry="18" fill={BELLY} />
+                {/* The spines: stacked rows of brown, pale-tipped quills leaning back, from
+                    behind the ear over the back and down onto the rump. */}
                 <g className="spines" style={{ transformOrigin: "42px 60px" }}>
-                  <path className="hit" onMouseEnter={curlNow} d={SPINES_BACK} fill={SPINE_LIGHT} stroke={SPINE_LIGHT} strokeWidth="1" strokeLinejoin="round" />
-                  <path className="hit" onMouseEnter={curlNow} d={SPINES} fill={SPINE_DARK} stroke={SPINE_DARK} strokeWidth="1" strokeLinejoin="round" />
-                  <path className="shine" d="M16 40 C24 30 38 24 52 27" fill="none" strokeWidth="1.2" strokeLinecap="round" />
+                  {ROWS.map((r, i) => (
+                    <g key={i}>
+                      <path
+                        className={i === 0 ? "hit" : undefined}
+                        onMouseEnter={i === 0 ? curlNow : undefined}
+                        d={r.band}
+                        fill={r.fill}
+                        stroke={SPINE_EDGE}
+                        strokeWidth="0.5"
+                        strokeLinejoin="round"
+                      />
+                      <path d={r.tips} fill={SPINE_TIP} />
+                    </g>
+                  ))}
                 </g>
+                {/* The pale, fluffy belly in front of the spines' lower edge, rising toward the face. */}
+                <path
+                  className="hit"
+                  onMouseEnter={curlNow}
+                  d="M14 57 C22 57 34 57 44 53.5 C51 50.5 55 46 57.5 40 C63 44 66 50 65 54.5 C63.5 58.5 54 60 42 60 C28 60 17 59.5 14 57 Z"
+                  fill={CREAM}
+                  stroke={OUTLINE}
+                  strokeOpacity={0.55}
+                  strokeWidth="0.8"
+                />
               </g>
-              {/* The head: a pointed face under the front of the spines, nodding about the neck. */}
+              {/* The head: a round pale face with a short pointed snout, a round ear with a
+                  pink inside, a big shiny eye, a pink cheek, a small smile and a dark button
+                  nose; it nods about the neck. */}
               <g className="head" style={{ transformOrigin: "64px 52px" }}>
-                <path className="hit" onMouseEnter={curlNow} d="M58 40 C66 38 78 45 95 54 C95 58 88 60 80 60 L60 60 Z" fill={TAN} />
-                <path d="M60 41 C62 37 68 37 70 41 C69 45 63 46 60 44 Z" fill={TAN_DEEP} />
-                <path d="M62 41 C63 39 66 39 67 41 C66 43 63 43 62 42 Z" fill={SPINE_DARK} fillOpacity={0.6} />
-                <g className="eye" style={{ transformOrigin: "78px 50px" }}>
-                  <circle cx="78" cy="50" r="2.6" style={{ fill: INK }} />
-                  <circle cx="78.8" cy="49.2" r="0.8" style={{ fill: "#fff" }} />
+                <circle cx="61" cy="31.5" r="4.6" fill={CREAM} stroke={OUTLINE} strokeOpacity={0.55} strokeWidth="0.8" />
+                <circle cx="61" cy="31.5" r="2.6" fill={PINK} />
+                <path
+                  className="hit"
+                  onMouseEnter={curlNow}
+                  d="M56 36 C60 29 70 28 76 33 C80 36 84 40 87 43.5 C88.5 46 87 48.5 84 49 C80 50 76 53 70 54.5 C63 56 56 52 54 46 C53 42 54 39 56 36 Z"
+                  fill={CREAM}
+                  stroke={OUTLINE}
+                  strokeOpacity={0.55}
+                  strokeWidth="0.8"
+                />
+                <ellipse cx="71" cy="46.5" rx="2.8" ry="1.6" fill={PINK} fillOpacity={0.6} />
+                <path d="M79.5 48.2 Q82 50.6 84.8 48.4" fill="none" stroke={INK} strokeWidth="0.8" strokeLinecap="round" />
+                <g className="eye" style={{ transformOrigin: "73px 39.5px" }}>
+                  <circle cx="73" cy="39.5" r="3.2" style={{ fill: INK }} />
+                  <circle cx="74.1" cy="38.3" r="1.1" style={{ fill: "#fff" }} />
+                  <circle cx="72.1" cy="40.9" r="0.45" style={{ fill: "#fff" }} />
                 </g>
                 <g className="nose">
-                  <circle cx="95" cy="54" r="2.8" style={{ fill: INK }} />
+                  <circle cx="87.4" cy="44.2" r="2.6" style={{ fill: INK }} />
+                  <circle cx="88.2" cy="43.3" r="0.7" style={{ fill: "#fff" }} fillOpacity={0.7} />
                 </g>
               </g>
             </g>

@@ -151,10 +151,10 @@ export default function EmptyChatRobot() {
               style={{ display: "block", overflow: "visible", pointerEvents: "none" }}
             >
               <g className="hit" onMouseEnter={beep}>
-                {/* Stubby arms, a bit paler. */}
+                {/* Stubby arms, a bit paler, tucked one unit under the body's sides so they're attached. */}
                 <g fill="currentColor" fillOpacity={0.45}>
-                  <rect x="26" y="37" width="6" height="12" rx="3" />
-                  <rect x="64" y="37" width="6" height="12" rx="3" />
+                  <rect x="28" y="37" width="6" height="12" rx="3" />
+                  <rect x="62" y="37" width="6" height="12" rx="3" />
                 </g>
                 {/* Base, then the body with its chest panel. */}
                 <rect x="29" y="49" width="38" height="7" rx="3.5" fill="currentColor" fillOpacity={0.8} />
@@ -172,17 +172,18 @@ export default function EmptyChatRobot() {
                     </g>
                   </g>
                 ))}
-                {/* Antenna with its glowing tip. */}
-                <line x1="48" y1="10" x2="48" y2="4" stroke="currentColor" strokeOpacity={0.6} strokeWidth="1.8" strokeLinecap="round" />
-                <circle className="glow" cx="48" cy="3" r="5" fill="currentColor" />
-                <circle cx="48" cy="3" r="2.6" fill="currentColor" fillOpacity={0.9} />
-                <circle className="flash" cx="48" cy="3" r="3.4" />
-                {/* Ears and the rounded-square head. */}
+                {/* Antenna with its glowing tip; at the glow's largest (r 5 x 1.15 = 5.75) its top is
+                    at y=0.25, so it stays in the box. */}
+                <line x1="48" y1="12" x2="48" y2="7" stroke="currentColor" strokeOpacity={0.6} strokeWidth="1.8" strokeLinecap="round" />
+                <circle className="glow" cx="48" cy="6" r="5" fill="currentColor" />
+                <circle cx="48" cy="6" r="2.6" fill="currentColor" fillOpacity={0.9} />
+                <circle className="flash" cx="48" cy="6" r="3.4" />
+                {/* Ears and the boxy head: square-ish corners (rx 5) so it reads as a box, not a pill. */}
                 <g fill="currentColor" fillOpacity={0.45}>
                   <rect x="24.5" y="17" width="4" height="9" rx="2" />
                   <rect x="67.5" y="17" width="4" height="9" rx="2" />
                 </g>
-                <rect x="28" y="9" width="40" height="25" rx="8" fill="currentColor" fillOpacity={0.6} />
+                <rect x="28" y="11" width="40" height="23" rx="5" fill="currentColor" fillOpacity={0.6} />
                 {/* Big round eyes that blink, and a small mouth line. */}
                 <g className="eyes">
                   <circle className="eye" cx="39.5" cy="20" r="4.8" />
