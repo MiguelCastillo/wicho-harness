@@ -152,7 +152,44 @@ one doesn't switch anything. Each chat picks its own connection with the
 **Models** page has its own **Connection** drop-down for the server whose
 models it shows. A new chat starts on the last-used connection (the last one
 picked in a chat or on the Models page, else the first in the list). Nested
-chats and plan threads start on their parent's connection. The plugin proxies
+chats and plan threads start on their parent's connection.
+
+**One create step.** A chat exists on the server only after the create step,
+`POST /api/sessions` (`server/sessions.ts`, checked by the create check in
+`server/sessionEnvironment.ts`). It needs a connection that is in Settings and
+a model; without them it answers 400 with a plain message and writes nothing.
+Until then a new chat is a draft kept only in the browser and never saved; at
+its first Send the page calls the create step with the connection, model,
+folder, attachments and persona chosen on the draft, and sends nothing if it
+is refused (`src/chatOnServer.ts`). A plan moved into a thread creates its
+child chat through the same check, with the parent's stored connection, model,
+folders and persona; a parent with no model or connection gets a 409 and no
+child (`server/runStart.ts`). A save (`PUT /api/sessions/<id>`) never creates a
+chat: an unknown chat answers 404 and nothing is written, so a chat deleted
+while open becomes a draft again instead of coming back without a model. A
+save that sets the connection or model to null or empty text is refused with
+400, and a save always keeps the stored environment. Every run (replies, plan
+steps, threads, queued messages) uses the chat's stored connection and model,
+not what the page sends; a chat without them is refused with 409 and nothing
+is sent upstream. Tests: `server/__tests__/newChatEnvironment.test.ts`,
+`runStart.test.ts`, `commands.test.ts`, `src/__tests__/chatOnServer.test.ts`.
+
+Each of these refusals (the create 400, the save 400, the thread and run
+409s) also says which fields are wrong, so the page can point at them. The
+body is `{ error, reason, fields }`: `error` is still one plain sentence, and
+`fields` is a list of `{ field, problem, message }`. The fields named today
+are `connectorId` and `model`; the problems are `missing` (not set) and
+`unknown` (a connection that isn't in Settings). Connection and model are
+checked apart, so a create with neither gets two entries. The page reads the
+list with `fieldProblemsOf` (`src/api.ts`), keeps the last refusal's list for
+the open chat (`src/fieldMarks.ts`) and marks the **Connection** or **Model**
+picker in the error colour with the entry's message; choosing a value, opening
+another chat or a successful Send clears the mark. A field or problem name
+the page doesn't know is kept but marks nothing, so a later check (a folder
+or persona, say) can add names without breaking older pages. Tests:
+`src/__tests__/fieldMarks.test.ts` and the ones above.
+
+The plugin proxies
 chat requests at `/api/c/<id>/v1/...` to that chat's server with its key, so
 keys never reach the browser (the SDK in the browser has a placeholder the
 proxy replaces).

@@ -12,6 +12,7 @@ vi.mock("node:os", async (importOriginal) => {
 });
 
 const { openTodoList, sessionRoutes } = await import("../sessions.ts");
+const { createAndSave } = await import("./createChat.ts");
 
 const todo = (id: unknown, summary: unknown, status = "open") => ({ id, summary, description: "d", status, createdAt: 1 });
 
@@ -45,8 +46,8 @@ describe("GET /api/sessions", () => {
 
   it("lists each session's open todos, and [] when it has none", async () => {
     const base = { title: "t", messages: [{ role: "user", content: "hi" }] };
-    await call("PUT", ["with-todos"], { ...base, todos: [todo("a", "one"), todo("b", "two", "done")] });
-    await call("PUT", ["old-session"], base);
+    await createAndSave("with-todos", { ...base, todos: [todo("a", "one"), todo("b", "two", "done")] });
+    await createAndSave("old-session", base);
     const list = await call("GET", []);
     expect(list.find((s: any) => s.id === "with-todos").todos).toEqual([{ id: "a", summary: "one" }]);
     expect(list.find((s: any) => s.id === "old-session").todos).toEqual([]);

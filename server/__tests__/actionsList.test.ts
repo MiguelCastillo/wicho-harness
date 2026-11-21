@@ -16,6 +16,7 @@ const { eventRoutes } = await import("../events.ts");
 const { sessionRoutes } = await import("../sessions.ts");
 const { fileRunStore } = await import("../runRecord.ts");
 const hub = await import("../runHub.ts");
+const { ensureChat } = await import("./createChat.ts");
 
 let server: http.Server;
 let base = "";
@@ -40,8 +41,10 @@ const plan = [
   { id: "1", status: "pending" },
   { id: "2", status: "pending" },
 ];
-const put = (id: string, session: object = {}) =>
-  fetch(`${base}/sessions/${id}`, { method: "PUT", body: JSON.stringify({ id, title: "Chat", messages: [], plan, ...session }) });
+const put = async (id: string, session: object = {}) => {
+  await ensureChat(id);
+  return fetch(`${base}/sessions/${id}`, { method: "PUT", body: JSON.stringify({ id, title: "Chat", messages: [], plan, ...session }) });
+};
 const get = async (id: string) => {
   const r = await fetch(`${base}/sessions/${id}`);
   const j = (await r.json()) as any;

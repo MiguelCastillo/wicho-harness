@@ -18,7 +18,7 @@ import { settleSession } from "./restart.ts";
 import { descendantIds } from "../src/sessionTree.ts";
 import { personaToSave } from "../src/persona.ts";
 import { folderProblems } from "./folderProblems.ts";
-import { ENVIRONMENT_ITEMS, ENVIRONMENT_KEYS, environmentChanges, environmentForSave, environmentOf, newChatEnvironment } from "./sessionEnvironment.ts";
+import { ENVIRONMENT_ITEMS, ENVIRONMENT_KEYS, environmentChanges, environmentForCreate, environmentForSave, environmentOf, newChatEnvironment, saveClearsRequired } from "./sessionEnvironment.ts";
 import { resolveDefaultPersona } from "./personaChoice.ts";
 import { loadPersonas } from "./personas.ts";
 import { load } from "./store.ts";
@@ -65,12 +65,18 @@ let migration: Promise<void> | undefined;
 //                  run whose owner is dead is settled as interrupted first)
 //   GET /<id>/worktrees → [{ name, branch, uncommitted, unmerged, base }], one per
 //                  worktree the session created (its create_worktree calls), read from git (see worktreeStatus.ts)
-//   POST         { id, workingDir? } → creates an empty chat with its environment filled
-//                  by the server (last used connection, its default model, the default
-//                  persona; the folder as sent). Answers its summary plus `revision`,
-//                  `environment` and `created`. A chat that exists is answered as it is
-//                  (`created: false`) and nothing is written.
-//   PUT /<id>    → saves it; the server sets createdAt, updatedAt and revision;
+//   POST         { id, connectorId, model, workingDir?, attachments?, persona? } → the one
+//                  create step: an empty chat with the environment chosen on the draft
+//                  (the default persona if none is sent). No connection, one not in
+//                  Settings, or no model: a 400 with a plain message, nothing written.
+//                  Answers its summary plus `revision`, `environment` and `created`, and
+//                  logs each item with who "created". A chat that exists is answered as
+//                  it is (`created: false`) and nothing is written.
+//   PUT /<id>    → saves a chat that exists; it never creates one (a 404 with
+//                  NOT_ON_SERVER, nothing written) and never changes an environment
+//                  item (the stored ones are kept); a body that sets connectorId or
+//                  model to null or "" is a 400, nothing written.
+//                  The server sets createdAt, updatedAt and revision;
 //                  answers with its summary plus the new `revision`. The queue of
 //                  messages sent during a reply (`queue`, `queuePaused`) is the
 //                  server's: a save keeps what the file has and ignores the body's. Send the
@@ -95,9 +101,13 @@ let migration: Promise<void> | undefined;
 // One line in the server's log per changed item, so a chat's environment can be
 // traced afterwards: chat id, item, who asked, and (model, connection, folder
 // names only) the old and new values. Never a key, prompt or reply.
-function logEnvironment(chat: string, who: "user choice" | "refused save" | "save before the first message", changes: ReturnType<typeof environmentChanges>) {
+export function logEnvironment(chat: string, who: "created" | "user choice" | "refused save", changes: ReturnType<typeof environmentChanges>) {
   for (const c of changes) log("session.environment", { chat, who, ...c });
 }
+
+// The answer to a save of a chat the server doesn't have (a draft, or one
+// deleted while it was open): nothing is written.
+export const NOT_ON_SERVER = "This chat isn't on the server yet, so nothing was saved. It is created when its first message is sent.";
 
 // What a brand-new chat starts with (see newChatEnvironment): used when one is
 // created, and offered to the page for a chat that isn't saved yet.
@@ -135,8 +145,11 @@ export async function sessionRoutes({ req, res, parts, method }: Route): Promise
     sendJson(res, 200, list);
     return true;
   }
-  // A new chat: the server fills its environment once (see newChatEnvironment).
-  // A chat that already exists is answered as it is and nothing is written.
+  // The one create step: a draft becomes a chat here, with the environment the
+  // user chose on it. It needs a connection in Settings and a model, or it is
+  // refused with a 400 and nothing is written (see environmentForCreate). The
+  // persona falls back to the default one when the body has none. A chat that
+  // already exists is answered as it is and nothing is written.
   if (parts.length === 1 && method === "POST") {
     const body = await readJson(req);
     const id = typeof body.id === "string" ? body.id : "";
@@ -147,14 +160,21 @@ export async function sessionRoutes({ req, res, parts, method }: Route): Promise
       sendJson(res, 200, answer(existing, revisionOf(existing), false));
       return true;
     }
-    const environment = await offeredEnvironment();
-    // The folder is the page's stopgap choice (see folderForNewChat), the one item it still supplies.
-    const folder = ENVIRONMENT_ITEMS.find((i) => i.key === "workingDir")?.choose?.(body.workingDir);
+    const store = await load();
+    const check = environmentForCreate(body, store.connectors);
+    if (!check.ok) throw new HttpError(400, check.error, { reason: "environment incomplete", fields: check.fields });
+    const environment = { ...check.environment };
+    if (environment.persona === undefined) {
+      const { personas } = await loadPersonas();
+      const persona = (await resolveDefaultPersona(store.defaultPersona, personas.map((p) => p.name))).name;
+      if (persona) environment.persona = persona;
+    }
     const { session, revision } = await hub.replace(id, (old) => {
       if (old) throw new HttpError(409, "This chat already exists, so its environment was left as it is.");
       const now = Date.now();
-      return { id, title: "New session", messages: [], ...environment, ...(folder !== undefined ? { workingDir: folder } : {}), modelName: null, userName: null, group: null, createdAt: now, updatedAt: now };
+      return { id, title: "New session", messages: [], ...environment, modelName: null, userName: null, group: null, createdAt: now, updatedAt: now };
     });
+    logEnvironment(id, "created", environmentChanges(undefined, session));
     sendJson(res, 200, answer(session, revision, true));
     return true;
   }
@@ -246,24 +266,32 @@ export async function sessionRoutes({ req, res, parts, method }: Route): Promise
     if (!Array.isArray(body.messages)) throw new HttpError(400, "messages must be a list");
     const sent = body.revision;
     if (sent !== undefined && !(Number.isInteger(sent) && sent >= 0)) throw new HttpError(400, "revision must be a whole number");
+    const clears = saveClearsRequired(body);
+    if (clears) throw new HttpError(400, clears.error, { reason: "clears required item", fields: clears.fields });
+    // A save never creates a chat: that is the create step's (POST /api/sessions),
+    // which checks the connection and model. Checked again inside the lock below.
+    const notHere = () => new HttpError(404, NOT_ON_SERVER, { reason: "no such chat" });
+    sessionFolder(id); // a bad id is a 400
+    if (!(await readSession(id))) throw notHere();
     let before: any;
     const { session, revision } = await hub.replace(
       id,
       (old) => {
+        if (!old) throw notHere();
         before = old;
         const now = Date.now();
         // The names are PATCH's, never a save's: a save from a copy made before
         // the model named the session wiped the name out. The title follows them.
-        const modelName = old?.modelName ?? body.modelName ?? null;
-        const userName = old ? (old.userName ?? null) : (body.userName ?? null);
-        const group = old ? (old.group ?? null) : (body.group ?? null); // a PATCH's too
+        const modelName = old.modelName ?? body.modelName ?? null;
+        const userName = old.userName ?? null;
+        const group = old.group ?? null; // a PATCH's too
         const title = String(userName ?? modelName ?? body.title ?? "New session").slice(0, 100);
         // The chat's connection is kept when it is text and dropped otherwise.
         // `folderProblems` is looked up on every read (never stored), so a copy the page sends back is dropped.
         const { queue: _queue, queuePaused: _paused, folderProblems: _problems, ...restWithEnvironment } = body;
-        // Every environment item except the persona: a started chat keeps its
-        // stored ones and a save without a connection no longer drops it.
-        const environment = environmentForSave(old, body);
+        // Every environment item except the persona: a save keeps the stored
+        // ones, whatever the body says (see environmentForSave).
+        const environment = environmentForSave(old);
         const rest = Object.fromEntries(Object.entries(restWithEnvironment).filter(([k]) => !ENVIRONMENT_KEYS.includes(k) || k === "persona"));
         // The queue is the server's, like the names: a save from a copy made
         // before a message was queued or sent must not bring it back or lose it.
@@ -286,19 +314,15 @@ export async function sessionRoutes({ req, res, parts, method }: Route): Promise
           userName,
           group,
           ...queue,
-          createdAt: old?.createdAt ?? now,
+          createdAt: old.createdAt ?? now,
           updatedAt: now,
         };
       },
       sent,
     );
-    if (before) {
-      // What the page sent and the chat kept instead was refused; the rest is a
-      // chat that had not started taking what was sent.
-      const refused = environmentChanges(session, body).filter((c) => c.item !== "persona" || before.persona !== undefined);
-      logEnvironment(id, "refused save", refused);
-      logEnvironment(id, "save before the first message", environmentChanges(before, session).filter((c) => c.item !== "persona"));
-    }
+    // What the page sent and the chat kept instead was refused.
+    const refused = environmentChanges(session, body).filter((c) => c.item !== "persona" || before.persona !== undefined);
+    logEnvironment(id, "refused save", refused);
     sendJson(res, 200, { ...summaryOf(session), revision });
     return true;
   }

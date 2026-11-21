@@ -18,6 +18,7 @@ vi.mock("node:os", async (importOriginal) => {
 const { HttpError } = await import("../http.ts");
 const { sessionRoutes } = await import("../sessions.ts");
 const { convertWorkingDir } = await import("../sessionFile.ts");
+const { createAndSave, ensureTestConnector, TEST_CONNECTOR } = await import("./createChat.ts");
 
 const oldDir = () => path.join(home.dir, ".llama-mui", "chats");
 const sessionsDir = () => path.join(home.dir, ".llama-mui", "sessions");
@@ -72,8 +73,8 @@ describe("moving old chat files into sessions", () => {
 });
 
 describe("session routes", () => {
-  it("saves with PUT in the session's folder and reads it back with GET", async () => {
-    const put = await call("PUT", ["abc"], saved("abc", { title: "Mine" }));
+  it("saves a created chat with PUT in the session's folder and reads it back with GET", async () => {
+    const put = await createAndSave("abc", saved("abc", { title: "Mine" }));
     expect(put.status).toBe(200);
     expect(JSON.parse(await readFile(sessionFile("abc"), "utf8")).title).toBe("Mine");
     expect((await call("GET", ["abc"])).body.messages).toEqual([{ role: "user", content: "hi" }]);
@@ -87,24 +88,24 @@ describe("session routes", () => {
   });
 
   it("stores a chat's connectorId, returns it, and keeps it through a rename", async () => {
-    await call("PUT", ["conn-1"], saved("conn-1", { model: "m", connectorId: "c-1" }));
+    await ensureTestConnector("c-1");
+    await createAndSave("conn-1", saved("conn-1", { model: "m", connectorId: "c-1" }));
     expect(JSON.parse(await readFile(sessionFile("conn-1"), "utf8")).connectorId).toBe("c-1");
     expect((await call("GET", ["conn-1"])).body.connectorId).toBe("c-1");
     await call("PATCH", ["conn-1"], { userName: "Renamed" });
     expect((await call("GET", ["conn-1"])).body.connectorId).toBe("c-1");
   });
 
-  it("ignores a connectorId that is not text, and a chat without one has none", async () => {
-    for (const [id, value] of [["conn-num", 5], ["conn-obj", { id: "x" }], ["conn-null", null], ["conn-empty", ""]] as const) {
-      await call("PUT", [id], saved(id, { connectorId: value }));
-      expect("connectorId" in JSON.parse(await readFile(sessionFile(id), "utf8"))).toBe(false);
+  it("keeps the stored connectorId when a save sends one that is not text", async () => {
+    await createAndSave("conn-keep", saved("conn-keep"));
+    for (const value of [5, { id: "x" }]) {
+      expect((await call("PUT", ["conn-keep"], saved("conn-keep", { connectorId: value }))).status).toBe(200);
+      expect(JSON.parse(await readFile(sessionFile("conn-keep"), "utf8")).connectorId).toBe(TEST_CONNECTOR);
     }
-    await call("PUT", ["conn-none"], saved("conn-none"));
-    expect((await call("GET", ["conn-none"])).body.connectorId).toBeUndefined();
   });
 
   it("saves a session with a draft and no messages, loads the draft back and lists it as a draft", async () => {
-    const put = await call("PUT", ["draft-1"], saved("draft-1", { messages: [], draft: "half a thought" }));
+    const put = await createAndSave("draft-1", saved("draft-1", { messages: [], draft: "half a thought" }));
     expect(put.status).toBe(200);
     expect(put.body.draft).toBe("half a thought");
     expect(JSON.parse(await readFile(sessionFile("draft-1"), "utf8")).draft).toBe("half a thought");
@@ -115,10 +116,10 @@ describe("session routes", () => {
   });
 
   it("lists a session without a draft, or with messages, as not a draft, and drops a blank or non-text draft", async () => {
-    await call("PUT", ["draft-none"], saved("draft-none", { messages: [] }));
-    await call("PUT", ["draft-blank"], saved("draft-blank", { messages: [], draft: "  \n" }));
-    await call("PUT", ["draft-num"], saved("draft-num", { messages: [], draft: 5 }));
-    await call("PUT", ["draft-sent"], saved("draft-sent", { draft: "already sent" }));
+    await createAndSave("draft-none", saved("draft-none", { messages: [] }));
+    await createAndSave("draft-blank", saved("draft-blank", { messages: [], draft: "  \n" }));
+    await createAndSave("draft-num", saved("draft-num", { messages: [], draft: 5 }));
+    await createAndSave("draft-sent", saved("draft-sent", { draft: "already sent" }));
     const rows = (await call("GET", [])).body;
     for (const id of ["draft-none", "draft-blank", "draft-num", "draft-sent"]) expect(rows.find((s: any) => s.id === id).draft).toBeNull();
     expect("draft" in JSON.parse(await readFile(sessionFile("draft-blank"), "utf8"))).toBe(false);
@@ -126,19 +127,19 @@ describe("session routes", () => {
   });
 
   it("carries parentId in the list and in the PUT and PATCH answers, and null without one", async () => {
-    const put = await call("PUT", ["child-1"], saved("child-1", { parentId: "abc" }));
+    const put = await createAndSave("child-1", saved("child-1", { parentId: "abc" }));
     expect(put.body.parentId).toBe("abc");
     const patch = await call("PATCH", ["child-1"], { title: "Renamed", userName: "Renamed" });
     expect(patch.body).toMatchObject({ id: "child-1", title: "Renamed", parentId: "abc" });
     const list = (await call("GET", [])).body;
     expect(list.find((s: any) => s.id === "child-1").parentId).toBe("abc");
     expect(list.find((s: any) => s.id === "abc").parentId).toBeNull();
-    expect((await call("PUT", ["plain-1"], saved("plain-1"))).body.parentId).toBeNull();
+    expect((await createAndSave("plain-1", saved("plain-1"))).body.parentId).toBeNull();
     expect((await call("PATCH", ["plain-1"], { userName: "X" })).body.parentId).toBeNull();
   });
 
   it("keeps a group set by PATCH through later saves, trims it, and clears it with null or empty", async () => {
-    await call("PUT", ["grp-1"], saved("grp-1"));
+    await createAndSave("grp-1", saved("grp-1"));
     expect((await call("PATCH", ["grp-1"], { group: "  Work  " })).body.group).toBe("Work");
     // A save from a page that never knew the group doesn't wipe it.
     expect((await call("PUT", ["grp-1"], saved("grp-1"))).body.group).toBe("Work");
@@ -146,7 +147,7 @@ describe("session routes", () => {
     expect((await call("PATCH", ["grp-1"], { group: "" })).body.group).toBeNull();
     await call("PATCH", ["grp-1"], { group: "Work" });
     expect((await call("PATCH", ["grp-1"], { group: null })).body.group).toBeNull();
-    expect((await call("PUT", ["grp-2"], saved("grp-2"))).body.group).toBeNull();
+    expect((await createAndSave("grp-2", saved("grp-2"))).body.group).toBeNull();
   });
 
   it("refuses an id that is not a plain id", async () => {
@@ -155,16 +156,16 @@ describe("session routes", () => {
   });
 
   it("deletes session.json and its empty folder", async () => {
-    await call("PUT", ["gone"], saved("gone"));
+    await createAndSave("gone", saved("gone"));
     expect((await call("DELETE", ["gone"])).status).toBe(200);
     expect(await exists(path.join(sessionsDir(), "gone"))).toBe(false);
   });
 
   it("deletes a session together with every session nested under it", async () => {
-    await call("PUT", ["fam-p"], saved("fam-p"));
-    await call("PUT", ["fam-c"], saved("fam-c", { parentId: "fam-p" }));
-    await call("PUT", ["fam-g"], saved("fam-g", { parentId: "fam-c" }));
-    await call("PUT", ["fam-x"], saved("fam-x"));
+    await createAndSave("fam-p", saved("fam-p"));
+    await createAndSave("fam-c", saved("fam-c", { parentId: "fam-p" }));
+    await createAndSave("fam-g", saved("fam-g", { parentId: "fam-c" }));
+    await createAndSave("fam-x", saved("fam-x"));
     const del = await call("DELETE", ["fam-p"]);
     expect(del.status).toBe(200);
     expect(del.body).toEqual({ id: "fam-p", deleted: ["fam-g", "fam-c", "fam-p"] });
@@ -173,17 +174,17 @@ describe("session routes", () => {
   });
 
   it("deleting a nested session leaves its parent and its siblings", async () => {
-    await call("PUT", ["one-p"], saved("one-p"));
-    await call("PUT", ["one-a"], saved("one-a", { parentId: "one-p" }));
-    await call("PUT", ["one-b"], saved("one-b", { parentId: "one-p" }));
+    await createAndSave("one-p", saved("one-p"));
+    await createAndSave("one-a", saved("one-a", { parentId: "one-p" }));
+    await createAndSave("one-b", saved("one-b", { parentId: "one-p" }));
     expect((await call("DELETE", ["one-a"])).body).toEqual({ id: "one-a", deleted: ["one-a"] });
     expect(await exists(sessionFile("one-p"))).toBe(true);
     expect(await exists(sessionFile("one-b"))).toBe(true);
   });
 
   it("keeps the worktree of a nested session that is deleted with its parent", async () => {
-    await call("PUT", ["wt-p"], saved("wt-p"));
-    await call("PUT", ["wt-c"], saved("wt-c", { parentId: "wt-p" }));
+    await createAndSave("wt-p", saved("wt-p"));
+    await createAndSave("wt-c", saved("wt-c", { parentId: "wt-p" }));
     const work = path.join(sessionsDir(), "wt-c", "worktrees", "feature", "a.txt");
     await mkdir(path.dirname(work), { recursive: true });
     await writeFile(work, "work\n");
@@ -193,7 +194,7 @@ describe("session routes", () => {
   });
 
   it("deletes session.json but keeps a worktree in the folder", async () => {
-    await call("PUT", ["keeps"], saved("keeps"));
+    await createAndSave("keeps", saved("keeps"));
     const work = path.join(sessionsDir(), "keeps", "worktrees", "feature", "a.txt");
     await mkdir(path.dirname(work), { recursive: true });
     await writeFile(work, "work\n");
@@ -278,7 +279,7 @@ describe("a session saved before chats had a working directory", () => {
   });
 
   it("keeps a working directory that was cleared: no folder comes back from the attachments", async () => {
-    await call("PUT", ["wd-cleared"], saved("wd-cleared", { workingDir: null, attachments: [attach("/work/other", "folder")] }));
+    await createAndSave("wd-cleared", saved("wd-cleared", { workingDir: null, attachments: [attach("/work/other", "folder")] }));
     const { body } = await call("GET", ["wd-cleared"]);
     expect(body.workingDir).toBeNull();
     expect(body.attachments).toEqual([attach("/work/other", "folder")]);
@@ -290,12 +291,12 @@ describe("replacing a chat's working directory", () => {
 
   it("leaves the attachments as they were, and the old folder is not kept as one", async () => {
     // A chat not started yet: a started chat's folder changes only by the user's explicit request.
-    await call("PUT", ["wd-replace"], saved("wd-replace", { messages: [], workingDir: "/work/old", attachments: extra }));
+    await createAndSave("wd-replace", saved("wd-replace", { messages: [], workingDir: "/work/old", attachments: extra }));
     const first = (await call("GET", ["wd-replace"])).body;
     expect(first.workingDir).toBe("/work/old");
 
-    // What the page saves after choosing another folder.
-    expect((await call("PUT", ["wd-replace"], { ...first, workingDir: "/work/new" })).status).toBe(200);
+    // The user's choice of another folder (a save never changes it).
+    expect((await call("POST", ["wd-replace", "environment"], { item: "workingDir", value: "/work/new" })).status).toBe(200);
     const after = (await call("GET", ["wd-replace"])).body;
     expect(after.workingDir).toBe("/work/new");
     expect(after.attachments).toEqual(extra);
@@ -304,9 +305,10 @@ describe("replacing a chat's working directory", () => {
   });
 
   it("clearing it leaves the attachments as they were too, and nothing takes its place", async () => {
-    await call("PUT", ["wd-clear"], saved("wd-clear", { messages: [], workingDir: "/work/old", attachments: extra }));
+    await createAndSave("wd-clear", saved("wd-clear", { messages: [], workingDir: "/work/old", attachments: extra }));
     const first = (await call("GET", ["wd-clear"])).body;
-    expect((await call("PUT", ["wd-clear"], { ...first, workingDir: null })).status).toBe(200);
+    expect(first.workingDir).toBe("/work/old");
+    expect((await call("POST", ["wd-clear", "environment"], { item: "workingDir", value: null })).status).toBe(200);
     const after = (await call("GET", ["wd-clear"])).body;
     expect(after.workingDir).toBeNull();
     // The attached folder is not promoted to a working directory by reading.
@@ -325,7 +327,7 @@ describe("a session's queue of messages sent during a reply", () => {
   });
   // The server is the only writer of a queue, so a test puts one in the file.
   const withQueue = async (id: string, extra: object) => {
-    await call("PUT", [id], saved(id));
+    await createAndSave(id, saved(id));
     const onDisk = JSON.parse(await readFile(sessionFile(id), "utf8"));
     await writeFile(sessionFile(id), JSON.stringify({ ...onDisk, ...extra }));
   };
@@ -339,7 +341,7 @@ describe("a session's queue of messages sent during a reply", () => {
   });
 
   it("is left out of a session that never had one", async () => {
-    await call("PUT", ["q-none"], saved("q-none"));
+    await createAndSave("q-none", saved("q-none"));
     const { body } = await call("GET", ["q-none"]);
     expect("queue" in body).toBe(false);
     expect("queuePaused" in body).toBe(false);
@@ -372,7 +374,7 @@ describe("a session's queue of messages sent during a reply", () => {
   });
 
   it("a new session starts with none, whatever its first save says", async () => {
-    await call("PUT", ["q-new"], saved("q-new", { queue: [item(1)], queuePaused: true }));
+    await createAndSave("q-new", saved("q-new", { queue: [item(1)], queuePaused: true }));
     const file = await onDisk("q-new");
     expect("queue" in file).toBe(false);
     expect("queuePaused" in file).toBe(false);
@@ -382,7 +384,7 @@ describe("a session's queue of messages sent during a reply", () => {
 describe("the run record on GET", () => {
   it("shows a run that is live in this process, and hides a record a crash left in the file", async () => {
     const hub = await import("../runHub.ts");
-    await call("PUT", ["with-run"], saved("with-run"));
+    await createAndSave("with-run", saved("with-run"));
     const onDisk = JSON.parse(await readFile(sessionFile("with-run"), "utf8"));
     await writeFile(sessionFile("with-run"), JSON.stringify({ ...onDisk, run: { status: "running", startedAt: 5 } }));
     expect((await call("GET", ["with-run"])).body.run).toBeUndefined();
@@ -394,7 +396,7 @@ describe("the run record on GET", () => {
   });
 
   const withRecord = async (id: string, run: object, extra: object = {}) => {
-    await call("PUT", [id], saved(id, extra));
+    await createAndSave(id, saved(id, extra));
     const onDisk = JSON.parse(await readFile(sessionFile(id), "utf8"));
     await writeFile(sessionFile(id), JSON.stringify({ ...onDisk, run }));
   };
@@ -425,7 +427,7 @@ describe("the run record on GET", () => {
     const owner = (age: number) => ({ pid: 999999, port: 5175, checkedAt: Date.now() - age });
     await withRecord("list-live", { status: "running", startedAt: 5, owner: owner(1_000) });
     await withRecord("list-dead", { status: "running", startedAt: 5, owner: owner(21_000) });
-    await call("PUT", ["list-none"], saved("list-none"));
+    await createAndSave("list-none", saved("list-none"));
     const before = [await readFile(sessionFile("list-live"), "utf8"), await readFile(sessionFile("list-dead"), "utf8")];
     const rows = (await call("GET", [])).body;
     const status = (id: string) => rows.find((s: any) => s.id === id).runStatus;

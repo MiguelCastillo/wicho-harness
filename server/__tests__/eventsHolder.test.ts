@@ -15,6 +15,7 @@ const { eventRoutes } = await import("../events.ts");
 const { sessionRoutes } = await import("../sessions.ts");
 const { publish, beginRun } = await import("../runHub.ts");
 const { ownerNow } = await import("../runRecord.ts");
+const { createAndSave } = await import("./createChat.ts");
 
 let server: http.Server;
 let base = "";
@@ -74,7 +75,7 @@ describe("status events say who holds the floor", () => {
 
   it("this server's own run is mine, and an ended run carries no holder", async () => {
     const stream = await collect();
-    await fetch(`${base}/sessions/h-b`, { method: "PUT", body: JSON.stringify({ id: "h-b", title: "x", messages: [] }) });
+    await createAndSave("h-b", { title: "x", messages: [] });
     await beginRun("h-b", { session: () => ({ id: "h-b", title: "x", messages: [] }) as any });
     await vi.waitFor(() => expect(stream.events.some((e) => e.type === "status" && e.data.id === "h-b")).toBe(true));
     const own = stream.events.find((e) => e.type === "status" && e.data.id === "h-b")!;

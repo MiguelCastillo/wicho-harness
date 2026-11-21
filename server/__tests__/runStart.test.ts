@@ -82,7 +82,7 @@ const fakes = {
 const start = (id: string, o = options) => startFromOptions(id, o, { run: fakes.run(id), reply: fakes.reply });
 // A plan that was moved in already, so a run starts it where it is (a plan that
 // hasn't started moves to a thread: see the tests of that below).
-const saved = (id: string, extra: object = {}) => putFile(id, { ...makeSession(id, 2), revision: 1, planMovedIn: true, ...extra });
+const saved = (id: string, extra: object = {}) => putFile(id, { ...makeSession(id, 2), connectorId: "c1", revision: 1, planMovedIn: true, ...extra });
 const refusal = async (p: Promise<unknown>) => {
   const e = await p.then(
     () => null,
@@ -179,10 +179,11 @@ describe("the run command's starter", () => {
   });
 
   it("refuses a server that isn't in the list, and starts nothing", async () => {
-    saved("a");
-    const e = await refusal(start("a", { ...options, connectorId: "gone" }));
+    saved("a", { connectorId: "gone" });
+    const e = await refusal(start("a"));
     expect(e.status).toBe(409);
     expect(e.extra.reason).toBe("no connector");
+    expect(e.extra.fields).toEqual([{ field: "connectorId", problem: "unknown", message: 'The connection "gone" isn\'t in Settings. Choose another connection.' }]);
     expect(e.message).toMatch(/isn't in your list/);
     expect(hub.liveRun("a")).toBeNull();
     expect(calls.map((c) => c.url)).toEqual(["/api/connectors"]);
@@ -218,7 +219,7 @@ describe("the run command's starter", () => {
 
   it("says when there is no such session, or no step left", async () => {
     expect((await refusal(start("missing"))).status).toBe(404);
-    putFile("done", { ...makeSession("done", 1), plan: [{ id: "s1", text: "x", status: "done" }] });
+    putFile("done", { ...makeSession("done", 1), connectorId: "c1", plan: [{ id: "s1", text: "x", status: "done" }] });
     expect(await refusal(start("done"))).toMatchObject({ status: 409, extra: { reason: "nothing to run" } });
     expect(hub.liveRun("done")).toBeNull();
   });
@@ -228,6 +229,7 @@ describe("the run command's starter", () => {
       const id = `last-${status}`;
       putFile(id, {
         ...makeSession(id, 2),
+        connectorId: "c1",
         revision: 1,
         planMovedIn: true,
         plan: [
@@ -245,6 +247,7 @@ describe("the run command's starter", () => {
   it("still refuses a plan whose next open step is disputed: it waits for the user", async () => {
     putFile("disputed", {
       ...makeSession("disputed", 2),
+      connectorId: "c1",
       revision: 1,
       planMovedIn: true,
       plan: [
@@ -327,11 +330,40 @@ describe("the message command's starter for a chat reply", () => {
   });
 
   it("refuses a server that isn't in the list, and starts nothing", async () => {
-    saved("a", { plan: null, messages: history });
-    const e = await refusal(chat("a", "Hello", { ...turnOptions, connectorId: "gone" }));
+    saved("a", { plan: null, messages: history, connectorId: "gone" });
+    const e = await refusal(chat("a", "Hello"));
     expect(e).toMatchObject({ status: 409, extra: { reason: "no connector" } });
     expect(hub.liveRun("a")).toBeNull();
     expect(said).toEqual([]);
+  });
+
+  it("runs on the chat's stored connection and model, not the ones the page sent", async () => {
+    // A second connection in Settings, so the page's choice is a real one that could have been taken.
+    const settings = await load();
+    await save({ ...settings, connectors: [...settings.connectors, { id: "c2", name: "Other", url: "http://127.0.0.1:2", apiKey: "", kind: "llama", api: "openai" }] });
+    saved("a", { plan: null, messages: history });
+    await chat("a", "Hello", { ...turnOptions, connectorId: "c2", model: "page-model" });
+    await vi.waitFor(() => expect(said).toHaveLength(1));
+    expect(envs[0].model).toBe("m");
+    expect(envs[0].connector!.id).toBe("c1");
+    // The models were asked of the stored connection only.
+    expect(calls.some((c) => c.url.startsWith("/api/c/c2/"))).toBe(false);
+    finishReply(true);
+    await vi.waitFor(() => expect(hub.liveRun("a")).toBeNull());
+  });
+
+  it("a chat with no stored model or connection is refused and sends nothing upstream", async () => {
+    for (const extra of [{ model: undefined }, { model: "" }, { connectorId: undefined }, { connectorId: "" }]) {
+      files.clear();
+      calls.length = 0;
+      saved("a", { plan: null, messages: history, ...extra });
+      const e = await refusal(chat("a", "Hello"));
+      expect(e).toMatchObject({ status: 409, extra: { reason: "no model" } });
+      expect(e.message).toBe("This chat has no model chosen, so nothing was sent. Choose a model and send again.");
+      expect(calls).toEqual([]);
+      expect(said).toEqual([]);
+      expect(hub.liveRun("a")).toBeNull();
+    }
   });
 
   it("says plainly when the model server can't be reached, and starts nothing", async () => {
@@ -364,6 +396,8 @@ describe("a plan that hasn't started", () => {
   const fresh = (id: string, extra: object = {}) =>
     saved(id, {
       planMovedIn: false,
+      connectorId: "c1",
+      model: "m",
       messages: [request, { role: "assistant", content: "Here is a plan." }],
       planSummary: "Do two things",
       planAnchor: "call-1",
@@ -402,6 +436,54 @@ describe("a plan that hasn't started", () => {
     const savedIds = events.filter((e) => e.type === "saved").map((e) => e.id);
     expect(savedIds.slice(0, 2)).toEqual(["child-1", "p"]);
     expect((events.find((e) => e.type === "saved" && e.id === "child-1")!.data as any).summary.parentId).toBe("p");
+  });
+
+  it("the thread is created with the parent's stored connection, model and persona, not the page's", async () => {
+    // A second connection in Settings, so the page's choice is a real one that could have been taken.
+    const settings = await load();
+    await save({ ...settings, connectors: [...settings.connectors, { id: "c2", name: "Other", url: "http://127.0.0.1:2", apiKey: "", kind: "llama" }] });
+    fresh("p", { persona: "Reviewer" });
+    await startThread("p", "child-1", { ...options, connectorId: "c1", model: "page-model" });
+    const child = fileOf("child-1");
+    expect(child).toMatchObject({ connectorId: "c1", model: "m", persona: "Reviewer", workingDir: "/work/app" });
+  });
+
+  it("a parent with no model, no connection, or a connection not in Settings starts nothing and writes no thread", async () => {
+    for (const [extra, reason, words] of [
+      [{ model: undefined }, "no model", /no model chosen, so the plan wasn't moved/],
+      [{ model: "" }, "no model", /no model chosen/],
+      [{ connectorId: undefined }, "no model", /no model chosen/],
+      [{ connectorId: "gone" }, "no connector", /"gone" isn't in Settings, so the plan wasn't moved/],
+    ] as const) {
+      files.clear();
+      events.length = 0;
+      calls.length = 0;
+      fresh("p", extra);
+      const before = JSON.stringify(fileOf("p"));
+      const e = await refusal(startThread("p"));
+      expect(e).toMatchObject({ status: 409, extra: { reason } });
+      expect(e.message).toMatch(words);
+      expect([...files.keys()]).toEqual(["p"]);
+      expect(JSON.stringify(fileOf("p"))).toBe(before);
+      expect(hub.liveRun("child-1")).toBeNull();
+      expect(hub.liveRun("p")).toBeNull();
+      expect(events.filter((ev) => ev.type === "saved")).toEqual([]);
+      // Refused before asking anything: no model server, no tools.
+      expect(calls).toEqual([]);
+    }
+  });
+
+  it("a thread refused for its parent's model or connection names the field in fields", async () => {
+    for (const [extra, field, problem] of [
+      [{ model: undefined }, "model", "missing"],
+      [{ connectorId: undefined }, "connectorId", "missing"],
+      [{ connectorId: "gone" }, "connectorId", "unknown"],
+    ] as const) {
+      files.clear();
+      fresh("p", extra);
+      const e = await refusal(startThread("p"));
+      expect(e.extra.fields).toEqual([{ field, problem, message: expect.any(String) }]);
+    }
   });
 
   it("builds the run from the thread: its own folders and prompt folder", async () => {
@@ -449,9 +531,12 @@ describe("a plan that hasn't started", () => {
   });
 
   it("makes no thread when the server isn't in the list or can't be reached", async () => {
+    fresh("p", { connectorId: "gone" });
+    expect((await refusal(startThread("p"))).extra.reason).toBe("no connector");
+    expect([...files.keys()]).toEqual(["p"]);
+    files.clear();
     fresh("p");
     const before = JSON.stringify(fileOf("p"));
-    expect((await refusal(startThread("p", "child-1", { ...options, connectorId: "gone" }))).extra.reason).toBe("no connector");
     modelsStatus = 502;
     expect((await refusal(startThread("p"))).extra.reason).toBe("unreachable");
     expect([...files.keys()]).toEqual(["p"]);

@@ -134,7 +134,6 @@ describe("run", () => {
 
   it("says plainly what is wrong with the request, and when there is nothing to run", async () => {
     saved("a");
-    expect((await command("a", "run", { ...options, model: "" })).status).toBe(400);
     expect((await command("a", "run", { ...options, toolsOn: "yes" })).body.error).toMatch(/toolsOn must be true or false/);
     expect((await command("a", "run", { ...options, freshSteps: 1 })).status).toBe(400);
     expect((await command("a", "run", {})).status).toBe(400);
@@ -420,7 +419,7 @@ describe("ask: a side question beside a running plan", () => {
     expect((await sent({ ...options })).body.error).toMatch(/text must be given/);
     expect((await sent({ ...options, text: "   " })).status).toBe(400);
     expect((await sent({ ...options, text: 5 })).status).toBe(400);
-    expect((await sent({ text: "hi" })).body.error).toMatch(/connectorId must be given/);
+    expect((await sent({ text: "hi" })).body.error).toMatch(/toolsOn must be true or false/);
     expect(aside).not.toHaveBeenCalled();
   });
 });
@@ -491,10 +490,53 @@ describe("message with no run: one chat reply, run here", () => {
     saved("a");
     const chat = vi.fn(async () => {});
     const sent = (body: unknown) => command("a", "message", body, "POST", { ...deps, chat });
-    expect((await sent({ text: "hello" })).body.error).toMatch(/connectorId must be given/);
-    expect((await sent({ ...chatOptions, text: "hello", model: "" })).status).toBe(400);
+    expect((await sent({ text: "hello" })).body.error).toMatch(/toolsOn must be true or false/);
     expect((await sent({ ...chatOptions, text: "hello", planning: "yes" })).body.error).toMatch(/planning must be true or false/);
     expect(chat).not.toHaveBeenCalled();
+  });
+
+  it("hands the starter the chat's stored connection and model, not the ones the page sent", async () => {
+    saved("a");
+    const chat = vi.fn(async () => {});
+    await command("a", "message", { ...chatOptions, connectorId: "other", model: "page-model", text: "hello" }, "POST", { ...deps, chat });
+    expect(chat).toHaveBeenCalledWith("a", "hello", expect.objectContaining({ connectorId: "c", model: "m" }));
+    // A page that sends neither is fine: the stored ones are used.
+    const { connectorId: _c, model: _m, ...bare } = chatOptions;
+    expect((await command("a", "message", { ...bare, text: "again" }, "POST", { ...deps, chat })).status).toBe(200);
+    expect(chat).toHaveBeenLastCalledWith("a", "again", expect.objectContaining({ connectorId: "c", model: "m" }));
+  });
+
+  it("refuses every run in a chat with no stored model or connection, and starts nothing", async () => {
+    const chat = vi.fn(async () => {});
+    const start = vi.fn(async () => {});
+    for (const extra of [{ model: undefined }, { model: "" }, { connectorId: undefined }, { connectorId: "" }]) {
+      files.clear();
+      putFile("a", { ...makeSession("a", 2), revision: 1, ...extra });
+      for (const name of ["message", "run"]) {
+        const r = await command("a", name, { ...chatOptions, text: "hello" }, "POST", { start, chat });
+        expect(r).toMatchObject({ status: 409, body: { reason: "no model" } });
+        expect(r.body.error).toBe("This chat has no model chosen, so nothing was sent. Choose a model and send again.");
+      }
+    }
+    expect(chat).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("names the missing field in the refusal's fields, for the page to mark its picker", async () => {
+    const start = vi.fn(async () => {});
+    const chat = vi.fn(async () => {});
+    files.clear();
+    putFile("a", { ...makeSession("a", 2), revision: 1, model: undefined });
+    const r = await command("a", "message", { ...chatOptions, text: "hello" }, "POST", { start, chat });
+    expect(r.status).toBe(409);
+    expect(r.body.fields).toEqual([{ field: "model", problem: "missing", message: "No model was chosen. Choose a model." }]);
+    files.clear();
+    putFile("a", { ...makeSession("a", 2), revision: 1, connectorId: "", model: "" });
+    const both = await command("a", "run", { ...chatOptions }, "POST", { start, chat });
+    expect(both.body.fields.map((f: any) => [f.field, f.problem])).toEqual([
+      ["connectorId", "missing"],
+      ["model", "missing"],
+    ]);
   });
 
   it("passes the starter's refusal on, so the page keeps the text", async () => {
@@ -664,7 +706,7 @@ describe("message while a chat reply streams: it waits in the session's queue", 
   it("asks for some text, queues nothing, and checks the choices like any message", async () => {
     const turn = await startReply();
     expect(await command("a", "message", { ...chatOptions, text: "   " })).toMatchObject({ status: 400 });
-    expect((await command("a", "message", { text: "hi" })).body.error).toMatch(/connectorId must be given/);
+    expect((await command("a", "message", { text: "hi" })).body.error).toMatch(/toolsOn must be true or false/);
     expect((await command("a", "message", { ...chatOptions, text: "hi", planning: "yes" })).status).toBe(400);
     expect(queueOf()).toEqual([]);
     release(true);

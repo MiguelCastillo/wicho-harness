@@ -22,6 +22,7 @@ const { toolRoutes } = await import("../tools.ts");
 const { sessionRoutes } = await import("../sessions.ts");
 const { load, save } = await import("../store.ts");
 const { appPersonasDir } = await import("../personas.ts");
+const { ensureChat } = await import("./createChat.ts");
 
 // Personas come from a folder of the test's own, starting with the app's Builder.md.
 const testPersonas = path.join(home.dir, ".llama-mui", "personas");
@@ -45,8 +46,10 @@ const send = async (route: typeof toolRoutes, parts: string[], method: string, b
 
 const context = async (body: object = {}) =>
   (await send(toolRoutes, ["tools", "context"], "POST", { attachments: [], promptDir: "/work", ...body })).body;
-const putSession = (id: string, extra: object) =>
-  send(sessionRoutes, ["sessions", id], "PUT", { id, title: id, model: "m", messages: [], ...extra });
+const putSession = async (id: string, extra: object) => {
+  await ensureChat(id);
+  return send(sessionRoutes, ["sessions", id], "PUT", { id, title: id, messages: [], ...extra });
+};
 const getSession = async (id: string) => (await send(sessionRoutes, ["sessions", id], "GET")).body;
 
 const writePersona = (file: string, text: string) => {

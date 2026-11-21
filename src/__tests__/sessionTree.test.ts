@@ -163,6 +163,11 @@ describe("nestedSessionFrom", () => {
     });
   });
 
+  it("has no model when the parent has none, rather than an empty or made-up one", () => {
+    expect("model" in nestedSessionFrom({ ...parent, model: undefined }, "child")).toBe(false);
+    expect("model" in nestedSessionFrom({ ...parent, model: "" }, "child")).toBe(false);
+  });
+
   it("starts on the parent's connection, and has none when the parent has none", () => {
     expect(nestedSessionFrom({ ...parent, connectorId: "c-1" }, "child").connectorId).toBe("c-1");
     expect("connectorId" in nestedSessionFrom(parent, "child")).toBe(false);

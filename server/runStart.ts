@@ -28,7 +28,10 @@ import type { RunOptions } from "./commands.ts";
 import { HttpError } from "./http.ts";
 import * as hub from "./runHub.ts";
 import { type RunnerDeps, isRunning, startRunner, startTurn } from "./runners.ts";
+import { CREATE_ITEMS, environmentChanges, environmentForCreate, requiredProblems } from "./sessionEnvironment.ts";
 import { deleteSession, readSession, revisionOf } from "./sessionFile.ts";
+import { logEnvironment } from "./sessions.ts";
+import { load } from "./store.ts";
 import { type MakeWorktree, threadWorktree, withWorktreeRules } from "./threadWorktree.ts";
 
 // Runs one request to the server's own /api. A failure is a plain sentence
@@ -41,14 +44,32 @@ async function ask<T>(what: string, request: Promise<T>): Promise<T> {
   }
 }
 
-// What a run needs besides the session, from the page's choices.
+// A chat with no connection or no model stored runs nothing: the page's choice
+// is never a stand-in for the stored one.
+export const NO_MODEL_TO_RUN = "This chat has no model chosen, so nothing was sent. Choose a model and send again.";
+
+// The stored connection and model every run uses (replies, plan steps,
+// threads, queued messages), or a 409 when either is missing. The refusal's
+// `fields` names each missing one, for the page to mark its picker.
+export function storedModel(session: any): { connectorId: string; model: string } {
+  const connectorId = typeof session?.connectorId === "string" ? session.connectorId : "";
+  const model = typeof session?.model === "string" ? session.model : "";
+  if (!connectorId || !model) throw new HttpError(409, NO_MODEL_TO_RUN, { reason: "no model", fields: requiredProblems(session ?? {}) });
+  return { connectorId, model };
+}
+
+// What a run needs besides the session. The connection and model are the
+// session's stored ones (storedModel), never what the page sent; the options
+// carry only the other switches (tools, model settings, fresh steps).
 export async function buildEnv(session: any, options: RunOptions): Promise<RunnerEnv> {
+  const stored = storedModel(session);
   const { connectors } = await ask("couldn't read the list of servers", getConnectors());
   // The list's own entries: `hasKey`, never the key.
-  const connector: Connector | undefined = connectors.find((c) => c.id === options.connectorId);
+  const connector: Connector | undefined = connectors.find((c) => c.id === stored.connectorId);
   if (!connector) {
     throw new HttpError(409, "That server isn't in your list any more, so the plan didn't start. Pick a server and run it again.", {
       reason: "no connector",
+      fields: requiredProblems(session, connectors),
     });
   }
   const attachments = Array.isArray(session.attachments) ? session.attachments : [];
@@ -71,7 +92,7 @@ export async function buildEnv(session: any, options: RunOptions): Promise<Runne
   );
   return {
     connector,
-    model: options.model,
+    model: stored.model,
     models,
     toolContext,
     toolsOn: options.toolsOn,
@@ -96,6 +117,27 @@ export interface StartDeps extends RunnerDeps {
 // window starting the same plan), the thread is deleted again and nothing
 // started. If the run itself can't begin after both are saved, the thread
 // stays: it holds the plan, and Run there starts it in place.
+// A thread is a new chat, so it goes through the same create check as a
+// draft's first Send (environmentForCreate): its environment is the parent's
+// stored connection, model, folders and persona, never the page's. A parent
+// with no connection or model, or a connection no longer in Settings, moves
+// nothing: a 409 before anything is asked or written.
+const NO_MODEL_FOR_THREAD = "This chat has no model chosen, so the plan wasn't moved to a new chat. Choose a model and run it again.";
+
+async function threadEnvironment(parent: any): Promise<Record<string, unknown>> {
+  const { connectors } = await load();
+  const check = environmentForCreate(parent, connectors);
+  if (check.ok) return check.environment;
+  if (check.fields.some((f) => f.field === "connectorId" && f.problem === "unknown")) {
+    throw new HttpError(
+      409,
+      `This chat's connection "${parent.connectorId}" isn't in Settings, so the plan wasn't moved to a new chat. Choose another connection and run it again.`,
+      { reason: "no connector", fields: check.fields },
+    );
+  }
+  throw new HttpError(409, NO_MODEL_FOR_THREAD, { reason: "no model", fields: check.fields });
+}
+
 async function startInThread(
   id: string,
   disk: any,
@@ -104,6 +146,13 @@ async function startInThread(
   deps: StartDeps,
 ): Promise<string> {
   const childId = moved.child.id;
+  const environment = await threadEnvironment(disk);
+  // The child's environment is exactly what the check gave: an item it left
+  // out (no persona, say) is left out, not copied as it happened to be.
+  const bare: Record<string, unknown> = { ...moved.child };
+  for (const key of CREATE_ITEMS) delete bare[key];
+  const checked = { ...bare, ...environment } as unknown as Session;
+  moved = { ...moved, child: checked };
   const env = await buildEnv(moved.child, options);
   // With the planWorktrees switch on, the thread gets its own copy of the project
   // first; its record (or the note that it couldn't be made) goes in the thread.
@@ -124,6 +173,7 @@ async function startInThread(
     createdAt: now,
     updatedAt: now,
   }));
+  logEnvironment(childId, "created", environmentChanges(undefined, child));
   try {
     await hub.replace(id, () => ({ ...moved.parent, updatedAt: now }), revisionOf(disk));
   } catch (e) {

@@ -18,6 +18,7 @@ vi.mock("node:os", async (importOriginal) => {
 const { HttpError } = await import("../http.ts");
 const { sessionRoutes } = await import("../sessions.ts");
 const hub = await import("../runHub.ts");
+const { createAndSave, createChat } = await import("./createChat.ts");
 
 const sessionFile = (id: string) => path.join(home.dir, ".llama-mui", "sessions", id, "session.json");
 const onDisk = async (id: string) => JSON.parse(await readFile(sessionFile(id), "utf8"));
@@ -43,7 +44,7 @@ const fakeRun = (live: any) => ({ session: () => live });
 
 describe("revisions", () => {
   it("counts every server write, and tells the page in each answer", async () => {
-    const first = await call("PUT", ["rev-a"], chat("rev-a"));
+    const first = await createChat("rev-a");
     expect(first.body.revision).toBe(1);
     expect((await onDisk("rev-a")).revision).toBe(1);
     const second = await call("PUT", ["rev-a"], chat("rev-a", { revision: 1 }));
@@ -61,7 +62,7 @@ describe("revisions", () => {
   });
 
   it("refuses a save made from an older revision, says the current one, and writes nothing", async () => {
-    await call("PUT", ["rev-b"], chat("rev-b"));
+    await createChat("rev-b");
     await call("PUT", ["rev-b"], chat("rev-b", { revision: 1, title: "Newer" }));
     const stale = await call("PUT", ["rev-b"], chat("rev-b", { revision: 1, messages: [{ role: "user", content: "stale" }] }));
     expect(stale.status).toBe(409);
@@ -71,7 +72,7 @@ describe("revisions", () => {
   });
 
   it("still takes a save that sends no revision, as an older client does", async () => {
-    await call("PUT", ["rev-c"], chat("rev-c"));
+    await createChat("rev-c");
     await call("PUT", ["rev-c"], chat("rev-c"));
     const third = await call("PUT", ["rev-c"], chat("rev-c", { title: "Again" }));
     expect(third.status).toBe(200);
@@ -79,7 +80,7 @@ describe("revisions", () => {
   });
 
   it("lets only one of two saves from the same revision through", async () => {
-    await call("PUT", ["rev-d"], chat("rev-d"));
+    await createChat("rev-d");
     const [a, b] = await Promise.all([
       call("PUT", ["rev-d"], chat("rev-d", { revision: 1 })),
       call("PUT", ["rev-d"], chat("rev-d", { revision: 1 })),
@@ -89,8 +90,9 @@ describe("revisions", () => {
   });
 
   it("takes the revision and run record from the server, not from the page's copy", async () => {
+    await createChat("rev-e");
     const put = await call("PUT", ["rev-e"], chat("rev-e", { run: { status: "running", startedAt: 1 } }));
-    expect(put.body.revision).toBe(1);
+    expect(put.body.revision).toBe(2);
     expect((await onDisk("rev-e")).run).toBeUndefined();
     const bad = await call("PUT", ["rev-e"], chat("rev-e", { revision: "x" }));
     expect(bad.status).toBe(400);
@@ -99,7 +101,7 @@ describe("revisions", () => {
 
 describe("a session with a run in progress", () => {
   it("refuses the page's saves, with or without a revision, and accepts them once the run ends", async () => {
-    await call("PUT", ["run-a"], chat("run-a"));
+    await createAndSave("run-a", chat("run-a"));
     await hub.beginRun("run-a");
     const withRevision = await call("PUT", ["run-a"], chat("run-a", { revision: 2 }));
     const without = await call("PUT", ["run-a"], chat("run-a", { messages: [{ role: "user", content: "page copy" }] }));
@@ -114,7 +116,7 @@ describe("a session with a run in progress", () => {
   });
 
   it("keeps a page's old revision stale across the run, since the run's writes count", async () => {
-    await call("PUT", ["run-b"], chat("run-b"));
+    await createAndSave("run-b", chat("run-b"));
     await hub.beginRun("run-b");
     await hub.save("run-b", chat("run-b", { messages: [{ role: "user", content: "hi" }, { role: "assistant", content: "done" }] }));
     await hub.endRun("run-b");
@@ -125,7 +127,7 @@ describe("a session with a run in progress", () => {
   });
 
   it("writes a plain run record into session.json while live, and removes it at the end", async () => {
-    await call("PUT", ["run-c"], chat("run-c"));
+    await createAndSave("run-c", chat("run-c"));
     await hub.beginRun("run-c");
     expect((await onDisk("run-c")).run).toMatchObject({ status: "running", startedAt: expect.any(Number) });
     await hub.updateRun("run-c", { status: "waiting", ask: { id: "a1", kind: "approval", details: { tool: "write_file" } } });
@@ -147,7 +149,7 @@ describe("a session with a run in progress", () => {
   });
 
   it("won't start the same session's run twice", async () => {
-    await call("PUT", ["run-e"], chat("run-e"));
+    await createAndSave("run-e", chat("run-e"));
     await hub.beginRun("run-e");
     const second = await hub.beginRun("run-e").catch((e) => e);
     expect(second).toBeInstanceOf(HttpError);
@@ -165,7 +167,7 @@ describe("a session with a run in progress", () => {
   });
 
   it("sends a rename through the run's live session, so the run's next save keeps it", async () => {
-    await call("PUT", ["run-f"], chat("run-f"));
+    await createAndSave("run-f", chat("run-f"));
     const live: any = { ...chat("run-f"), title: "Chat", userName: null, modelName: null, plan: { steps: [] } };
     await hub.beginRun("run-f", fakeRun(live));
     const patch = await call("PATCH", ["run-f"], { title: "Renamed", userName: "Renamed" });
@@ -181,7 +183,7 @@ describe("a session with a run in progress", () => {
   });
 
   it("refuses to delete a session while it runs", async () => {
-    await call("PUT", ["run-g"], chat("run-g"));
+    await createAndSave("run-g", chat("run-g"));
     await hub.beginRun("run-g");
     const del = await call("DELETE", ["run-g"]);
     expect(del.status).toBe(409);
@@ -191,9 +193,9 @@ describe("a session with a run in progress", () => {
   });
 
   it("refuses to delete a session while one nested under it runs, and deletes nothing", async () => {
-    await call("PUT", ["fam-a"], chat("fam-a"));
-    await call("PUT", ["fam-b"], chat("fam-b", { parentId: "fam-a" }));
-    await call("PUT", ["fam-c"], chat("fam-c", { parentId: "fam-b" }));
+    await createAndSave("fam-a", chat("fam-a"));
+    await createAndSave("fam-b", chat("fam-b", { parentId: "fam-a" }));
+    await createAndSave("fam-c", chat("fam-c", { parentId: "fam-b" }));
     await hub.beginRun("fam-c");
     const del = await call("DELETE", ["fam-a"]);
     expect(del.status).toBe(409);
@@ -206,7 +208,7 @@ describe("a session with a run in progress", () => {
   });
 
   it("keeps the run's state to plain data: no functions, nothing the page's copy added", async () => {
-    await call("PUT", ["run-h"], chat("run-h"));
+    await createAndSave("run-h", chat("run-h"));
     await hub.beginRun("run-h", fakeRun({ ...chat("run-h") }));
     await hub.updateRun("run-h", { status: "waiting" });
     const state = hub.liveRun("run-h")!;
@@ -219,7 +221,7 @@ describe("a session with a run in progress", () => {
 
 describe("events", () => {
   it("tells listeners about status, ask, saved and removed, in order", async () => {
-    await call("PUT", ["ev-a"], chat("ev-a"));
+    await createAndSave("ev-a", chat("ev-a"));
     const seen: string[] = [];
     const stop = hub.subscribe((e) => {
       if (e.id === "ev-a") seen.push(e.type + (e.type === "status" ? `:${(e.data.run as any)?.status ?? "none"}` : ""));
@@ -238,18 +240,19 @@ describe("events", () => {
   });
 
   it("carries the summary row and revision in `saved`, and no messages", async () => {
+    await createChat("ev-b");
     const events: any[] = [];
     const stop = hub.subscribe((e) => void (e.id === "ev-b" && events.push(e)));
     await call("PUT", ["ev-b"], chat("ev-b", { parentId: "ev-a" }));
     stop();
     expect(events).toHaveLength(1);
-    expect(events[0].data.revision).toBe(1);
+    expect(events[0].data.revision).toBe(2);
     expect(events[0].data.summary).toMatchObject({ id: "ev-b", parentId: "ev-a" });
     expect(JSON.stringify(events[0])).not.toContain("messages");
   });
 
   it("is not stopped by a listener that throws", async () => {
-    await call("PUT", ["ev-c"], chat("ev-c"));
+    await createAndSave("ev-c", chat("ev-c"));
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const stop = hub.subscribe(() => {
       throw new Error("bad listener");

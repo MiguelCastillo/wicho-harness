@@ -33,6 +33,7 @@ const call = async (method: string, parts: string[], body?: unknown) => {
 
 import { existsSync, readdirSync } from "node:fs";
 const { environmentChanges } = await import("../sessionEnvironment.ts");
+const { createAndSave, ensureTestConnector } = await import("./createChat.ts");
 
 const logLines = async () => {
   const dir = path.join(home.dir, ".llama-mui", "logs");
@@ -55,12 +56,14 @@ describe("the log of environment changes", () => {
     expect(JSON.stringify(c)).not.toContain("/secret");
   });
 
-  it("logs a user's choice, and a refused stale save, each with the chat id and who asked", async () => {
-    await call("PUT", ["lg"], { id: "lg", messages: started, ...env });
-    expect((await logLines()).filter((l) => l.chat === "lg")).toEqual([]); // creating one logs nothing
+  it("logs a create, a user's choice, and a refused stale save, each with the chat id and who asked", async () => {
+    await ensureTestConnector("local");
+    await createAndSave("lg", { messages: started, ...env });
+    const created = (await logLines()).filter((l) => l.chat === "lg");
+    expect(created.filter((l) => l.who === "created").map((l) => l.item)).toEqual(["connectorId", "model", "workingDir", "attachments", "persona"]);
     await call("POST", ["lg", "environment"], { item: "model", value: "m2" });
     await call("PUT", ["lg"], { id: "lg", messages: started, ...env, model: "stale", workingDir: "/other/dir" });
-    const lines = (await logLines()).filter((l) => l.chat === "lg");
+    const lines = (await logLines()).filter((l) => l.chat === "lg").slice(created.length);
     expect(lines.map(({ t: _t, pid: _p, event: _e, ...rest }) => rest)).toEqual([
       { chat: "lg", who: "user choice", item: "model", from: "m1", to: "m2" },
       { chat: "lg", who: "refused save", item: "model", from: "m2", to: "stale" },
@@ -70,8 +73,10 @@ describe("the log of environment changes", () => {
   });
 
   it("logs nothing for a save that changes nothing", async () => {
+    await createAndSave("lg2", { messages: started, ...env });
+    const before = (await logLines()).filter((l) => l.chat === "lg2").length;
     await call("PUT", ["lg2"], { id: "lg2", messages: started, ...env });
     await call("PUT", ["lg2"], { id: "lg2", messages: started, ...env });
-    expect((await logLines()).filter((l) => l.chat === "lg2")).toEqual([]);
+    expect((await logLines()).filter((l) => l.chat === "lg2").length).toBe(before);
   });
 });

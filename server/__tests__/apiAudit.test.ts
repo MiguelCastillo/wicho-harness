@@ -14,6 +14,7 @@ vi.mock("node:os", async (importOriginal) => {
 
 const { handler, connectionOf } = await import("../plugin.ts");
 const { auditDir } = await import("../audit.ts");
+const { createChat } = await import("./createChat.ts");
 
 let server: Server;
 let port = 0;
@@ -44,6 +45,9 @@ const lines = () =>
 const id = "11111111-2222-4333-8444-555555555555";
 
 describe("api.request audit", () => {
+  // A save never creates a chat, so this one is made through the create step first.
+  beforeAll(() => createChat(id));
+
   it("records an accepted session save, without the body", async () => {
     const before = lines().length;
     expect(await send("PUT", `/sessions/${id}`, { messages: [{ role: "user", content: "SECRET PROMPT" }] })).toBe(200);

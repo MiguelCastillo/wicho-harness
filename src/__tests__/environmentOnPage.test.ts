@@ -24,14 +24,12 @@ beforeEach(() => forgetRevisions());
 afterEach(() => vi.unstubAllGlobals());
 
 describe("the page and the chat's model and connection", () => {
-  it("leaves them out of a save for a chat the server holds, and sends them for a new one", async () => {
-    const sent = serve({ body: { id: "a", revision: 1 } }, { body: { id: "a", revision: 2 } });
-    await saveSession(session("a"), { leaveOutModelAndConnection: true });
+  it("leaves them out of every save", async () => {
+    const sent = serve({ body: { id: "a", revision: 1 } });
     await saveSession(session("a"));
     expect(sent[0].body).not.toHaveProperty("model");
     expect(sent[0].body).not.toHaveProperty("connectorId");
     expect(sent[0].body.title).toBe("T");
-    expect(sent[1].body).toMatchObject({ model: "stored", connectorId: "c-1" });
   });
 
   it("changes one item through the explicit request, and the next save is not taken as stale", async () => {
@@ -42,7 +40,7 @@ describe("the page and the chat's model and connection", () => {
     );
     await getSession("a");
     await changeEnvironment("a", "model", "other");
-    await saveSession(session("a"), { leaveOutModelAndConnection: true });
+    await saveSession(session("a"));
     expect(sent[1]).toMatchObject({ method: "POST", url: "/api/sessions/a/environment", body: { item: "model", value: "other" } });
     expect(sent[2].body.revision).toBe(5);
   });

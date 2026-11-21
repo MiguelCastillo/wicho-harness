@@ -17,6 +17,7 @@ vi.mock("node:os", async (importOriginal) => {
 const { sessionRoutes } = await import("../sessions.ts");
 const { settleSession } = await import("../restart.ts");
 const { writeSession } = await import("../sessionFile.ts");
+const { createAndSave } = await import("./createChat.ts");
 
 const onDisk = async (id: string) =>
   JSON.parse(await readFile(path.join(home.dir, ".llama-mui", "sessions", id, "session.json"), "utf8"));
@@ -34,7 +35,7 @@ const started = [{ role: "user", content: "hi" }];
 describe("approvals come back exactly as stored", () => {
   it("a save from an old page copy never adds or drops them, started or not", async () => {
     for (const [id, messages] of [["ap-new", []], ["ap-old", started]] as const) {
-      await put(id, { id, messages, autoApprove: approved });
+      await createAndSave(id, { messages, autoApprove: approved });
       await put(id, { id, messages, autoApprove: { changes: true } }); // adds
       expect((await onDisk(id)).autoApprove, id).toEqual(approved);
       await put(id, { id, messages }); // drops
@@ -45,7 +46,7 @@ describe("approvals come back exactly as stored", () => {
   });
 
   it("a chat that stored none does not gain any from a save", async () => {
-    await put("ap-none", { id: "ap-none", messages: [] });
+    await createAndSave("ap-none", { messages: [] });
     await put("ap-none", { id: "ap-none", messages: [], autoApprove: approved });
     expect(await onDisk("ap-none")).not.toHaveProperty("autoApprove");
   });

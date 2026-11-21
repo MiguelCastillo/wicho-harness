@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 // Home folder pointed at a temp one: these tests never touch the real ~/.llama-mui.
 const home = vi.hoisted(() => ({ dir: "" }));
@@ -20,6 +20,7 @@ const hub = await import("../runHub.ts");
 const { writeSession } = await import("../sessionFile.ts");
 const { ENVIRONMENT_ITEMS } = await import("../sessionEnvironment.ts");
 const { sessionActions } = await import("../allowedActions.ts");
+const { createAndSave, ensureTestConnector } = await import("./createChat.ts");
 
 const onDisk = async (id: string) =>
   JSON.parse(await readFile(path.join(home.dir, ".llama-mui", "sessions", id, "session.json"), "utf8"));
@@ -55,8 +56,10 @@ const started = [{ role: "user", content: "hi" }];
 const change = (id: string, item: string, value: unknown) => call("POST", [id, "environment"], { item, value });
 
 describe("changing one environment item at the user's request", () => {
+  beforeAll(() => ensureTestConnector("local"));
+
   it("changes each item when nothing runs the chat, and the change shows in the session", async () => {
-    await call("PUT", ["chg"], { id: "chg", messages: started, ...environment });
+    await createAndSave("chg", { messages: started, ...environment });
     let revision = (await call("GET", ["chg"])).body.revision;
     for (const item of ENVIRONMENT_ITEMS) {
       if (!item.choose) continue;
@@ -75,7 +78,7 @@ describe("changing one environment item at the user's request", () => {
   });
 
   it("accepts no folder (null) and refuses invalid values and unknown or fixed items", async () => {
-    await call("PUT", ["chg2"], { id: "chg2", messages: started, ...environment, persona: "p" });
+    await createAndSave("chg2", { messages: started, ...environment, persona: "p" });
     expect((await change("chg2", "workingDir", null)).status).toBe(200);
     expect((await onDisk("chg2")).workingDir).toBeNull();
     expect((await change("chg2", "model", "")).status).toBe(400);
@@ -93,7 +96,7 @@ describe("changing one environment item at the user's request", () => {
   });
 
   it("is refused while a run holds the chat, and nothing changes", async () => {
-    await call("PUT", ["chg-run"], { id: "chg-run", messages: started, ...environment });
+    await createAndSave("chg-run", { messages: started, ...environment });
     await hub.beginRun("chg-run");
     for (const item of ["model", "connectorId", "workingDir", "attachments", "autoApprove"]) {
       const r = await change("chg-run", item, chosen[item]);

@@ -16,6 +16,7 @@ const { HttpError, sendJson } = await import("../http.ts");
 const { eventRoutes } = await import("../events.ts");
 const { sessionRoutes } = await import("../sessions.ts");
 const hub = await import("../runHub.ts");
+const { ensureChat } = await import("./createChat.ts");
 
 // A real server with the two routes, so the stream is read the way a browser
 // reads it: over a socket, as it arrives.
@@ -79,8 +80,10 @@ async function listen(path: string) {
   return { res, events, comments, until, close: () => ctl.abort() };
 }
 
-const put = (id: string, session: object) =>
-  fetch(`${base}/sessions/${id}`, { method: "PUT", body: JSON.stringify({ id, title: "Chat", messages: [], ...session }) });
+const put = async (id: string, session: object) => {
+  await ensureChat(id);
+  return fetch(`${base}/sessions/${id}`, { method: "PUT", body: JSON.stringify({ id, title: "Chat", messages: [], ...session }) });
+};
 const types = (events: Ev[]) => events.map((e) => e.type);
 
 describe("GET /api/sessions/<id>/events", () => {
@@ -91,7 +94,7 @@ describe("GET /api/sessions/<id>/events", () => {
     expect(stream.res.headers.get("content-type")).toBe("text/event-stream");
     await stream.until((e) => e.length === 1);
     expect(stream.events[0].type).toBe("snapshot");
-    expect(stream.events[0].data).toMatchObject({ id: "s-a", revision: 1, run: null, session: { messages: [{ content: "hi" }] } });
+    expect(stream.events[0].data).toMatchObject({ id: "s-a", revision: 2, run: null, session: { messages: [{ content: "hi" }] } });
     expect(stream.events[0].data.session.revision).toBeUndefined(); // it travels beside the session
 
     await hub.beginRun("s-a", { session: () => live });

@@ -3,7 +3,12 @@
 //
 //   POST /api/sessions/<id>/commands/<name>     body: JSON
 //
-//   run      { connectorId, model, toolsOn, modelOptions?, freshSteps? }  start the
+//   Every run (run, message, ask, and queued messages) uses the chat's stored
+//   connection and model from its session.json. A connectorId or model in the
+//   body is ignored; a chat with neither stored is refused (409, "no model")
+//   and nothing is sent.
+//
+//   run      { toolsOn, modelOptions?, freshSteps? }  start the
 //            plan's open steps. The session must be saved first: the run reads
 //            it from the server, not from the page, and looks up the server
 //            (connector), its models and the tools itself (see runStart.ts).
@@ -77,15 +82,16 @@
 // "not running", "stale ask" (that question was answered already: the first
 // answer wins), "nothing to run", "wrong answer", "no step left", "stale revision",
 // "reply running" (images sent to a plan), "queue full", "not queued", "aside running", "not a plan" (Pause for a single reply),
-// "no connector" (the server the page chose isn't in the list any more). A run
+// "no connector" (the chat's stored server isn't in the list any more), "no
+// model" (the chat has no stored connection or model). A run
 // that can't reach the model server or its tools is a 502, reason "unreachable".
 
 import { HttpError, type Route, readJson, sendJson } from "./http.ts";
 import * as hub from "./runHub.ts";
-import { startAsideFromOptions, startFromOptions, startTurnFromOptions } from "./runStart.ts";
+import { startAsideFromOptions, startFromOptions, startTurnFromOptions, storedModel } from "./runStart.ts";
 import * as runners from "./runners.ts";
 import { AUTO_KINDS, type AutoKind, withAuto } from "../src/autoApprove.ts";
-import { sessionFolder } from "./sessionFile.ts";
+import { readSession, sessionFolder } from "./sessionFile.ts";
 import { takeOverSession } from "./restart.ts";
 import { audit, noteSession, whoOf } from "./audit.ts";
 import { validateRefs } from "./images.ts";
@@ -126,11 +132,14 @@ const defaultDeps: Required<CommandDeps> = {
   aside: (id, text, options) => startAsideFromOptions(id, text, options),
 };
 
-async function parseRunOptions(body: any): Promise<RunOptions> {
-  const text = (v: unknown, name: string) => {
-    if (typeof v !== "string" || !v) throw new HttpError(400, `${name} must be given`);
-    return v;
-  };
+// The run's choices: the chat's stored connection and model (read from its
+// session.json, never from the body: a connectorId or model the page sends is
+// ignored), and the page's other switches. A chat with no stored connection
+// or model is a 409 ("no model") and nothing is sent; no session is a 404.
+async function parseRunOptions(id: string, body: any): Promise<RunOptions> {
+  const session = await readSession(id);
+  if (!session) throw new HttpError(404, "No such session");
+  const { connectorId, model } = storedModel(session);
   // `modelOptions` is the settings object. A page that hasn't reloaded since
   // it was one still sends `thinkOn` and `effort` beside each other.
   const given = body.modelOptions;
@@ -140,8 +149,6 @@ async function parseRunOptions(body: any): Promise<RunOptions> {
   const raw = given ?? { think: body.thinkOn, effort: body.effort };
   const freshSteps = body.freshSteps;
   if (freshSteps !== undefined && typeof freshSteps !== "boolean") throw new HttpError(400, "freshSteps must be true or false");
-  const connectorId = text(body.connectorId, "connectorId");
-  const model = text(body.model, "model");
   if (typeof body.toolsOn !== "boolean") throw new HttpError(400, "toolsOn must be true or false");
   return {
     connectorId,
@@ -301,7 +308,7 @@ export async function commandRoutes({ req, res, parts, method }: Route, given: C
 
   switch (parts[3]) {
     case "run": {
-      const started = await deps.start(id, await parseRunOptions(body));
+      const started = await deps.start(id, await parseRunOptions(id, body));
       target = started?.sessionId ?? id;
       extra = { sessionId: target };
       break;
@@ -346,7 +353,7 @@ export async function commandRoutes({ req, res, parts, method }: Route, given: C
         }
         // Validate image refs (empty list is fine — no images is fine too).
         const validated = images ? await validateRefs(id, images) : undefined;
-        const options = await parseRunOptions(body);
+        const options = await parseRunOptions(id, body);
         const replyTo = replyToOf(body.replyTo);
         const queued = replyRunning ? await queueMessage(id, text, { ...options, planning: body.planning === true }, validated, replyTo) : null;
         if (queued) {
@@ -372,7 +379,7 @@ export async function commandRoutes({ req, res, parts, method }: Route, given: C
       // A side question: answered beside the running plan, which never sees it.
       const text = body.text;
       if (typeof text !== "string" || !text.trim()) throw new HttpError(400, "text must be given");
-      const options = await parseRunOptions(body);
+      const options = await parseRunOptions(id, body);
       // Only a plan has something to ask beside; with none, the page sends the
       // question as an ordinary message.
       if (!runners.isRunning(id) || hub.liveRun(id)?.kind === "turn") {

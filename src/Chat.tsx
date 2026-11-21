@@ -122,20 +122,24 @@ import {
   renameSession,
   runTool,
   saveSession,
+  createSession,
   changeEnvironment,
   type FolderProblem,
   noteRevision,
   setOpenSession,
   sessionHeaders,
   ApiError,
+  fieldProblemsOf,
   MAX_REPLY_QUOTE,
 } from "./api";
+import { clearField, noFieldMarks, pickerMarks, recordRefusal, type FieldMarks } from "./fieldMarks";
 import UsageWarning from "./UsageWarning";
 import PersonaPicker, { PERSONA_PICKER_IN_CHAT } from "./PersonaPicker";
 import { personaIsFixed, withChosenPersona } from "./persona";
 import { useShowSteps } from "./showSteps";
 import { connection, optionsFor } from "./connections/index";
 import { removeRow, upsertRow, watchSessionList } from "./sessionRows";
+import { createEnvironmentOf, holdForSend, saveIfHeld } from "./chatOnServer";
 import { folderNotice } from "./folderNotice";
 import { afterModelList, choiceFromSession, connectionForChat, connectionProblem, defaultIfListed, menuValue, shownModel, unlistedModel } from "./modelChoice";
 import { getSavedModelsConnectorId, setSavedModelsConnectorId } from "./modelsConnector";
@@ -486,6 +490,11 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // Always pass the id of the session the action started in, so a failure that
   // comes late lands in its own session.
   const showSessionError = (id: string, message: string | null) => setErrors((s) => setSessionError(s, id, message));
+  // The field problems of the open chat's last refusal (a create, a run or a
+  // message the server refused for its connection or model), drawn as a mark on
+  // the picker for each field (src/fieldMarks.ts). The plain message still
+  // shows as the error above.
+  const [fieldMarks, setFieldMarks] = useState<FieldMarks>(noFieldMarks);
   // The plan's context (requirements, notes the model wrote alongside it) is
   // cleared when the plan is cancelled, moved into pastPlans when a plan is
   // archived, and kept when a plan is cloned; the plan's one-sentence summary
@@ -1182,17 +1191,21 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // (which would move it to the top of the list).
   const savedKey = useRef("");
 
-  // Whether the server holds this chat (it answered for it, or this page saved
-  // it). Only then are the model and connection left out of a save and changed
-  // by the explicit request; a chat the server doesn't have yet is still new,
-  // and takes what the page chose when it is first saved.
-  const onServer = useRef(false);
-  const saveChat = (s: Session) => {
-    const own = s.id;
-    return saveSession(s, { leaveOutModelAndConnection: onServer.current }).then((row) => {
-      if (openId.current === own) onServer.current = true;
-      return row;
-    });
+  // Whether the server holds this chat: true only once it said so (it read the
+  // chat, created it, or saved it); see chatOnServer.ts. Otherwise the chat is
+  // a draft, kept in this browser only and never saved: it becomes a chat
+  // through the server's create step when its first message is sent. A save
+  // the server answers "not on the server" (deleted while open) makes it a
+  // draft again, and nothing recreates it.
+  const held = useRef(false);
+  // The environment a draft of this chat is created with: what the page shows.
+  const createEnvironment = (s: Session, options: { connectorId?: string; model: string }) =>
+    createEnvironmentOf(s, options);
+  // Makes sure the server holds `s` before a command for it, then notes that it does.
+  const holdChat = async (s: Session, options: { connectorId?: string; model: string }, inSync: boolean) => {
+    const r = await holdForSend(s, { held: held.current, inSync, environment: createEnvironment(s, options) });
+    if (openId.current === s.id) held.current = true;
+    return r;
   };
 
   // `live`: the session is a run's, as it is now (see mirrorView). A step that
@@ -1274,11 +1287,11 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     setServerActions([]);
     setFolderProblems([]);
     loadedOk.current = false;
-    onServer.current = false;
+    held.current = false;
     dismiss(id);
     getSession(id)
       .then((s) => {
-        if (openId.current === id) onServer.current = true;
+        if (openId.current === id) held.current = true;
         applySession(s, !!s.run, !!s.run, "load");
         setHeldPort(s.holder && !s.holder.mine ? s.holder.port : null);
         if (openId.current === id) {
@@ -1321,7 +1334,11 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     () =>
       watchSessionList({
         saved: (row) => setSessions((ss) => upsertRow(ss, row)),
-        removed: (id) => setSessions((ss) => removeRow(ss, id)),
+        removed: (id) => {
+          // The open chat deleted somewhere else is a draft again: never saved, never recreated.
+          if (id === openId.current) held.current = false;
+          setSessions((ss) => removeRow(ss, id));
+        },
         // A thread's run ended: the note for it in the open session changes.
         // The server wrote that session (its revision went up by one), so the
         // next save carries the new one instead of being refused.
@@ -1398,6 +1415,9 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     // server would refuse this page's save anyway. Nothing is saved either
     // while Run is being sent (see startRun).
     if (!loaded || runnerActive(sessionId) || starting.current === sessionId) return;
+    // A chat the server doesn't hold is a draft: it stays in this browser and
+    // is never saved (it is created when its first message is sent).
+    if (!held.current) return;
     // A chat with no messages is saved only as a draft: while the box has
     // text, that text is saved with it. Once the box is empty again, the
     // draft's session is deleted, so an empty new chat is never kept.
@@ -1422,8 +1442,18 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     const savedId = sessionId;
     // The model and connection of a chat the server holds are the server's:
     // a save never carries them (they change through changeChoice).
-    saveChat(session)
-      .then((summary) => setSessions((ss) => upsertRow(ss, summary)))
+    saveIfHeld(session, held.current)
+      .then((r) => {
+        if (r === "draft") return;
+        if (r === "gone") {
+          // Deleted while it was open: nothing was written, and it is a draft
+          // again, created only if a message is sent from it.
+          if (openId.current === savedId) held.current = false;
+          setSessions((ss) => removeRow(ss, savedId));
+          return;
+        }
+        setSessions((ss) => upsertRow(ss, r.row));
+      })
       .catch((e) => {
         // A refusal about a session that has since been closed is not this screen's to show.
         if (e instanceof ApiError && e.status === 409 && openId.current === savedId) reloadRef.current(conflictMessage(e));
@@ -1526,21 +1556,27 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     return () => removeEventListener("hashchange", onAddress);
   }, []);
   // An empty session under `parentId`, with the same working directory, attachments and model
-  // but none of its messages. It is saved right away (saveNow skips empty
-  // sessions) so it shows in the list under its parent, then opened.
+  // but none of its messages. It goes through the server's create step right
+  // away, with the parent's connection and model (refused, with the server's
+  // message, if the parent has none), then is saved under its parent so it
+  // shows in the list there, then opened.
   const newNested = async (parentId: string) => {
     // The session open when this was asked: a failure that arrives later belongs to it.
     const from = sessionId;
     try {
       const parent =
         parentId === sessionId
-          ? { id: sessionId, model, connectorId: connectorId ?? connector?.id, attachments, workingDir }
+          ? { id: sessionId, model, connectorId: connectorId ?? connector?.id, attachments, workingDir, persona: store.get().persona }
           : withSessionDefaults(await getSession(parentId));
       const child = nestedSessionFrom(parent, newId());
+      await createSession(child.id, createEnvironmentOf(child, { connectorId: child.connectorId, model: child.model }));
       const summary = await saveSession(child);
       setSessions((ss) => [summary, ...ss.filter((x) => x.id !== summary.id)]);
       openSession(child.id);
     } catch (e) {
+      // A thread of the open chat refused for its connection or model marks
+      // the open chat's pickers, since the thread takes them from there.
+      if (parentId === from) markRefusal(e, from);
       showSessionError(from, e instanceof Error ? e.message : String(e));
     }
   };
@@ -1732,11 +1768,12 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // The user's choice of the model or the connection. A chat the server holds
   // asks the server first (it refuses during a run, with the reason, and then
   // nothing changes); the page shows the choice only once the server has it.
-  // A chat the server doesn't hold yet is new: the choice is shown, and the
-  // first save writes it. Answers whether the choice was made.
+  // A chat the server doesn't hold is a draft: the choice is shown, and the
+  // create step at its first Send stores it. Answers whether the choice was made.
   const changeChoice = async (item: "model" | "connectorId", value: string, show: () => void) => {
-    if (!onServer.current) {
+    if (!held.current) {
       show();
+      setFieldMarks((s) => clearField(s, item));
       return true;
     }
     const id = sessionId;
@@ -1746,7 +1783,10 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
       showSessionError(id, e instanceof Error ? e.message : String(e));
       return false;
     }
-    if (openId.current === id) show();
+    if (openId.current === id) {
+      show();
+      setFieldMarks((s) => clearField(s, item));
+    }
     return true;
   };
   // After the user moves a chat to another connection: its model is chosen
@@ -1861,9 +1901,9 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // A chat the server holds asks the server first (the folders are its
   // environment: a save no longer changes them once the chat has started); the
   // page shows the choice only once the server has it, and says what the server
-  // now finds wrong with the folders. A new chat shows it and the first save writes it.
+  // now finds wrong with the folders. A draft shows it and the create step at its first Send stores it.
   const chooseFolders = async (item: "workingDir" | "attachments", value: unknown, show: () => void) => {
-    if (!onServer.current) {
+    if (!held.current) {
       show();
       return true;
     }
@@ -2230,10 +2270,12 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
       await sendChat(id, text, { ...options, planning: planOn, images: refs.length ? refs : undefined, replyTo: quoted?.text });
       // A refusal shown earlier is out of date now; the run's own error stays.
       setErrors((s) => clearSendRefusal(s, id));
+      clearMarks(id);
       toBottom();
       return true;
     } catch (e) {
       await Promise.all(refs.map((ref) => deleteImage(id, ref.id).catch(() => {})));
+      markRefusal(e, id);
       return refuse(e instanceof Error ? e.message : String(e));
     }
   };
@@ -2245,20 +2287,22 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     setConnectorId(options.connectorId);
     const toSend = { ...snapshot(options.connectorId), messages: before };
     const key = stateKey(toSend);
-    // A first message saves the session just so the server has it to read; if
-    // the message doesn't go, that empty session is removed again.
-    const listed = sessions.some((x) => x.id === id);
+    // A draft's first message goes through the server's create step, with the
+    // choice on the page; a refusal shows the server's message and nothing is
+    // sent. If the message doesn't go after that, the chat this send created is
+    // removed again.
+    let created = false;
     // The server already holds exactly this session (it was opened or arrived
     // from the server and nothing changed since), so it isn't sent again: a long
     // chat is megabytes, and from a phone that was seconds with nothing to show.
-    const inSync = listed && savedKey.current === key;
+    const inSync = sessions.some((x) => x.id === id) && savedKey.current === key;
     starting.current = id;
     try {
       savedKey.current = key;
-      if (!inSync) {
-        const summary = await saveChat(toSend);
-        setSessions((ss) => upsertRow(ss, summary));
-      }
+      const hold = await holdChat(toSend, options, inSync);
+      created = hold.created;
+      const summary = hold.row;
+      if (summary) setSessions((ss) => upsertRow(ss, summary));
       // Upload pending images before sending the chat turn, or use refs already
       // uploaded (e.g. from a Resend retry).
       // Both can be given when a message is edited: its own images stay and
@@ -2276,8 +2320,9 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
           showSessionError(id, `${name}: upload failed — ${e instanceof Error ? e.message : String(e)}`);
           // Delete any images that uploaded before the failure.
           await Promise.all(uploaded.map((ref) => deleteImage(id, ref.id).catch(() => {})));
-          // If this was a brand-new chat, remove the empty session.
-          if (!listed && before.length === 0) {
+          // If this send created the chat, remove it: it is a draft again.
+          if (created && before.length === 0) {
+            if (openId.current === id) held.current = false;
             deleteSession(id).catch(() => {});
           }
           return false;
@@ -2285,6 +2330,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
       }
       const refs = [...(existingRefs ?? []), ...uploaded];
       await sendChat(id, text, { ...options, planning, images: refs.length ? refs : undefined, replyTo });
+      clearMarks(id);
       // Until the server's copy of the session arrives (mirrorView), show the
       // message as sent, and a failure of the reply that came before it as gone.
       if (openId.current === id && !getView(id)?.session) {
@@ -2298,10 +2344,11 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     } catch (e) {
       // Not saved after all, or not started: the next save must try again.
       if (savedKey.current === key) savedKey.current = "";
-      // Only a session that was not on the server before this send is removed.
-      // One that was listed (a saved draft) stays: the failed send puts the
+      // Only a chat this send created is removed (it is a draft again, in this
+      // browser). One the server held before stays: the failed send puts the
       // text back in the box, and the next save keeps it as the draft again.
-      if (!listed && before.length === 0) {
+      if (created && before.length === 0) {
+        if (openId.current === id) held.current = false;
         deleteSession(id)
           .then(() => setSessions((ss) => ss.filter((x) => x.id !== id)))
           .catch(() => {});
@@ -2325,12 +2372,12 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     starting.current = id;
     try {
       savedKey.current = key;
-      if (!inSync) {
-        const summary = await saveChat(toSend);
-        setSessions((ss) => upsertRow(ss, summary));
-      }
+      // A draft goes through the create step first (see chatTurn).
+      const { row: summary } = await holdChat(toSend, options, inSync);
+      if (summary) setSessions((ss) => upsertRow(ss, summary));
       await sendChat(id, "", { ...options, planning: false, compact: true });
       setErrors((s) => clearSendRefusal(s, id));
+      clearMarks(id);
     } catch (e) {
       if (savedKey.current === key) savedKey.current = "";
       runRefused(e, id);
@@ -2362,10 +2409,9 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     starting.current = id;
     try {
       savedKey.current = key;
-      if (!inSync) {
-        const summary = await saveChat(toRun);
-        setSessions((ss) => upsertRow(ss, summary));
-      }
+      // A draft goes through the create step first (see chatTurn).
+      const { row: summary } = await holdChat(toRun, options, inSync);
+      if (summary) setSessions((ss) => upsertRow(ss, summary));
       return await startRemoteRun(id, options);
     } catch (e) {
       // Not saved after all: the next save must try again.
@@ -2418,11 +2464,23 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   });
   // Each chat starts with Ask again.
   useEffect(() => setTellPlan(false), [sessionId]);
+  // Each chat starts with no picker marked (see fieldMarks).
+  useEffect(() => setFieldMarks(noFieldMarks), [sessionId]);
+  // What the connection and model pickers show for the open chat.
+  const marked = pickerMarks(fieldMarks, sessionId);
+  // Keeps the field problems a refusal for `id` carried, if that chat is still
+  // open; a refusal without them leaves nothing marked.
+  const markRefusal = (e: unknown, id: string) => setFieldMarks((s) => recordRefusal(s, id, openId.current, fieldProblemsOf(e)));
+  // A send or run that went: no picker stays marked.
+  const clearMarks = (id: string) => {
+    if (openId.current === id) setFieldMarks(noFieldMarks);
+  };
   // Says why a refused Run or a refused save didn't happen. A save refused
   // because the session changed (or runs) elsewhere shows the server's copy.
   // `id` is the session the action was for. If another one is open by now, it is
   // not reloaded: the message waits in its own session.
   const runRefused = (e: unknown, id: string) => {
+    markRefusal(e, id);
     if (e instanceof ApiError && (e.data.reason === "run active" || e.data.reason === "stale revision")) {
       if (openId.current === id) reloadRef.current(conflictMessage(e));
       else showSessionError(id, conflictMessage(e));
@@ -2441,6 +2499,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     try {
       if (!planMovedIn && !(await modelLoaded())) return;
       const ranIn = await startRun();
+      if (ranIn !== undefined) clearMarks(id);
       // The server has saved this session without the plan, and with the note
       // for the thread: the page's copy is stale, so it is read again rather
       // than saved over it.
@@ -2897,9 +2956,13 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
                 Tapirino
               </Typography>
             </Box>
+            {/* A refusal that named the connection marks this picker in the
+                error colour, with the server's words for it on hover (fieldMarks). */}
+            <Tooltip title={marked.connectorId ?? ""} describeChild arrow>
             <TextField
               select
               size="small"
+              error={!!marked.connectorId}
               // No visible label: the value says what it is. The name is for screen readers and hover.
               // Empty until the connections load, and when this chat's connection
               // was deleted: the user picks another, nothing is switched for them.
@@ -2920,7 +2983,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
                   setModels([]);
                   setConnectorId(next);
                 }).then((ok) => {
-                  if (ok && c && onServer.current) void chooseModelFor(c);
+                  if (ok && c && held.current) void chooseModelFor(c);
                 });
               }}
               disabled={runActive || !envOpen}
@@ -2954,9 +3017,13 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
                 </Stack>
               </MenuItem>
             </TextField>
+            </Tooltip>
+            {/* The same mark for a refusal that named the model. */}
+            <Tooltip title={marked.model ?? ""} describeChild arrow>
             <TextField
               select
               size="small"
+              error={!!marked.model}
               // No visible label: the value says what it is. The name is for screen readers and hover.
               // While the list is still loading, or the server can't be reached, the
               // chosen model isn't among the options: the menu then has no value (MUI
@@ -3052,6 +3119,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
                 </Stack>
               </MenuItem>
             </TextField>
+            </Tooltip>
           </Stack>
         </Collapse>
         <Tooltip title={toolbarOpen ? "Hide toolbar" : `Show toolbar${model ? ` (${model})` : ""}`}>

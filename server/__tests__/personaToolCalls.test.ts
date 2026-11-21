@@ -20,6 +20,7 @@ const { toolRoutes } = await import("../tools.ts");
 const { sessionRoutes } = await import("../sessions.ts");
 const { load, save } = await import("../store.ts");
 const { appPersonasDir } = await import("../personas.ts");
+const { ensureChat } = await import("./createChat.ts");
 
 const testPersonas = path.join(home.dir, ".llama-mui", "personas");
 process.env.LLAMA_MUI_PERSONAS_DIR = testPersonas;
@@ -35,8 +36,10 @@ const send = async (route: typeof toolRoutes, parts: string[], method: string, b
   return text ? JSON.parse(text) : null;
 };
 
-const putSession = (id: string, persona?: string) =>
-  send(sessionRoutes, ["sessions", id], "PUT", { id, title: id, model: "m", messages: [{ role: "user", content: "hi" }], ...(persona ? { persona } : {}) });
+const putSession = async (id: string, persona?: string) => {
+  await ensureChat(id);
+  return send(sessionRoutes, ["sessions", id], "PUT", { id, title: id, messages: [{ role: "user", content: "hi" }], ...(persona ? { persona } : {}) });
+};
 const call = (chatId: string, name: string, args: object = {}) =>
   send(toolRoutes, ["tools", "call"], "POST", { name, arguments: args, chatId, attachments: [] });
 

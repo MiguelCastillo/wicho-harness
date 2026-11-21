@@ -89,6 +89,7 @@ export function makeSession(id: string, steps = 3): Session {
   return {
     id,
     title: id,
+    connectorId: "c",
     model: "m",
     messages: [],
     contextStart: 0,

@@ -69,14 +69,17 @@ export function buildSessionTree(summaries: SessionSummary[]): SessionNode[] {
 // The attachments are copied, so changing one session's never changes the
 // other's. Tools on/off is a global setting, not part of a session, so it
 // needs no copying: the new session follows it like every other.
+// The environment is taken as given: a parent with no model or connection
+// gives a child with none (no field at all), and the server's create step
+// refuses such a child rather than this filling one in.
 export function nestedSessionFrom(
-  parent: Pick<Session, "id" | "model" | "connectorId" | "attachments" | "workingDir" | "persona">,
+  parent: Pick<Session, "id" | "connectorId" | "attachments" | "workingDir" | "persona"> & { model?: string },
   id: string,
 ): Session {
   return withSessionDefaults({
     id,
     title: "New session",
-    model: parent.model,
+    ...(parent.model ? { model: parent.model } : {}),
     ...(parent.connectorId ? { connectorId: parent.connectorId } : {}),
     messages: [],
     contextStart: 0,
@@ -88,7 +91,8 @@ export function nestedSessionFrom(
     failed: null,
     plan: null,
     parentId: parent.id,
-  });
+    // Session types the model as always there; here it is missing when the parent has none.
+  } as Session);
 }
 
 // How many sessions are nested under this one, at any depth.

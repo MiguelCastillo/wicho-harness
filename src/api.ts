@@ -1095,17 +1095,71 @@ export const getSession = (id: string) =>
 // Saved sessions, newest first, and the calls to open, save and delete one.
 export const listSessions = () => call<SessionSummary[]>("GET", "/api/sessions");
 
-// Answers with the session's list row. A 409 (ApiError) means the save was
-// refused: `data.reason` is "stale revision" (changed somewhere else) or
-// "run active" (a plan is running in it, so the run saves it).
-//
-// `leaveOutModelAndConnection`: for a chat the server holds, whose model and
-// connection are the server's and change only through changeEnvironment.
-export const saveSession = (s: Session, { leaveOutModelAndConnection = false } = {}) => {
+// What a draft is created with: the user's choice on it. The server needs a
+// connection in Settings and a model, and refuses otherwise.
+export interface CreateEnvironment {
+  connectorId?: string | null;
+  model?: string | null;
+  workingDir?: string | null;
+  attachments?: Attachment[];
+  persona?: string;
+}
+
+// The one create step (POST /api/sessions): a draft becomes a chat on the
+// server, with its environment. Refused (ApiError, a 400 with a plain message)
+// without a connection or model; then nothing was created. A chat that
+// already exists is answered as it is, with `created: false`.
+export const createSession = (id: string, environment: CreateEnvironment) =>
+  call<SessionSummary & { revision: number; environment: Record<string, unknown>; created: boolean }>("POST", "/api/sessions", { ...environment, id }).then((r) => {
+    knownRevision.set(id, r.revision);
+    return r;
+  });
+
+// Whether a save was answered "this chat isn't on the server" (a draft, or one
+// deleted while it was open): nothing was written, and the chat is a draft again.
+export const notOnServer = (e: unknown) => e instanceof ApiError && e.status === 404 && e.data.reason === "no such chat";
+
+// One field a refusal found wrong (a create, a run or a message refused for
+// no connection or model; see FieldProblem in server/sessionEnvironment.ts).
+// The named fields and problems are the ones sent today; later checks may send
+// others, so a reader keeps an entry it doesn't know and ignores it where it
+// has nothing to mark.
+export type FieldName = "connectorId" | "model";
+export type ProblemName = "missing" | "unknown";
+export interface FieldProblem {
+  field: FieldName | (string & {});
+  problem: ProblemName | (string & {});
+  // A short plain sentence about this field alone, fit to show beside its picker.
+  message: string;
+}
+
+// The field problems a refusal carried: the server's `fields` list, entry by
+// entry, keeping only well-formed ones. Anything else (not an ApiError, no
+// list, a malformed list) answers [], so a refusal without them still shows
+// its plain message and marks nothing.
+export function fieldProblemsOf(e: unknown): FieldProblem[] {
+  if (!(e instanceof ApiError)) return [];
+  const fields = e.data.fields;
+  if (!Array.isArray(fields)) return [];
+  return fields
+    .filter(
+      (f): f is FieldProblem =>
+        !!f && typeof f === "object" && typeof f.field === "string" && typeof f.problem === "string" && typeof f.message === "string",
+    )
+    .map((f) => ({ field: f.field, problem: f.problem, message: f.message }));
+}
+
+// Saves a chat the server holds; it never creates one (see createSession), so
+// a chat the server doesn't have answers 404 (notOnServer). Answers with the
+// session's list row. A 409 (ApiError) means the save was refused:
+// `data.reason` is "stale revision" (changed somewhere else) or "run active"
+// (a plan is running in it, so the run saves it). The model and connection
+// are never sent: they are the server's and change only through changeEnvironment.
+export const saveSession = (s: Session) => {
   const revision = knownRevision.get(s.id);
   const { model: _model, connectorId: _connectorId, ...withoutChoice } = s;
   return call<SessionSummary & { revision: number }>("PUT", `/api/sessions/${s.id}`, {
-    ...(leaveOutModelAndConnection ? withoutChoice : s),
+    ...withoutChoice,
     ...(revision === undefined ? {} : { revision }),
   }).then((row) => {
     knownRevision.set(s.id, row.revision);

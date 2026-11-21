@@ -58,6 +58,13 @@ human to catch a violation is itself a failure of the principle.
   rewrites it. Until the chat has answered, its controls show nothing. If an
   item is unavailable, the app names the stored value, says nothing was sent
   or changed, and waits.
+- **A chat is created in one place: the server's create step
+  (`POST /api/sessions`).** It needs a connection in Settings and a model, or
+  it refuses plainly and writes nothing. A browser draft becomes a chat only
+  through it, at first Send; a child chat uses it with the parent's stored
+  environment. A save never creates a chat (404) or clears a required item.
+  Runs use the stored connection and model, never the page's. Tests:
+  `newChatEnvironment`, `runStart`, `commands`, `chatOnServer`.
 - **The app never clears or cuts a chat's history by itself.** Not on its own
   and not as a side effect of another action (starting a todo, opening a chat,
   restarting). To begin fresh, make a new chat. Only the compaction the user
@@ -192,10 +199,8 @@ HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`) and stop it when done.
   cover HTTP/2 sessions too (`guardNetwork`, `limits()`, `trackConnections`):
   an HTTP/2 socket can't be closed directly and the server has no
   `closeAllConnections`.
-- **Ports are strict in dev** (`strictPort`): a busy 5175 is an error. Find a
-  stuck Vite with `lsof -nP -iTCP:5175 -sTCP:LISTEN`.
-- **Refusals and Vite problems are logged** as `api.cross-site-refused`,
-  `vite.warn` and `vite.error` in the server log (no bodies, no secrets).
+- **Strict dev ports and what the server log records:** `docs/guide.md`,
+  "Servers, ports and protocols: details".
 - **Check both protocols after a server change:**
   `curl -sk --http2 https://localhost:<port>/` and `--http1.1`, and plain
   `curl http://127.0.0.1:<port>/`, each should answer 200.
