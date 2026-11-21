@@ -37,6 +37,7 @@ import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import BarChartOutlinedIcon from "@mui/icons-material/BarChartOutlined";
 import BuildOutlinedIcon from "@mui/icons-material/BuildOutlined";
 import SmartToyOutlinedIcon from "@mui/icons-material/SmartToyOutlined";
+import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import ChatOutlinedIcon from "@mui/icons-material/ChatOutlined";
 import SmartphoneOutlinedIcon from "@mui/icons-material/SmartphoneOutlined";
 import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
@@ -53,6 +54,7 @@ import {
   updateConnector,
 } from "./api";
 import AgentSection from "./AgentSection";
+import SkillsSection from "./SkillsSection";
 import ChatSection from "./ChatSection";
 import ModelsSection from "./ModelsSection";
 import PhoneSection from "./PhoneSection";
@@ -67,6 +69,7 @@ const SECTIONS = [
   { id: "models", label: "Models", icon: <ViewInArOutlinedIcon />, Component: ModelsSection },
   { id: "tools", label: "Tools", icon: <BuildOutlinedIcon />, Component: ToolsSection },
   { id: "agent", label: "Agent", icon: <SmartToyOutlinedIcon />, Component: AgentSection },
+  { id: "skills", label: "Skills", icon: <AutoAwesomeOutlinedIcon />, Component: SkillsSection },
   { id: "chat", label: "Chat", icon: <ChatOutlinedIcon />, Component: ChatSection },
   { id: "phone", label: "Phone", icon: <SmartphoneOutlinedIcon />, Component: PhoneSection },
   { id: "usage", label: "Usage", icon: <BarChartOutlinedIcon />, Component: UsageSection },

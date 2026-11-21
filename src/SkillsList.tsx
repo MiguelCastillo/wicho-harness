@@ -1,7 +1,7 @@
 import { Alert, Box, Stack, Typography } from "@mui/material";
 import type { SkillList } from "./api";
 
-// Settings → Agent: the skills the model can open, where they are kept, and any
+// Settings → Skills: the skills the model can open, where they are kept, and any
 // skill files that couldn't be used. Read-only: skills are folders edited by hand.
 export default function SkillsList({ list }: { list: SkillList }) {
   return (
