@@ -74,6 +74,23 @@ async function proxy(
   }
 }
 
+// The orders Hugging Face's model list accepts.
+const SEARCH_SORTS = ["downloads", "likes", "createdAt", "trendingScore"];
+
+/** The cursor in a Link header's rel="next" address, or null on the last page. */
+export function nextCursor(link: string | null): string | null {
+  for (const part of (link ?? "").split(/,\s*(?=<)/)) {
+    const m = part.match(/<([^>]*)>\s*;\s*rel="?next"?/);
+    if (!m) continue;
+    try {
+      return new URL(m[1]).searchParams.get("cursor");
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 function describeNetworkError(e: any): string {
   const NETWORK_ERRORS: Record<string, string> = {
     UND_ERR_CONNECT_TIMEOUT: "connection timed out",
@@ -140,19 +157,29 @@ export async function modelAdminRoutes({ req, res, parts, method, search }: Rout
 
   // GET /models/search - search Hugging Face for GGUF models
   if (method === "GET" && parts.length === 4 && parts[3] === "search") {
-    const query = new URLSearchParams(search).get("q");
-    if (!query || query.trim() === "") {
-      throw new HttpError(400, "Missing search query parameter 'q'");
+    const params = new URLSearchParams(search);
+    const query = (params.get("q") ?? "").trim();
+    const sort = params.get("sort") || "downloads";
+    if (!SEARCH_SORTS.includes(sort)) {
+      throw new HttpError(400, `Unknown sort '${sort}'. Use one of: ${SEARCH_SORTS.join(", ")}`);
     }
-    // The 20 most downloaded: without a limit, Hugging Face returns up to 1,000.
-    const hfUrl = `https://huggingface.co/api/models?search=${encodeURIComponent(query)}&filter=gguf&sort=downloads&limit=20`;
+    const cursor = params.get("cursor");
+    // A page of 20: without a limit, Hugging Face returns up to 1,000. With no
+    // search word it lists every GGUF model, so the page can be browsed.
+    const hfParams = new URLSearchParams();
+    if (query) hfParams.set("search", query);
+    hfParams.set("filter", "gguf");
+    hfParams.set("sort", sort);
+    hfParams.set("limit", "20");
+    if (cursor) hfParams.set("cursor", cursor);
+    const hfUrl = `https://huggingface.co/api/models?${hfParams}`;
     try {
       const hfRes = await auditedFetch(hfUrl, undefined, { why: "model.search" });
       if (!hfRes.ok) {
         throw new HttpError(502, `Hugging Face API error: ${hfRes.status} ${hfRes.statusText}`);
       }
-      const data = await hfRes.json();
-      sendJson(res, 200, data);
+      const models = await hfRes.json();
+      sendJson(res, 200, { models, next: nextCursor(hfRes.headers.get("link")) });
     } catch (e: any) {
       throw new HttpError(502, `Can't reach Hugging Face: ${e.message ?? describeNetworkError(e)}`);
     }

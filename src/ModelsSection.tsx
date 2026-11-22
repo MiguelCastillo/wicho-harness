@@ -46,6 +46,7 @@ import {
   type Model,
   type ModelSettings,
   type SearchResult,
+  type SearchSort,
   getConnectors,
   getModelSettings,
   listModelsAdmin,
@@ -97,6 +98,11 @@ export default function ModelsSection() {
   const [searchQuery, setSearchQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
+  // The cursor for the next page of the list shown; null when there is none.
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  // The word the shown list was searched with, so Load more continues it.
+  const [shownQuery, setShownQuery] = useState("");
 
   useEffect(() => {
     getModelSettings()
@@ -137,6 +143,7 @@ export default function ModelsSection() {
     setSelectedId(id);
     setModels(null);
     setSearchResults(null);
+    setNextCursor(null);
     setSearchError(null);
     setError(null);
     setDeleting(null);
@@ -215,28 +222,66 @@ export default function ModelsSection() {
     }
   };
 
-  const handleSearch = async (query: string) => {
-    if (!connector) return;
-    const cid = connector.id;
-    setSearching(true);
-    setSearchError(null);
-    if (!query.trim()) {
-      setSearchResults([]);
-      setSearching(false);
-      return;
+  // Loads one page of Hugging Face models. With no cursor it replaces the list
+  // (an empty query browses everything); with the stored cursor it adds the
+  // next page, skipping models already shown. A newer request makes an older
+  // answer be dropped.
+  const searchRequest = useRef(0);
+  const [searchSort, setSearchSort] = useState<SearchSort>("downloads");
+  const runSearch = async (query: string, cursor: string | null, sort: SearchSort = searchSort) => {
+    if (!connectorId) return;
+    const cid = connectorId;
+    const mine = ++searchRequest.current;
+    const more = cursor !== null;
+    if (more) setLoadingMore(true);
+    else {
+      setSearching(true);
+      setNextCursor(null);
     }
+    setSearchError(null);
     try {
-      const results = await searchModels(cid, query);
-      if (shownId.current === cid) setSearchResults(results);
+      const page = await searchModels(cid, query, sort, cursor);
+      if (shownId.current !== cid || searchRequest.current !== mine) return;
+      setNextCursor(page.next);
+      setSearchResults((old) => {
+        if (!more || !old) return page.models;
+        const seen = new Set(old.map((m) => m.id));
+        return [...old, ...page.models.filter((m) => !seen.has(m.id))];
+      });
     } catch (e: any) {
-      if (shownId.current === cid) {
+      if (shownId.current === cid && searchRequest.current === mine) {
         setSearchError(e.message);
-        setSearchResults([]);
+        if (!more) setSearchResults([]);
       }
     } finally {
-      setSearching(false);
+      if (searchRequest.current === mine) {
+        setSearching(false);
+        setLoadingMore(false);
+      }
     }
   };
+  // The list follows the search box and the sort: typing filters it (after
+  // 0.4 s with no more typing, so a word isn't searched letter by letter), changing the sort
+  // reorders it, and an empty box browses everything. Runs when the section
+  // first appears too, so there is something to explore before typing.
+  useEffect(() => {
+    if (!connectorId || connectorKind !== "llama") return;
+    const word = searchQuery.trim();
+    const timer = setTimeout(() => {
+      setShownQuery(word);
+      runSearch(word, null, searchSort);
+    }, word ? 400 : 0);
+    return () => {
+      clearTimeout(timer);
+      searchRequest.current++;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connectorId, connectorKind, searchQuery, searchSort]);
+
+  // Another connection starts with an empty filter.
+  useEffect(() => {
+    setSearchQuery("");
+  }, [connectorId]);
 
   const startDownload = async (result: SearchResult) => {
     if (!connector) return;
@@ -463,32 +508,50 @@ export default function ModelsSection() {
           {/* Search section */}
           <Paper variant="outlined">
             <Box sx={{ p: 2 }}>
-              <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap" }}>
-                <Typography variant="h6">Search Hugging Face</Typography>
+              <Typography variant="h6" sx={{ mb: 1.5 }}>
+                Hugging Face models
+              </Typography>
+              {/* One gap between every control, across and down, so wrapped rows keep the same spacing. */}
+              <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.5, alignItems: "center" }}>
                 <TextField
                   size="small"
+                  label="Filter"
                   placeholder="e.g. llama-2, mistral, qwen"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && searchQuery.trim() && !searching && handleSearch(searchQuery)}
-                  sx={{ flex: 1, minWidth: "12.5rem" }}
+                  // The spinner lives inside the box, so showing it never moves the list.
+                  slotProps={{
+                    input: {
+                      endAdornment: searching ? (
+                        <InputAdornment position="end">
+                          <CircularProgress size="1rem" />
+                        </InputAdornment>
+                      ) : undefined,
+                    },
+                  }}
+                  sx={{ flex: "1 1 100%" }}
                 />
-                <Button
-                  variant="contained"
-                  onClick={() => handleSearch(searchQuery)}
-                  disabled={searching || !searchQuery.trim()}
+                <TextField
+                  select
+                  size="small"
+                  label="Sort by"
+                  value={searchSort}
+                  onChange={(e) => setSearchSort(e.target.value as SearchSort)}
+                  sx={{ flex: "1 1 10rem", minWidth: 0 }}
                 >
-                  {searching ? "Searching…" : "Search"}
-                </Button>
-              </Stack>
+                  <MenuItem value="downloads">Most downloaded</MenuItem>
+                  <MenuItem value="likes">Most liked</MenuItem>
+                  <MenuItem value="createdAt">Newest</MenuItem>
+                  <MenuItem value="trendingScore">Trending</MenuItem>
+                </TextField>
+              </Box>
               {searchError && (
                 <Alert severity="error" onClose={() => setSearchError(null)} sx={{ mt: 1 }}>
                   {searchError}
                 </Alert>
               )}
-              {searching && <CircularProgress sx={{ mt: 1 }} />}
               {searchResults && searchResults.length > 0 && (
-                <List disablePadding sx={{ mt: 1 }}>
+                <List disablePadding sx={{ mt: 1, opacity: searching ? 0.5 : 1, transition: "opacity 0.15s" }}>
                   {searchResults.map((r, i) => (
                     <ListItem
                       key={r.id}
@@ -580,9 +643,16 @@ export default function ModelsSection() {
                   ))}
                 </List>
               )}
+              {nextCursor && (
+                <Box sx={{ display: "flex", justifyContent: "center", mt: 1 }}>
+                  <Button variant="outlined" onClick={() => runSearch(shownQuery, nextCursor, searchSort)} disabled={loadingMore || searching}>
+                    {loadingMore ? "Loading…" : "Load more"}
+                  </Button>
+                </Box>
+              )}
               {!searching && searchError === null && searchResults?.length === 0 && (
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                  Enter a model name to search for GGUF models on Hugging Face.
+                  No GGUF models found on Hugging Face.
                 </Typography>
               )}
             </Box>

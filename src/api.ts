@@ -510,8 +510,25 @@ export function deleteModel(connectorId: string, model: string): Promise<void> {
 }
 
 // Search Hugging Face for GGUF models (per-connector endpoint)
-export function searchModels(connectorId: string, query: string): Promise<SearchResult[]> {
-  return call<SearchResult[]>("GET", `/api/c/${connectorId}/models/search?q=${encodeURIComponent(query)}`);
+export type SearchSort = "downloads" | "likes" | "createdAt" | "trendingScore";
+
+export interface SearchPage {
+  models: SearchResult[];
+  // Opaque marker for the next page, null on the last one.
+  next: string | null;
+}
+
+// An empty query browses every GGUF model; pass the previous page's `next` as cursor for more.
+export function searchModels(
+  connectorId: string,
+  query = "",
+  sort: SearchSort = "downloads",
+  cursor?: string | null,
+): Promise<SearchPage> {
+  const p = new URLSearchParams({ sort });
+  if (query.trim()) p.set("q", query);
+  if (cursor) p.set("cursor", cursor);
+  return call<SearchPage>("GET", `/api/c/${connectorId}/models/search?${p}`);
 }
 
 // Per-model options, keyed by model id. Models nobody changed use defaults.
