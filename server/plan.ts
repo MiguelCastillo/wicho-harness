@@ -47,7 +47,8 @@ export const planInstructions =
   "Use no file names or internal names unless the user used them. " +
   "After the call, reply with one plain line pointing at the plan. " +
   "Each step is one change you can make in one turn, written so " +
-  "someone could check it from the diff alone. When a message says \"Do step N\", do only that step, then " +
+  "someone could check it from the diff alone. One step is one change with one check: don't combine a change, a live run and a user approval in one step. " +
+  "Verify results yourself with the tools you have, and ask the user only for what only they can judge. When a message says \"Do step N\", do only that step, then " +
   "reply with one line saying what you changed. Call update_plan again only if the plan itself has to change. " +
   "You may also include a `context` field: a brief description of the decisions, constraints, and other details from the conversation that each step needs (each step starts without the chat). Keep it short. " +
   "Give every step a `summary`: a to-do line the user reads, a short imperative phrase of at most about 8 words " +

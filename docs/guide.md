@@ -1537,6 +1537,22 @@ steps struck out, and **Use this plan** or **Keep the plan**; the model is
 told it only proposed. This came from asking the model about a failed step:
 it "proposed" a fix by sending only that step, which deleted the other 7.
 
+### What the check sees of a step's output
+
+The check doesn't see the whole output of a step's tool calls. It sees one
+entry per call, the same rule for every tool: the tool's name, a short form of
+its first text argument (about 100 characters), and the start and the end of
+the result (about 200 characters each, with a note of how much was cut). The end
+is kept because a result often ends with its answer (a test summary, a
+measurement). When the entries pass about 12,000 characters the oldest are
+left out and a line says how many. After the list comes the last 3,000
+characters of all the output together, when it is longer than that. Before
+this the check saw only those last 3,000 characters, and in a review of 26
+failures where the check said a measurement was missing, 25 had longer
+output and in 17 the model had produced the measurement. The sizes are
+constants in `src/agent/plan.ts` and nothing in them depends on the tool or the
+project.
+
 ### Where plans show
 
 A plan card shows in the chat right after the turn that wrote it, and stays

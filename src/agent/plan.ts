@@ -277,18 +277,59 @@ export const REVIEW_PROMPT =
   "shown too: command output shown there counts as evidence, for example a test run, a git listing or a " +
   "page measurement.";
 
-// How much of a step's output the check sees. The end, like a recovery round:
-// what a command printed last (a test run's summary, a commit listing) is what
-// settles the step.
+// How much of a step's output the check sees. Every tool call gets one entry:
+// its name, a short form of its main argument, and its result's start and end
+// (a result often ends with its answer: a test summary, a measurement). The
+// same rule for every tool. After the list comes the end of the whole output,
+// as before, when the output is long.
+const REVIEW_ENTRY_ARG = 100;
+const REVIEW_ENTRY_HEAD = 200;
+const REVIEW_ENTRY_TAIL = 200;
+const MAX_REVIEW_LIST = 12000;
 const MAX_REVIEW_OUTPUT = 3000;
 
+// One entry per tool call, in order. The main argument is the call's first
+// text argument, whatever the tool. When the entries pass MAX_REVIEW_LIST the
+// oldest are left out and the entry says how many.
+export function reviewEntries(messages: ChatMessage[]): string {
+  const calls = new Map(messages.flatMap((m) => m.toolCalls ?? []).map((c) => [c.id, c]));
+  const entries = messages
+    .filter((m) => m.role === "tool")
+    .map((m) => {
+      const c = calls.get(m.toolCallId!);
+      let a: any = {};
+      try {
+        a = JSON.parse(c?.arguments ?? "{}");
+      } catch {
+        // The result says the arguments were bad.
+      }
+      const arg = Object.values(a ?? {}).find((v) => typeof v === "string") as string | undefined;
+      const what = c ? `${c.name} ${(arg ?? "").replace(/\s+/g, " ").slice(0, REVIEW_ENTRY_ARG)}`.trim() : "tool";
+      const text = m.content;
+      const body =
+        text.length > REVIEW_ENTRY_HEAD + REVIEW_ENTRY_TAIL
+          ? `${text.slice(0, REVIEW_ENTRY_HEAD)}\n… (${text.length - REVIEW_ENTRY_HEAD - REVIEW_ENTRY_TAIL} characters cut) …\n${text.slice(-REVIEW_ENTRY_TAIL)}`
+          : text;
+      return `$ ${what}\n${body}`;
+    });
+  let kept = entries.length;
+  let size = 0;
+  while (kept > 0 && size + entries[kept - 1].length + 2 <= MAX_REVIEW_LIST) size += entries[--kept].length + 2;
+  const shown = entries.slice(kept);
+  if (kept > 0) shown.unshift(`(${kept} earlier calls not listed)`);
+  return shown.join("\n\n");
+}
+
 // The check's section on what the step's commands and reads printed: "" when
-// there is nothing, the end of it when it is long.
+// there is nothing.
 function printedSection(messages: ChatMessage[]): string {
   const output = stepOutput(messages);
   if (!output) return "";
-  const shown = output.length > MAX_REVIEW_OUTPUT ? `(earlier output cut)\n${output.slice(-MAX_REVIEW_OUTPUT)}` : output;
-  return `What the step's commands and reads printed:\n${shown}\n\n`;
+  const tail =
+    output.length > MAX_REVIEW_OUTPUT
+      ? `\n\nThe end of all that output:\n(earlier output cut)\n${output.slice(-MAX_REVIEW_OUTPUT)}`
+      : "";
+  return `What the step's commands and reads printed:\n${reviewEntries(messages)}${tail}\n\n`;
 }
 
 // Asks the model whether the step's changes do what the step says, letting

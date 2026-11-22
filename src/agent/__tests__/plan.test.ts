@@ -517,15 +517,49 @@ describe("reviewStep input", () => {
     expect(text.indexOf("What the step's commands")).toBeLessThan(text.indexOf("The reply:"));
   });
 
-  it("cuts a long output from the start and keeps the end", async () => {
+  const printedSection = (text: string) =>
+    text.slice(text.indexOf("What the step's commands and reads printed:"), text.indexOf("The reply:"));
+
+  it("keeps the start and the end of a long result", async () => {
     const long = "early-line\n" + "x".repeat(5000) + "\nlast-line";
     const text = await sentFor([call("c1", "npm test"), result("c1", long), { role: "assistant", content: "ok" }]);
-    // The changes section lists commands too, so look at the printed section only.
-    const section = text.slice(text.indexOf("What the step's commands and reads printed:"), text.indexOf("The reply:"));
-    expect(section).toContain("(earlier output cut)");
+    const section = printedSection(text);
+    expect(section).toContain("early-line");
     expect(section).toContain("last-line");
-    expect(section).not.toContain("early-line");
-    expect(section.length).toBeLessThan(3200);
+    expect(section).toContain("characters cut");
+    expect(section).toContain("(earlier output cut)");
+    expect(section.length).toBeLessThan(4000);
+  });
+
+  it("still shows an early result when more than 3000 characters of output follow it", async () => {
+    const text = await sentFor([
+      call("c1", "measure-width"),
+      result("c1", "width: 412 px"),
+      call("c2", "npm test"),
+      result("c2", "y".repeat(4000)),
+      { role: "assistant", content: "ok" },
+    ]);
+    // Both the entry list and, as the tail has been cut, only the list holds it.
+    expect(printedSection(text)).toContain("$ run_command measure-width\nwidth: 412 px");
+  });
+
+  it("keeps one entry for each of many calls", async () => {
+    const msgs: ChatMessage[] = [];
+    for (let i = 0; i < 25; i++) msgs.push(call(`c${i}`, `cmd-${i}`), result(`c${i}`, `out-${i} ` + "z".repeat(600)));
+    msgs.push({ role: "assistant", content: "ok" });
+    const section = printedSection(await sentFor(msgs));
+    for (let i = 0; i < 25; i++) expect(section).toContain(`$ run_command cmd-${i}\nout-${i} `);
+    expect(section).not.toContain("not listed");
+  });
+
+  it("uses the same rule for any tool: name and first text argument", async () => {
+    const other: ChatMessage = {
+      role: "assistant",
+      content: "",
+      toolCalls: [{ id: "t1", name: "some_tool", arguments: JSON.stringify({ n: 3, target: "thing" }) }],
+    };
+    const text = await sentFor([other, result("t1", "fine"), { role: "assistant", content: "ok" }]);
+    expect(printedSection(text)).toContain("$ some_tool thing\nfine");
   });
 
   it("leaves the section out when the step ran no commands", async () => {

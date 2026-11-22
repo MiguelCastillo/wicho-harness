@@ -113,4 +113,12 @@ describe("update_plan", () => {
     expect(planInstructions).toContain("Make a stuck step retry twice");
     expect(planInstructions).toContain("Repair chats with unfinished calls");
   });
+
+  it("keeps steps small and generic: one change, one check, verify yourself", () => {
+    expect(planInstructions).toContain("One step is one change with one check");
+    expect(planInstructions).toContain("don't combine a change, a live run and a user approval");
+    expect(planInstructions).toContain("Verify results yourself with the tools you have");
+    expect(planInstructions).toContain("ask the user only for what only they can judge");
+    expect(planInstructions).not.toMatch(/\bUI\b|page tool|5170|5173|inspect_page/i);
+  });
 });
