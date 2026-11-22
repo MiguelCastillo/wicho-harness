@@ -7,6 +7,8 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { HttpError, type Route, readJson, readBody, sendJson } from "./http.ts";
 import { auditedFetch } from "./io/fetch.ts";
+import { reduceResult, SEARCH_EXPAND } from "./modelDetails.ts";
+import { lookupModelDetails, MAX_LOOKUP_IDS } from "./modelLookup.ts";
 import { load, type Store } from "./store.ts";
 import { track } from "./upstreamLog.ts";
 
@@ -155,6 +157,16 @@ export async function modelAdminRoutes({ req, res, parts, method, search }: Rout
     return true;
   }
 
+  // GET /models/details?ids=a,b - Hugging Face details for downloaded models
+  if (method === "GET" && parts.length === 4 && parts[3] === "details") {
+    const ids = (new URLSearchParams(search).get("ids") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+    if (ids.length > MAX_LOOKUP_IDS) {
+      throw new HttpError(400, `Too many models: ${ids.length}. Ask for at most ${MAX_LOOKUP_IDS} at a time.`);
+    }
+    sendJson(res, 200, { details: await lookupModelDetails(ids) });
+    return true;
+  }
+
   // GET /models/search - search Hugging Face for GGUF models
   if (method === "GET" && parts.length === 4 && parts[3] === "search") {
     const params = new URLSearchParams(search);
@@ -172,6 +184,8 @@ export async function modelAdminRoutes({ req, res, parts, method, search }: Rout
     hfParams.set("sort", sort);
     hfParams.set("limit", "20");
     if (cursor) hfParams.set("cursor", cursor);
+    // File lists and GGUF header info, reduced below to a small `details`.
+    for (const field of SEARCH_EXPAND) hfParams.append("expand[]", field);
     const hfUrl = `https://huggingface.co/api/models?${hfParams}`;
     try {
       const hfRes = await auditedFetch(hfUrl, undefined, { why: "model.search" });
@@ -179,7 +193,7 @@ export async function modelAdminRoutes({ req, res, parts, method, search }: Rout
         throw new HttpError(502, `Hugging Face API error: ${hfRes.status} ${hfRes.statusText}`);
       }
       const models = await hfRes.json();
-      sendJson(res, 200, { models, next: nextCursor(hfRes.headers.get("link")) });
+      sendJson(res, 200, { models: (Array.isArray(models) ? models : []).map(reduceResult), next: nextCursor(hfRes.headers.get("link")) });
     } catch (e: any) {
       throw new HttpError(502, `Can't reach Hugging Face: ${e.message ?? describeNetworkError(e)}`);
     }

@@ -29,11 +29,15 @@ import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import StopIcon from "@mui/icons-material/Stop";
 import { alpha } from "@mui/material/styles";
 import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
+import VideocamOutlinedIcon from "@mui/icons-material/VideocamOutlined";
 import HubOutlinedIcon from "@mui/icons-material/HubOutlined";
 import FastForwardOutlinedIcon from "@mui/icons-material/FastForwardOutlined";
+import BoltOutlinedIcon from "@mui/icons-material/BoltOutlined";
+import BuildOutlinedIcon from "@mui/icons-material/BuildOutlined";
+import PsychologyOutlinedIcon from "@mui/icons-material/PsychologyOutlined";
 import LabelOutlinedIcon from "@mui/icons-material/LabelOutlined";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
-import { modelCapabilities, modelCreated, modelLicense, modelPageUrl } from "./modelCapabilities";
+import { contextSummary, detailLine, formatQuantizations, mergeInstalledDetails, type ModelDetails, modelCapabilities, modelCreated, modelLicense, modelPageUrl } from "./modelCapabilities";
 import AnthropicModels from "./AnthropicModels";
 import ModelKnobs from "./ModelKnobs";
 import ModelHeader from "./ModelHeader";
@@ -48,6 +52,7 @@ import {
   type SearchResult,
   type SearchSort,
   getConnectors,
+  getInstalledModelDetails,
   getModelSettings,
   listModelsAdmin,
   searchModels,
@@ -64,16 +69,56 @@ import {
 // One icon per capability key from modelCapabilities; unknown keys get a plain label icon.
 const CAPABILITY_ICONS: Record<string, React.ReactElement> = {
   vision: <VisibilityOutlinedIcon />,
+  video: <VideocamOutlinedIcon />,
   moe: <HubOutlinedIcon />,
   mtp: <FastForwardOutlinedIcon />,
+  dflash: <BoltOutlinedIcon />,
+  tools: <BuildOutlinedIcon />,
+  thinking: <PsychologyOutlinedIcon />,
 };
 
 // Each capability gets its own soft colour so the labels are easy to tell apart.
-const CAPABILITY_COLORS: Record<string, "info" | "secondary" | "success" | "primary"> = {
+const CAPABILITY_COLORS: Record<string, "info" | "secondary" | "success" | "primary" | "warning" | "error"> = {
   vision: "info",
   moe: "secondary",
   mtp: "success",
+  dflash: "warning",
+  tools: "primary",
+  thinking: "error",
+  video: "info",
 };
+
+// The labels under a search result or a downloaded model, drawn the same way in both.
+function CapabilityChips({ result }: { result: Parameters<typeof modelCapabilities>[0] }) {
+  const caps = modelCapabilities(result);
+  if (caps.length === 0) return null;
+  return (
+    <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, mt: 0.5 }}>
+      {caps.map((c) => (
+        <Tooltip key={c.key} title={c.tooltip}>
+          <Chip
+            size="small"
+            label={c.label}
+            icon={CAPABILITY_ICONS[c.key] ?? <LabelOutlinedIcon />}
+            sx={(theme) => {
+              const color = CAPABILITY_COLORS[c.key] ?? "primary";
+              const main = theme.palette[color].main;
+              return {
+                fontWeight: 600,
+                letterSpacing: "0.02em",
+                color: main,
+                bgcolor: alpha(main, 0.12),
+                border: 1,
+                borderColor: alpha(main, 0.35),
+                "& .MuiChip-icon": { color: main, fontSize: "1rem" },
+              };
+            }}
+          />
+        </Tooltip>
+      ))}
+    </Box>
+  );
+}
 
 export default function ModelsSection() {
   // Every configured connection, and the one this page shows. The pick is this
@@ -135,6 +180,24 @@ export default function ModelsSection() {
       stale = true;
     };
   }, [connectorId, connectorKind]);
+
+  // What Hugging Face says about the downloaded models, asked once the list is
+  // on screen. The list draws first and the rows fill in when this arrives; a
+  // failure just leaves them as they are. Asked again only when the set of
+  // models changes, not on each load or unload.
+  const [hfDetails, setHfDetails] = useState<Record<string, ModelDetails>>({});
+  const idsKey = (models ?? []).map((m) => m.id).join(",");
+  useEffect(() => {
+    setHfDetails({});
+    if (!connectorId || !idsKey) return;
+    let stale = false;
+    getInstalledModelDetails(connectorId, idsKey.split(",").slice(0, 50))
+      .then((d) => !stale && setHfDetails(d))
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, [connectorId, idsKey]);
 
   // Switches the connection this page shows: remembers it, and drops what the
   // previous one left on the page (the effect above then loads the new models).
@@ -366,6 +429,7 @@ export default function ModelsSection() {
               {models.map((m, i) => {
                 const { family, quant } = modelNameParts(m.id);
                 const author = m.id.split(":")[0].includes("/") ? m.id.split(":")[0].split("/")[0] : "";
+                const merged = mergeInstalledDetails(m.details, hfDetails[m.id], m.status === "loaded");
                 return (
                 // On a phone each model is a small card: the name and status on
                 // top, one grey details line, then the buttons and Think. On a
@@ -404,14 +468,20 @@ export default function ModelsSection() {
                         {[
                           author,
                           quant,
-                          m.contextSize ? `${m.contextSize.toLocaleString()}-token context` : "Context n/a",
+                          contextSummary(m.contextSize, merged.contextLength) ??
+                            (m.contextSize ? `${m.contextSize.toLocaleString()}-token context` : "Context n/a"),
                           m.source,
+                          // Parameters and size: the server's when it says, else Hugging Face's.
+                          merged.parameters && `${merged.parameters} parameters`,
+                          formatQuantizations(merged.quantizations) && `quantizations ${formatQuantizations(merged.quantizations)}`,
+                          detailLine({ sizeBytes: merged.sizeBytes }),
                         ]
                           .filter(Boolean)
                           .join(" · ")}
+                        <CapabilityChips result={{ id: m.id, details: merged }} />
                       </>
                     }
-                    slotProps={{ secondary: { sx: { overflowWrap: "anywhere" } } }}
+                    slotProps={{ secondary: { component: "div", sx: { overflowWrap: "anywhere" } } }}
                   />
                   {/* The buttons on the left, Think on the right. */}
                   <Stack
@@ -586,9 +656,19 @@ export default function ModelsSection() {
                                 rel="noopener noreferrer"
                                 size="small"
                                 aria-label={`Open ${r.id} on Hugging Face`}
-                                sx={{ ml: 0.5, p: 0.25, verticalAlign: "text-bottom" }}
+                                color="primary"
+                                // The icon's box is exactly one line of the name's text tall and stuck to the top of
+                                // its line, and the icon is centred in that box. Inline icons are otherwise aligned by
+                                // the height of lowercase letters, which puts them low in a monospace line.
+                                sx={(theme) => ({
+                                  ml: 0.5,
+                                  px: 0.25,
+                                  py: 0,
+                                  height: `calc(${theme.typography.body1.lineHeight} * ${theme.typography.body1.fontSize})`,
+                                  verticalAlign: "top",
+                                })}
                               >
-                                <OpenInNewIcon sx={{ fontSize: "1rem" }} />
+                                <OpenInNewIcon sx={{ fontSize: "1.375rem" }} />
                               </IconButton>
                             </Tooltip>
                           </Typography>
@@ -606,36 +686,10 @@ export default function ModelsSection() {
                             ]
                               .filter(Boolean)
                               .join(" · ")}
-                            {(() => {
-                              const caps = modelCapabilities(r);
-                              if (caps.length === 0) return null;
-                              return (
-                                <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, mt: 0.5 }}>
-                                  {caps.map((c) => (
-                                    <Tooltip key={c.key} title={c.tooltip}>
-                                      <Chip
-                                        size="small"
-                                        label={c.label}
-                                        icon={CAPABILITY_ICONS[c.key] ?? <LabelOutlinedIcon />}
-                                        sx={(theme) => {
-                                          const color = CAPABILITY_COLORS[c.key] ?? "primary";
-                                          const main = theme.palette[color].main;
-                                          return {
-                                            fontWeight: 600,
-                                            letterSpacing: "0.02em",
-                                            color: main,
-                                            bgcolor: alpha(main, 0.12),
-                                            border: 1,
-                                            borderColor: alpha(main, 0.35),
-                                            "& .MuiChip-icon": { color: main, fontSize: "1rem" },
-                                          };
-                                        }}
-                                      />
-                                    </Tooltip>
-                                  ))}
-                                </Box>
-                              );
-                            })()}
+                            {detailLine(r.details) && (
+                              <Box component="div">{detailLine(r.details)}</Box>
+                            )}
+                            <CapabilityChips result={r} />
                           </>
                         }
                       />

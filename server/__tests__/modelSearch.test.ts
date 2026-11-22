@@ -47,7 +47,7 @@ describe("model search route", () => {
     fetchMock.mockResolvedValue(reply([{ id: "a/b" }]));
     const r = await search("");
     expect(r.error).toBeNull();
-    expect(r.json).toEqual({ models: [{ id: "a/b" }], next: null });
+    expect(r.json).toEqual({ models: [{ id: "a/b", tags: [], details: {} }], next: null });
     const url = calledUrl();
     expect(url.searchParams.has("search")).toBe(false);
     expect(url.searchParams.get("filter")).toBe("gguf");

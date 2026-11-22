@@ -24,6 +24,7 @@ export { EMPTY_REPLY, STREAM_ERROR } from "./connections/wires/messages.ts";
 export { readUsage } from "./connections/wires/completions.ts";
 import { countBuckets, scaleBuckets, toolResultSizes, type Buckets, type ToolResultSize } from "./contextBuckets.ts";
 import { type Connection, type Capabilities, type Effort, type Experiments, type ModelOptions, type Purpose, capabilitiesFromList, connection } from "./connections/index.ts";
+import { installedDetails } from "./modelCapabilities.ts";
 import { type Cleared, type CutState, clearOldToolResults, clearedBy, requestCount, rereads, resultCount } from "./toolResults.ts";
 export { EFFORTS, type Effort, isEffort, type ModelOptions, type Purpose, type Capabilities, type Experiments } from "./connections/index.ts";
 
@@ -46,6 +47,8 @@ export interface Model {
   sidecars?: string[];
   // File size in bytes
   size?: number;
+  // What the list says about it, in the same shape a search result has.
+  details?: import("./modelCapabilities").ModelDetails;
   // What the model can do as far as the list says (Claude's list says all of
   // it; llama.cpp's only the images); see src/connections. getCapabilities has
   // the rest, once asked.
@@ -61,6 +64,9 @@ export interface SearchResult {
   downloads?: number;
   // ISO date Hugging Face gives for when the model was first published.
   createdAt?: string;
+  // Compact facts the server worked out from the repo's files and GGUF header.
+  // A missing field means "not found", not "the model lacks it".
+  details?: import("./modelCapabilities").ModelDetails;
   // GGUF-specific fields
   model?: string;
   fileFormat?: string;
@@ -397,6 +403,12 @@ async function readModels(connectorId: string, data: any[]): Promise<Model[]> {
       source: m.source,
       sidecars: m.sidecars,
       size: m.size_in_bytes,
+      details: installedDetails({
+        inputs: m.architecture?.input_modalities,
+        sidecars: m.sidecars,
+        size: m.size_in_bytes,
+        meta: m.meta,
+      }),
       ...(capabilities ? { capabilities } : {}),
     };
   });
@@ -459,6 +471,18 @@ export function forgetCapabilities() {
 // Model management endpoints (per-connector, at /api/c/<id>/models)
 export function listModelsAdmin(connectorId: string): Promise<Model[]> {
   return call<{ data: any[] }>("GET", `/api/c/${connectorId}/models`).then((r) => readModels(connectorId, r.data));
+}
+
+/** Hugging Face's details for downloaded models, by id; an id with nothing to say is missing. */
+export function getInstalledModelDetails(
+  connectorId: string,
+  ids: string[],
+): Promise<Record<string, import("./modelCapabilities").ModelDetails>> {
+  if (ids.length === 0) return Promise.resolve({});
+  return call<{ details: Record<string, import("./modelCapabilities").ModelDetails> }>(
+    "GET",
+    `/api/c/${connectorId}/models/details?ids=${encodeURIComponent(ids.join(","))}`,
+  ).then((r) => r.details ?? {});
 }
 
 export function downloadModel(connectorId: string, model: string, sidecars?: string[]): Promise<void> {
