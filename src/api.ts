@@ -59,6 +59,8 @@ export interface SearchResult {
   tags: string[];
   likes?: number;
   downloads?: number;
+  // ISO date Hugging Face gives for when the model was first published.
+  createdAt?: string;
   // GGUF-specific fields
   model?: string;
   fileFormat?: string;

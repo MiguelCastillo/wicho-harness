@@ -27,6 +27,13 @@ import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
 import DownloadIcon from "@mui/icons-material/Download";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import StopIcon from "@mui/icons-material/Stop";
+import { alpha } from "@mui/material/styles";
+import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
+import HubOutlinedIcon from "@mui/icons-material/HubOutlined";
+import FastForwardOutlinedIcon from "@mui/icons-material/FastForwardOutlined";
+import LabelOutlinedIcon from "@mui/icons-material/LabelOutlined";
+import OpenInNewIcon from "@mui/icons-material/OpenInNew";
+import { modelCapabilities, modelCreated, modelLicense, modelPageUrl } from "./modelCapabilities";
 import AnthropicModels from "./AnthropicModels";
 import ModelKnobs from "./ModelKnobs";
 import ModelHeader from "./ModelHeader";
@@ -53,6 +60,20 @@ import {
 
 // Options for each model on the selected server. They're saved per model id,
 // so they apply on any server that has the same model.
+// One icon per capability key from modelCapabilities; unknown keys get a plain label icon.
+const CAPABILITY_ICONS: Record<string, React.ReactElement> = {
+  vision: <VisibilityOutlinedIcon />,
+  moe: <HubOutlinedIcon />,
+  mtp: <FastForwardOutlinedIcon />,
+};
+
+// Each capability gets its own soft colour so the labels are easy to tell apart.
+const CAPABILITY_COLORS: Record<string, "info" | "secondary" | "success" | "primary"> = {
+  vision: "info",
+  moe: "secondary",
+  mtp: "success",
+};
+
 export default function ModelsSection() {
   // Every configured connection, and the one this page shows. The pick is this
   // page's own; the first one is the last-used connection.
@@ -492,16 +513,68 @@ export default function ModelsSection() {
                       <ListItemText
                         sx={{ minWidth: 0, pr: 4 }}
                         primary={
-                          <Typography sx={{ fontFamily: "monospace", overflowWrap: "anywhere" }}>{r.id}</Typography>
+                          <Typography sx={{ fontFamily: "monospace", overflowWrap: "anywhere" }}>
+                            {r.id}
+                            <Tooltip title="Open the model's page on Hugging Face">
+                              <IconButton
+                                component="a"
+                                href={modelPageUrl(r.id)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                size="small"
+                                aria-label={`Open ${r.id} on Hugging Face`}
+                                sx={{ ml: 0.5, p: 0.25, verticalAlign: "text-bottom" }}
+                              >
+                                <OpenInNewIcon sx={{ fontSize: "1rem" }} />
+                              </IconButton>
+                            </Tooltip>
+                          </Typography>
                         }
                         // Hugging Face's search leaves out author; the id starts with it ("owner/repo").
-                        secondary={[
-                          `by ${r.author || r.id.split("/")[0]}`,
-                          r.downloads != null && `${r.downloads.toLocaleString()} downloads`,
-                          r.likes != null && `${r.likes.toLocaleString()} likes`,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
+                        slotProps={{ secondary: { component: "div" } }}
+                        secondary={
+                          <>
+                            {[
+                              `by ${r.author || r.id.split("/")[0]}`,
+                              r.downloads != null && `${r.downloads.toLocaleString()} downloads`,
+                              r.likes != null && `${r.likes.toLocaleString()} likes`,
+                              modelLicense(r),
+                              modelCreated(r.createdAt) && `created ${modelCreated(r.createdAt)}`,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                            {(() => {
+                              const caps = modelCapabilities(r);
+                              if (caps.length === 0) return null;
+                              return (
+                                <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, mt: 0.5 }}>
+                                  {caps.map((c) => (
+                                    <Tooltip key={c.key} title={c.tooltip}>
+                                      <Chip
+                                        size="small"
+                                        label={c.label}
+                                        icon={CAPABILITY_ICONS[c.key] ?? <LabelOutlinedIcon />}
+                                        sx={(theme) => {
+                                          const color = CAPABILITY_COLORS[c.key] ?? "primary";
+                                          const main = theme.palette[color].main;
+                                          return {
+                                            fontWeight: 600,
+                                            letterSpacing: "0.02em",
+                                            color: main,
+                                            bgcolor: alpha(main, 0.12),
+                                            border: 1,
+                                            borderColor: alpha(main, 0.35),
+                                            "& .MuiChip-icon": { color: main, fontSize: "1rem" },
+                                          };
+                                        }}
+                                      />
+                                    </Tooltip>
+                                  ))}
+                                </Box>
+                              );
+                            })()}
+                          </>
+                        }
                       />
                     </ListItem>
                   ))}
