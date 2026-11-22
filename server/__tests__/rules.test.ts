@@ -136,7 +136,10 @@ describe("the system prompt", () => {
     for (const persona of ["", "- Be an explainer.", builderText]) {
       const text = workingRules(true, persona);
       expect(text).toContain("look first with the tools you have");
-      expect(text).toContain("name what you tried and the one step that would settle it");
+      expect(text).toContain("say what you tried");
+      expect(text).toContain("answering includes looking: read, search and run read-only commands freely");
+      expect(text).toContain("do it now instead of offering it or listing it as a gap");
+      expect(text).not.toContain("the one step that would settle it");
       expect(text).toContain("find the cause before changing anything");
       expect(text).toContain("Don't agree just to agree");
     }
@@ -153,6 +156,7 @@ describe("the system prompt", () => {
     expect(text).toMatch(/starting "Idea: …"/);
     expect(text).toMatch(/"Your action: …", in bold/);
     expect(text.endsWith("- Say what you don't know or couldn't check.")).toBe(true);
+    expect(text).not.toMatch(/add_action_item|add_idea|tool|read-only commands|do it now/);
   });
 
   it("puts the persona after the harness and the baseline, and leaves it out with tools off", () => {
