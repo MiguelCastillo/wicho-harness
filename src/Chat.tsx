@@ -3013,6 +3013,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
 
   return (
     <ChatLayout
+      active={visible}
       narrow={narrow}
       maxWidth={CHAT_MAX_WIDTH}
       scrollRef={scrollRef}

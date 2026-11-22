@@ -497,6 +497,12 @@ export function sendScrollTrace(body: { session: string; summary: unknown; frame
   call<void>("POST", "/api/scroll-trace", body).catch(() => {});
 }
 
+// One page watch recording (src/pageWatch.ts), for the server log's page.watch
+// line. Numbers and labels only; a failure is ignored.
+export function sendPageWatch(body: { summary: unknown; entries: unknown[] }): void {
+  call<void>("POST", "/api/page-watch", body).catch(() => {});
+}
+
 export function loadModel(connectorId: string, model: string): Promise<void> {
   return call<void>("POST", `/api/c/${connectorId}/models/load`, { model });
 }

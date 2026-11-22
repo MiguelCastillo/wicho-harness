@@ -2714,6 +2714,18 @@ the `tail -f` command that follows it, when it starts. Each line has `t` (time),
   one-frame jump after arriving, and `suspects`: changes above the message
   within 120 ms before either. Numbers and labels only, never text:
   `jq -c 'select(.event=="scroll.trace") | .summary' ~/.llama-mui/logs/server-<day>.log`.
+- `page.watch`: on while `PAGE_WATCH_ON` in `src/pageWatch.ts` is true; the
+  Settings page records for 4 seconds after a field gets focus and sends it
+  (`POST /api/page-watch`). Made to find why a phone's Settings page jumps to
+  the top when a field is tapped. `entries` are moments, `t` in ms after the
+  focus, `kind` one of `focusin`, `focusout`, `scroll` (`a` = scroll position),
+  `resize` (`a` = window height), `vvresize`, `vvscroll` (`a` = visible height,
+  `b` = how far the visible area is moved down) and `content` (`a`, `b` = the
+  page's height before and after); `what` is a label such as
+  `INPUT.MuiInputBase`. `summary` says `scrollBefore`, `scrollLowest`,
+  `wentToZero`, `zeroAt` and `before`, the entry just before the jump to 0.
+  Numbers and labels only, never text:
+  `jq -c 'select(.event=="page.watch") | .summary' ~/.llama-mui/logs/server-<day>.log`.
 - `llama.watch`, `llama.down`, `llama.up`, `llama.model`: every 15 seconds the
   server asks each llama server for its models and writes a line only when
   something changed: it stopped answering, answered again (`downForMs` is how

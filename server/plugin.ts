@@ -36,6 +36,7 @@ import { setOwnerPort } from "./runHub.ts";
 import { startSessionWatch } from "./sessionWatch.ts";
 import { whisperRoutes } from "./whisper.ts";
 import { scrollTraceRoutes } from "./scrollTrace.ts";
+import { pageWatchRoutes } from "./pageWatch.ts";
 
 async function route(r: Route) {
   if (await phoneRoutes(r)) return;
@@ -59,6 +60,7 @@ async function route(r: Route) {
   if (await imageRoutes(r)) return;
   if (await whisperRoutes(r)) return;
   if (await scrollTraceRoutes(r)) return;
+  if (await pageWatchRoutes(r)) return;
   throw new HttpError(404, "Not found");
 }
 

@@ -39,11 +39,17 @@ export function useVisibleShorterThan(rem: number): boolean {
   return short;
 }
 
-export function useVisibleHeight(): string {
+// `active` is false while the chat is mounted but hidden (under Settings): the
+// hook then leaves the page alone, so it doesn't scroll another page to the top.
+// (Without this, tapping a field on Settings with the phone keyboard threw the
+// Settings page to the top.) The alternative, loading Settings as a real page
+// so the chat is gone, was tried and is a harsh experience: reload flash, lost
+// draft, lost scroll position. Keep the chat mounted and keep this guard.
+export function useVisibleHeight(active = true): string {
   const [height, setHeight] = useState("100dvh");
   useEffect(() => {
     const vv = window.visualViewport;
-    if (!vv) return;
+    if (!vv || !active) return;
     const update = () => {
       if (window.innerHeight - vv.height < KEYBOARD_PX) {
         setHeight("100dvh");
@@ -62,6 +68,6 @@ export function useVisibleHeight(): string {
       vv.removeEventListener("resize", update);
       vv.removeEventListener("scroll", update);
     };
-  }, []);
+  }, [active]);
   return height;
 }

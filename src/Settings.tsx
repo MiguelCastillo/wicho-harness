@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { sendPageWatch } from "./api";
+import { startPageWatch } from "./pageWatch";
 import {
   Alert,
   AppBar,
@@ -89,8 +91,19 @@ export default function Settings({
   const current = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0];
   // Phones get a scrolling tab strip under the top bar; the computer keeps the side list.
   const isPhone = useMediaQuery((t) => t.breakpoints.down("md"));
+  // The page watch (src/pageWatch.ts) records what the page does after a field
+  // is focused and sends it to the server log. It only listens.
+  const pageRef = useRef<HTMLDivElement>(null);
+  useEffect(
+    () =>
+      startPageWatch(
+        (entries, summary) => sendPageWatch({ summary, entries }),
+        () => pageRef.current,
+      ),
+    [],
+  );
   return (
-    <Box sx={{ minHeight: "100dvh", display: "flex", flexDirection: "column" }}>
+    <Box ref={pageRef} sx={{ minHeight: "100dvh", display: "flex", flexDirection: "column" }}>
       <AppBar position="static">
         <Toolbar sx={{ gap: 1 }}>
           <Tooltip title="Back to chat">

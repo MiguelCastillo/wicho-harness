@@ -70,7 +70,14 @@ export default function App() {
 
   return (
     <>
-      {/* Chat stays mounted under Settings so an open conversation survives a visit there. */}
+      {/* Chat stays mounted under Settings so an open conversation survives a visit there.
+          Because it is still alive while hidden, anything it does to the whole window
+          (scrolling, listening to the keyboard) must check that it is shown: see the
+          `active` flag on ChatLayout. We tried the other way, a real page load into
+          and out of Settings so only one page exists at a time. It does stop the
+          chat touching Settings, but it is a harsh experience: the page flashes and
+          reloads, an unsent draft is lost and the chat's scroll position is gone.
+          Don't switch to full page loads for this; guard the hidden chat instead. */}
       <Box sx={{ display: settings || onWelcome ? "none" : "block" }}>
         <Chat visible={!settings && !onWelcome} onOpenSettings={() => (location.hash = settingsHash("connectors"))} />
       </Box>

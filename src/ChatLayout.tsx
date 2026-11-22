@@ -59,12 +59,14 @@ type Props = {
   narrow: boolean;
   // Max width of the strip's content, matching the messages.
   maxWidth: string | number;
+  // False while the chat is mounted but hidden (under Settings).
+  active?: boolean;
 };
 
-export function ChatLayout({ sidebar, top, messages, composer, floating, anchored, scrollRef, onScroll, narrow, maxWidth }: Props) {
+export function ChatLayout({ sidebar, top, messages, composer, floating, anchored, scrollRef, onScroll, narrow, maxWidth, active = true }: Props) {
   // Sized from the visible height, which follows the phone keyboard, never
   // from the full screen.
-  const height = useVisibleHeight();
+  const height = useVisibleHeight(active);
   const [strip, stripRef] = useStripHeight();
   const endRoom = chatEndRoom(strip);
   return (
