@@ -9,9 +9,15 @@ import { applyTodoCall, openTodos } from "./todos.ts";
 import { addNote, isNoteTool, noteFromCall } from "./replyNotes.ts";
 import { PLANNING_NOTE, planFromCall, extractContext, extractPlanSummary } from "./plan.ts";
 
-// Maximum number of identical tool calls (same name + arguments) before the
-// repeat guard fires and stops the model from looping.
+// After this many identical tool calls (same name + arguments) the repeat guard
+// hands the model an error result and the reply goes on. It does not stop the
+// reply: ProgressWatch (progress.ts) does, by looking at what the calls did.
 export const MAX_REPEATS = 2;
+
+// Once the reply is stopped (stuck, or out of rounds) the tools stay in the
+// request, but every call is refused with the reason. The model gets this many
+// rounds to answer; if it still calls tools after that, the reply ends.
+export const STOPPED_ROUNDS = 2;
 
 // A backstop only: the real check for a reply that is stuck is ProgressWatch
 // (progress.ts), which looks at what the calls did, not how many there were.
@@ -270,18 +276,17 @@ export async function runTurn(
 
   try {
     let lastToolResults: number[] = [];
-    // The tools' estimated size from the last request that carried them: the
-    // turn's last request has none, and keeps this figure (see countRequest).
+    // The tools' estimated size from the last request (see countRequest).
     let toolsTokens: number | undefined;
     const ran = new Map<string, number>();
     const watch = new ProgressWatch();
     let stopReason: string | null = null;
+    let stoppedRounds = 0;
     let planned = false;
     // True when a call put a note on the reply this round.
     let noted = false;
 
     for (let round = 0; ; round++) {
-      const lastTurn: boolean = stopReason !== null;
       const reply: ChatMessage = { role: "assistant", content: "", reasoning: "", model, ...tag };
       let thinkStart = 0;
       let thinkEnd = 0;
@@ -297,19 +302,19 @@ export async function runTurn(
           api,
           model,
           // The system prompt goes with every request, the last one included:
-          // the working directory and the way to answer are in it. Only the
-          // tools are left off, so the model says what it has instead of
-          // calling another.
+          // the working directory and the way to answer are in it. The tools
+          // go with it too, on every round: when a call repeats, the model
+          // gets the error result and decides what to do next.
           messages:
             systemPrompt
-              ? [{ role: "system", content: systemPrompt }, ...history]
+              ? [{ role: "system" as const, content: systemPrompt }, ...history]
               : history,
           // What the settings turn into is the connection's call (see
           // src/connections): it is told why the request is made.
           options: modelOptions,
           purpose: turnPurpose(round, { planning, planStep: !!planStep, aside: !!config.aside }),
           ...(clearCount !== undefined ? { clearCount } : {}),
-          tools: toolsOn && !lastTurn ? toolDefinitions : undefined,
+          tools: toolsOn ? toolDefinitions : undefined,
           ...(toolsTokens !== undefined ? { toolsTokens } : {}),
           images: imagesBase64,
         },
@@ -328,9 +333,9 @@ export async function runTurn(
         controller.signal,
       );
 
-      const toolCalls: ToolCall[] = lastTurn ? [] : asked;
+      const toolCalls: ToolCall[] = asked;
       if (replyUsage) setUsage(replyUsage);
-      if (replyUsage?.buckets && toolsOn && !lastTurn) toolsTokens = replyUsage.buckets.tools;
+      if (replyUsage?.buckets && toolsOn) toolsTokens = replyUsage.buckets.tools;
       if (streamRate.first) {
         pieces += streamRate.pieces;
         streamedMs += performance.now() - streamRate.first;
@@ -410,8 +415,15 @@ export async function runTurn(
               `${call.name} isn't available here: this reply can only read, and can't change files or the plan. Say what you found, and what the user could tell the plan to do.`,
             );
           }
+          if (stopReason) {
+            // The reply is stopped: nothing runs. The model is told why and
+            // can answer; the loop ends after STOPPED_ROUNDS of refusals.
+            throw new Error(`${stopReason} No more tools will run in this reply: say what you found and what is stuck.`);
+          }
           if (times >= MAX_REPEATS) {
-            stopReason = `Stopped: the model kept repeating ${call.name} with the same arguments.`;
+            // The error result goes back to the model and the reply goes on:
+            // it still has the tools, so it decides what to do next. A reply
+            // that keeps repeating is caught by ProgressWatch, not here.
             throw new Error(
               `this exact call already ran ${times} times in this reply; answer with what you have`,
             );
@@ -572,6 +584,12 @@ export async function runTurn(
       const stuck = watch.endRound();
       if (stuck) stopReason ??= `Stopped: ${stuck}`;
       if (round === MAX_TOOL_ROUNDS - 1) stopReason ??= `Stopped after ${MAX_TOOL_ROUNDS} rounds of tool calls.`;
+      // Stopped, and the model still calls tools: the refusals did not move it, so the reply ends here.
+      if (stopReason && ++stoppedRounds > STOPPED_ROUNDS) {
+        setError(stopReason);
+        ok = false;
+        break;
+      }
     }
   } catch (e) {
     if (!controller.signal.aborted) {
@@ -853,6 +871,20 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
       // The step waits for an answer, or failed on a command: the plan stops.
       if (asking) break;
       if (!check) {
+        // !check with r.error is where a step's reply ended because the loop
+        // detection (ProgressWatch) fired: the model kept calling after being
+        // refused, and the reply was ended. Today the step just goes back to
+        // "pending" and the plan halts.
+        //
+        // TODO: this is the loop-detection path, and the place to consider a
+        // human-in-the-loop circuit breaker. When the loop check fires because
+        // the model keeps making the same call, pause the step into its
+        // "waiting" state (see the recovery path above) with a clear action
+        // item — "the model keeps asking for the same data; do X or Y?" — so a
+        // person can intervene, instead of the step silently going pending.
+        // The stop reason would have to be passed through from the reply, and
+        // this branch also catches other failures. Deliberately deferred: it
+        // adds UX and code complexity.
         setStep(id, r.error
           ? { status: "pending", note: `The reply failed: ${failureLine(r.error, connector.name || connector.kind)}`, ...keep }
           : { status: "pending", ...keep });

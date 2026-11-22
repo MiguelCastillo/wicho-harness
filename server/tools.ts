@@ -253,7 +253,8 @@ function toolsSystemPrompt(
   if (!withTools) return [...start, ...projectPart].join("\n\n");
   return [
     ...start,
-    "You have tools. Use one when it helps answer the question; otherwise answer directly.",
+    "You have tools. Use one when it helps answer the question; otherwise answer directly. " +
+      "When you use a tool, call it with the tool-calling channel; never write a tool call as text in your reply.",
     ...GROUPS.map((g) => g.instructions).filter(Boolean),
     ...(skillsText ? [skillsText] : []),
     `The user's home folder is ${os.homedir()}.`,

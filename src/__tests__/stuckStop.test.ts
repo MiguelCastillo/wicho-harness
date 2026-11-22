@@ -8,7 +8,7 @@ vi.mock("../api", async (importOriginal) => {
   return { ...actual, streamChat: mockStream, runTool: mockRunTool };
 });
 
-import { runTurn } from "../agent/agent";
+import { runTurn, STOPPED_ROUNDS } from "../agent/agent";
 import { SAME_OUTPUT_LIMIT } from "../agent/progress";
 
 // The model and the tool server are mocks. What's checked is when a reply is
@@ -50,22 +50,47 @@ beforeEach(() => {
 });
 
 describe("a reply that is stuck", () => {
-  it("stops when the same output keeps coming back whatever the command, with a last request that has no tools", async () => {
+  it("stops when the same output keeps coming back whatever the command, with a last request that still has the tools", async () => {
     let i = 0;
     // A different command each time (a comment on the end), the same failure each time.
-    mockStream.mockImplementation(async (req: any) => (req.tools ? { toolCalls: [runCall(++i, `npx vitest run # ${i}`)], usage: undefined } : { toolCalls: [], usage: undefined }));
+    // The model keeps calling while it has tools; the stop comes from the watch, not from the tools going away.
+    mockStream.mockImplementation(async () => {
+      if (i < SAME_OUTPUT_LIMIT) return { toolCalls: [runCall(++i, `npx vitest run # ${i}`)], usage: undefined };
+      return { toolCalls: [], usage: undefined };
+    });
     mockRunTool.mockResolvedValue({ result: "FAIL x\nError: expected undefined to be defined" });
     const t = setup();
     const r = await runTurn(t.config, t.cb);
     expect(r.ok).toBe(false);
     expect(t.errors.at(-1)).toMatch(/^Stopped: the last 4 commands all gave the same output/);
-    // Four rounds, then one more request, with no tools, to say what it has.
+    // Four rounds of the same output, then the model stops on its own.
     expect(i).toBe(SAME_OUTPUT_LIMIT);
+  });
+
+  it("ends the reply when a stuck model never stops calling, refusing its calls with the reason", async () => {
+    let i = 0;
+    // The model calls a tool in every round, whatever it is told.
+    mockStream.mockImplementation(async () => ({ toolCalls: [runCall(++i, `npx vitest run # ${i}`)], usage: undefined }));
+    mockRunTool.mockResolvedValue({ result: "FAIL x\nError: expected undefined to be defined" });
+    const t = setup();
+    const r = await runTurn(t.config, t.cb);
+    expect(r.ok).toBe(false);
+    expect(t.errors.at(-1)).toMatch(/^Stopped: the last 4 commands all gave the same output/);
+    // Four rounds to find it stuck, then STOPPED_ROUNDS rounds of refusals, then the reply ends.
+    expect(i).toBe(SAME_OUTPUT_LIMIT + STOPPED_ROUNDS);
+    // The refused calls never ran, and each refusal names what is stuck.
+    expect(mockRunTool).toHaveBeenCalledTimes(SAME_OUTPUT_LIMIT);
+    const refusals = r.messages.filter((m) => m.role === "tool").slice(SAME_OUTPUT_LIMIT);
+    expect(refusals).toHaveLength(STOPPED_ROUNDS);
+    for (const m of refusals) expect(m.content).toMatch(/the last 4 commands all gave the same output.*No more tools will run/s);
   });
 
   it("stops the same way when the results are what the server really prints, with the command on top", async () => {
     let i = 0;
-    mockStream.mockImplementation(async (req: any) => (req.tools ? { toolCalls: [runCall(++i, `npx vitest run # ${i}`)], usage: undefined } : { toolCalls: [], usage: undefined }));
+    mockStream.mockImplementation(async () => {
+      if (i < SAME_OUTPUT_LIMIT) return { toolCalls: [runCall(++i, `npx vitest run # ${i}`)], usage: undefined };
+      return { toolCalls: [], usage: undefined };
+    });
     mockRunTool.mockImplementation(async (call: any) => ({ result: `$ ${JSON.parse(call.arguments).command}\nFAIL x\nError: expected undefined to be defined\n[exit code 1]` }));
     const t = setup();
     const r = await runTurn(t.config, t.cb);
@@ -74,23 +99,24 @@ describe("a reply that is stuck", () => {
     expect(i).toBe(SAME_OUTPUT_LIMIT);
   });
 
-  it("keeps the system prompt on the last request, which has no tools", async () => {
+  it("keeps the system prompt and the tools on the last request", async () => {
     let i = 0;
     const requests: any[] = [];
     mockStream.mockImplementation(async (req: any) => {
       requests.push(req);
-      return req.tools ? { toolCalls: [runCall(++i, `npx vitest run # ${i}`)], usage: undefined } : { toolCalls: [], usage: undefined };
+      if (i < 3) return { toolCalls: [runCall(++i, `npx vitest run # ${i}`)], usage: undefined };
+      return { toolCalls: [], usage: undefined };
     });
     mockRunTool.mockResolvedValue({ result: "FAIL x\nError: expected undefined to be defined" });
     const t = setup();
     t.config.toolDefinitions = [{ type: "function", function: { name: "run_command" } }];
     await runTurn(t.config, t.cb);
     const last = requests.at(-1);
-    expect(last.tools).toBeUndefined();
+    expect(last.tools).toEqual([{ type: "function", function: { name: "run_command" } }]);
     expect(last.messages[0]).toEqual({ role: "system", content: "sys" });
   });
 
-  it("sends the user's rules even with tools off, and after a clear (history starts later), with no tools", async () => {
+  it("sends the user's rules even with tools off, and after a clear (history starts later)", async () => {
     const requests: any[] = [];
     mockStream.mockImplementation(async (req: any) => {
       requests.push(req);
@@ -109,22 +135,23 @@ describe("a reply that is stuck", () => {
 
   it("stops on the same command giving the same output", async () => {
     let i = 0;
-    mockStream.mockImplementation(async (req: any) => (req.tools ? { toolCalls: [runCall(++i, "npx vitest run")], usage: undefined } : { toolCalls: [], usage: undefined }));
-    // An edit in between each (so the repeat guard, which an edit resets, never sees three identical calls).
+    mockStream.mockImplementation(async () => {
+      if (i < SAME_OUTPUT_LIMIT) return { toolCalls: [runCall(++i, "npx vitest run")], usage: undefined };
+      return { toolCalls: [], usage: undefined };
+    });
     mockRunTool.mockImplementation(async () => ({ result: "FAIL x\nError: expected undefined to be defined" }));
     const t = setup();
     const r = await runTurn(t.config, t.cb);
     expect(r.ok).toBe(false);
     expect(t.errors.at(-1)).toMatch(/Stopped/);
-    expect(i).toBeLessThanOrEqual(SAME_OUTPUT_LIMIT + 1);
+    expect(i).toBe(SAME_OUTPUT_LIMIT);
   });
 });
 
 describe("a long reply that keeps getting somewhere", () => {
   it("is not stopped after 50 rounds", async () => {
     let i = 0;
-    mockStream.mockImplementation(async (req: any) => {
-      if (!req.tools) return { toolCalls: [], usage: undefined };
+    mockStream.mockImplementation(async () => {
       i++;
       return i > 80 ? { toolCalls: [], usage: undefined } : { toolCalls: [runCall(i, `npx vitest run # ${i}`)], usage: undefined };
     });

@@ -108,6 +108,7 @@ describe("the system prompt", () => {
     expect(parts[1]).toMatch(/^Standing rules from the user\..*~\/\.llama-mui\/rules\.md.*with or without tools.*built-in/s);
     expect(parts[2]).toBe("Be brief.");
     expect(parts[3]).toMatch(/^You have tools/);
+    expect(parts[3]).toContain("never write a tool call as text");
     expect(parts[4]).toMatch(/add_rule/);
     expect(parts.at(-2)).toBe(`The user's home folder is ${home.dir}.`);
     expect(parts.at(-1)).toBe("Working directory: /work");
@@ -120,6 +121,7 @@ describe("the system prompt", () => {
       const parts = (await prompt()).split("\n\n");
       expect(parts[0]).toBe(workingRules(true, builderText));
       expect(parts[1]).toMatch(/^You have tools/);
+      expect(parts[1]).toContain("never write a tool call as text");
       expect(parts.some((p) => p.startsWith("Standing rules"))).toBe(false);
     }
   });
