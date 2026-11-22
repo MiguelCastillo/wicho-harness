@@ -162,7 +162,17 @@ import { ChatLayout } from "./ChatLayout";
 import { holdPin, pinSpacer } from "./pinSent";
 import { pinsOnSend, readScrollMode } from "./scrollMode";
 import { endsPin, type PinInput } from "./pinRelease";
-import { GLIDE_START_REM, glideDone, glideScrollTop, glideShift, glideStart } from "./pinGlide";
+import {
+  GLIDE_START_REM,
+  USE_BROWSER_SMOOTH_SCROLL,
+  glideDone,
+  glideScrollTop,
+  glideShift,
+  glideStart,
+  slideArrived,
+  stopMoved,
+  withGlideHeadroom,
+} from "./pinGlide";
 import { SCROLL_TRACE_ON } from "./scrollTrace";
 import { type Recorder, startRecorder } from "./scrollRecorder";
 import { sendScrollTrace } from "./api";
@@ -749,8 +759,17 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // The spacer worked out afresh (it may grow), as holdPin does: while the
   // glide runs, so a box that grew (the keyboard closing) still has the room
   // to reach the stop. Paths 7 and 8 below.
+  // It is only used while a glide starts or runs, so it always includes the
+  // glide's headroom: room for the chat area growing a frame or two later when
+  // the message box empties on a send. Without it the browser clamps scrollTop
+  // and pushes the chat away from the stop (125px on a phone). It must last
+  // the whole glide: a resize check about 100 ms in used to work the spacer
+  // out without the headroom just before the box grew. See GLIDE_HEADROOM_REM.
   const freshSpacer = (p: NonNullable<ReturnType<typeof pinPlace>>) => {
-    applySpacer(pinSpacer(p.box.clientHeight, p.topRoom, p.endRoom, p.msgTop, p.contentBottom, null));
+    const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    applySpacer(
+      withGlideHeadroom(pinSpacer(p.box.clientHeight, p.topRoom, p.endRoom, p.msgTop, p.contentBottom, null), rootPx),
+    );
   };
   // Every path that ends a pin or keeps it from taking hold (read from the
   // code, not measured). [user] = real user input; [layout] = layout or
@@ -831,9 +850,23 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // what the box ended up at. The browser can cut the box short (content
   // below shrinking, the box growing), and a scroll event then records the
   // cut-short value; the resize check puts the box back to `want` (path 9).
-  const glide = useRef<{ frame: number; pin: NonNullable<typeof pinRef.current>; want: number } | null>(null);
+  const glide = useRef<{
+    frame: number;
+    pin: NonNullable<typeof pinRef.current>;
+    want: number;
+    smooth: boolean;
+    // Where the box was at the last frame while the browser animates the
+    // slide, so a clamp that pushes it away from the stop can be undone.
+    pos: number;
+  } | null>(null);
   const stopGlide = () => {
-    if (glide.current) cancelAnimationFrame(glide.current.frame);
+    const g = glide.current;
+    if (g) {
+      cancelAnimationFrame(g.frame);
+      // Cancel the browser's own scroll by scrolling to where the box is now.
+      const box = scrollRef.current;
+      if (g.smooth && box) box.scrollTo({ top: box.scrollTop, behavior: "instant" });
+    }
     glide.current = null;
   };
   const pinToTop = () => {
@@ -861,11 +894,24 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     let start = glideStart(p.box.scrollTop, stop, GLIDE_START_REM * rootPx);
     let msgTop = p.msgTop;
-    p.box.scrollTop = start;
+    // The browser animates the slide when it can; the frame loop then only
+    // reads. Without smooth scrolling the loop below writes each frame.
+    // !!! The browser's own smooth scroll is SWITCHED OFF on purpose: see the
+    // big note at USE_BROWSER_SMOOTH_SCROLL in pinGlide.ts before changing this.
+    // Everything below that branches on `smooth` (the scrollTo request, the
+    // stall check, the push-back, the restore for g.smooth) is dormant while the
+    // switch is false; the per-frame glide runs.
+    let smooth = USE_BROWSER_SMOOTH_SCROLL && "scrollBehavior" in document.documentElement.style;
+    if (smooth) p.box.scrollTo({ top: start, behavior: "instant" });
+    else p.box.scrollTop = start;
     lastScrollTop.current = p.box.scrollTop;
     traceMark("glide-start");
     measure();
-    const began = performance.now();
+    let began = performance.now();
+    let requestedStop = stop;
+    let lastPos = p.box.scrollTop;
+    let still = 0;
+    if (smooth) p.box.scrollTo({ top: stop, behavior: "smooth" });
     const step = (now: number) => {
       const g = glide.current;
       if (!g || g.pin !== pin) return;
@@ -889,7 +935,59 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
         stop = moved;
         msgTop = q.msgTop;
       }
-      const elapsed = now - began;
+      let elapsed = now - began;
+      if (smooth) {
+        let pos = q.box.scrollTop;
+        // Pushed away from the stop since the last frame: a clamp, as the box
+        // grows when the message box empties on a send (125px on the phone).
+        // Put it back now and take over with the per-frame glide from there,
+        // so the slide doesn't start that much further from the stop.
+        const pushed = Math.abs(stop - pos) > Math.abs(stop - lastPos) + 1;
+        if (pushed) {
+          traceMark(`pushed:${Math.round(lastPos - pos)}`);
+          q.box.scrollTo({ top: lastPos, behavior: "instant" });
+          pos = q.box.scrollTop;
+        }
+        lastScrollTop.current = pos;
+        g.pos = pos;
+        still = pushed ? 4 : Math.abs(pos - lastPos) < 0.01 ? still + 1 : 0;
+        lastPos = pos;
+        if (still >= 4 && !slideArrived(pos, stop)) {
+          // The box has stood still for four frames short of the stop: the
+          // browser ignored the smooth scroll (seen on Chrome for iPhone), or
+          // started it and a layout change cancelled it (the box growing
+          // clamps scrollTop). Cancel its request and glide by writing each
+          // frame, from where the box is, instead of ending with one jump.
+          traceMark("slide-fallback");
+          smooth = false;
+          g.smooth = false;
+          q.box.scrollTo({ top: pos, behavior: "instant" });
+          start = pos;
+          began = now;
+          elapsed = 0;
+        }
+      }
+      if (smooth) {
+        const pos = q.box.scrollTop;
+        g.want = stop;
+        // The stop moved: ask the browser again, from where it is.
+        if (stopMoved(requestedStop, stop)) {
+          requestedStop = stop;
+          q.box.scrollTo({ top: stop, behavior: "smooth" });
+        }
+        // Arrived (or far too long): end as the per-frame glide does, and let
+        // holdPinInPlace finish the job. A stall short of the stop was handed
+        // to the per-frame glide above.
+        if (slideArrived(pos, stop) || elapsed > 3000) {
+          glide.current = null;
+          traceMark(`glide-end:${Math.round(pos - stop)}`);
+          pin.scrolled = true;
+          holdPinInPlace();
+          return;
+        }
+        g.frame = requestAnimationFrame(step);
+        return;
+      }
       g.want = glideScrollTop(start, stop, elapsed);
       q.box.scrollTop = g.want;
       lastScrollTop.current = q.box.scrollTop;
@@ -905,7 +1003,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
       }
       g.frame = requestAnimationFrame(step);
     };
-    glide.current = { frame: requestAnimationFrame(step), pin, want: start };
+    glide.current = { frame: requestAnimationFrame(step), pin, want: smooth ? stop : start, smooth, pos: p.box.scrollTop };
   };
   // Once the message is at the top and until the user's first real input, a
   // change in layout (the box growing when the keyboard closes, content above
@@ -1056,7 +1154,17 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
         const g = glide.current;
         if (p && pin.held && g?.pin === pin) {
           freshSpacer(p);
-          if (Math.abs(box.scrollTop - g.want) > 1) {
+          // The browser's own animation is left alone; the frame loop asks it
+          // again if the stop moved. But a clamp that pushes the box away from
+          // the stop (the box growing as the message box empties) is undone at
+          // once, before the frame is drawn, as for the per-frame glide: it
+          // used to stay, a 125px drop on the phone, until the loop noticed.
+          const pushedAway = g.smooth && Math.abs(g.want - box.scrollTop) > Math.abs(g.want - g.pos) + 1;
+          if (pushedAway) {
+            traceMark(`restore:${Math.round(g.pos - box.scrollTop)}`);
+            box.scrollTo({ top: g.pos, behavior: "instant" });
+            lastScrollTop.current = box.scrollTop;
+          } else if (!g.smooth && Math.abs(box.scrollTop - g.want) > 1) {
             traceMark(`restore:${Math.round(g.want - box.scrollTop)}`);
             box.scrollTop = g.want;
             lastScrollTop.current = box.scrollTop;

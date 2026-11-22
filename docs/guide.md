@@ -1475,6 +1475,15 @@ box's (`src/messageBox.ts`) and the steps setting's (`src/showSteps.ts`).
   second copy in a ref: a send once read the drawn messages while the latest
   ones were three ahead, and dropped messages. A test
   (`src/__tests__/noSessionRefs.test.ts`) fails if such a ref comes back.
+- **A value with the same content is not a change.** The server's copy of a
+  chat is parsed afresh each time, so each piece is a new object even when
+  nothing in it changed. The store keeps the object it holds when an update's
+  value has the same content (`sameValue` in `src/reuseMessages.ts`; Maps,
+  Sets and Dates are never compared by content), and an update that changes
+  nothing doesn't notify. Each such "change" used to redraw the whole chat,
+  about 60 ms a time on a phone and in the middle of the send slide. Messages
+  are also kept as the same objects wherever they match (`reuseMessages`), so
+  the bubbles that are memoized by identity aren't drawn again.
 - **One way to change it.** `store.update` takes a partial change, or a
   function from the current state to one. A change that alters nothing (every
   key the same by `Object.is`) is dropped: nothing redraws and the save timer
@@ -1951,17 +1960,30 @@ step that was running when the page closed comes back as pending.
   and with "reduce motion" on in the system the view jumps instead.
   Settings → Chat has a choice, "When I send a message", kept in this browser
   like Show steps:
-  - "Keep newest text in view" (the default): sending a message, or Resend,
+  - "Keep newest text in view": sending a message, or Resend,
     follows the bottom as the reply streams.
-  - "Move my message to the top": sending a message, or Resend, moves that
+  - "Move my message to the top" (the default, on any browser that hasn't
+    chosen): sending a message, or Resend, moves that
     message to just below the top bar and the reply flows in below it without
     moving the view, so you can read it from its start. The message first
-    jumps to about 10rem below its place under the top bar (or stays where
+    jumps to about 12rem below its place under the top bar (or stays where
     it is, if it is already closer) and then glides up to that place, the
     same on phone and desktop, so the glide always starts from the same
     distance even while the phone keyboard closes (with reduced motion
     turned on in the system, it jumps straight there); a touch or scroll
-    during the glide stops it and lets go. The message stays
+    during the glide stops it and lets go. The page moves the chat itself on
+    every animation frame, over 350 ms, with a curve that starts and ends
+    gently (60% smoothstep, 40% straight line: a pure ease-out started with a
+    jump and ended in a crawl of under 1px a frame). While it runs the room
+    under the chat is given 20rem of extra headroom, because sending empties
+    the message box a frame or two later, which makes the chat area taller
+    (125px on a phone) and the browser would otherwise clamp the scroll
+    position and push the chat away from its target. The browser's own
+    smooth scroll (scrollTo with behavior "smooth") is built but SWITCHED
+    OFF on purpose: `USE_BROWSER_SMOOTH_SCROLL` in `src/pinGlide.ts` is false,
+    with a long note there on why and what to check before turning it on.
+    While it is off, its stall check (`slide-fallback`) and push-back
+    (`pushed:<px>`) do nothing. The message stays
     there until you do something yourself: scroll with the wheel or
     trackpad, touch and drag, press a scroll key (arrows, Page Up/Down,
     space, Home/End), drag the scrollbar, or tap the down arrow. A question
@@ -2680,6 +2702,8 @@ the `tail -f` command that follows it, when it starts. Each line has `t` (time),
   away (`what` is a label such as `turn:12` or `plan`, `above` says whether
   it is above the message, `dh` the height change). `marks` are the chat's
   own moves: `glide-start`, `glide-shift:<px>`, `glide-end:<px>`,
+  `slide-fallback` and `pushed:<px>` (only with the browser's smooth scroll
+  switched on),
   `hold:<px>` (a correction, the snap back), `restore:<px>` (the glide's
   position put back after the chat grew, before the frame is drawn),
   `release:<input>`, `toBottom`,

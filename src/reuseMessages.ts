@@ -8,10 +8,19 @@
 
 import type { ChatMessage } from "./api";
 
+// An object or array made of plain data, as JSON parsing makes. A Map, a Set, a
+// Date or a class instance isn't compared by content: it counts as different
+// unless it is the very same object.
+const isPlain = (v: object): boolean => {
+  const proto = Object.getPrototypeOf(v);
+  return Array.isArray(v) || proto === Object.prototype || proto === null;
+};
+
 /** Two plain values (as parsed from JSON) with the same content. */
 export function sameValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (!isPlain(a) || !isPlain(b)) return false;
   if (Array.isArray(a) !== Array.isArray(b)) return false;
   if (Array.isArray(a)) {
     const other = b as unknown[];

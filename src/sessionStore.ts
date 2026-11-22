@@ -14,6 +14,7 @@
 //   what dropped or added a message.
 // No React here.
 
+import { sameValue } from "./reuseMessages";
 import { emptySessionState, type SessionState } from "./sessionState";
 
 export type SessionChange = Partial<SessionState> | ((current: SessionState) => Partial<SessionState>);
@@ -45,7 +46,18 @@ export function createSessionStore(initial: SessionState = emptySessionState()):
     get: () => state,
     update: (change, source = "page") => {
       const current = state;
-      const part = typeof change === "function" ? change(current) : change;
+      const raw = typeof change === "function" ? change(current) : change;
+      // A value with the same content as the one held is not a change, and the
+      // held object stays: the server's copy of a chat is parsed afresh each
+      // time, so each piece of it is a new object even when nothing in it
+      // changed, and each such "change" redrew the whole chat, mid-glide on a
+      // send (about 60 ms each on a phone, seen in scroll recordings).
+      const part: Partial<SessionState> = {};
+      for (const k of Object.keys(raw) as (keyof SessionState)[]) {
+        const held = current[k];
+        const next = raw[k];
+        (part as Record<string, unknown>)[k] = !Object.is(held, next) && sameValue(held, next) ? held : next;
+      }
       const keys = Object.keys(part) as (keyof SessionState)[];
       if (keys.every((k) => Object.is(current[k], part[k]))) return;
       if (part.messages && part.messages !== current.messages) {

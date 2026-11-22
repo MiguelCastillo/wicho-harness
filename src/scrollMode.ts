@@ -1,7 +1,8 @@
 // What the chat does with the view when a reply runs, kept in this browser like
 // the Show steps choice (see showSteps.ts), so the page knows it before it draws.
-//   "follow": keep the newest text in view (the default).
-//   "pin":    move the sent message to the top and let the reply fill below it.
+//   "pin":    move the sent message to the top and let the reply fill below it
+//             (the default, on every device until its user chooses otherwise).
+//   "follow": keep the newest text in view.
 
 import { useSyncExternalStore } from "react";
 
@@ -9,14 +10,17 @@ export type ScrollMode = "follow" | "pin";
 
 const KEY = "llama-mui:scroll-mode";
 
+/** What a browser that has never chosen gets. */
+export const DEFAULT_SCROLL_MODE: ScrollMode = "pin";
+
 const valid = (v: unknown): v is ScrollMode => v === "follow" || v === "pin";
 
 export function readScrollMode(): ScrollMode {
   try {
     const v = localStorage.getItem(KEY);
-    return valid(v) ? v : "follow";
+    return valid(v) ? v : DEFAULT_SCROLL_MODE;
   } catch {
-    return "follow";
+    return DEFAULT_SCROLL_MODE;
   }
 }
 

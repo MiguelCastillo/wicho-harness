@@ -29,6 +29,45 @@ describe("session store", () => {
     expect(store.get()).not.toBe(before);
   });
 
+  it("drops a change whose values have the same content as the ones held, and keeps the held objects", () => {
+    const store = createSessionStore();
+    store.update({ messages: [msg("hi")], todos: [{ id: "a", text: "x", done: false } as never] });
+    const held = store.get();
+    const listener = vi.fn();
+    store.subscribe(listener);
+    // A parsed copy: new objects, same words.
+    store.update({ messages: [msg("hi")], todos: [{ id: "a", text: "x", done: false } as never] }, "run-running");
+    expect(store.get()).toBe(held);
+    expect(listener).not.toHaveBeenCalled();
+    // One piece changed: only that piece is new, the other keeps its object.
+    store.update({ messages: [msg("hi")], todos: [{ id: "a", text: "x", done: true } as never] });
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(store.get().messages).toBe(held.messages);
+    expect(store.get().todos).not.toBe(held.todos);
+  });
+
+  it("does not report a message list with the same content as a change", () => {
+    const store = createSessionStore();
+    store.update({ messages: [msg("hi")] });
+    const hook = vi.fn();
+    store.onMessages(hook);
+    store.update({ messages: [msg("hi")] }, "page");
+    expect(hook).not.toHaveBeenCalled();
+    store.update({ messages: [msg("hi"), msg("more")] }, "page");
+    expect(hook).toHaveBeenCalledWith("msgs:page:1>2");
+  });
+
+  it("never compares a Map or a Date by content", () => {
+    const store = createSessionStore();
+    const listener = vi.fn();
+    store.update({ persona: "A" });
+    store.subscribe(listener);
+    // Two different Maps have no own keys, so a plain compare would call them the same.
+    store.update({ planAnchor: new Map([["a", 1]]) as never });
+    store.update({ planAnchor: new Map([["b", 2]]) as never });
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
   it("gives a function update the latest state, even right after another", () => {
     const store = createSessionStore();
     store.update((s) => ({ messages: [...s.messages, msg("a")] }));
