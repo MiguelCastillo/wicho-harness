@@ -11,6 +11,7 @@ import {
   DialogContentText,
   DialogTitle,
   IconButton,
+  LinearProgress,
   InputAdornment,
   List,
   ListItem,
@@ -25,6 +26,7 @@ import {
 import SearchOutlinedIcon from "@mui/icons-material/SearchOutlined";
 import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
 import DownloadIcon from "@mui/icons-material/Download";
+import CheckIcon from "@mui/icons-material/Check";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import StopIcon from "@mui/icons-material/Stop";
 import { alpha } from "@mui/material/styles";
@@ -37,7 +39,9 @@ import BuildOutlinedIcon from "@mui/icons-material/BuildOutlined";
 import PsychologyOutlinedIcon from "@mui/icons-material/PsychologyOutlined";
 import LabelOutlinedIcon from "@mui/icons-material/LabelOutlined";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
-import { contextSummary, detailLine, formatQuantizations, mergeInstalledDetails, type ModelDetails, modelCapabilities, modelCreated, modelLicense, modelPageUrl } from "./modelCapabilities";
+import { applyProgressEvent, elapsedText, type ProgressMap } from "./downloadProgress";
+import { clearedDownload, downloadFailure, failedDownload, finishedDownload, isDownloading, startedDownload, type DownloadStates } from "./downloadStates";
+import { contextSummary, detailLine, formatQuantizations, isDownloaded, mergeInstalledDetails, type ModelDetails, modelCapabilities, modelCreated, modelLicense, modelPageUrl } from "./modelCapabilities";
 import AnthropicModels from "./AnthropicModels";
 import ModelKnobs from "./ModelKnobs";
 import ModelHeader from "./ModelHeader";
@@ -58,6 +62,7 @@ import {
   searchModels,
   setDefaultModel,
   downloadModel,
+  getDownloadProgressStream,
   updateModelSettings,
   loadModel,
   unloadModel,
@@ -87,6 +92,60 @@ const CAPABILITY_COLORS: Record<string, "info" | "secondary" | "success" | "prim
   thinking: "error",
   video: "info",
 };
+
+// One small fixed-size control per search result, so the row never changes size:
+// download icon -> progress ring (percent in its title) -> check icon.
+const DOWNLOAD_CONTROL_WIDTH = "2.5rem";
+function DownloadControl({
+  id,
+  downloaded,
+  state,
+  percent,
+  seconds,
+  onDownload,
+}: {
+  id: string;
+  downloaded: boolean;
+  state: "idle" | "downloading" | "done" | "failed";
+  percent: number | null;
+  seconds: number;
+  onDownload: () => void;
+}) {
+  const box = { width: DOWNLOAD_CONTROL_WIDTH, height: "2.5rem", display: "flex", alignItems: "center", justifyContent: "center" };
+  if (state === "downloading") {
+    const text = percent == null ? `Downloading ${elapsedText(seconds)}` : `${percent}% · ${elapsedText(seconds)}`;
+    return (
+      <Tooltip title={text}>
+        <Box sx={box} aria-label={`Downloading ${id}: ${text}`}>
+          <CircularProgress size="1.5rem" variant={percent == null ? "indeterminate" : "determinate"} value={percent ?? 0} />
+        </Box>
+      </Tooltip>
+    );
+  }
+  if (state === "done" || downloaded) {
+    return (
+      <Tooltip title="Downloaded">
+        <Box sx={box} aria-label={`${id} is downloaded`}>
+          <CheckIcon color="success" />
+        </Box>
+      </Tooltip>
+    );
+  }
+  return (
+    <Box sx={box}>
+      <Tooltip title="Download to the server">
+        <IconButton
+          color="primary"
+          onClick={onDownload}
+          aria-label={`Download ${id}`}
+          sx={{ transition: "transform 0.12s", "&:hover": { transform: "scale(1.15)" }, "&:active": { transform: "scale(0.9)" } }}
+        >
+          <DownloadIcon />
+        </IconButton>
+      </Tooltip>
+    </Box>
+  );
+}
 
 // The labels under a search result or a downloaded model, drawn the same way in both.
 function CapabilityChips({ result }: { result: Parameters<typeof modelCapabilities>[0] }) {
@@ -138,8 +197,13 @@ export default function ModelsSection() {
   const [deleting, setDeleting] = useState<string | null>(null);
   // Search results
   const [searchResults, setSearchResults] = useState<SearchResult[] | null>(null);
-  // The search result whose download is being started, for its spinner.
-  const [downloading, setDownloading] = useState<string | null>(null);
+  // Each search result's own download state, by result id.
+  const [downloads, setDownloads] = useState<DownloadStates>({});
+  // Percent per model id as the server reports it (null: not known yet), and
+  // when each download started, for the elapsed time.
+  const [progress, setProgress] = useState<ProgressMap>({});
+  const [startedAt, setStartedAt] = useState<Record<string, number>>({});
+  const [now, setNow] = useState(() => Date.now());
   const [searchQuery, setSearchQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -165,6 +229,47 @@ export default function ModelsSection() {
   // manager; AnthropicModels lists its own. If the pick changes before the
   // answer comes, the answer is dropped.
   const connectorId = connector?.id;
+  const anyDownloading = Object.values(downloads).some((d) => d.state === "downloading");
+  // The server downloads in the background, so a download ends when the server
+  // says so (download_finished), not when the start request returns. As a
+  // backup for a missed event, the model list is also looked at every 5 s.
+  const downloadsRef = useRef(downloads);
+  downloadsRef.current = downloads;
+  useEffect(() => {
+    if (!anyDownloading || !connectorId) return;
+    const cid = connectorId;
+    const finish = (id: string) => {
+      if (downloadsRef.current[id]?.state !== "downloading") return;
+      setDownloads((s) => (s[id]?.state === "downloading" ? finishedDownload(s, id) : s));
+      // Show "Downloaded" with a check for a moment, then the plain label.
+      setTimeout(() => setDownloads((s) => (s[id]?.state === "done" ? clearedDownload(s, id) : s)), 2000);
+      listModelsAdmin(cid)
+        .then((list) => {
+          if (shownId.current === cid) setModels(list);
+        })
+        .catch(() => {});
+    };
+    const close = getDownloadProgressStream(cid, (ev) => {
+      setProgress((m) => applyProgressEvent(m, ev));
+      if (ev.event === "download_finished" && typeof ev.model === "string") finish(ev.model);
+    });
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    const poll = setInterval(() => {
+      listModelsAdmin(cid)
+        .then((list) => {
+          const ids = list.map((m) => m.id);
+          for (const [id, d] of Object.entries(downloadsRef.current)) {
+            if (d.state === "downloading" && isDownloaded(id, ids)) finish(id);
+          }
+        })
+        .catch(() => {});
+    }, 5000);
+    return () => {
+      close();
+      clearInterval(tick);
+      clearInterval(poll);
+    };
+  }, [anyDownloading, connectorId]);
   const connectorKind = connector?.kind;
   // The connection shown right now, so an action that finishes after the pick
   // changed can tell its answer is for another connection and drop it.
@@ -349,20 +454,20 @@ export default function ModelsSection() {
   const startDownload = async (result: SearchResult) => {
     if (!connector) return;
     const cid = connector.id;
-    setDownloading(result.id);
+    setDownloads((s) => startedDownload(s, result.id));
+    setProgress((m) => ({ ...m, [result.id]: null }));
+    setStartedAt((m) => ({ ...m, [result.id]: Date.now() }));
+    setNow(Date.now());
     try {
       const modelId = result.id;
       // Extract repo and quant from model id like "meta-llama/Llama-2-7b.Q4_K_M"
       const [repo, quant] = modelId.split(":");
       const model = quant ? `${repo}:${quant}` : repo;
+      // The server starts the download in the background; the progress
+      // stream (see the effect above) says when it is finished.
       await downloadModel(cid, model);
-      // Refresh models list
-      const list = await listModelsAdmin(cid);
-      if (shownId.current === cid) setModels(list);
     } catch (e: any) {
-      if (shownId.current === cid) setError(e.message);
-    } finally {
-      setDownloading(null);
+      setDownloads((s) => failedDownload(s, result.id, e.message));
     }
   };
 
@@ -627,24 +732,20 @@ export default function ModelsSection() {
                       key={r.id}
                       divider={i < searchResults.length - 1}
                       disableGutters
+                      sx={{ pr: `calc(${DOWNLOAD_CONTROL_WIDTH} + 1rem)` }}
                       secondaryAction={
-                        <Tooltip title="Download to the server">
-                          <span>
-                            <IconButton
-                              size="small"
-                              edge="end"
-                              disabled={downloading !== null}
-                              onClick={() => startDownload(r)}
-                              aria-label={`Download ${r.id}`}
-                            >
-                              {downloading === r.id ? <CircularProgress size="1rem" /> : <DownloadIcon fontSize="small" />}
-                            </IconButton>
-                          </span>
-                        </Tooltip>
+                        <DownloadControl
+                          id={r.id}
+                          downloaded={isDownloaded(r.id, models ? models.map((m) => m.id) : null)}
+                          state={downloads[r.id]?.state ?? "idle"}
+                          percent={progress[r.id] ?? null}
+                          seconds={startedAt[r.id] ? (now - startedAt[r.id]) / 1000 : 0}
+                          onDownload={() => startDownload(r)}
+                        />
                       }
                     >
                       <ListItemText
-                        sx={{ minWidth: 0, pr: 4 }}
+                        sx={{ minWidth: 0 }}
                         primary={
                           <Typography sx={{ fontFamily: "monospace", overflowWrap: "anywhere" }}>
                             {r.id}
@@ -690,6 +791,11 @@ export default function ModelsSection() {
                               <Box component="div">{detailLine(r.details)}</Box>
                             )}
                             <CapabilityChips result={r} />
+                            {downloadFailure(downloads, r.id) && (
+                              <Box component="div" sx={{ color: "error.main" }}>
+                                Download failed: {downloadFailure(downloads, r.id)}
+                              </Box>
+                            )}
                           </>
                         }
                       />

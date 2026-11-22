@@ -185,3 +185,16 @@ export function modelCreated(createdAt?: string | null, locale?: string): string
   if (Number.isNaN(d.getTime())) return null
   return d.toLocaleDateString(locale, { month: 'short', year: 'numeric', timeZone: 'UTC' })
 }
+
+// Whether a Hugging Face search result is already on the server. `installedIds`
+// is the server's model list, or null while it hasn't been loaded: then we
+// don't know, so the answer is false (the normal Download button stays).
+// A result with a quant ("repo:Q4_K_M") counts only on an exact match; one
+// without a quant ("repo") counts when any quant of that repo is installed.
+export function isDownloaded(resultId: string, installedIds: readonly string[] | null): boolean {
+  if (!installedIds) return false;
+  const want = resultId.toLowerCase();
+  const repoOf = (id: string) => id.split(":")[0];
+  if (want.includes(":")) return installedIds.some((id) => id.toLowerCase() === want);
+  return installedIds.some((id) => repoOf(id.toLowerCase()) === want);
+}

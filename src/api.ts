@@ -490,29 +490,35 @@ export function downloadModel(connectorId: string, model: string, sidecars?: str
 }
 
 // SSE endpoint - returns a ReadableStream for streaming progress events
-export function getDownloadProgressStream(connectorId: string): ReadableStream {
+//
+// What the llama server really sends (recorded live while downloading
+// ggml-org/tinygemma3-GGUF:Q8_0, 47 MB plus a 1 MB mmproj file):
+//   {"model":"<repo:quant>","event":"model_status","data":{"status":"downloading"}}
+//   {"model":"<repo:quant>","event":"download_progress","data":{"progress":{
+//       "<file url>":{"done":<bytes>,"total":<bytes>}, ...one key per file}}}
+//   {"model":"<repo:quant>","event":"download_finished"}
+//   {"model":"*","event":"models_reload"}   (twice, for every model)
+// So progress is BYTES per file, not a "45%" string; `total` is 0 until the
+// file's size is known, and a model with sidecar files (mmproj...) has one
+// entry per file, appearing as each starts. Percent = sum(done)/sum(total)
+// over the files that have a total (src/downloadProgress.ts). Events name the
+// model by its full "repo:quant" id.
+// Every event is handed to `onEvent` as the server sent it; the returned
+// function closes the connection.
+export function getDownloadProgressStream(
+  connectorId: string,
+  onEvent: (ev: import("./downloadProgress").ProgressEvent) => void,
+): () => void {
   const evtSource = new EventSource(`/api/c/${connectorId}/models/sse`);
-  const textEncoder = new TextEncoder();
-  return new ReadableStream({
-    start(controller) {
-      evtSource.onmessage = (e) => {
-        try {
-          const data = JSON.parse(e.data);
-          if (data.event === "download_progress") {
-            controller.enqueue(textEncoder.encode(JSON.stringify({ progress: data.data.progress ?? "0%" })));
-          }
-        } catch {
-          // Ignore parse errors
-        }
-      };
-      evtSource.onerror = () => {
-        controller.close();
-        evtSource.close();
-      };
-      // End the stream when the server closes the connection
-      evtSource.addEventListener("end", () => controller.close());
-    },
-  });
+  evtSource.onmessage = (e) => {
+    try {
+      const data = JSON.parse(e.data);
+      if (data && typeof data.event === "string") onEvent(data);
+    } catch {
+      // Ignore parse errors
+    }
+  };
+  return () => evtSource.close();
 }
 
 // One pinned send's scroll recording (src/scrollRecorder.ts), for the server
