@@ -3244,12 +3244,27 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
               (t, i) =>
                 // A plan step's turns show under the step instead, waiting
                 // dots included; the step's spinner shows progress here.
-                !t.parts[0].planStep && (
+                !t.parts[0].planStep &&
+                // The summary reply of a compaction is its own turn; the one line
+                // above stands for it, so it is not drawn.
+                !(t.parts[0].compaction && t.parts[0].role === "assistant") && (
                   <Fragment key={t.start}>
                     {cardsBefore(t.start, false)}
-                    {t.start === contextStart && contextStart > 0 && <ContextDivider summarized={!!messages[contextStart]?.compaction} />}
-                    {cardsBefore(t.start, true)}
-                    {bubble(t, i)}
+                    {isCompactionTurn(t.parts[0]) ? (
+                      // A compaction is one line: "Compaction in progress" until the
+                      // summary is complete (the history start has reached it), then
+                      // "Session compacted". Neither its request nor the summary is drawn.
+                      <>
+                        {cardsBefore(t.start, true)}
+                        <CompactionLine done={contextStart >= t.start} />
+                      </>
+                    ) : (
+                      <>
+                        {t.start === contextStart && contextStart > 0 && <ContextDivider summarized={false} />}
+                        {cardsBefore(t.start, true)}
+                        {bubble(t, i)}
+                      </>
+                    )}
                     {planCards.filter((c) => slot(c.anchor).after === t.start).map((c) => c.card)}
                   </Fragment>
                 ),
@@ -5359,6 +5374,18 @@ function ContextMeter({ usage, contextSize, sessionId }: { usage: Usage; context
 // Marks the history start: where the model's history begins. After a
 // compaction it sees the summary below instead of the messages above; after a
 // todo started in the chat it sees nothing above.
+const isCompactionTurn = (first: ChatMessage) => !!first.compaction && first.role === "user";
+
+// A compaction as one line in the chat: working, then done.
+function CompactionLine({ done }: { done: boolean }) {
+  if (done) return <ContextDivider summarized />;
+  return (
+    <Divider>
+      <Chip size="small" variant="outlined" icon={<CircularProgress size="0.875rem" />} label="Compaction in progress" />
+    </Divider>
+  );
+}
+
 function ContextDivider({ summarized }: { summarized: boolean }) {
   return (
     <Divider>
