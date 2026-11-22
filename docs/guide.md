@@ -647,7 +647,9 @@ page looks, as a person would. It opens a URL in a headless Chrome and returns
 text: the page's title, its visible text and structure (headings, buttons,
 inputs and links, with their names) and, if the model gave a `script`, the
 JSON result of running that JavaScript in the page (say, the size of each
-button). There is no screenshot, and nothing is clicked or typed. It uses the
+button). There is no screenshot, and the tool has no click or type option of
+its own; but the script runs in the page, so it can click, fill a field, scroll
+and wait, all inside one call (the next call starts from a fresh page). It uses the
 Chrome already installed (found through `LLAMA_MUI_CHROME`, then the usual
 places on macOS, Linux and Windows); Tapirino downloads no browser, and if
 none is found the tool says to install Chrome or set that variable. Pages on

@@ -221,7 +221,10 @@ const inspectPage: ToolSpec = {
       "Each call opens a fresh browser that shares nothing with the user's own: an app that remembers what was " +
       "open (a chat, a login) shows its starting screen, so an empty page is not what the user sees, and a URL " +
       "you guess may not exist. Say so when it matters, and check the app's routes before trying an address. " +
-      "No screenshot, and no clicking or typing. localhost pages open at once; other sites ask the user first.",
+      "No screenshot. The tool has no click or type option, but your script runs in the page and can do both: " +
+      "element.click(), set an input's value and dispatch an input event, scroll, then await a short wait and " +
+      "return what changed. Do the whole sequence in one script, since the next call starts from a fresh page. " +
+      "localhost pages open at once; other sites ask the user first.",
     {
       type: "object",
       properties: {
