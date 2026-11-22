@@ -22,7 +22,7 @@ export { closeOpenToolCalls } from "./closeOpenToolCalls.ts";
 // Wording that failureLine (src/agent/helpers.ts) recognises.
 export { EMPTY_REPLY, STREAM_ERROR } from "./connections/wires/messages.ts";
 export { readUsage } from "./connections/wires/completions.ts";
-import { countBuckets, toolResultSizes, type Buckets, type ToolResultSize } from "./contextBuckets.ts";
+import { countBuckets, scaleBuckets, toolResultSizes, type Buckets, type ToolResultSize } from "./contextBuckets.ts";
 import { type Connection, type Capabilities, type Effort, type Experiments, type ModelOptions, type Purpose, capabilitiesFromList, connection } from "./connections/index.ts";
 import { type Cleared, type CutState, clearOldToolResults, clearedBy, requestCount, rereads, resultCount } from "./toolResults.ts";
 export { EFFORTS, type Effort, isEffort, type ModelOptions, type Purpose, type Capabilities, type Experiments } from "./connections/index.ts";
@@ -359,6 +359,16 @@ export const setDefaultModel = (c: Connector, defaultModel: string) =>
 export const deleteConnector = (id: string) => call<{ ok: true }>("DELETE", `/api/connectors/${id}`);
 export const testConnector = (input: { id?: string; url?: string; apiKey?: string; clearKey?: boolean; kind?: Kind }) =>
   call<TestResult>("POST", "/api/connectors/test", input);
+
+// What the server answers when asked for the exact size of the last request's
+// pieces (see server/contextCount.ts). The page draws it and decides nothing.
+export type CountedContext =
+  | { source: "counted"; system: number; tools: number; skills: number; conversation: number }
+  | { source: "unavailable" };
+
+export function countContext(sessionId: string): Promise<CountedContext> {
+  return call<CountedContext>("POST", `/api/sessions/${encodeURIComponent(sessionId)}/context-count`);
+}
 
 export async function listModels(connectorId: string): Promise<Model[]> {
   // Anthropic's API pages by 20 unless asked; llama.cpp ignores the limit.
@@ -1313,6 +1323,12 @@ export interface Usage {
   // What this request was made of, in estimated tokens per bucket
   // (contextBuckets.ts). Set by streamChat; the reply loop stores it.
   buckets?: Buckets;
+  // How much the estimates were scaled so the rows add up to the real prompt
+  // (contextTokens minus outputTokens); left out when there was no basis.
+  scale?: number;
+  // Whether the request carried tool definitions. When it didn't, the tools
+  // row is an earlier figure, kept as it was.
+  toolsInRequest?: boolean;
 }
 
 export interface StreamDelta {
@@ -1380,7 +1396,7 @@ export async function streamChat(req: ChatRequest, onDelta: (d: StreamDelta) => 
   const buckets = countRequest(repaired.messages, req.tools, req.toolsTokens, conn);
   const results = toolResultSizes(sizedMessages(repaired.messages, conn));
   const reply = await conn.wire(repaired.api).stream(repaired, onDelta, signal, { keepToolResults: keep });
-  return withClearing(reply, cleared, here, buckets, results, conn);
+  return withClearing(reply, cleared, here, buckets, results, conn, { toolsInRequest: !!req.tools?.length, toolsFromBefore: req.toolsTokens !== undefined });
 }
 
 // The request's messages without the system ones, each with the size its
@@ -1404,17 +1420,23 @@ export function countRequest(messages: ChatMessage[], tools: unknown[] | undefin
 // The reply's usage with what leaving old results out did (see Usage), and the
 // buckets with the connection's own clearing taken off. On Claude Anthropic's
 // own counts win when it reported them.
-function withClearing(reply: ChatReply, cleared: Cleared, here: boolean, buckets: Buckets, sizes: ToolResultSize[], conn: Connection): ChatReply {
+function withClearing(reply: ChatReply, cleared: Cleared, here: boolean, buckets: Buckets, sizes: ToolResultSize[], conn: Connection, tools: { toolsInRequest: boolean; toolsFromBefore: boolean }): ChatReply {
   if (!reply.usage) return reply;
   const results = here ? cleared.results : (reply.usage.clearedResults ?? 0);
   const tokens = here ? cleared.tokens : (reply.usage.clearedTokens ?? 0);
   const again = rereads(cleared, reply.toolCalls);
   const { clearedResults: _r, clearedTokens: _t, ...usage } = reply.usage;
+  // Every vendor reports contextTokens as prompt plus output, so the real
+  // prompt is the difference; the estimates are scaled to add up to it.
+  const real = usage.contextTokens !== undefined ? usage.contextTokens - (usage.outputTokens ?? 0) : undefined;
+  const scaled = scaleBuckets(conn.accountClearing(buckets, sizes, reply.usage.clearedResults ?? 0), real, !tools.toolsInRequest && tools.toolsFromBefore);
   return {
     ...reply,
     usage: {
       ...usage,
-      buckets: conn.accountClearing(buckets, sizes, reply.usage.clearedResults ?? 0),
+      buckets: scaled.buckets,
+      ...(scaled.scale !== undefined ? { scale: scaled.scale } : {}),
+      toolsInRequest: tools.toolsInRequest,
       ...(results ? { clearedResults: results, clearedTokens: tokens } : {}),
       ...(again ? { rereads: again } : {}),
     },

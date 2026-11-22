@@ -614,7 +614,7 @@ describe("the stored context breakdown", () => {
     mockRunTurn.mockImplementation(async (config: RunTurnConfig, cb: RunTurnCallbacks) => {
       const messages = [...config.forgotten, ...config.history, user(config.text), assistant("Done.")];
       cb.setMessages(messages);
-      cb.setUsage({ contextTokens: 500, buckets });
+      cb.setUsage({ contextTokens: 500, buckets, scale: 1.8, toolsInRequest: true });
       return { ok: true, messages, attached: config.attached };
     });
 
@@ -622,23 +622,24 @@ describe("the stored context breakdown", () => {
     const h = makeHandle();
     turnWith(first);
     await makeReply(h.handle)("one", [], {});
-    expect(h.session().usage).toEqual({ contextTokens: 500, buckets: first });
+    expect(h.session().usage).toEqual({ contextTokens: 500, buckets: first, scale: 1.8, toolsInRequest: true });
     turnWith(second);
     await makeReply(h.handle)("two", [], {});
-    expect(h.session().usage).toEqual({ contextTokens: 500, buckets: second });
+    expect(h.session().usage).toEqual({ contextTokens: 500, buckets: second, scale: 1.8, toolsInRequest: true });
   });
 
   it("is cleared by a compaction, with the total", async () => {
     const earlier = [user("a"), assistant("b")];
-    const h = makeHandle({ messages: earlier, usage: { contextTokens: 500, buckets: first } });
+    const h = makeHandle({ messages: earlier, usage: { contextTokens: 500, buckets: first, scale: 1.8, toolsInRequest: true } });
     mockRunTurn.mockImplementation(async (config: RunTurnConfig, cb: RunTurnCallbacks) => {
       const messages = [...config.history, { ...user(config.text), compaction: true }, { ...assistant("S"), compaction: true }];
       cb.setMessages(messages);
-      cb.setUsage({ contextTokens: 900, buckets: second });
+      cb.setUsage({ contextTokens: 900, buckets: second, scale: 2, toolsInRequest: true });
       return { ok: true, messages, attached: config.attached };
     });
     await makeReply(h.handle)("summarize", earlier, { compact: true });
     expect(h.session().usage).toBeNull();
+    expect(h.session().usage).toBeNull(); // the factor goes with the rest
   });
 
   it("survives a save and a load, and an old chat file has none and opens", async () => {
@@ -649,6 +650,10 @@ describe("the stored context breakdown", () => {
     const opened = withSessionDefaults(old);
     expect(opened.usage).toEqual({ contextTokens: 500 });
     expect(opened.usage).not.toHaveProperty("buckets");
+    expect(opened.usage).not.toHaveProperty("scale");
+    const older = withSessionDefaults(JSON.parse(JSON.stringify(makeHandle({ usage: { contextTokens: 500, buckets: first } }).session())));
+    expect(older.usage).toEqual({ contextTokens: 500, buckets: first });
+    expect(older.usage).not.toHaveProperty("scale");
   });
 });
 

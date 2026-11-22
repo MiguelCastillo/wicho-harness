@@ -1,5 +1,6 @@
 
 import { messagesWire } from "./wires.ts";
+import { messagesCountPlan } from "./wires/messages.ts";
 import { signatureLabel } from "./anthropicSignature.ts";
 import { EFFORTS, type Capabilities, type Connection, type Effort, InvalidOptions, type ModelOptions, isEffort, plainChars, readErrorMessage } from "./types.ts";
 
@@ -215,6 +216,8 @@ export const anthropic: Connection = {
     }
     return { ...buckets, skills, conversation };
   },
+  // Anthropic's own count_tokens call, whatever the API is left as.
+  countPlan: (_api, model, system, tools) => messagesCountPlan(model, system, tools),
   // A reply that kept its saved blocks is sent as they were (thinking, text,
   // tool calls), so that is what it weighs; thinking is the biggest part. The
   // signature is opaque and left out. Without blocks it is the plain shape.

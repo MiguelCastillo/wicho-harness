@@ -3,7 +3,7 @@
 // If a new kind of text is added to the request (a new message role, a new
 // bucket) without being assigned, this fails.
 import { describe, expect, it } from "vitest";
-import { breakdownRows, countBuckets, SKILL_TOOL, type Buckets } from "../contextBuckets";
+import { breakdownRows, countBuckets, scaleBuckets, SKILL_TOOL, type Buckets } from "../contextBuckets";
 import { countRequest, type ChatMessage } from "../api";
 import { connection } from "../connections/index";
 
@@ -49,6 +49,29 @@ describe("every request piece has a bucket", () => {
     expect(asked("llama").conversation).toBeLessThan(200);
     const b = asked("anthropic");
     expect(BUCKETS.filter((k) => b[k] > 0)).toEqual(["conversation"]);
+  });
+
+  it("scaled rows add up to the real prompt, and the rows plus the leftover equal the server's total", () => {
+    const b = countBuckets("system text ".repeat(50), [{ name: "t", description: "d".repeat(200) }], [
+      { role: "user", content: "hello there ".repeat(80) },
+    ]);
+    const outputTokens = 40;
+    const realPrompt = Math.round(sum(b) * 1.8);
+    const { buckets, scale } = scaleBuckets(b, realPrompt, false);
+    expect(scale).toBeCloseTo(1.8, 1);
+    expect(sum(buckets)).toBe(realPrompt);
+    // The server's total holds the reply too, so the leftover is the reply tokens.
+    const rows = breakdownRows(realPrompt + outputTokens, buckets);
+    expect(rows.find((r) => r.key === "leftover")?.tokens).toBe(outputTokens);
+    expect(rows.reduce((n, r) => n + r.tokens, 0)).toBe(realPrompt + outputTokens);
+  });
+
+  it("a carried tools figure is not rescaled and stays out of the sum", () => {
+    const b = countBuckets("system text ".repeat(50), [{ name: "t" }], [{ role: "user", content: "hello ".repeat(100) }]);
+    const realPrompt = Math.round((sum(b) - b.tools) * 2);
+    const { buckets } = scaleBuckets(b, realPrompt, true);
+    expect(buckets.tools).toBe(b.tools);
+    expect(sum(buckets) - buckets.tools).toBe(realPrompt);
   });
 
   it("the estimates plus the leftover equal the server's total, whatever the total", () => {

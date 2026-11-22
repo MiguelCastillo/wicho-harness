@@ -2291,9 +2291,28 @@ the four estimates.
   (a skill replaced by the note counts as the note's size), and before the
   vendor's wire reshapes anything. Only the main reply loop's requests reach
   the chat; plan-step checks, naming, thread reports and side questions don't.
-- **The numbers are rough**: about 1 token per 4 characters. Tool definitions
-  are rendered by the model server's own template, so their true size differs.
-  The not-accounted-for row absorbs the gap.
+- **Each reply scales the estimates to the real count.** The estimate is about
+  1 token per 4 characters, which is far off on code-heavy chats (Claude often
+  counts nearly twice as many). After every reply the pieces in the request are
+  multiplied by one factor so they add up exactly to the real prompt: the
+  server's total minus the model's own reply tokens. The factor is stored with
+  the rows and the popover shows it ("estimates scaled x1.8"). It is kept
+  between 0.5 and 3; if the gap is wider the rows stop short and the last row
+  shows the rest. With no real count there is no factor and the rows stay raw.
+  Claude's clearing is taken off first, so the scale is worked out on what was
+  really sent.
+- **Exact system and tools when the popover opens.** The page asks the server,
+  which uses the chat's stored connection and model to ask the provider's free
+  counting call for the system prompt and the tool definitions alone (each
+  measured as the difference from a tiny baseline message). The conversation
+  and skills get what is left of the real prompt, split by the stored ratio. The
+  two exact numbers are kept per chat, keyed by the system prompt, the tool
+  definitions and the model, so reopening asks nothing and a changed prompt asks
+  again. The popover draws the scaled rows first, marked approximate, and
+  swaps in the counted rows when the answer comes; the total never moves, only
+  the split. If the connection can't count, fails or is rate limited, the
+  approximate rows stay. Tools that this request did not carry are shown but
+  not taken off the prompt.
 - **The tools figure** is taken from a request that carried tool definitions.
   A turn's last request carries none, and keeps the previous figure rather
   than dropping to zero.
@@ -2312,11 +2331,12 @@ the four estimates.
   zero. Anthropic's own count of cleared tokens is not used, because it is in
   real tokens and the buckets are estimates. Shared code only asks the
   connector.
-- **What the not-accounted-for row now holds**: the error of the
-  1-token-per-4-characters estimate, plus the model's own reply tokens (the
-  server's total includes them, and no part of the request does). Calibration
-  (scaling the estimates to the server's real counts) is not built; whether it
-  is needed is decided after measuring the gap on real chats.
+- **What the not-accounted-for row now holds**: the model's own reply tokens
+  (the server's total includes them, and no part of the request does), plus
+  whatever the factor's limits left over. **Later layer, not built:** a
+  background exact count when the factor jumps between replies (images, new
+  tools or large attachments make it jump), and an exact count of the
+  conversation to show any piece still uncounted.
 - **Where it is kept**: as optional extra fields on the chat's stored usage,
   for the latest request only. Compaction clears it with the rest of the usage;
   chats saved before it existed have none and show only the total. The page

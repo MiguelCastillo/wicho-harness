@@ -15,7 +15,7 @@ const ANTHROPIC_URL = "https://api.anthropic.com";
 
 export const kindOf = (c: { kind?: Kind }): Kind => c.kind ?? "llama";
 // Anthropic's API speaks only its own.
-const apiOf = (c: { kind?: Kind; api?: Api }): Api => (kindOf(c) === "anthropic" ? "anthropic" : (c.api ?? "anthropic"));
+export const apiOf = (c: { kind?: Kind; api?: Api }): Api => (kindOf(c) === "anthropic" ? "anthropic" : (c.api ?? "anthropic"));
 const publicView = (c: Connector) => ({
   id: c.id,
   name: c.name,
@@ -69,6 +69,24 @@ const describeNetworkError = (e: any) => NETWORK_ERRORS[e.cause?.code] ?? e.caus
 function authHeaders(apiKey: string, kind: Kind): Record<string, string> {
   if (kind === "anthropic") return { "anthropic-version": "2023-06-01", ...(apiKey ? { "x-api-key": apiKey } : {}) };
   return apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
+}
+
+// One JSON call to a connector's server with its stored key, for the exact
+// context count (contextCount.ts). The key is added here and never returned.
+// Any failure (network, a status that is not 2xx, a body that isn't JSON) is
+// an answer of undefined: the count is then unavailable, never an error.
+export async function callConnector(c: Connector, path: string, headers: Record<string, string>, body: unknown): Promise<unknown> {
+  try {
+    const res = await auditedFetch(
+      `${c.url}${path}`,
+      { method: "POST", headers: { ...headers, ...authHeaders(c.apiKey, kindOf(c)) }, body: JSON.stringify(body), signal: AbortSignal.timeout(15000) },
+      { why: "context.count" },
+    );
+    if (!res.ok) return undefined;
+    return await res.json();
+  } catch {
+    return undefined;
+  }
 }
 
 async function probe(url: string, apiKey: string, kind: Kind) {

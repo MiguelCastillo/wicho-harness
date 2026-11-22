@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { modelAnswer } from "./capabilityFixtures";
 import { countRequest, streamChat, type ChatMessage } from "../api";
-import { countBuckets } from "../contextBuckets";
+import { countBuckets, scaleBuckets, toolResultSizes } from "../contextBuckets";
 import { toolResultStub } from "../toolResults";
 import { connection } from "../connections";
 
@@ -13,7 +13,7 @@ const removedNote = toolResultStub("load_skill", 800);
 // streamChat counts the request it really sends, in buckets, and returns them
 // with the usage. Background callers (naming, checks, reports) simply ignore them.
 
-function serve() {
+function serve(promptTokens = 10) {
   const requests: any[] = [];
   vi.stubGlobal("location", { origin: "http://test" });
   vi.stubGlobal(
@@ -22,7 +22,7 @@ function serve() {
       const asked = modelAnswer(String(url instanceof Request ? url.url : url), init?.method);
       if (asked) return asked;
       requests.push(JSON.parse(String(init?.body ?? "{}")));
-      const chunks = [{ choices: [{ delta: { content: "ok" } }] }, { choices: [{ delta: {} }], timings: { cache_n: 0, prompt_n: 10, predicted_n: 1 } }];
+      const chunks = [{ choices: [{ delta: { content: "ok" } }] }, { choices: [{ delta: {} }], timings: { cache_n: 0, prompt_n: promptTokens, predicted_n: 1 } }];
       return new Response(chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
     }),
   );
@@ -48,10 +48,11 @@ describe("streamChat counts what it sends", () => {
     serve();
     const reply = await run({ messages: history, tools: [tool] });
     const sent = history.filter((m) => !m.cutOff);
-    expect(reply.usage!.buckets).toEqual(countRequest(sent, [tool], undefined, llama));
-    expect(reply.usage!.buckets).not.toEqual(countRequest(history, [tool], undefined, llama));
+    // The reply reports a prompt of 10 tokens; the estimates are scaled to it.
+    expect(reply.usage!.buckets).toEqual(scaleBuckets(countRequest(sent, [tool], undefined, llama), 10, false).buckets);
+    expect(reply.usage!.buckets).not.toEqual(scaleBuckets(countRequest(history, [tool], undefined, llama), 10, false).buckets);
     expect(reply.usage!.buckets!.skills).toBeGreaterThan(0);
-    expect(reply.usage!.buckets!.system).toBe(100);
+    expect(reply.usage!.buckets!.system).toBeGreaterThan(0);
   });
 
   it("counts a skill the app replaced by the removed note as the note's size", () => {
@@ -71,6 +72,66 @@ describe("streamChat counts what it sends", () => {
     expect(none.usage!.buckets!.tools).toBe(0);
   });
 
+  it("scaled rows add up to contextTokens minus outputTokens", async () => {
+    serve(300);
+    const u = (await run({ messages: history, tools: [tool] })).usage!;
+    const b = u.buckets!;
+    expect(b.system + b.tools + b.skills + b.conversation).toBe(u.contextTokens - u.outputTokens!);
+    expect(u.scale).toBeGreaterThan(0);
+    expect(u.toolsInRequest).toBe(true);
+  });
+
+  it("a request without tool definitions keeps the earlier tools figure and does not rescale it", async () => {
+    serve(100);
+    const u = (await run({ messages: history.slice(0, 2), toolsTokens: 777 })).usage!;
+    const b = u.buckets!;
+    expect(b.tools).toBe(777);
+    expect(u.toolsInRequest).toBe(false);
+    expect(b.system + b.skills + b.conversation).toBe(u.contextTokens - u.outputTokens!);
+  });
+
+  it("a reply without contextTokens stays unscaled with no factor", async () => {
+    vi.stubGlobal("location", { origin: "http://test" });
+    vi.stubGlobal("fetch", vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const asked = modelAnswer(String(url instanceof Request ? url.url : url), init?.method);
+      if (asked) return asked;
+      const chunks = [{ choices: [{ delta: { content: "ok" } }] }, { choices: [{ delta: {} }], usage: {} }];
+      return new Response(chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
+    }));
+    const u = (await run({ messages: history.slice(0, 2), tools: [tool] })).usage;
+    if (u) {
+      expect(u).not.toHaveProperty("scale");
+      expect(u.buckets).toEqual(countRequest(history.slice(0, 2), [tool], undefined, llama));
+    }
+  });
+
+  it("takes Claude's clearing off before scaling, so the rows still add up to the real prompt", async () => {
+    vi.stubGlobal("location", { origin: "http://test" });
+    const events = [
+      { type: "message_start", message: { id: "m", type: "message", role: "assistant", content: [], model: "claude-sonnet-5-5", stop_reason: null, stop_sequence: null, usage: { input_tokens: 400, output_tokens: 0 } } },
+      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+      { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "ok" } },
+      { type: "content_block_stop", index: 0 },
+      { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 5 }, context_management: { applied_edits: [{ type: "clear_tool_uses_20250919", cleared_tool_uses: 1, cleared_input_tokens: 190 }] } },
+      { type: "message_stop" },
+    ];
+    vi.stubGlobal("fetch", vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const asked = modelAnswer(String(url instanceof Request ? url.url : url), init?.method);
+      if (asked) return asked;
+      return new Response(events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
+    }));
+    const msgs = history.filter((m) => !m.cutOff);
+    const u = (await streamChat({ ...base, kind: "anthropic", api: "anthropic", model: "claude-sonnet-5-5", messages: msgs, tools: [tool] } as any, () => {}, new AbortController().signal)).usage!;
+    const counted = countRequest(msgs, [tool], undefined, claude);
+    const results = toolResultSizes(msgs.filter((m) => m.role !== "system").map((m) => ({ ...m, sentChars: claude.sentChars(m) })));
+    const cleared = claude.accountClearing(counted, results, 1);
+    expect(cleared.skills).toBeLessThan(counted.skills);
+    expect(u.buckets).toEqual(scaleBuckets(cleared, u.contextTokens - u.outputTokens!, false).buckets);
+    expect(u.buckets).not.toEqual(scaleBuckets(counted, u.contextTokens - u.outputTokens!, false).buckets);
+    const b = u.buckets!;
+    expect(b.system + b.tools + b.skills + b.conversation).toBe(u.contextTokens - u.outputTokens!);
+  });
+
   it("counts a user message with its update and note", () => {
     const b = countRequest([{ role: "user", content: "a", update: "b".repeat(40), note: "c".repeat(40) }], undefined, undefined, llama);
     expect(b.conversation).toBe(countBuckets("", undefined, [{ role: "user", content: "a\n\n" + "b".repeat(40) + "\n\n" + "c".repeat(40) }]).conversation);
@@ -79,9 +140,10 @@ describe("streamChat counts what it sends", () => {
   it("leaves callers that never read buckets unaffected: the reply is the same besides the buckets", async () => {
     serve();
     const reply = await run({ purpose: { kind: "background" }, messages: [{ role: "user", content: "name it" }] });
-    const { buckets, ...rest } = reply.usage!;
+    const { buckets, scale, ...rest } = reply.usage!;
     expect(buckets).toBeDefined();
-    expect(rest).toEqual({ contextTokens: 11, promptTokens: 10, inputTokens: 10, outputTokens: 1, cacheReadTokens: 0 });
+    expect(scale).toBeDefined();
+    expect(rest).toMatchObject({ contextTokens: 11, promptTokens: 10, inputTokens: 10, outputTokens: 1, cacheReadTokens: 0, toolsInRequest: false });
     expect(reply.toolCalls).toEqual([]);
   });
 });

@@ -76,3 +76,49 @@ export function toolResultSizes(messages: Piece[]): ToolResultSize[] {
     .filter((m) => m.role === "tool")
     .map((m) => ({ tokens: tokensOf(charsOf(m)), skill: m.toolCallId !== undefined && skillCalls.has(m.toolCallId) }));
 }
+
+export const SCALE_MIN = 0.5;
+export const SCALE_MAX = 3;
+
+// Scales the estimates so the pieces really in this request add up to the real
+// prompt (what the server counted, without the model's own reply). Those pieces
+// are system, skills, conversation, and tools unless `toolsCarried` (the
+// request had no tool definitions, so tools holds an earlier figure that is
+// left as it is and stays out of the sum). The factor is kept between
+// SCALE_MIN and SCALE_MAX; when it had to be clamped the rows add up to less or
+// more than the real prompt and the leftover row shows the difference. With no
+// basis (no real prompt, or estimates of 0) the buckets come back unchanged and
+// there is no factor. Pure: no React, no I/O.
+export function scaleBuckets(buckets: Buckets, realPrompt: number | undefined, toolsCarried: boolean): { buckets: Buckets; scale?: number } {
+  const keys: (keyof Buckets)[] = toolsCarried ? ["system", "skills", "conversation"] : ["system", "tools", "skills", "conversation"];
+  const base = keys.reduce((n, k) => n + buckets[k], 0);
+  if (realPrompt === undefined || !Number.isFinite(realPrompt) || realPrompt <= 0 || base <= 0) return { buckets };
+  const raw = realPrompt / base;
+  const scale = Math.min(SCALE_MAX, Math.max(SCALE_MIN, raw));
+  const out = { ...buckets };
+  if (scale !== raw) {
+    for (const k of keys) out[k] = Math.round(buckets[k] * scale);
+    return { buckets: out, scale };
+  }
+  // Exact sum: floor each, then give the left-over tokens to the largest remainders.
+  const parts = keys.map((k) => ({ k, exact: buckets[k] * scale }));
+  let left = Math.round(realPrompt) - parts.reduce((n, p) => n + Math.floor(p.exact), 0);
+  for (const p of parts) out[p.k] = Math.floor(p.exact);
+  const order = parts.filter((p) => buckets[p.k] > 0).sort((a, b) => (b.exact - Math.floor(b.exact)) - (a.exact - Math.floor(a.exact)));
+  for (let i = 0; left > 0 && order.length; i++, left--) out[order[i % order.length].k] += 1;
+  return { buckets: out, scale };
+}
+
+// The rows once the system prompt and the tool definitions are counted exactly.
+// `real` is the stored real prompt (contextTokens minus outputTokens). What is
+// left after the system prompt, and the tools when this request carried them,
+// is the conversation and the skills; it is split by the stored rows' ratio and
+// never goes below zero. Tools that were not in the request are shown but not
+// taken off the prompt (the same as scaleBuckets keeps a carried figure outside
+// the base). Pure: the server counts and calls this.
+export function exactBuckets(real: number, system: number, tools: number, stored: Buckets, toolsInRequest: boolean): Buckets {
+  const rest = Math.max(0, real - system - (toolsInRequest ? tools : 0));
+  const pair = stored.skills + stored.conversation;
+  const skills = pair > 0 ? Math.min(rest, Math.round((rest * stored.skills) / pair)) : 0;
+  return { system, tools, skills, conversation: rest - skills };
+}

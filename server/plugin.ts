@@ -23,6 +23,7 @@ import { dangerousCommandRoutes } from "./dangerousSetting.ts";
 import { experimentRoutes } from "./experiments.ts";
 import { usageRoutes } from "./usageRoutes.ts";
 import { selfOrigin } from "./selfOrigin.ts";
+import { contextCountRoutes } from "./contextCount.ts";
 import { sessionRoutes } from "./sessions.ts";
 import { workInProgressRoutes } from "./workInProgressRoutes.ts";
 import { toolRoutes } from "./tools.ts";
@@ -49,6 +50,7 @@ async function route(r: Route) {
   if (await usageRoutes(r)) return;
   if (await modelSettingRoutes(r)) return;
   if (await commandRoutes(r)) return;
+  if (await contextCountRoutes(r)) return;
   if (await sessionRoutes(r)) return;
   if (await workInProgressRoutes(r)) return;
   if (await ruleRoutes(r)) return;

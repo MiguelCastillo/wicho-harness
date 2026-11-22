@@ -119,6 +119,25 @@ export interface Wire {
   stream(req: ChatRequest, onDelta: (d: StreamDelta) => void, signal: AbortSignal, ctx?: WireContext): Promise<ChatReply>;
 }
 
+// One request to a provider's token-count endpoint, relative to the
+// connector's proxy (/api/c/<id>).
+export interface CountRequest {
+  path: string;
+  headers: Record<string, string>;
+  body: Record<string, unknown>;
+}
+
+// The requests that measure the system prompt and the tool definitions
+// exactly: system size = answer(withSystem) - answer(baseline), tools size =
+// answer(withTools) - answer(baseline). `read` turns a parsed answer body into
+// a token count, or undefined when it holds none (an error body).
+export interface CountPlan {
+  baseline: CountRequest;
+  withSystem: CountRequest;
+  withTools: CountRequest;
+  read(answer: unknown): number | undefined;
+}
+
 export interface Connection {
   // The wire this connection uses for an API ("anthropic" when the API is
   // left out, as everywhere). A connection that doesn't serve the API gets
@@ -173,6 +192,11 @@ export interface Connection {
   // connection answers; one that clears nothing returns the buckets as they
   // are. Shared code calls this and never works out the clearing itself.
   accountClearing(buckets: Buckets, results: ToolResultSize[], cleared: number): Buckets;
+  // How to count the system prompt and the tool definitions exactly (the
+  // provider's counting call, see CountPlan), or "unsupported" when this
+  // connection (or its API) has no such call. Every connection answers. Pure:
+  // the server makes the calls with the chat's stored connection and model.
+  countPlan(api: Api | undefined, model: string, system: string, tools: readonly unknown[]): CountPlan | "unsupported";
   // How many characters this message is as this connection sends it (the
   // context buckets estimate from it). A connection that sends a message in a
   // shape of its own (Claude's saved blocks) answers for that shape; the

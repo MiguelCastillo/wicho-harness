@@ -6,7 +6,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { type ChatReply, type ChatRequest, type StreamDelta, type ToolCall, originOf, requestParts, sessionHeaders, toMessages } from "../../api.ts";
 import { connection } from "../index.ts";
 import { messagesTap } from "../tap.ts";
-import type { Wire } from "../types.ts";
+import type { CountPlan, CountRequest, Wire } from "../types.ts";
 
 // The Messages API requires a cap. Big enough for a step that writes a whole
 // file; llama.cpp stops sooner when the context fills.
@@ -20,6 +20,29 @@ export const EMPTY_REPLY = "The model sent nothing";
 function toTool(t: any): Anthropic.Tool {
   const f = t.function ?? t;
   return { name: f.name, description: f.description, input_schema: f.parameters ?? f.input_schema };
+}
+
+// The Messages API's own token count (POST <path>, answer {input_tokens}), as
+// the three requests that tell the system prompt's and the tools' exact sizes:
+// a bare baseline, the baseline with the system prompt, the baseline with the
+// tool definitions. Each piece is the difference from the baseline. Nothing of
+// the conversation goes in. Pure: the server makes the calls.
+const BASELINE = [{ role: "user", content: "hi" }];
+export function messagesCountPlan(model: string, system: string, tools: readonly unknown[]): CountPlan {
+  const request = (extra: Record<string, unknown>): CountRequest => ({
+    path: "/v1/messages/count_tokens",
+    headers: { "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: { model, messages: BASELINE, ...extra },
+  });
+  return {
+    baseline: request({}),
+    withSystem: request({ system }),
+    withTools: request({ tools: tools.map(toTool) }),
+    read: (answer) => {
+      const n = (answer as any)?.input_tokens;
+      return typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : undefined;
+    },
+  };
 }
 
 export async function streamMessages(

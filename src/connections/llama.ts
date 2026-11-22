@@ -1,4 +1,5 @@
 import { completionsWire, messagesWire } from "./wires.ts";
+import { messagesCountPlan } from "./wires/messages.ts";
 import { type Capabilities, type Connection, InvalidOptions, type ModelOptions, type Purpose, plainChars, readErrorMessage } from "./types.ts";
 
 // llama.cpp. Think asks the chat template for a reasoning phase before the
@@ -77,6 +78,8 @@ export const llama: Connection = {
   clearsToolResultsHere: true,
   // Nothing is cleared on llama.cpp's side, so the buckets stand as counted.
   accountClearing: (buckets) => buckets,
+  // The Messages-style API has a count_tokens call; the OpenAI-style one has none.
+  countPlan: (api, model, system, tools) => (api === "openai" ? "unsupported" : messagesCountPlan(model, system, tools)),
   // Sent as text and tool calls; saved Claude blocks are never sent here.
   sentChars: plainChars,
   // llama.cpp has nothing worth retrying.

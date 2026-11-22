@@ -3416,6 +3416,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
                   {/* Hidden on the empty new-chat screen: there is nothing to count yet. */}
                   {loaded && messages.length > 0 && <ChatUsageButton sessionId={sessionId} refreshKey={usageKey} />}
                   <ContextIndicator
+                    sessionId={sessionId}
                     usage={usage}
                     contextSize={models.find((m) => m.id === model)?.contextSize}
                     onCompact={compactNow}
@@ -5223,12 +5224,14 @@ const contextColor = (share: number) =>
 // fills up: see src/compact.ts). It takes the warning colors so a filling
 // context is noticeable without opening it.
 function ContextIndicator({
+  sessionId,
   usage,
   contextSize,
   onCompact,
   cannotCompact,
   disabled,
 }: {
+  sessionId: string;
   usage: Usage | null;
   contextSize?: number;
   onCompact: () => void;
@@ -5286,7 +5289,7 @@ function ContextIndicator({
       >
         <Stack spacing={1.5}>
           {usage ? (
-            <ContextMeter usage={usage} contextSize={contextSize} />
+            <ContextMeter usage={usage} contextSize={contextSize} sessionId={sessionId} />
           ) : (
             <Typography variant="body2" color="text.secondary">
               No token count yet; it updates after the next reply.
@@ -5316,7 +5319,7 @@ function ContextIndicator({
   );
 }
 
-function ContextMeter({ usage, contextSize }: { usage: Usage; contextSize?: number }) {
+function ContextMeter({ usage, contextSize, sessionId }: { usage: Usage; contextSize?: number; sessionId: string }) {
   const share = contextShare(usage, contextSize);
   const color = contextColor(share);
   const speed = usage.tokensPerSecond ? ` · ${Math.round(usage.tokensPerSecond)} tok/s` : "";
@@ -5346,7 +5349,7 @@ function ContextMeter({ usage, contextSize }: { usage: Usage; contextSize?: numb
       )}
       {usage.buckets && (
         <Box sx={{ mt: 1.5 }}>
-          <ContextBreakdown total={usage.contextTokens} buckets={usage.buckets} />
+          <ContextBreakdown total={usage.contextTokens} buckets={usage.buckets} scale={usage.scale} sessionId={sessionId} />
         </Box>
       )}
     </Box>

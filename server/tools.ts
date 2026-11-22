@@ -325,6 +325,73 @@ async function chatUpdate(
   ].join("\n");
 }
 
+// What a chat sends the model besides its messages: the tool definitions and
+// the system prompt, built from the chat's working directory, attachments,
+// persona and project instructions. `host` is the address the page was opened
+// at (the session note names it). Used by the route above and by the exact
+// context count (contextCount.ts), so both build the prompt the same way.
+export async function toolContextAnswer(body: any, host: unknown) {
+  const ctx = await contextFor(body);
+  // The working directory the session's system prompt names: fixed at its
+  // first message (see promptDir in Chat.tsx), so it can differ from now's.
+  const promptDir = typeof body.promptDir === "string" ? body.promptDir : null;
+  const offered = TOOLS.filter((t) => isOffered(ctx, t)).map((t) => t.name);
+  // The persona: its name is the chat's saved one, or the default when none
+  // is saved yet (see personaForChat). Its text is fixed with the prompt at
+  // the first reply and again after Clear context, like promptDir, so
+  // editing a persona file never changes a running chat's prompt: the page
+  // sends the fixed text back as `personaText`,
+  // and only an unfixed chat has the files read.
+  const fixedText: string | undefined = typeof body.personaText === "string" ? body.personaText : undefined;
+  let personaName: string;
+  let personaText: string;
+  let personaNote: string | null = null;
+  if (fixedText !== undefined) {
+    personaName = cleanPersona(body.persona) ?? (ctx.store.defaultPersona || BUILDER_NAME);
+    personaText = fixedText;
+  } else {
+    const { personas } = await loadPersonas();
+    const chosen = await personaForChat(cleanPersona(body.persona), ctx.store.defaultPersona, personas);
+    personaName = chosen.persona.name;
+    personaText = personaPromptText(chosen.persona);
+    personaNote = chosen.note;
+  }
+  // The project's instructions (AGENTS.md in the prompt's working directory)
+  // are fixed the same way: the page sends back what the chat fixed, an
+  // object, or null for "fixed: none"; only an unfixed chat reads the file.
+  const sent = body.projectInstructions;
+  const project: ProjectInstructions | null =
+    sent === null
+      ? null
+      : sent && typeof sent === "object" && typeof sent.file === "string" && typeof sent.text === "string"
+        ? { file: sent.file, text: sent.text }
+        : await readProjectInstructions(promptDir);
+  return {
+    definitions: TOOLS.map((t) => t.definition),
+    // The user's rules go out with or without tools; the rest only with them.
+    systemPrompt: toolsSystemPrompt(
+      promptDir,
+      (await readRules()).text,
+      offered.length > 0,
+      offered.includes("inspect_page") ? sessionNote(ctx.chatId, host) : null,
+      personaText,
+      skillsPromptText((await loadSkills()).skills),
+      project,
+    ),
+    offered,
+    // What the prompt was built with, for the chat to fix at its first reply.
+    projectInstructions: project,
+    persona: personaName,
+    // The text the prompt was built with, for the chat to fix at its first reply.
+    personaText,
+    update: await chatUpdate(ctx, promptDir, personaNote),
+    // The working directory's only: attachments have none (see SessionSettings).
+    checkCommands: ctx.workingDir && ctx.store.checkCommands[ctx.workingDir]
+      ? { [ctx.workingDir]: ctx.store.checkCommands[ctx.workingDir] }
+      : {},
+  };
+}
+
 const contextFor = async (body: any): Promise<ToolContext> => ({
   store: await load(),
   chatId: String(body.chatId ?? ""),
@@ -592,66 +659,7 @@ export async function toolRoutes({ req, res, parts, method }: Route): Promise<bo
   // For chat: what to send the model given this chat's working directory and
   // attachments.
   if (parts[1] === "context" && method === "POST") {
-    const body = await readJson(req);
-    const ctx = await contextFor(body);
-    // The working directory the session's system prompt names: fixed at its
-    // first message (see promptDir in Chat.tsx), so it can differ from now's.
-    const promptDir = typeof body.promptDir === "string" ? body.promptDir : null;
-    const offered = TOOLS.filter((t) => isOffered(ctx, t)).map((t) => t.name);
-    // The persona: its name is the chat's saved one, or the default when none
-    // is saved yet (see personaForChat). Its text is fixed with the prompt at
-    // the first reply and again after Clear context, like promptDir, so
-    // editing a persona file never changes a running chat's prompt: the page
-    // sends the fixed text back as `personaText`,
-    // and only an unfixed chat has the files read.
-    const fixedText: string | undefined = typeof body.personaText === "string" ? body.personaText : undefined;
-    let personaName: string;
-    let personaText: string;
-    let personaNote: string | null = null;
-    if (fixedText !== undefined) {
-      personaName = cleanPersona(body.persona) ?? (ctx.store.defaultPersona || BUILDER_NAME);
-      personaText = fixedText;
-    } else {
-      const { personas } = await loadPersonas();
-      const chosen = await personaForChat(cleanPersona(body.persona), ctx.store.defaultPersona, personas);
-      personaName = chosen.persona.name;
-      personaText = personaPromptText(chosen.persona);
-      personaNote = chosen.note;
-    }
-    // The project's instructions (AGENTS.md in the prompt's working directory)
-    // are fixed the same way: the page sends back what the chat fixed, an
-    // object, or null for "fixed: none"; only an unfixed chat reads the file.
-    const sent = body.projectInstructions;
-    const project: ProjectInstructions | null =
-      sent === null
-        ? null
-        : sent && typeof sent === "object" && typeof sent.file === "string" && typeof sent.text === "string"
-          ? { file: sent.file, text: sent.text }
-          : await readProjectInstructions(promptDir);
-    sendJson(res, 200, {
-      definitions: TOOLS.map((t) => t.definition),
-      // The user's rules go out with or without tools; the rest only with them.
-      systemPrompt: toolsSystemPrompt(
-        promptDir,
-        (await readRules()).text,
-        offered.length > 0,
-        offered.includes("inspect_page") ? sessionNote(ctx.chatId, req.headers?.host) : null,
-        personaText,
-        skillsPromptText((await loadSkills()).skills),
-        project,
-      ),
-      offered,
-      // What the prompt was built with, for the chat to fix at its first reply.
-      projectInstructions: project,
-      persona: personaName,
-      // The text the prompt was built with, for the chat to fix at its first reply.
-      personaText,
-      update: await chatUpdate(ctx, promptDir, personaNote),
-      // The working directory's only: attachments have none (see SessionSettings).
-      checkCommands: ctx.workingDir && ctx.store.checkCommands[ctx.workingDir]
-        ? { [ctx.workingDir]: ctx.store.checkCommands[ctx.workingDir] }
-        : {},
-    });
+    sendJson(res, 200, await toolContextAnswer(await readJson(req), req.headers?.host));
     return true;
   }
 
