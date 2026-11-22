@@ -166,6 +166,7 @@ import { GLIDE_START_REM, glideDone, glideScrollTop, glideShift, glideStart } fr
 import { SCROLL_TRACE_ON } from "./scrollTrace";
 import { type Recorder, startRecorder } from "./scrollRecorder";
 import { sendScrollTrace } from "./api";
+import { reuseMessages } from "./reuseMessages";
 import { findPinned, pinKeyFor, type PinKey } from "./pinTarget";
 import { hasArrived, isOwnScroll, nextScrollTop } from "./smoothScroll";
 import { composeMessage, isDocumentFile, prepareDocument, splitMessage } from "./documents";
@@ -1226,6 +1227,10 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
       traceHook.current?.(`msgs:kept:${state.messages.length}`);
       state = { ...state, messages: store.get().messages };
     } else if (sentRef.current) sentRef.current = null;
+    // The copy's messages are new objects even when nothing in them changed;
+    // keep the page's own for the ones that match, so their bubbles aren't
+    // drawn again (reuseMessages.ts).
+    state = { ...state, messages: reuseMessages(store.get().messages, state.messages) };
     s = withSessionDefaults(s);
     savedKey.current = stateKey({ ...s, planAnchor: state.planAnchor, pastPlans: state.pastPlans });
     updateSession(state, source);
