@@ -7,10 +7,26 @@
 // Prints one line per request and saves bench-results/<label>-<date>.json.
 // Compare runs by label; run with nothing else using the model, because another
 // chat takes the slot and wipes the cache.
+import { execSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { toWire } from "../src/connections/wires/completions.ts";
 import { connection } from "../src/connections/index.ts";
 import type { ChatMessage } from "../src/api.ts";
+
+// Which code the run measured: the commit and branch of the checkout the
+// script runs from (it builds the messages), and whether it had uncommitted
+// changes. Unknown stays null.
+function codeVersion() {
+  const git = (a: string) => {
+    try {
+      return execSync(`git ${a}`, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    } catch {
+      return null;
+    }
+  };
+  const status = git("status --porcelain --untracked-files=no");
+  return { commit: git("rev-parse --short HEAD"), branch: git("branch --show-current"), uncommitted: status === null ? null : status.length > 0 };
+}
 
 const args = process.argv.slice(2);
 const baseAt = args.indexOf("--base");
@@ -219,7 +235,7 @@ async function main() {
   const file = `bench-results/${label.replace(/[^\w.-]+/g, "_")}-${date}.json`;
   writeFileSync(
     file,
-    JSON.stringify({ label, date: new Date().toISOString(), connectorId, model, build_info: props?.build_info ?? null, context_size: ctxSize, summary, requests: rows }, null, 2),
+    JSON.stringify({ label, date: new Date().toISOString(), code: codeVersion(), base, connectorId, model, build_info: props?.build_info ?? null, context_size: ctxSize, summary, requests: rows }, null, 2),
   );
   console.log(`Saved ${file}`);
 }
