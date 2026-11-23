@@ -1,6 +1,6 @@
 import { completionsWire, messagesWire } from "./wires.ts";
 import { messagesCountPlan } from "./wires/messages.ts";
-import { type Capabilities, type Connection, InvalidOptions, type ModelOptions, type Purpose, plainChars, readErrorMessage } from "./types.ts";
+import { type Capabilities, type Connection, InvalidOptions, type ModelOptions, type Purpose, type TemplateProfile, plainChars, readErrorMessage } from "./types.ts";
 
 // llama.cpp. Think asks the chat template for a reasoning phase before the
 // answer (llama.cpp ignores `thinking: {type: "disabled"}`; its template takes
@@ -41,7 +41,42 @@ export function readProps(props: any, fromList?: Capabilities): Capabilities {
   if (typeof props?.chat_template === "string" && props.chat_template) out.thinking = props.chat_template.includes("enable_thinking");
   const levels = props?.chat_template_caps?.reasoning_effort_levels;
   if (Array.isArray(levels)) out.reasoningEffortLevels = levels.filter((l: unknown) => typeof l === "string");
+  const template = readTemplate(props);
+  if (template) out.template = template;
   return out;
+}
+
+// The keys of chat_template_caps this reader knows; any other is listed in
+// the profile's `raw`. Later layers add the keys they read here.
+const KNOWN_CAPS = new Set([
+  "supports_tools",
+  "supports_tool_calls",
+  "supports_parallel_tool_calls",
+  "supports_system_role",
+  "supports_preserve_reasoning",
+  "supports_reasoning_effort",
+  "reasoning_effort_levels",
+  "supports_typed_content",
+  "supports_string_content",
+]);
+
+// The template profile from a /props answer. A field is set only when the
+// server said it; with nothing said at all there is no profile.
+export function readTemplate(props: any): TemplateProfile | undefined {
+  const out: TemplateProfile = {};
+  const caps = props?.chat_template_caps;
+  if (caps && typeof caps === "object" && !Array.isArray(caps)) {
+    if (typeof caps.supports_preserve_reasoning === "boolean") out.keepsThinking = caps.supports_preserve_reasoning;
+    if (Array.isArray(caps.reasoning_effort_levels)) out.effortLevels = caps.reasoning_effort_levels.filter((l: unknown) => typeof l === "string");
+    if (typeof caps.supports_tools === "boolean") out.takesTools = caps.supports_tools;
+    if (typeof caps.supports_parallel_tool_calls === "boolean") out.parallelToolCalls = caps.supports_parallel_tool_calls;
+    if (typeof caps.supports_system_role === "boolean") out.systemRole = caps.supports_system_role;
+    const unknown = Object.keys(caps).filter((k) => !KNOWN_CAPS.has(k));
+    if (unknown.length) out.raw = unknown;
+  }
+  if (typeof props?.modalities?.video === "boolean") out.video = props.modalities.video;
+  if (typeof props?.chat_template === "string" && props.chat_template) out.numberedImages = props.chat_template.includes("add_vision_id");
+  return Object.keys(out).length ? out : undefined;
 }
 
 export const llama: Connection = {

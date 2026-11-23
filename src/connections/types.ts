@@ -70,6 +70,38 @@ export interface Capabilities {
   // llama.cpp's: the reasoning_effort values its template renders distinctly,
   // lowest first. Not used for anything yet; empty for Qwen.
   reasoningEffortLevels?: string[];
+  // llama.cpp's: what the model's chat template can do (see TemplateProfile).
+  // Left out when the server did not answer; the llama connector fills it.
+  template?: TemplateProfile;
+}
+
+// What a model's chat template does, as the server reports it. Every field is
+// optional: a field left out is unknown, never false. Only an explicit answer
+// from the server sets one. Later layers (sending thinking back, finish
+// reason, effort control, image and video options) read their facts from here
+// and add fields here; shared code asks the connector, it never reads the
+// server's raw fields itself.
+export interface TemplateProfile {
+  // The template renders an assistant turn's reasoning_content, so sending the
+  // thinking back lets the server reuse its cache
+  // (chat_template_caps.supports_preserve_reasoning).
+  keepsThinking?: boolean;
+  // The reasoning_effort values the template renders distinctly, lowest first.
+  effortLevels?: string[];
+  // The template takes tool definitions (supports_tools).
+  takesTools?: boolean;
+  // The template can render several tool calls in one assistant turn
+  // (supports_parallel_tool_calls).
+  parallelToolCalls?: boolean;
+  // The template has a system role (supports_system_role).
+  systemRole?: boolean;
+  // The server says the model reads video (modalities.video).
+  video?: boolean;
+  // The template numbers images itself (its text mentions add_vision_id).
+  numberedImages?: boolean;
+  // Keys of chat_template_caps the reader did not know, so a new server
+  // feature can be seen without a code change.
+  raw?: string[];
 }
 
 // Why a request is made. The same settings turn into different fields by it.

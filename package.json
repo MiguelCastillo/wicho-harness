@@ -7,6 +7,7 @@
     "prod": "node server/manager/main.ts",
     "prod:direct": "vite build && node server/main.ts",
     "why": "node server/why/cli.ts",
+    "bench:template": "node scripts/templateBench.ts",
     "test": "vitest run"
   },
   "type": "module",
