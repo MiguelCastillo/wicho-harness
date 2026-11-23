@@ -2081,6 +2081,49 @@ afterwards with `DELETE /models?model=<id>`.
   `["mmproj","mtp","dflash"]` but was not downloaded again); a repo with split
   files; a repo with no Q4_K_M.
 
+## The template profile and the template bench
+
+**What it holds.** For a llama.cpp model, the model's capabilities carry an
+optional `template` profile (`TemplateProfile` in `src/connections/types.ts`):
+whether the chat template keeps assistant thinking (`keepsThinking`), the effort
+levels it renders (`effortLevels`), whether it takes tools and parallel tool
+calls (`takesTools`, `parallelToolCalls`), a system role (`systemRole`), video
+(`video`), whether it numbers images itself (`numberedImages`), and `raw`, the
+names of any capability keys the reader did not know.
+
+**Where it is read.** Only in `src/connections/llama.ts` (`readProps`), from the
+props answer the server already fetches once per model. Shared code and the page
+never look at the server's raw fields.
+
+**Unknown means unknown.** A field the server did not state is left out, never
+set to false. A missing capabilities block, an empty answer or a template
+without the feature all leave the fields undefined (`templateProfile.test.ts`).
+Code that uses a field must treat "left out" as "don't know" and keep today's
+behaviour.
+
+**How later layers attach.** Each one reads one field and adds its own beside it;
+none changes how the profile is read:
+- sending thinking back: reads `keepsThinking`;
+- finish reason handling: a new field here, filled by the connector;
+- effort control: reads `effortLevels`;
+- image and video options: read `numberedImages` and `video`.
+
+Nothing uses the profile yet: request building and reply reading are unchanged.
+
+**The bench.** `npm run bench:template -- <connector id> <model id> <label>
+[--base <url>]` (`scripts/templateBench.ts`) sends a fixed 6-turn conversation
+(two turns with a tool call, thinking on) through the app's own route and its own
+message conversion, after one warm-up request. It prints, per request, reused
+and fresh prompt tokens, generated tokens, speeds, time to first token, total
+time and finish reason, then a summary, and saves
+`bench-results/<label>-<date>.json`. It refuses if the model is not loaded.
+Run it with nothing else using the model, since another chat takes the slot and
+wipes the cache. To compare, run the same label three times before a change and
+three times after, and compare the medians of fresh and reused tokens first
+(wall time moves with how long the model thinks). The first run may start cold.
+The baseline is in `bench-results/baseline-before-profile-summary.md`, with the
+model, build and context size it used.
+
 ## Connection kinds
 
 Everything about a model's settings and the request fields they turn into is
