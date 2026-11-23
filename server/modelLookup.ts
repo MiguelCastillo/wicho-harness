@@ -42,36 +42,57 @@ function urlFor(repo: string): string {
   return `https://huggingface.co/api/models/${repo}?${params}`;
 }
 
-/** The entry for one repo, from the cache when Hugging Face says nothing changed; undefined when there is none. */
-async function lookupRepo(repo: string): Promise<RepoEntry | undefined> {
-  const cached = cache.get(repo);
+/** What a cached answer needs: the ETag Hugging Face gave, and when it was last confirmed. */
+export interface Etagged {
+  etag: string | null;
+  fetchedAt: number;
+}
+
+/**
+ * One Hugging Face GET kept in `store` under `key`. When there is an entry with
+ * an ETag, only "has it changed?" is asked (If-None-Match) and a 304 reuses the
+ * entry. `build` turns a fresh 200 body into an entry. Undefined for anything
+ * else (missing, private, unreachable): the old entry is dropped.
+ */
+export async function etagFetch<E extends Etagged>(
+  store: Map<string, E>,
+  key: string,
+  url: string,
+  why: string,
+  build: (raw: any, etag: string | null) => E,
+): Promise<E | undefined> {
+  const cached = store.get(key);
   try {
     // `cache: "no-cache"` matters: without it Node adds "Cache-Control: no-cache"
     // and "Pragma: no-cache" to a request with If-None-Match, and Hugging Face
     // then ignores the ETag and answers 200 with the whole body every time.
     const init: RequestInit | undefined = cached?.etag ? { cache: "no-cache", headers: { "If-None-Match": cached.etag } } : undefined;
-    const res = await auditedFetch(urlFor(repo), init, { why: "model.lookup" });
+    const res = await auditedFetch(url, init, { why });
     if (res.status === 304 && cached) {
       cached.fetchedAt = Date.now();
       return cached;
     }
     if (!res.ok) {
-      cache.delete(repo);
+      store.delete(key);
       return undefined;
     }
-    const raw: any = await res.json();
-    const entry: RepoEntry = {
-      etag: res.headers.get("etag"),
-      sha: typeof raw?.sha === "string" ? raw.sha : null,
-      lastModified: typeof raw?.lastModified === "string" ? raw.lastModified : null,
-      fetchedAt: Date.now(),
-      details: buildDetails(raw),
-    };
-    cache.set(repo, entry);
+    const entry = build(await res.json(), res.headers.get("etag"));
+    store.set(key, entry);
     return entry;
   } catch {
     return undefined;
   }
+}
+
+/** The entry for one repo, from the cache when Hugging Face says nothing changed; undefined when there is none. */
+function lookupRepo(repo: string): Promise<RepoEntry | undefined> {
+  return etagFetch(cache, repo, urlFor(repo), "model.lookup", (raw, etag) => ({
+    etag,
+    sha: typeof raw?.sha === "string" ? raw.sha : null,
+    lastModified: typeof raw?.lastModified === "string" ? raw.lastModified : null,
+    fetchedAt: Date.now(),
+    details: buildDetails(raw),
+  }));
 }
 
 /** Details for each id that has some, keyed by the id as given. */

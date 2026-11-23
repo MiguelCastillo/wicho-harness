@@ -9,6 +9,7 @@ import { HttpError, type Route, readJson, readBody, sendJson } from "./http.ts";
 import { auditedFetch } from "./io/fetch.ts";
 import { reduceResult, SEARCH_EXPAND } from "./modelDetails.ts";
 import { lookupModelDetails, MAX_LOOKUP_IDS } from "./modelLookup.ts";
+import { lookupQuants } from "./modelQuants.ts";
 import { load, type Store } from "./store.ts";
 import { track } from "./upstreamLog.ts";
 
@@ -113,7 +114,7 @@ function find(store: Store, id: string): any {
 
 /**
  * Handles /api/c/<id>/models, /api/c/<id>/models/sse, /api/c/<id>/models/load,
- * /api/c/<id>/models/unload, /api/c/<id>/models/search, and DELETE /api/c/<id>/models?model=<id>.
+ * /api/c/<id>/models/unload, /api/c/<id>/models/search, /api/c/<id>/models/quants, and DELETE /api/c/<id>/models?model=<id>.
  */
 export async function modelAdminRoutes({ req, res, parts, method, search }: Route): Promise<boolean> {
   if (parts[0] !== "c" || !parts[1] || parts[2] !== "models") return false;
@@ -164,6 +165,13 @@ export async function modelAdminRoutes({ req, res, parts, method, search }: Rout
       throw new HttpError(400, `Too many models: ${ids.length}. Ask for at most ${MAX_LOOKUP_IDS} at a time.`);
     }
     sendJson(res, 200, { details: await lookupModelDetails(ids) });
+    return true;
+  }
+
+  // GET /models/quants?repo=owner/name - each quantization of a repo with its size
+  if (method === "GET" && parts.length === 4 && parts[3] === "quants") {
+    const repo = (new URLSearchParams(search).get("repo") ?? "").trim();
+    sendJson(res, 200, { quants: await lookupQuants(repo) });
     return true;
   }
 

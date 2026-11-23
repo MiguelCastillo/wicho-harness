@@ -44,15 +44,15 @@ interface DetailRule {
 // Sidecar files sit beside the model: matched on the start of the file's own
 // name (any folder), case-insensitively.
 const SIDECARS = ["mmproj", "mtp", "dflash"];
-const basename = (f: string) => f.slice(f.lastIndexOf("/") + 1);
-const isSidecarFile = (f: string) => SIDECARS.some((p) => basename(f).toLowerCase().startsWith(p));
+export const basename = (f: string) => f.slice(f.lastIndexOf("/") + 1);
+export const isSidecarFile = (f: string) => SIDECARS.some((p) => basename(f).toLowerCase().startsWith(p));
 
 // A vision projector's header says architecture "clip" (or names mmproj). Its
 // architecture, size and context describe the projector, not the model.
 const isProjectorHeader = (gguf: any) =>
   typeof gguf?.architecture === "string" && /^(clip|mmproj)/i.test(gguf.architecture.trim());
 
-const QUANT = /(?:^|[-_.])((?:IQ|Q)\d(?:_[A-Z0-9]+)*|BF16|F16|F32|MXFP4)(?=[-_.]|$)/i;
+export const QUANT = /(?:^|[-_.])((?:IQ|Q)\d(?:_[A-Z0-9]+)*|BF16|F16|F32|MXFP4)(?=[-_.]|$)/i;
 
 /** "27B", "560M": the parameter count in plain units, or undefined. */
 export function formatParameters(n: unknown): string | undefined {

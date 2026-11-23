@@ -41,5 +41,10 @@ export function applyProgressEvent(map: ProgressMap, ev: ProgressEvent): Progres
     return { ...map, [ev.model]: p ?? map[ev.model] ?? null };
   }
   if (ev.event === "download_finished") return { ...map, [ev.model]: 100 };
+  // Cancelled by the user: forget the percentage.
+  if (ev.event === "download_failed" && ev.data?.stopped === true) {
+    const { [ev.model]: _gone, ...rest } = map;
+    return rest;
+  }
   return map;
 }

@@ -21,6 +21,8 @@ import {
   Stack,
   TextField,
   Tooltip,
+  Drawer,
+  useMediaQuery,
   Typography,
 } from "@mui/material";
 import SearchOutlinedIcon from "@mui/icons-material/SearchOutlined";
@@ -29,7 +31,7 @@ import DownloadIcon from "@mui/icons-material/Download";
 import CheckIcon from "@mui/icons-material/Check";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import StopIcon from "@mui/icons-material/Stop";
-import { alpha } from "@mui/material/styles";
+import { alpha, useTheme } from "@mui/material/styles";
 import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import VideocamOutlinedIcon from "@mui/icons-material/VideocamOutlined";
 import HubOutlinedIcon from "@mui/icons-material/HubOutlined";
@@ -40,7 +42,7 @@ import PsychologyOutlinedIcon from "@mui/icons-material/PsychologyOutlined";
 import LabelOutlinedIcon from "@mui/icons-material/LabelOutlined";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import { applyProgressEvent, elapsedText, type ProgressMap } from "./downloadProgress";
-import { clearedDownload, downloadFailure, failedDownload, finishedDownload, isDownloading, startedDownload, type DownloadStates } from "./downloadStates";
+import { appliedStopEvent, clearedDownload, isStoppedEvent, downloadFailure, failedDownload, finishedDownload, isDownloading, startedDownload, type DownloadStates } from "./downloadStates";
 import { contextSummary, detailLine, formatQuantizations, isDownloaded, mergeInstalledDetails, type ModelDetails, modelCapabilities, modelCreated, modelLicense, modelPageUrl } from "./modelCapabilities";
 import AnthropicModels from "./AnthropicModels";
 import ModelKnobs from "./ModelKnobs";
@@ -48,6 +50,14 @@ import ModelHeader from "./ModelHeader";
 import DefaultButton from "./DefaultButton";
 import { getSavedModelsConnectorId, pickModelsConnector, setSavedModelsConnectorId } from "./modelsConnector";
 import { modelNameParts } from "./modelNameParts";
+import QuantDrawer from "./QuantDrawer";
+import {
+  downloadedLabel,
+  installedQuants,
+  mergeQuants,
+  tapAction,
+  type QuantListEntry,
+} from "./quantChoices";
 import {
   type Connector,
   type Effort,
@@ -57,11 +67,13 @@ import {
   type SearchSort,
   getConnectors,
   getInstalledModelDetails,
+  getRepoQuants,
   getModelSettings,
   listModelsAdmin,
   searchModels,
   setDefaultModel,
   downloadModel,
+ cancelDownload,
   getDownloadProgressStream,
   updateModelSettings,
   loadModel,
@@ -95,7 +107,8 @@ const CAPABILITY_COLORS: Record<string, "info" | "secondary" | "success" | "prim
 
 // One small fixed-size control per search result, so the row never changes size:
 // download icon -> progress ring (percent in its title) -> check icon.
-const DOWNLOAD_CONTROL_WIDTH = "2.5rem";
+// Wide enough for the "Cancel" button under the ring (only while a download runs).
+const DOWNLOAD_CONTROL_WIDTH = "4.5rem";
 function DownloadControl({
   id,
   downloaded,
@@ -103,6 +116,7 @@ function DownloadControl({
   percent,
   seconds,
   onDownload,
+  onCancel,
 }: {
   id: string;
   downloaded: boolean;
@@ -110,16 +124,30 @@ function DownloadControl({
   percent: number | null;
   seconds: number;
   onDownload: () => void;
+  onCancel: () => void;
 }) {
-  const box = { width: DOWNLOAD_CONTROL_WIDTH, height: "2.5rem", display: "flex", alignItems: "center", justifyContent: "center" };
+  // Flush with the card's right edge: the icon button has 0.5rem of padding around its glyph, so pull the box out by that much.
+  const box = { width: "2.5rem", height: "2.5rem", display: "flex", alignItems: "center", justifyContent: "center", mr: "-0.5rem" };
   if (state === "downloading") {
     const text = percent == null ? `Downloading ${elapsedText(seconds)}` : `${percent}% · ${elapsedText(seconds)}`;
     return (
-      <Tooltip title={text}>
-        <Box sx={box} aria-label={`Downloading ${id}: ${text}`}>
-          <CircularProgress size="1.5rem" variant={percent == null ? "indeterminate" : "determinate"} value={percent ?? 0} />
-        </Box>
-      </Tooltip>
+      <Box sx={{ width: DOWNLOAD_CONTROL_WIDTH, display: "flex", flexDirection: "column", alignItems: "center", gap: 0.5 }}>
+        <Tooltip title={text}>
+          <Box sx={{ height: "1.5rem", display: "flex" }} aria-label={`Downloading ${id}: ${text}`}>
+            <CircularProgress size="1.5rem" variant={percent == null ? "indeterminate" : "determinate"} value={percent ?? 0} />
+          </Box>
+        </Tooltip>
+        <Button
+          variant="outlined"
+          size="small"
+          color="error"
+          onClick={onCancel}
+          aria-label={`Cancel download of ${id}`}
+          sx={{ minWidth: 0, px: 1, py: 0 }}
+        >
+          Cancel
+        </Button>
+      </Box>
     );
   }
   if (state === "done" || downloaded) {
@@ -136,7 +164,7 @@ function DownloadControl({
       <Tooltip title="Download to the server">
         <IconButton
           color="primary"
-          onClick={onDownload}
+          onClick={() => onDownload()}
           aria-label={`Download ${id}`}
           sx={{ transition: "transform 0.12s", "&:hover": { transform: "scale(1.15)" }, "&:active": { transform: "scale(0.9)" } }}
         >
@@ -195,6 +223,24 @@ export default function ModelsSection() {
   const [loading, setLoading] = useState<Record<string, boolean>>({});
   // Model to delete (null when no dialog open)
   const [deleting, setDeleting] = useState<string | null>(null);
+  // The download whose Cancel confirmation is open (its tracking key), and a
+  // failed cancel's message per key.
+  const [cancelling, setCancelling] = useState<string | null>(null);
+  const [cancelError, setCancelError] = useState<Record<string, string>>({});
+  const confirmCancel = async (key: string) => {
+    setCancelling(null);
+    if (!connector) return;
+    setCancelError((m) => {
+      const { [key]: _gone, ...rest } = m;
+      return rest;
+    });
+    try {
+      // The server then reports the stop on the progress stream, which puts the card back to idle.
+      await cancelDownload(connector.id, key);
+    } catch (e: any) {
+      setCancelError((m) => ({ ...m, [key]: e.message }));
+    }
+  };
   // Search results
   const [searchResults, setSearchResults] = useState<SearchResult[] | null>(null);
   // Each search result's own download state, by result id.
@@ -252,12 +298,20 @@ export default function ModelsSection() {
     const close = getDownloadProgressStream(cid, (ev) => {
       setProgress((m) => applyProgressEvent(m, ev));
       if (ev.event === "download_finished" && typeof ev.model === "string") finish(ev.model);
+      if (isStoppedEvent(ev)) {
+        setDownloads((s) => appliedStopEvent(s, ev));
+        setStartedAt((m) => {
+          const { [ev.model]: _gone, ...rest } = m;
+          return rest;
+        });
+      }
     });
     const tick = setInterval(() => setNow(Date.now()), 1000);
     const poll = setInterval(() => {
       listModelsAdmin(cid)
         .then((list) => {
-          const ids = list.map((m) => m.id);
+          // The server lists a model while it is still "downloading" (and as "incomplete" if left half-done): neither is finished.
+          const ids = list.filter((m) => m.status !== "incomplete" && m.status !== "downloading").map((m) => m.id);
           for (const [id, d] of Object.entries(downloadsRef.current)) {
             if (d.state === "downloading" && isDownloaded(id, ids)) finish(id);
           }
@@ -451,24 +505,73 @@ export default function ModelsSection() {
     setSearchQuery("");
   }, [connectorId]);
 
-  const startDownload = async (result: SearchResult) => {
+  // `key` is what the download is tracked under: the repo for a repo-only
+  // download, "repo:QUANT" when a quant was chosen (the server's events name
+  // the model that way).
+  const startDownload = async (key: string) => {
     if (!connector) return;
     const cid = connector.id;
-    setDownloads((s) => startedDownload(s, result.id));
-    setProgress((m) => ({ ...m, [result.id]: null }));
-    setStartedAt((m) => ({ ...m, [result.id]: Date.now() }));
+    setDownloads((s) => startedDownload(s, key));
+    setProgress((m) => ({ ...m, [key]: null }));
+    setStartedAt((m) => ({ ...m, [key]: Date.now() }));
     setNow(Date.now());
     try {
-      const modelId = result.id;
-      // Extract repo and quant from model id like "meta-llama/Llama-2-7b.Q4_K_M"
-      const [repo, quant] = modelId.split(":");
-      const model = quant ? `${repo}:${quant}` : repo;
       // The server starts the download in the background; the progress
-      // stream (see the effect above) says when it is finished.
-      await downloadModel(cid, model);
+      // stream (see the effect above) says when it is finished. No sidecars
+      // option: the server ignores it (guide).
+      await downloadModel(cid, key);
     } catch (e: any) {
-      setDownloads((s) => failedDownload(s, result.id, e.message));
+      setDownloads((s) => failedDownload(s, key, e.message));
     }
+  };
+
+  // The quant menu on a search result. Each repo's quant list is asked once
+  // per connection and kept: undefined = not asked, "loading", or the list.
+  const [quantLists, setQuantLists] = useState<Record<string, QuantListEntry[] | "loading">>({});
+  // The repo whose sizes list is open (null = none).
+  const [quantMenu, setQuantMenu] = useState<{ repo: string } | null>(null);
+  const wideScreen = useMediaQuery(useTheme().breakpoints.up("md"));
+  const quantMenuRef = useRef(quantMenu);
+  quantMenuRef.current = quantMenu;
+  const modelIdsRef = useRef<string[] | null>(null);
+  modelIdsRef.current = models ? models.map((m) => m.id) : null;
+  useEffect(() => {
+    setQuantLists({});
+    setQuantMenu(null);
+  }, [connectorId]);
+
+  // What a tap does once the list is known: download one quant, fall back to
+  // the repo-only download, or leave the menu open for a choice.
+  const decideTap = (repo: string, list: QuantListEntry[]) => {
+    const act = tapAction(repo, mergeQuants(repo, list, modelIdsRef.current));
+    if (act.kind === "menu") return;
+    setQuantMenu(null);
+    startDownload(act.kind === "download" ? act.id : repo);
+  };
+
+  const tapDownload = (r: SearchResult) => {
+    if (r.id.includes(":")) {
+      startDownload(r.id);
+      return;
+    }
+    const known = quantLists[r.id];
+    setQuantMenu({ repo: r.id });
+    if (Array.isArray(known)) {
+      decideTap(r.id, known);
+      return;
+    }
+    if (known === "loading" || !connector) return;
+    const cid = connector.id;
+    setQuantLists((s) => ({ ...s, [r.id]: "loading" }));
+    getRepoQuants(cid, r.id)
+      .then((a) => a.quants ?? [])
+      .catch(() => [] as QuantListEntry[])
+      .then((list) => {
+        if (shownId.current !== cid) return;
+        setQuantLists((s) => ({ ...s, [r.id]: list }));
+        // Decide only if the menu is still open on this repo.
+        if (quantMenuRef.current?.repo === r.id) decideTap(r.id, list);
+      });
   };
 
   // Picks which connection's models to show; it doesn't change the active one.
@@ -586,7 +689,7 @@ export default function ModelsSection() {
                         <CapabilityChips result={{ id: m.id, details: merged }} />
                       </>
                     }
-                    slotProps={{ secondary: { component: "div", sx: { overflowWrap: "anywhere" } } }}
+                    slotProps={{ secondary: { component: "div", sx: { overflowWrap: "anywhere", mt: "0.5rem" } } }}
                   />
                   {/* The buttons on the left, Think on the right. */}
                   <Stack
@@ -607,9 +710,7 @@ export default function ModelsSection() {
                           <DeleteOutlinedIcon fontSize="small" />
                         </IconButton>
                       </Tooltip>
-                    ) : (
-                      <Box sx={{ width: "2.125rem" }} />
-                    )}
+                    ) : null}
                     {/* The span keeps the tooltip working while the button is disabled. */}
                     {loading[m.id] ? (
                       <Box sx={{ width: "2.125rem", display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -627,9 +728,7 @@ export default function ModelsSection() {
                           <PlayArrowIcon fontSize="small" />
                         </IconButton>
                       </Tooltip>
-                    ) : (
-                      <Box sx={{ width: "2.125rem" }} />
-                    )}
+                    ) : null}
                   </Stack>
                   <ModelKnobs kind={connector?.kind} id={m.id} capabilities={m.capabilities} settings={settingsFor(m.id)!} change={changeSetting} />
                   </Stack>
@@ -727,27 +826,20 @@ export default function ModelsSection() {
               )}
               {searchResults && searchResults.length > 0 && (
                 <List disablePadding sx={{ mt: 1, opacity: searching ? 0.5 : 1, transition: "opacity 0.15s" }}>
-                  {searchResults.map((r, i) => (
-                    <ListItem
-                      key={r.id}
-                      divider={i < searchResults.length - 1}
-                      disableGutters
-                      sx={{ pr: `calc(${DOWNLOAD_CONTROL_WIDTH} + 1rem)` }}
-                      secondaryAction={
-                        <DownloadControl
-                          id={r.id}
-                          downloaded={isDownloaded(r.id, models ? models.map((m) => m.id) : null)}
-                          state={downloads[r.id]?.state ?? "idle"}
-                          percent={progress[r.id] ?? null}
-                          seconds={startedAt[r.id] ? (now - startedAt[r.id]) / 1000 : 0}
-                          onDownload={() => startDownload(r)}
-                        />
-                      }
-                    >
-                      <ListItemText
-                        sx={{ minWidth: 0 }}
-                        primary={
-                          <Typography sx={{ fontFamily: "monospace", overflowWrap: "anywhere" }}>
+                  {searchResults.map((r, i) => {
+                    const ids = models ? models.map((m) => m.id) : null;
+                    // A download of this repo is tracked under the repo or "repo:QUANT".
+                    const keys = Object.keys(downloads).filter((k) => k === r.id || k.startsWith(`${r.id}:`));
+                    const dk = keys.find((k) => downloads[k]?.state === "downloading") ?? keys[0] ?? r.id;
+                    const held = r.id.includes(":") ? [] : installedQuants(r.id, ids);
+                    const list = quantLists[r.id];
+                    const label = downloadedLabel(held, Array.isArray(list) ? list.length : null);
+                    const allHeld = r.id.includes(":") ? isDownloaded(r.id, ids) : label === "Downloaded";
+                    return (
+                    <ListItem key={r.id} divider={i < searchResults.length - 1} disableGutters sx={{ display: "block" }}>
+                      {/* Top row: the name and the download control. */}
+                      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                          <Typography sx={{ fontFamily: "monospace", overflowWrap: "anywhere", flex: "1 1 0", minWidth: 0 }}>
                             {r.id}
                             <Tooltip title="Open the model's page on Hugging Face">
                               <IconButton
@@ -773,11 +865,18 @@ export default function ModelsSection() {
                               </IconButton>
                             </Tooltip>
                           </Typography>
-                        }
-                        // Hugging Face's search leaves out author; the id starts with it ("owner/repo").
-                        slotProps={{ secondary: { component: "div" } }}
-                        secondary={
-                          <>
+                        <DownloadControl
+                          id={r.id}
+                          downloaded={allHeld}
+                          state={downloads[dk]?.state ?? "idle"}
+                          percent={progress[dk] ?? null}
+                          seconds={startedAt[dk] ? (now - startedAt[dk]) / 1000 : 0}
+                          onDownload={() => tapDownload(r)}
+                          onCancel={() => setCancelling(dk)}
+                        />
+                      </Box>
+                      {/* Hugging Face's search leaves out author; the id starts with it ("owner/repo"). Details use the card's full width. */}
+                      <Typography component="div" variant="body2" color="text.secondary" sx={{ mt: "0.5rem" }}>
                             {[
                               `by ${r.author || r.id.split("/")[0]}`,
                               r.downloads != null && `${r.downloads.toLocaleString()} downloads`,
@@ -790,19 +889,66 @@ export default function ModelsSection() {
                             {detailLine(r.details) && (
                               <Box component="div">{detailLine(r.details)}</Box>
                             )}
-                            <CapabilityChips result={r} />
-                            {downloadFailure(downloads, r.id) && (
-                              <Box component="div" sx={{ color: "error.main" }}>
-                                Download failed: {downloadFailure(downloads, r.id)}
+                            {label && (
+                              <Box component="div" sx={{ color: "success.main" }}>
+                                {label}
                               </Box>
                             )}
-                          </>
-                        }
-                      />
+                            {cancelError[dk] && (
+                              <Box component="div" sx={{ color: "error.main" }}>
+                                Could not cancel: {cancelError[dk]}
+                              </Box>
+                            )}
+                            {downloadFailure(downloads, dk) && (
+                              <Box component="div" sx={{ color: "error.main" }}>
+                                Download failed: {downloadFailure(downloads, dk)}
+                              </Box>
+                            )}
+                            {/* Capability labels stay last, at the bottom of the card. */}
+                            <CapabilityChips result={r} />
+                      </Typography>
                     </ListItem>
-                  ))}
+                    );
+                  })}
                 </List>
               )}
+              <Dialog open={cancelling != null} onClose={() => setCancelling(null)} fullWidth maxWidth="xs">
+                <DialogTitle>Cancel this download?</DialogTitle>
+                <DialogContent>
+                  <DialogContentText>The partly downloaded files will be deleted.</DialogContentText>
+                </DialogContent>
+                <DialogActions sx={{ flexWrap: "wrap", gap: 0.5 }}>
+                  <Button onClick={() => setCancelling(null)}>Keep downloading</Button>
+                  <Button color="error" onClick={() => cancelling && confirmCancel(cancelling)}>
+                    Cancel download
+                  </Button>
+                </DialogActions>
+              </Dialog>
+              {/* The sizes list slides in over the page; the results underneath stay as they are. */}
+              {/* Phone: covers the page, tap outside closes. Desktop: stays beside the results with no backdrop, so a stray click can't close it; only the back arrow does. */}
+              <Drawer
+                anchor="right"
+                variant={wideScreen ? "persistent" : "temporary"}
+                open={quantMenu != null}
+                onClose={() => setQuantMenu(null)}
+                slotProps={{ paper: { sx: { width: { xs: "100%", sm: "26rem" }, maxWidth: "100%", p: 2, boxSizing: "border-box" } } }}
+              >
+                {quantMenu && (
+                  <QuantDrawer
+                    repo={quantMenu.repo}
+                    choices={
+                      Array.isArray(quantLists[quantMenu.repo])
+                        ? mergeQuants(quantMenu.repo, quantLists[quantMenu.repo] as QuantListEntry[], models ? models.map((m) => m.id) : null)
+                        : null
+                    }
+                    onPick={(id) => {
+                      setQuantMenu(null);
+                      startDownload(id);
+                    }}
+                    onBack={() => setQuantMenu(null)}
+                  />
+                )}
+              </Drawer>
               {nextCursor && (
                 <Box sx={{ display: "flex", justifyContent: "center", mt: 1 }}>
                   <Button variant="outlined" onClick={() => runSearch(shownQuery, nextCursor, searchSort)} disabled={loadingMore || searching}>

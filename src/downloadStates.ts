@@ -32,3 +32,19 @@ export function clearedDownload(states: DownloadStates, id: string): DownloadSta
   const { [id]: _gone, ...rest } = states;
   return rest;
 }
+
+// The llama server's download_failed event with stopped: true means the user
+// cancelled: the download goes back to idle, with no failure message. Any other
+// event (or a real failure) leaves the states as they are.
+export function isStoppedEvent(ev: { model?: unknown; event?: string; data?: any }): boolean {
+  return ev?.event === "download_failed" && ev.data?.stopped === true && typeof ev.model === "string";
+}
+
+export function appliedStopEvent(
+  states: DownloadStates,
+  ev: { model?: unknown; event?: string; data?: any },
+): DownloadStates {
+  if (!isStoppedEvent(ev)) return states;
+  const id = ev.model as string;
+  return states[id]?.state === "downloading" ? clearedDownload(states, id) : states;
+}

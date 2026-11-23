@@ -44,3 +44,12 @@ describe("applyProgressEvent", () => {
     expect(applyProgressEvent(m, { model: "x", event: "model_status" })).toBe(m);
   });
 });
+
+import { applyProgressEvent as applyStop } from "../downloadProgress";
+describe("stopped download progress", () => {
+  it("forgets the percent on a stopped failure, keeps it on a real one", () => {
+    const m = { "a/x:Q8": 40 };
+    expect(applyStop(m, { model: "a/x:Q8", event: "download_failed", data: { stopped: true } })).toEqual({});
+    expect(applyStop(m, { model: "a/x:Q8", event: "download_failed", data: {} })).toEqual(m);
+  });
+});

@@ -489,6 +489,13 @@ export function downloadModel(connectorId: string, model: string, sidecars?: str
   return call<void>("POST", `/api/c/${connectorId}/models`, { model, sidecars });
 }
 
+// Each quantization of a Hugging Face repo with its download size; an empty
+// list for a repo the server can't look up. Sidecar files are not honoured as
+// a request option by the llama server (guide), so downloads don't send them.
+export function getRepoQuants(connectorId: string, repo: string): Promise<{ quants: import("./quantChoices").QuantListEntry[] }> {
+  return call("GET", `/api/c/${connectorId}/models/quants?repo=${encodeURIComponent(repo)}`);
+}
+
 // SSE endpoint - returns a ReadableStream for streaming progress events
 //
 // What the llama server really sends (recorded live while downloading
@@ -543,6 +550,12 @@ export function unloadModel(connectorId: string, model: string): Promise<void> {
 
 export function deleteModel(connectorId: string, model: string): Promise<void> {
   return call<void>("DELETE", `/api/c/${connectorId}/models?model=${encodeURIComponent(model)}`);
+}
+
+// Cancels a running download. The llama server also deletes the partly
+// downloaded files, then sends a download_failed event with stopped: true.
+export function cancelDownload(connectorId: string, model: string): Promise<void> {
+  return deleteModel(connectorId, model);
 }
 
 // Search Hugging Face for GGUF models (per-connector endpoint)

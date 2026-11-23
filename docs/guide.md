@@ -2052,6 +2052,33 @@ Each model row displays:
   only when one is set); the page reads them and sends them with each message as
   one object, cut down to the settings that model has now.
 
+### What the llama server does with a download (tested 2026-11-22)
+
+Checked against the live llama server through `POST /api/c/<id>/models`,
+watching `GET /models/sse` and the models list. Each test model was removed
+afterwards with `DELETE /models?model=<id>`.
+
+- **No quant in the name** (`unsloth/SmolLM2-135M-Instruct-GGUF`, 7 quants):
+  the server picked **Q4_K_M** and fetched only that file (105,454,144 bytes).
+  The list entry became `unsloth/SmolLM2-135M-Instruct-GGUF:Q4_K_M`. This is
+  the "server default" (verified once, on this repo; the rule for a repo with
+  no Q4_K_M was not tested).
+- **`repo:QUANT`** (`...:Q2_K`): the server fetched exactly that file
+  (88,201,792 bytes) and the list entry is `repo:Q2_K`.
+- **Progress** comes as `download_progress` events keyed by file URL
+  (`{done, total}`), first event `{done: 0, total: 0}`, then `download_finished`
+  and two `models_reload` events.
+- **Sidecars**: `ggml-org/tinygemma3-GGUF:Q8_0` came with its `mmproj` file
+  automatically (the list entry shows `sidecars: ["mmproj"]`), but the
+  progress events named only the main file; the mmproj never appeared in them.
+  So the progress bar shows the main file's bytes only.
+- **The `sidecars` request option is not honoured**: sending `sidecars: []`
+  did not stop the mmproj from being fetched. The server decides on its own.
+- **Not tested**: whether `mtp-` / `dflash-` files are fetched (no tiny repo
+  has them; `ggml-org/Qwen3.8-27B-GGUF:Q4_K_M` already lists
+  `["mmproj","mtp","dflash"]` but was not downloaded again); a repo with split
+  files; a repo with no Q4_K_M.
+
 ## Connection kinds
 
 Everything about a model's settings and the request fields they turn into is

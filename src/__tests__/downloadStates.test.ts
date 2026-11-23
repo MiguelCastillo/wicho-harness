@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  appliedStopEvent,
   downloadFailure,
   failedDownload,
   finishedDownload,
@@ -40,5 +41,21 @@ describe("download states", () => {
     const before: DownloadStates = {};
     startedDownload(before, "a/x");
     expect(before).toEqual({});
+  });
+
+  it("a stopped failure returns to idle with no failure message", () => {
+    let s: DownloadStates = startedDownload({}, "a/x:Q8");
+    s = appliedStopEvent(s, { model: "a/x:Q8", event: "download_failed", data: { stopped: true } });
+    expect(s["a/x:Q8"]).toBeUndefined();
+    expect(isDownloading(s, "a/x:Q8")).toBe(false);
+    expect(downloadFailure(s, "a/x:Q8")).toBeNull();
+  });
+
+  it("a real failure keeps its message", () => {
+    let s: DownloadStates = failedDownload(startedDownload({}, "a/x"), "a/x", "disk full");
+    s = appliedStopEvent(s, { model: "a/x", event: "download_failed", data: { error: "disk full" } });
+    expect(downloadFailure(s, "a/x")).toBe("disk full");
+    const t = appliedStopEvent(startedDownload({}, "a/x"), { model: "a/x", event: "download_failed", data: {} });
+    expect(isDownloading(t, "a/x")).toBe(true);
   });
 });
