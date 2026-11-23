@@ -1940,7 +1940,9 @@ step that was running when the page closed comes back as pending.
   (with Show steps off, "Working…", since a call is a step); while text streams,
   "Writing…"; otherwise "Thinking…", or on a Claude connection, once its thinking
   summary has started, the summary's last line. It never repeats text already in
-  the chat. It holds nothing and doesn't open: the
+  the chat. It holds no history, and no large content that a person could spend
+  30 seconds reading and that would vanish when the reply moves into the chat:
+  the
   reply's history is drawn above it, laid out exactly like a finished reply, as
   it comes. The rule is that nothing on screen is hidden again, except by Show
   steps. So a round's text stays where it streamed. A round's tool calls arrive

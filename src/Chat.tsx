@@ -4330,8 +4330,8 @@ const MessageBubble = memo(function MessageBubble({
   const waiting = streaming && !last.content && (!showSteps || (!last.reasoning && !last.toolCalls?.length));
   // While a reply runs (and the task's start is known) one status line sits at
   // the bottom: a spinner, the latest text before a round's tool calls (or
-  // "Thinking…") and the time since the task started. It holds nothing; the
-  // history is drawn in place, and nothing that is on screen is ever hidden
+  // "Thinking…") and the time since the task started. It holds no history (see
+  // LiveLineRow for what it may show); the history is drawn in place, and nothing that is on screen is ever hidden
   // again, except by Show steps. The line goes away when the turn ends. It
   // shows whether or not Show steps is on: that setting only decides if the
   // "3 steps" lines are drawn.
@@ -4696,7 +4696,12 @@ const MessageBubble = memo(function MessageBubble({
       {live && since != null ? (
         // While the answer is being written the status line also shows the
         // streaming speed.
-        <LiveLine text={live.text} since={since} rate={live.writingAnswer ? rate : undefined} />
+        // The status line is always the last thing in its reply, with a little
+        // more room above it than the other pieces (the `mt`); right under a
+        // step row the row's own gap and divider already give that room.
+        <Box sx={{ mt: 1, ".MuiAccordion-root + &": { mt: 0 } }}>
+          <LiveLine text={live.text} since={since} rate={live.writingAnswer ? rate : undefined} />
+        </Box>
       ) : (
         waiting && <TypingDots />
       )}

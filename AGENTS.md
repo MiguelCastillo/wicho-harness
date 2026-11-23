@@ -110,8 +110,10 @@ here"):
 - The **live line** is a status line at the bottom: spinner, what the model is
   doing now, the time ("Running" and the call's title, or "Working…" with Show
   steps off; "Writing…" while text streams; "Thinking…" otherwise). It never
-  repeats text already in the chat, holds nothing, doesn't open, and goes away
-  when the reply ends. Never draw the history inside it.
+  repeats text already in the chat and goes away when the reply ends. It holds
+  no history: never put large content in it (anything a person could spend 30
+  seconds reading) that would vanish when the reply moves into the chat. What
+  the line may do with its own status text is documented in its component.
 - Don't guess what a streaming text is (the answer, or text before tool calls)
   by drawing something and then taking it back. If the page can't know yet,
   draw nothing new for it until it can.
