@@ -603,6 +603,7 @@ export interface Preferences {
   renderMarkdown: boolean;
   freshPlanSteps: boolean;
   showModelName: boolean;
+  sendThinkingBack: boolean;
 }
 export const getPreferences = () => call<Preferences>("GET", "/api/preferences");
 export const updatePreferences = (changes: Partial<Preferences>) => call<Preferences>("PATCH", "/api/preferences", changes);
@@ -1424,6 +1425,10 @@ export interface ChatRequest {
   // per turn from what the chat saved (turnCount in src/toolResults.ts). Left
   // out, the request decides from its history alone.
   clearCount?: number;
+  // Send earlier assistant turns' thinking back (Settings → Chat). Off when
+  // left out. Only a reply sets it, never a background call; the connector
+  // still has to say its template keeps thinking.
+  sendThinkingBack?: boolean;
   // The tools figure (tokens) of the last request that carried tool
   // definitions, kept when this one carries none.
   toolsTokens?: number;

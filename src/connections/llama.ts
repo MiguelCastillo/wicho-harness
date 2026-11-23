@@ -79,6 +79,13 @@ export function readTemplate(props: any): TemplateProfile | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
+// Whether earlier assistant turns should go back with their reasoning. Only a
+// template that said it keeps thinking (keepsThinking true) gets it; false and
+// unknown both mean the request is sent as it always was.
+export function sendsThinkingBack(caps: Capabilities | undefined): boolean {
+  return caps?.template?.keepsThinking === true;
+}
+
 export const llama: Connection = {
   // llama.cpp serves both: the Completions wire for "openai", else Messages.
   wire: (api) => (api === "openai" ? completionsWire : messagesWire),
@@ -123,4 +130,5 @@ export const llama: Connection = {
   // llama.cpp writes no notes for the user between tool calls: its thinking is
   // always the model's own reasoning, whatever the block carries.
   classifyThinking: () => "reasoning",
+  sendsThinkingBack,
 };

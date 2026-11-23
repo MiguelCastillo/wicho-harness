@@ -1,0 +1,177 @@
+{
+  "label": "quality-A-off-batch1",
+  "date": "2026-11-24T01:56:00.144Z",
+  "code": {
+    "commit": "f63f517",
+    "branch": "llama/bench-candidate",
+    "uncommitted": false
+  },
+  "probe": "A",
+  "mode": "off",
+  "base": "http://127.0.0.1:5156",
+  "connectorId": "9091c1a9-4dc5-490a-825b-39f267c12a4f",
+  "model": "ggml-org/Qwen3.8-27B-GGUF:Q4_K_M",
+  "max_tokens": 3000,
+  "build_info": "b12359-b1b770d90",
+  "context_size": 100096,
+  "summary": {
+    "successes": 4,
+    "trials": 4,
+    "reruns": 1,
+    "avg_generated_tokens": 2095,
+    "avg_prompt_tokens_sent": 5020,
+    "avg_wall_ms": 53177
+  },
+  "reruns": [
+    {
+      "trial": 1,
+      "error": "chat/completions: 502 {\"error\":\"Can't reach llama.cpp: UND_ERR_SOCKET\"}"
+    }
+  ],
+  "trials": [
+    {
+      "trial": 1,
+      "mode": "off",
+      "probe": "A",
+      "success": true,
+      "failure": null,
+      "details": {
+        "answers": [
+          true,
+          true,
+          false,
+          true,
+          false,
+          true
+        ],
+        "revealed": "seal",
+        "matchesRevealed": 6,
+        "bestMatch": 6,
+        "satisfiable": true,
+        "ready_reply": "Ready"
+      },
+      "generated_tokens": 2085,
+      "wall_ms": 53268,
+      "prompt_tokens_sent": 5020,
+      "requests": 8,
+      "replies": [
+        "Ready",
+        "yes",
+        "yes",
+        "no",
+        "yes",
+        "no",
+        "yes",
+        "seal"
+      ]
+    },
+    {
+      "trial": 2,
+      "mode": "off",
+      "probe": "A",
+      "success": true,
+      "failure": null,
+      "details": {
+        "answers": [
+          true,
+          true,
+          false,
+          true,
+          false,
+          true
+        ],
+        "revealed": "seal",
+        "matchesRevealed": 6,
+        "bestMatch": 6,
+        "satisfiable": true,
+        "ready_reply": "Ready"
+      },
+      "generated_tokens": 1625,
+      "wall_ms": 42758,
+      "prompt_tokens_sent": 5020,
+      "requests": 8,
+      "replies": [
+        "Ready",
+        "yes",
+        "yes",
+        "no",
+        "yes",
+        "no",
+        "yes",
+        "seal"
+      ]
+    },
+    {
+      "trial": 3,
+      "mode": "off",
+      "probe": "A",
+      "success": true,
+      "failure": null,
+      "details": {
+        "answers": [
+          true,
+          false,
+          false,
+          true,
+          true,
+          true
+        ],
+        "revealed": "hippo",
+        "matchesRevealed": 6,
+        "bestMatch": 6,
+        "satisfiable": true,
+        "ready_reply": "Ready"
+      },
+      "generated_tokens": 2147,
+      "wall_ms": 58173,
+      "prompt_tokens_sent": 5020,
+      "requests": 8,
+      "replies": [
+        "Ready",
+        "yes",
+        "no",
+        "no",
+        "yes",
+        "yes",
+        "yes",
+        "hippo"
+      ]
+    },
+    {
+      "trial": 4,
+      "mode": "off",
+      "probe": "A",
+      "success": true,
+      "failure": null,
+      "details": {
+        "answers": [
+          true,
+          true,
+          false,
+          true,
+          false,
+          true
+        ],
+        "revealed": "seal",
+        "matchesRevealed": 6,
+        "bestMatch": 6,
+        "satisfiable": true,
+        "ready_reply": "Ready"
+      },
+      "generated_tokens": 2521,
+      "wall_ms": 58508,
+      "prompt_tokens_sent": 5020,
+      "requests": 8,
+      "replies": [
+        "Ready",
+        "yes",
+        "yes",
+        "no",
+        "yes",
+        "no",
+        "yes",
+        "seal"
+      ]
+    }
+  ]
+}

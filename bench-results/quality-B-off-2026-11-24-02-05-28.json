@@ -1,0 +1,136 @@
+{
+  "label": "quality-B-off-batch1",
+  "date": "2026-11-24T02:05:28.971Z",
+  "code": {
+    "commit": "f63f517",
+    "branch": "llama/bench-candidate",
+    "uncommitted": false
+  },
+  "probe": "B",
+  "mode": "off",
+  "base": "http://127.0.0.1:5156",
+  "connectorId": "9091c1a9-4dc5-490a-825b-39f267c12a4f",
+  "model": "ggml-org/Qwen3.8-27B-GGUF:Q4_K_M",
+  "max_tokens": 3000,
+  "build_info": "b12359-b1b770d90",
+  "context_size": 100096,
+  "summary": {
+    "successes": 4,
+    "trials": 4,
+    "reruns": 0,
+    "avg_generated_tokens": 167,
+    "avg_prompt_tokens_sent": 2620,
+    "avg_wall_ms": 4963
+  },
+  "reruns": [],
+  "trials": [
+    {
+      "trial": 1,
+      "mode": "off",
+      "probe": "B",
+      "success": true,
+      "failure": null,
+      "details": {
+        "value": 207,
+        "numbers": [
+          "207"
+        ],
+        "used_decoy": false,
+        "tool_calls": 5
+      },
+      "generated_tokens": 163,
+      "wall_ms": 5404,
+      "prompt_tokens_sent": 2620,
+      "requests": 6,
+      "replies": [
+        "",
+        "",
+        "",
+        "",
+        "",
+        "207"
+      ]
+    },
+    {
+      "trial": 2,
+      "mode": "off",
+      "probe": "B",
+      "success": true,
+      "failure": null,
+      "details": {
+        "value": 982,
+        "numbers": [
+          "982"
+        ],
+        "used_decoy": false,
+        "tool_calls": 5
+      },
+      "generated_tokens": 163,
+      "wall_ms": 4699,
+      "prompt_tokens_sent": 2620,
+      "requests": 6,
+      "replies": [
+        "",
+        "",
+        "",
+        "",
+        "",
+        "982"
+      ]
+    },
+    {
+      "trial": 3,
+      "mode": "off",
+      "probe": "B",
+      "success": true,
+      "failure": null,
+      "details": {
+        "value": 717,
+        "numbers": [
+          "717"
+        ],
+        "used_decoy": false,
+        "tool_calls": 5
+      },
+      "generated_tokens": 163,
+      "wall_ms": 4582,
+      "prompt_tokens_sent": 2620,
+      "requests": 6,
+      "replies": [
+        "",
+        "",
+        "",
+        "",
+        "",
+        "717"
+      ]
+    },
+    {
+      "trial": 4,
+      "mode": "off",
+      "probe": "B",
+      "success": true,
+      "failure": null,
+      "details": {
+        "value": 907,
+        "numbers": [
+          "907"
+        ],
+        "used_decoy": false,
+        "tool_calls": 5
+      },
+      "generated_tokens": 179,
+      "wall_ms": 5166,
+      "prompt_tokens_sent": 2620,
+      "requests": 6,
+      "replies": [
+        "",
+        "",
+        "",
+        "",
+        "",
+        "907"
+      ]
+    }
+  ]
+}

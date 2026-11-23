@@ -1,0 +1,301 @@
+{
+  "label": "quality-A-on-on",
+  "date": "2026-11-24T03:17:30.531Z",
+  "code": {
+    "commit": "837b7c7",
+    "branch": "llama/cache-probe",
+    "uncommitted": false
+  },
+  "probe": "A",
+  "think": "on",
+  "mode": "on",
+  "base": "http://127.0.0.1:5156",
+  "connectorId": "9091c1a9-4dc5-490a-825b-39f267c12a4f",
+  "model": "ggml-org/Qwen3.8-27B-GGUF:Q4_K_M",
+  "max_tokens": 3000,
+  "build_info": "b12359-b1b770d90",
+  "context_size": 100096,
+  "summary": {
+    "successes": 3,
+    "trials": 4,
+    "reruns": 0,
+    "avg_generated_tokens": 341,
+    "avg_prompt_tokens_sent": 6552,
+    "avg_wall_ms": 11051
+  },
+  "reruns": [],
+  "trials": [
+    {
+      "trial": 1,
+      "think": "on",
+      "mode": "on",
+      "sendBack": true,
+      "probe": "A",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        }
+      ],
+      "reasoning_messages_in_last_request": 7,
+      "reasoning_chars": 1374,
+      "cache_n_sum": 6378,
+      "prompt_n_sum": 238,
+      "success": true,
+      "failure": null,
+      "details": {
+        "answers": [
+          true,
+          false,
+          false,
+          true,
+          false,
+          true
+        ],
+        "revealed": "dolphin",
+        "matchesRevealed": 6,
+        "bestMatch": 6,
+        "satisfiable": true,
+        "ready_reply": "Ready"
+      },
+      "generated_tokens": 383,
+      "wall_ms": 12141,
+      "prompt_tokens_sent": 6616,
+      "requests": 8,
+      "replies": [
+        "Ready",
+        "yes",
+        "no",
+        "no",
+        "yes",
+        "no",
+        "yes",
+        "dolphin"
+      ]
+    },
+    {
+      "trial": 2,
+      "think": "on",
+      "mode": "on",
+      "sendBack": true,
+      "probe": "A",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        }
+      ],
+      "reasoning_messages_in_last_request": 7,
+      "reasoning_chars": 1422,
+      "cache_n_sum": 6611,
+      "prompt_n_sum": 239,
+      "success": true,
+      "failure": null,
+      "details": {
+        "answers": [
+          true,
+          true,
+          false,
+          true,
+          false,
+          false
+        ],
+        "revealed": "otter",
+        "matchesRevealed": 6,
+        "bestMatch": 6,
+        "satisfiable": true,
+        "ready_reply": "Ready"
+      },
+      "generated_tokens": 382,
+      "wall_ms": 12202,
+      "prompt_tokens_sent": 6850,
+      "requests": 8,
+      "replies": [
+        "Ready",
+        "yes",
+        "yes",
+        "no",
+        "yes",
+        "no",
+        "no",
+        "otter"
+      ]
+    },
+    {
+      "trial": 3,
+      "think": "on",
+      "mode": "on",
+      "sendBack": true,
+      "probe": "A",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        }
+      ],
+      "reasoning_messages_in_last_request": 7,
+      "reasoning_chars": 1235,
+      "cache_n_sum": 6280,
+      "prompt_n_sum": 266,
+      "success": false,
+      "failure": "name not in table",
+      "details": {
+        "answers": [
+          true,
+          true,
+          false,
+          true,
+          false,
+          true
+        ],
+        "revealed": null,
+        "matchesRevealed": null,
+        "bestMatch": 6,
+        "satisfiable": true,
+        "ready_reply": "Ready"
+      },
+      "generated_tokens": 337,
+      "wall_ms": 10690,
+      "prompt_tokens_sent": 6546,
+      "requests": 8,
+      "replies": [
+        "Ready",
+        "yes",
+        "yes",
+        "no",
+        "yes",
+        "no",
+        "yes",
+        ""
+      ]
+    },
+    {
+      "trial": 4,
+      "think": "on",
+      "mode": "on",
+      "sendBack": true,
+      "probe": "A",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        }
+      ],
+      "reasoning_messages_in_last_request": 7,
+      "reasoning_chars": 936,
+      "cache_n_sum": 5956,
+      "prompt_n_sum": 238,
+      "success": true,
+      "failure": null,
+      "details": {
+        "answers": [
+          true,
+          false,
+          false,
+          true,
+          false,
+          true
+        ],
+        "revealed": "dolphin",
+        "matchesRevealed": 6,
+        "bestMatch": 6,
+        "satisfiable": true,
+        "ready_reply": "Ready"
+      },
+      "generated_tokens": 263,
+      "wall_ms": 9169,
+      "prompt_tokens_sent": 6194,
+      "requests": 8,
+      "replies": [
+        "Ready",
+        "yes",
+        "no",
+        "no",
+        "yes",
+        "no",
+        "yes",
+        "dolphin"
+      ]
+    }
+  ]
+}

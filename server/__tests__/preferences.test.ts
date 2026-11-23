@@ -29,6 +29,36 @@ const invoke = async (method: string, body?: unknown) => {
   return { status: res.statusCode, body: text ? JSON.parse(text) : {} };
 };
 
+describe("the send-thinking-back preference", () => {
+  const writeSettings = (preferences: object) => {
+    const dir = path.join(home.dir, ".llama-mui");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ preferences }));
+  };
+
+  it("is off by default", async () => {
+    writeSettings({});
+    expect((await load()).preferences.sendThinkingBack).toBe(false);
+  });
+
+  it("is off for an old settings file without it, and saving another preference keeps it off", async () => {
+    writeSettings({ renderMarkdown: false });
+    expect((await load()).preferences.sendThinkingBack).toBe(false);
+    expect((await invoke("PATCH", { renderMarkdown: true })).body.sendThinkingBack).toBe(false);
+    expect((await load()).preferences.sendThinkingBack).toBe(false);
+  });
+
+  it("reads true when saved true", async () => {
+    writeSettings({ sendThinkingBack: true });
+    expect((await load()).preferences.sendThinkingBack).toBe(true);
+    expect((await invoke("GET")).body.sendThinkingBack).toBe(true);
+  });
+
+  it("must be a boolean", async () => {
+    await expect(invoke("PATCH", { sendThinkingBack: "yes" })).rejects.toThrow(/Invalid preference/);
+  });
+});
+
 describe("the model name preference", () => {
   it("is off when there are no settings yet", async () => {
     expect((await load()).preferences.showModelName).toBe(false);

@@ -72,6 +72,7 @@ export async function buildEnv(session: any, options: RunOptions): Promise<Runne
       fields: requiredProblems(session, connectors),
     });
   }
+  const { preferences } = await ask("couldn't read the settings", load());
   const attachments = Array.isArray(session.attachments) ? session.attachments : [];
   // Fixed for the session's first reply, so its system prompt never changes
   // (see makeReply); until then it is the working directory.
@@ -98,6 +99,7 @@ export async function buildEnv(session: any, options: RunOptions): Promise<Runne
     toolsOn: options.toolsOn,
     modelOptions: options.modelOptions,
     freshSteps: options.freshSteps,
+    sendThinkingBack: preferences.sendThinkingBack === true,
   };
 }
 

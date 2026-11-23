@@ -1,0 +1,106 @@
+{
+  "label": "cache-off-off",
+  "mode": "off",
+  "think": "off",
+  "date": "2026-11-24T02:39:14.049Z",
+  "code": {
+    "commit": "7991c86",
+    "branch": "llama/cache-probe",
+    "uncommitted": false
+  },
+  "sentThinking": false,
+  "base": "http://127.0.0.1:5156",
+  "connectorId": "9091c1a9-4dc5-490a-825b-39f267c12a4f",
+  "model": "ggml-org/Qwen3.8-27B-GGUF:Q4_K_M",
+  "runId": "9de9ab01-1181-4d4b-af48-ac4d864f48d4",
+  "build_info": "b12359-b1b770d90",
+  "context_size": 100096,
+  "totals": {
+    "requests": 8,
+    "sent": 3864,
+    "cached": 3227,
+    "fresh": 637
+  },
+  "requests": [
+    {
+      "turn": 1,
+      "step": "reply",
+      "cache_n": 0,
+      "prompt_n": 325,
+      "sent": 325,
+      "first_token_ms": 642,
+      "total_ms": 642,
+      "finish_reason": "length"
+    },
+    {
+      "turn": 2,
+      "step": "reply",
+      "cache_n": 325,
+      "prompt_n": 40,
+      "sent": 365,
+      "first_token_ms": null,
+      "total_ms": 299,
+      "finish_reason": "length"
+    },
+    {
+      "turn": 2,
+      "step": "after tool",
+      "cache_n": 365,
+      "prompt_n": 63,
+      "sent": 428,
+      "first_token_ms": 228,
+      "total_ms": 229,
+      "finish_reason": "length"
+    },
+    {
+      "turn": 3,
+      "step": "reply",
+      "cache_n": 428,
+      "prompt_n": 33,
+      "sent": 461,
+      "first_token_ms": 305,
+      "total_ms": 306,
+      "finish_reason": "length"
+    },
+    {
+      "turn": 4,
+      "step": "reply",
+      "cache_n": 461,
+      "prompt_n": 45,
+      "sent": 506,
+      "first_token_ms": 313,
+      "total_ms": 314,
+      "finish_reason": "length"
+    },
+    {
+      "turn": 5,
+      "step": "reply",
+      "cache_n": 506,
+      "prompt_n": 35,
+      "sent": 541,
+      "first_token_ms": null,
+      "total_ms": 306,
+      "finish_reason": "length"
+    },
+    {
+      "turn": 5,
+      "step": "after tool",
+      "cache_n": 541,
+      "prompt_n": 60,
+      "sent": 601,
+      "first_token_ms": 238,
+      "total_ms": 238,
+      "finish_reason": "length"
+    },
+    {
+      "turn": 6,
+      "step": "reply",
+      "cache_n": 601,
+      "prompt_n": 36,
+      "sent": 637,
+      "first_token_ms": 356,
+      "total_ms": 357,
+      "finish_reason": "length"
+    }
+  ]
+}

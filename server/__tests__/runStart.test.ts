@@ -119,6 +119,21 @@ afterEach(async () => {
 });
 
 describe("the run command's starter", () => {
+  it("sends the model's thinking back only when the saved preference is on, off by default", async () => {
+    saved("tb1");
+    await start("tb1");
+    expect(envs[0]!.sendThinkingBack).toBe(false);
+    const settings = await load();
+    await save({ ...settings, preferences: { ...settings.preferences, sendThinkingBack: true } });
+    try {
+      saved("tb2");
+      await start("tb2");
+      expect(envs[1]!.sendThinkingBack).toBe(true);
+    } finally {
+      await save({ ...settings });
+    }
+  });
+
   it("builds the run from the page's choices, the saved session and the server's own answers", async () => {
     saved("a", { workingDir: "/work/app", attachments: [{ path: "/work/notes.txt", kind: "file", source: "manual" }] });
     await start("a");

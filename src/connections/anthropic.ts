@@ -253,4 +253,6 @@ export const anthropic: Connection = {
     if (read.label === "thinking") return "reasoning";
     return "unknown";
   },
+  // Claude's own thinking blocks go back as saved blocks, never as this field.
+  sendsThinkingBack: () => false,
 };

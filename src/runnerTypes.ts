@@ -25,6 +25,9 @@ export interface RunnerEnv {
   modelOptions: ModelOptions;
   // Settings → Tools, "Fresh context for each plan step"; on unless false.
   freshSteps?: boolean;
+  // Settings → Chat, "Send the model's thinking back"; read from the server's
+  // preferences when the run starts. Off unless true.
+  sendThinkingBack?: boolean;
 }
 
 // What a reply needs from its runner: the live session, a way to change it,

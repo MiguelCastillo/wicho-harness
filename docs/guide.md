@@ -2108,7 +2108,20 @@ none changes how the profile is read:
 - effort control: reads `effortLevels`;
 - image and video options: read `numberedImages` and `video`.
 
-Nothing uses the profile yet: request building and reply reading are unchanged.
+Sending thinking back is controlled by two things together: the Settings → Chat
+toggle "Send the model's thinking back" (`sendThinkingBack`, a global preference,
+default off) and `keepsThinking`. Only when the toggle is on and `keepsThinking`
+is `true` does a reply request carry earlier assistant turns' reasoning; toggle
+off, or `false` or unknown, sends exactly what was sent before. The page reads the
+toggle from its preferences and the server's thread runs read it from the stored
+preferences; both put it on the request. Background requests (chat naming, thread
+reports) never send thinking back. The bench sends thinking back explicitly
+and showed about twice the prompt tokens sent, better reuse in plain replies, but much more
+fresh processing right after tool calls, so no clear gain overall
+(`bench-results/send-thinking-back-summary.md`); on one hidden-choice task it made the
+model answer much faster, on others no difference (`bench-results/quality-summary.md`).
+An earlier version of the summary file said "no change" because the bench had not
+actually sent thinking back. Reply reading is unchanged.
 
 **The bench.** `npm run bench:template -- <connector id> <model id> <label>
 [--base <url>]` (`scripts/templateBench.ts`) sends a fixed 6-turn conversation

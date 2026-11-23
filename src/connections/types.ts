@@ -249,6 +249,10 @@ export interface Connection {
   // connection answers; one with no notes always says "reasoning". Shared code
   // (wires, the log) asks this and never reads signatures or settings itself.
   classifyThinking(block: ThinkingBlock, sent: Record<string, unknown>): ThinkingKind;
+  // Whether earlier assistant turns go back with their reasoning, for this
+  // model. Unknown answers false (the request is sent as it always was). Every
+  // connection answers; shared code asks and never reads a template field.
+  sendsThinkingBack(caps: Capabilities | undefined): boolean;
 }
 
 // A thinking block as a wire (or the server's log) collected it: whether it

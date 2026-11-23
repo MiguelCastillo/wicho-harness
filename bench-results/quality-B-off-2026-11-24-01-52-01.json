@@ -1,0 +1,55 @@
+{
+  "label": "smoke",
+  "date": "2026-11-24T01:52:01.964Z",
+  "code": {
+    "commit": "cb9373d",
+    "branch": "llama/bench-candidate",
+    "uncommitted": true
+  },
+  "probe": "B",
+  "mode": "off",
+  "base": "http://127.0.0.1:5156",
+  "connectorId": "9091c1a9-4dc5-490a-825b-39f267c12a4f",
+  "model": "ggml-org/Qwen3.8-27B-GGUF:Q4_K_M",
+  "max_tokens": 3000,
+  "build_info": "b12359-b1b770d90",
+  "context_size": 100096,
+  "summary": {
+    "successes": 1,
+    "trials": 1,
+    "reruns": 0,
+    "avg_generated_tokens": 169,
+    "avg_prompt_tokens_sent": 2620,
+    "avg_wall_ms": 5623
+  },
+  "reruns": [],
+  "trials": [
+    {
+      "trial": 1,
+      "mode": "off",
+      "probe": "B",
+      "success": true,
+      "failure": null,
+      "details": {
+        "value": 455,
+        "numbers": [
+          "455"
+        ],
+        "used_decoy": false,
+        "tool_calls": 5
+      },
+      "generated_tokens": 169,
+      "wall_ms": 5623,
+      "prompt_tokens_sent": 2620,
+      "requests": 6,
+      "replies": [
+        "",
+        "",
+        "",
+        "",
+        "",
+        "455"
+      ]
+    }
+  ]
+}

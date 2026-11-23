@@ -170,6 +170,8 @@ export interface RunTurnConfig {
   // src/connections). The loop passes them down with each request's purpose
   // and never decides about them itself.
   modelOptions: ModelOptions;
+  // Send earlier turns' thinking back (the Settings → Chat toggle); off when left out.
+  sendThinkingBack?: boolean;
   planning: boolean;
   planStep?: string;
   // A side question asked while a plan runs (server/aside.ts): every message
@@ -238,7 +240,7 @@ export async function runTurn(
     connectorId, kind, api, model, toolsOn, modelOptions, planning, planStep,
     systemPrompt, toolDefinitions, toolContextUpdate, seenUpdate,
     history: baseHistory, forgotten, attached: attachedBase,
-    chatId, controller, started, text, images, imagesBase64, replyTo, clearCount,
+    chatId, controller, started, text, images, imagesBase64, replyTo, clearCount, sendThinkingBack,
   } = config;
   const { setMessages, setError, setFailed, setUsage, setAbort, killSignal, refreshModels, askUser, attach, setWorkingDir, setPlanProposal, setPastPlans, setPlanAnchor, setPlanContext, setPlanSummary, changePlan, todosRef, changeTodos, planRef, planRunningRef, planAnchor, planContext, planSummary } = callbacks;
 
@@ -314,6 +316,7 @@ export async function runTurn(
           options: modelOptions,
           purpose: turnPurpose(round, { planning, planStep: !!planStep, aside: !!config.aside }),
           ...(clearCount !== undefined ? { clearCount } : {}),
+          ...(sendThinkingBack === true ? { sendThinkingBack } : {}),
           tools: toolsOn ? toolDefinitions : undefined,
           ...(toolsTokens !== undefined ? { toolsTokens } : {}),
           images: imagesBase64,

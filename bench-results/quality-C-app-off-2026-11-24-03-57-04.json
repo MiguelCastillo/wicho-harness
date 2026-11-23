@@ -1,0 +1,258 @@
+{
+  "label": "quality-C-app-off",
+  "date": "2026-11-24T03:57:04.458Z",
+  "code": {
+    "commit": "837b7c7",
+    "branch": "llama/cache-probe",
+    "uncommitted": false
+  },
+  "probe": "C",
+  "think": "app",
+  "mode": "off",
+  "base": "http://127.0.0.1:5156",
+  "connectorId": "9091c1a9-4dc5-490a-825b-39f267c12a4f",
+  "model": "ggml-org/Qwen3.8-27B-GGUF:Q4_K_M",
+  "max_tokens": 3000,
+  "build_info": "b12359-b1b770d90",
+  "context_size": 100096,
+  "summary": {
+    "successes": 4,
+    "trials": 4,
+    "reruns": 1,
+    "avg_generated_tokens": 193,
+    "avg_prompt_tokens_sent": 3368,
+    "avg_wall_ms": 5548
+  },
+  "reruns": [
+    {
+      "trial": 1,
+      "error": "chat/completions: 502 {\"error\":\"Can't reach llama.cpp: UND_ERR_SOCKET\"}"
+    }
+  ],
+  "trials": [
+    {
+      "trial": 1,
+      "think": "app",
+      "mode": "off",
+      "sendBack": false,
+      "probe": "C",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        }
+      ],
+      "reasoning_messages_in_last_request": 0,
+      "reasoning_chars": 82,
+      "cache_n_sum": 3155,
+      "prompt_n_sum": 213,
+      "success": true,
+      "failure": null,
+      "details": {
+        "target": 64,
+        "numbers": [
+          "64"
+        ],
+        "tool_calls": 6
+      },
+      "generated_tokens": 188,
+      "wall_ms": 5456,
+      "prompt_tokens_sent": 3368,
+      "requests": 7,
+      "replies": [
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "64"
+      ]
+    },
+    {
+      "trial": 2,
+      "think": "app",
+      "mode": "off",
+      "sendBack": false,
+      "probe": "C",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        }
+      ],
+      "reasoning_messages_in_last_request": 0,
+      "reasoning_chars": 128,
+      "cache_n_sum": 3245,
+      "prompt_n_sum": 123,
+      "success": true,
+      "failure": null,
+      "details": {
+        "target": 86,
+        "numbers": [
+          "86"
+        ],
+        "tool_calls": 6
+      },
+      "generated_tokens": 201,
+      "wall_ms": 5682,
+      "prompt_tokens_sent": 3368,
+      "requests": 7,
+      "replies": [
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "86"
+      ]
+    },
+    {
+      "trial": 3,
+      "think": "app",
+      "mode": "off",
+      "sendBack": false,
+      "probe": "C",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        }
+      ],
+      "reasoning_messages_in_last_request": 0,
+      "reasoning_chars": 90,
+      "cache_n_sum": 3247,
+      "prompt_n_sum": 121,
+      "success": true,
+      "failure": null,
+      "details": {
+        "target": 87,
+        "numbers": [
+          "87"
+        ],
+        "tool_calls": 6
+      },
+      "generated_tokens": 189,
+      "wall_ms": 5360,
+      "prompt_tokens_sent": 3368,
+      "requests": 7,
+      "replies": [
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "87"
+      ]
+    },
+    {
+      "trial": 4,
+      "think": "app",
+      "mode": "off",
+      "sendBack": false,
+      "probe": "C",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        }
+      ],
+      "reasoning_messages_in_last_request": 0,
+      "reasoning_chars": 107,
+      "cache_n_sum": 3247,
+      "prompt_n_sum": 121,
+      "success": true,
+      "failure": null,
+      "details": {
+        "target": 95,
+        "numbers": [
+          "95"
+        ],
+        "tool_calls": 6
+      },
+      "generated_tokens": 195,
+      "wall_ms": 5693,
+      "prompt_tokens_sent": 3368,
+      "requests": 7,
+      "replies": [
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "95"
+      ]
+    }
+  ]
+}

@@ -129,6 +129,7 @@ export async function startAside(
           model: env.model,
           toolsOn: env.toolsOn,
           modelOptions: env.modelOptions,
+          sendThinkingBack: env.sendThinkingBack === true,
           planning: false,
           aside: true,
           note: asideNote(s.plan, latest),

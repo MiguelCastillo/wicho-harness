@@ -1,0 +1,106 @@
+{
+  "label": "smoke",
+  "date": "2026-11-24T03:08:00.590Z",
+  "code": {
+    "commit": "6ad6125",
+    "branch": "llama/cache-probe",
+    "uncommitted": true
+  },
+  "probe": "D",
+  "think": "on",
+  "mode": "on",
+  "base": "http://127.0.0.1:5156",
+  "connectorId": "9091c1a9-4dc5-490a-825b-39f267c12a4f",
+  "model": "ggml-org/Qwen3.8-27B-GGUF:Q4_K_M",
+  "max_tokens": 3000,
+  "build_info": "b12359-b1b770d90",
+  "context_size": 100096,
+  "summary": {
+    "successes": 0,
+    "trials": 1,
+    "reruns": 0,
+    "avg_generated_tokens": 460,
+    "avg_prompt_tokens_sent": 9141,
+    "avg_wall_ms": 14959
+  },
+  "reruns": [],
+  "trials": [
+    {
+      "trial": 1,
+      "think": "on",
+      "mode": "on",
+      "sendBack": true,
+      "probe": "D",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        }
+      ],
+      "reasoning_messages_in_last_request": 9,
+      "reasoning_chars": 1608,
+      "cache_n_sum": 8314,
+      "prompt_n_sum": 827,
+      "success": false,
+      "failure": "unparseable reveal",
+      "details": {
+        "answers": [
+          true,
+          false,
+          false,
+          true,
+          true,
+          false,
+          true,
+          false
+        ],
+        "animal": null,
+        "number": null,
+        "matches": 0,
+        "ready_reply": "Ready"
+      },
+      "generated_tokens": 460,
+      "wall_ms": 14959,
+      "prompt_tokens_sent": 9141,
+      "requests": 10,
+      "replies": [
+        "Ready",
+        "yes",
+        "no",
+        "no",
+        "yes",
+        "yes",
+        "no",
+        "yes",
+        "no",
+        ""
+      ]
+    }
+  ]
+}

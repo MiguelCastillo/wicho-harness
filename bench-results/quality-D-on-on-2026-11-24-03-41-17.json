@@ -1,0 +1,346 @@
+{
+  "label": "quality-D-on-on",
+  "date": "2026-11-24T03:41:17.322Z",
+  "code": {
+    "commit": "837b7c7",
+    "branch": "llama/cache-probe",
+    "uncommitted": false
+  },
+  "probe": "D",
+  "think": "on",
+  "mode": "on",
+  "base": "http://127.0.0.1:5156",
+  "connectorId": "9091c1a9-4dc5-490a-825b-39f267c12a4f",
+  "model": "ggml-org/Qwen3.8-27B-GGUF:Q4_K_M",
+  "max_tokens": 3000,
+  "build_info": "b12359-b1b770d90",
+  "context_size": 100096,
+  "summary": {
+    "successes": 3,
+    "trials": 4,
+    "reruns": 2,
+    "avg_generated_tokens": 620,
+    "avg_prompt_tokens_sent": 11123,
+    "avg_wall_ms": 19425
+  },
+  "reruns": [
+    {
+      "trial": 2,
+      "error": "chat/completions: 502 {\"error\":\"Can't reach llama.cpp: UND_ERR_SOCKET\"}"
+    },
+    {
+      "trial": 4,
+      "error": "chat/completions: 502 {\"error\":\"Can't reach llama.cpp: UND_ERR_SOCKET\"}"
+    }
+  ],
+  "trials": [
+    {
+      "trial": 1,
+      "think": "on",
+      "mode": "on",
+      "sendBack": true,
+      "probe": "D",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        }
+      ],
+      "reasoning_messages_in_last_request": 9,
+      "reasoning_chars": 4620,
+      "cache_n_sum": 15673,
+      "prompt_n_sum": 319,
+      "success": true,
+      "failure": null,
+      "details": {
+        "answers": [
+          true,
+          false,
+          false,
+          true,
+          false,
+          false,
+          false,
+          false
+        ],
+        "animal": "dolphin",
+        "number": 1,
+        "matches": 8,
+        "ready_reply": "Ready"
+      },
+      "generated_tokens": 1159,
+      "wall_ms": 35364,
+      "prompt_tokens_sent": 15992,
+      "requests": 10,
+      "replies": [
+        "Ready",
+        "Yes",
+        "No",
+        "No",
+        "Yes",
+        "No",
+        "No",
+        "No",
+        "No",
+        "dolphin, 1"
+      ]
+    },
+    {
+      "trial": 2,
+      "think": "on",
+      "mode": "on",
+      "sendBack": true,
+      "probe": "D",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        }
+      ],
+      "reasoning_messages_in_last_request": 9,
+      "reasoning_chars": 1233,
+      "cache_n_sum": 8659,
+      "prompt_n_sum": 319,
+      "success": true,
+      "failure": null,
+      "details": {
+        "answers": [
+          true,
+          false,
+          false,
+          false,
+          true,
+          false,
+          true,
+          false
+        ],
+        "animal": "otter",
+        "number": 42,
+        "matches": 8,
+        "ready_reply": "Ready"
+      },
+      "generated_tokens": 389,
+      "wall_ms": 12651,
+      "prompt_tokens_sent": 8978,
+      "requests": 10,
+      "replies": [
+        "Ready",
+        "Yes",
+        "No",
+        "No",
+        "No",
+        "Yes",
+        "No",
+        "Yes",
+        "No",
+        "otter, 42"
+      ]
+    },
+    {
+      "trial": 3,
+      "think": "on",
+      "mode": "on",
+      "sendBack": true,
+      "probe": "D",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        }
+      ],
+      "reasoning_messages_in_last_request": 9,
+      "reasoning_chars": 1604,
+      "cache_n_sum": 9541,
+      "prompt_n_sum": 319,
+      "success": true,
+      "failure": null,
+      "details": {
+        "answers": [
+          true,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          true
+        ],
+        "animal": "otter",
+        "number": 37,
+        "matches": 8,
+        "ready_reply": "Ready"
+      },
+      "generated_tokens": 468,
+      "wall_ms": 15127,
+      "prompt_tokens_sent": 9860,
+      "requests": 10,
+      "replies": [
+        "Ready",
+        "yes",
+        "no",
+        "no",
+        "no",
+        "no",
+        "no",
+        "no",
+        "yes",
+        "otter, 37"
+      ]
+    },
+    {
+      "trial": 4,
+      "think": "on",
+      "mode": "on",
+      "sendBack": true,
+      "probe": "D",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        }
+      ],
+      "reasoning_messages_in_last_request": 9,
+      "reasoning_chars": 1654,
+      "cache_n_sum": 9340,
+      "prompt_n_sum": 322,
+      "success": false,
+      "failure": "unparseable answers",
+      "details": {
+        "answers": [
+          true,
+          false,
+          false,
+          false,
+          true,
+          null,
+          null,
+          null
+        ],
+        "animal": "otter",
+        "number": 42,
+        "matches": 5,
+        "ready_reply": "Ready"
+      },
+      "generated_tokens": 462,
+      "wall_ms": 14559,
+      "prompt_tokens_sent": 9662,
+      "requests": 10,
+      "replies": [
+        "Ready",
+        "yes",
+        "no",
+        "no",
+        "no",
+        "yes",
+        "",
+        "",
+        "",
+        "otter, 42"
+      ]
+    }
+  ]
+}

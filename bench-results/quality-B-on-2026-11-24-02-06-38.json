@@ -1,0 +1,145 @@
+{
+  "label": "quality-B-on-batch2",
+  "date": "2026-11-24T02:06:38.560Z",
+  "code": {
+    "commit": "f63f517",
+    "branch": "llama/bench-candidate",
+    "uncommitted": false
+  },
+  "probe": "B",
+  "mode": "on",
+  "base": "http://127.0.0.1:5156",
+  "connectorId": "9091c1a9-4dc5-490a-825b-39f267c12a4f",
+  "model": "ggml-org/Qwen3.8-27B-GGUF:Q4_K_M",
+  "max_tokens": 3000,
+  "build_info": "b12359-b1b770d90",
+  "context_size": 100096,
+  "summary": {
+    "successes": 4,
+    "trials": 4,
+    "reruns": 2,
+    "avg_generated_tokens": 169,
+    "avg_prompt_tokens_sent": 2783,
+    "avg_wall_ms": 5028
+  },
+  "reruns": [
+    {
+      "trial": 4,
+      "error": "chat/completions: 502 {\"error\":\"Can't reach llama.cpp: UND_ERR_SOCKET\"}"
+    },
+    {
+      "trial": 4,
+      "error": "chat/completions: 502 {\"error\":\"Can't reach llama.cpp: UND_ERR_SOCKET\"}"
+    }
+  ],
+  "trials": [
+    {
+      "trial": 1,
+      "mode": "on",
+      "probe": "B",
+      "success": true,
+      "failure": null,
+      "details": {
+        "value": 360,
+        "numbers": [
+          "360"
+        ],
+        "used_decoy": false,
+        "tool_calls": 5
+      },
+      "generated_tokens": 163,
+      "wall_ms": 4749,
+      "prompt_tokens_sent": 2755,
+      "requests": 6,
+      "replies": [
+        "",
+        "",
+        "",
+        "",
+        "",
+        "360"
+      ]
+    },
+    {
+      "trial": 2,
+      "mode": "on",
+      "probe": "B",
+      "success": true,
+      "failure": null,
+      "details": {
+        "value": 547,
+        "numbers": [
+          "547"
+        ],
+        "used_decoy": false,
+        "tool_calls": 5
+      },
+      "generated_tokens": 160,
+      "wall_ms": 4762,
+      "prompt_tokens_sent": 2740,
+      "requests": 6,
+      "replies": [
+        "",
+        "",
+        "",
+        "",
+        "",
+        "547"
+      ]
+    },
+    {
+      "trial": 3,
+      "mode": "on",
+      "probe": "B",
+      "success": true,
+      "failure": null,
+      "details": {
+        "value": 752,
+        "numbers": [
+          "752"
+        ],
+        "used_decoy": false,
+        "tool_calls": 5
+      },
+      "generated_tokens": 149,
+      "wall_ms": 4522,
+      "prompt_tokens_sent": 2685,
+      "requests": 6,
+      "replies": [
+        "",
+        "",
+        "",
+        "",
+        "",
+        "752"
+      ]
+    },
+    {
+      "trial": 4,
+      "mode": "on",
+      "probe": "B",
+      "success": true,
+      "failure": null,
+      "details": {
+        "value": 210,
+        "numbers": [
+          "210"
+        ],
+        "used_decoy": false,
+        "tool_calls": 5
+      },
+      "generated_tokens": 202,
+      "wall_ms": 6079,
+      "prompt_tokens_sent": 2950,
+      "requests": 6,
+      "replies": [
+        "",
+        "",
+        "",
+        "",
+        "",
+        "210"
+      ]
+    }
+  ]
+}

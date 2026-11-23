@@ -1,0 +1,354 @@
+{
+  "label": "quality-D-on-off",
+  "date": "2026-11-24T03:49:43.075Z",
+  "code": {
+    "commit": "837b7c7",
+    "branch": "llama/cache-probe",
+    "uncommitted": false
+  },
+  "probe": "D",
+  "think": "on",
+  "mode": "off",
+  "base": "http://127.0.0.1:5156",
+  "connectorId": "9091c1a9-4dc5-490a-825b-39f267c12a4f",
+  "model": "ggml-org/Qwen3.8-27B-GGUF:Q4_K_M",
+  "max_tokens": 3000,
+  "build_info": "b12359-b1b770d90",
+  "context_size": 100096,
+  "summary": {
+    "successes": 4,
+    "trials": 4,
+    "reruns": 4,
+    "avg_generated_tokens": 3048,
+    "avg_prompt_tokens_sent": 6830,
+    "avg_wall_ms": 79258
+  },
+  "reruns": [
+    {
+      "trial": 2,
+      "error": "chat/completions: 502 {\"error\":\"Can't reach llama.cpp: UND_ERR_SOCKET\"}"
+    },
+    {
+      "trial": 2,
+      "error": "chat/completions: 502 {\"error\":\"Can't reach llama.cpp: UND_ERR_SOCKET\"}"
+    },
+    {
+      "trial": 2,
+      "error": "chat/completions: 502 {\"error\":\"Can't reach llama.cpp: UND_ERR_SOCKET\"}"
+    },
+    {
+      "trial": 3,
+      "error": "chat/completions: 502 {\"error\":\"Can't reach llama.cpp: UND_ERR_SOCKET\"}"
+    }
+  ],
+  "trials": [
+    {
+      "trial": 1,
+      "think": "on",
+      "mode": "off",
+      "sendBack": false,
+      "probe": "D",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        }
+      ],
+      "reasoning_messages_in_last_request": 0,
+      "reasoning_chars": 10179,
+      "cache_n_sum": 6446,
+      "prompt_n_sum": 384,
+      "success": true,
+      "failure": null,
+      "details": {
+        "answers": [
+          true,
+          true,
+          false,
+          true,
+          true,
+          false,
+          true,
+          false
+        ],
+        "animal": "swan",
+        "number": 18,
+        "matches": 8,
+        "ready_reply": "Ready"
+      },
+      "generated_tokens": 3097,
+      "wall_ms": 79870,
+      "prompt_tokens_sent": 6830,
+      "requests": 10,
+      "replies": [
+        "Ready",
+        "yes",
+        "yes",
+        "no",
+        "yes",
+        "yes",
+        "no",
+        "yes",
+        "no",
+        "swan, 18"
+      ]
+    },
+    {
+      "trial": 2,
+      "think": "on",
+      "mode": "off",
+      "sendBack": false,
+      "probe": "D",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        }
+      ],
+      "reasoning_messages_in_last_request": 0,
+      "reasoning_chars": 9550,
+      "cache_n_sum": 6446,
+      "prompt_n_sum": 384,
+      "success": true,
+      "failure": null,
+      "details": {
+        "answers": [
+          true,
+          true,
+          true,
+          false,
+          true,
+          false,
+          true,
+          true
+        ],
+        "animal": "flamingo",
+        "number": 48,
+        "matches": 8,
+        "ready_reply": "Ready"
+      },
+      "generated_tokens": 2635,
+      "wall_ms": 69999,
+      "prompt_tokens_sent": 6830,
+      "requests": 10,
+      "replies": [
+        "Ready",
+        "yes",
+        "yes",
+        "yes",
+        "no",
+        "yes",
+        "no",
+        "yes",
+        "yes",
+        "flamingo, 48"
+      ]
+    },
+    {
+      "trial": 3,
+      "think": "on",
+      "mode": "off",
+      "sendBack": false,
+      "probe": "D",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        }
+      ],
+      "reasoning_messages_in_last_request": 0,
+      "reasoning_chars": 12679,
+      "cache_n_sum": 6446,
+      "prompt_n_sum": 384,
+      "success": true,
+      "failure": null,
+      "details": {
+        "answers": [
+          false,
+          false,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "animal": "lion",
+        "number": 66,
+        "matches": 8,
+        "ready_reply": "Ready"
+      },
+      "generated_tokens": 3765,
+      "wall_ms": 96482,
+      "prompt_tokens_sent": 6830,
+      "requests": 10,
+      "replies": [
+        "Ready",
+        "no",
+        "no",
+        "yes",
+        "yes",
+        "yes",
+        "yes",
+        "yes",
+        "yes",
+        "lion, 66"
+      ]
+    },
+    {
+      "trial": 4,
+      "think": "on",
+      "mode": "off",
+      "sendBack": false,
+      "probe": "D",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        }
+      ],
+      "reasoning_messages_in_last_request": 0,
+      "reasoning_chars": 8988,
+      "cache_n_sum": 6446,
+      "prompt_n_sum": 384,
+      "success": true,
+      "failure": null,
+      "details": {
+        "answers": [
+          true,
+          false,
+          false,
+          true,
+          true,
+          false,
+          true,
+          true
+        ],
+        "animal": "dolphin",
+        "number": 48,
+        "matches": 8,
+        "ready_reply": "Ready"
+      },
+      "generated_tokens": 2695,
+      "wall_ms": 70679,
+      "prompt_tokens_sent": 6830,
+      "requests": 10,
+      "replies": [
+        "Ready",
+        "yes",
+        "no",
+        "no",
+        "yes",
+        "yes",
+        "no",
+        "yes",
+        "yes",
+        "dolphin, 48"
+      ]
+    }
+  ]
+}

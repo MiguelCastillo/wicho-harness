@@ -44,6 +44,9 @@ export interface Preferences {
   freshPlanSteps: boolean;
   // The model's name in the line under a finished reply.
   showModelName: boolean;
+  // Send the model's earlier thinking back with each turn (only where the
+  // model's template keeps it). Off by default.
+  sendThinkingBack: boolean;
 }
 
 // Features still being tried, each a switch that is off until the user turns
@@ -123,7 +126,7 @@ const empty = (): Store => ({
   connectors: [],
   toolsEnabled: true,
   disabledTools: [],
-  preferences: { showContextMeter: true, renderMarkdown: true, freshPlanSteps: true, showModelName: false },
+  preferences: { showContextMeter: true, renderMarkdown: true, freshPlanSteps: true, showModelName: false, sendThinkingBack: false },
   experiments: { ...EXPERIMENT_DEFAULTS },
   models: {},
   checkCommands: {},

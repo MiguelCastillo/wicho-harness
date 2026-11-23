@@ -9,7 +9,7 @@
 // chat takes the slot and wipes the cache.
 import { execSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { toWire } from "../src/connections/wires/completions.ts";
+import { benchSendsThinking, buildWireMessages, capabilitiesFromProps } from "./benchMessages.ts";
 import { connection } from "../src/connections/index.ts";
 import type { ChatMessage } from "../src/api.ts";
 
@@ -82,12 +82,16 @@ async function json(path: string) {
   return res.json();
 }
 
+// Whether earlier thinking goes back in the requests, decided once from the
+// model's capabilities, as the app does. Unknown stays false.
+let sentThinking = false;
+
 async function request(messages: ChatMessage[], round: number, withTools: boolean) {
   const fields = connection("llama").fields({ think: true }, { kind: "reply", round });
   const body = {
     model,
     stream: true,
-    messages: messages.map((m) => toWire(m)),
+    messages: buildWireMessages(messages, sentThinking),
     max_tokens: 2000,
     cache_prompt: true,
     ...fields,
@@ -156,8 +160,9 @@ async function request(messages: ChatMessage[], round: number, withTools: boolea
 
 function show(r: Row) {
   const f = (v: number | null, d = 0) => (v === null ? "-" : v.toFixed(d));
+  const sent = r.cache_n === null && r.prompt_n === null ? null : (r.cache_n ?? 0) + (r.prompt_n ?? 0);
   console.log(
-    `${String(r.turn).padStart(7)} ${r.step.padEnd(12)} cache ${f(r.cache_n).padStart(6)}  fresh ${f(r.prompt_n).padStart(6)}  out ${f(r.predicted_n).padStart(5)}` +
+    `${String(r.turn).padStart(7)} ${r.step.padEnd(12)} sent ${f(sent).padStart(6)}  cache ${f(r.cache_n).padStart(6)}  fresh ${f(r.prompt_n).padStart(6)}  out ${f(r.predicted_n).padStart(5)}` +
       `  pp/s ${f(r.prompt_per_second, 1).padStart(7)}  tg/s ${f(r.predicted_per_second, 1).padStart(6)}  first ${f(r.first_token_ms).padStart(6)}ms  total ${f(r.total_ms).padStart(6)}ms  ${r.finish_reason}`,
   );
 }
@@ -181,6 +186,13 @@ async function main() {
   const nCtx = props?.default_generation_settings?.n_ctx ?? null;
   const ctxArg = entry.status?.args?.indexOf("--ctx-size");
   const ctxSize = nCtx || (ctxArg >= 0 ? Number(entry.status.args[ctxArg + 1]) : null);
+  const caps = capabilitiesFromProps(props);
+  sentThinking = benchSendsThinking(caps);
+  console.log(
+    sentThinking
+      ? "Thinking is sent back: earlier assistant messages carry reasoning_content."
+      : `Thinking is NOT sent back (${caps ? "the model's template does not say it keeps thinking" : "capabilities could not be read"}).`,
+  );
 
   const rows: Row[] = [];
   const record = (turn: Row["turn"], step: string, row: Omit<Row, "turn" | "step">) => {
@@ -235,7 +247,7 @@ async function main() {
   const file = `bench-results/${label.replace(/[^\w.-]+/g, "_")}-${date}.json`;
   writeFileSync(
     file,
-    JSON.stringify({ label, date: new Date().toISOString(), code: codeVersion(), base, connectorId, model, build_info: props?.build_info ?? null, context_size: ctxSize, summary, requests: rows }, null, 2),
+    JSON.stringify({ label, date: new Date().toISOString(), code: codeVersion(), sentThinking, base, connectorId, model, build_info: props?.build_info ?? null, context_size: ctxSize, summary, requests: rows }, null, 2),
   );
   console.log(`Saved ${file}`);
 }

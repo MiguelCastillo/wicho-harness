@@ -2,19 +2,23 @@
 // serves. Builds the request and reads the stream into text, reasoning, tool
 // calls and usage. Same placeholder key as the Messages wire.
 import OpenAI from "openai";
-import { type ChatMessage, type ChatReply, type ChatRequest, type StreamDelta, type ToolCall, type Usage, originOf, requestParts, sessionHeaders } from "../../api.ts";
+import { type ChatMessage, type ChatReply, type ChatRequest, type StreamDelta, type ToolCall, type Usage, getCapabilities, originOf, requestParts, sessionHeaders } from "../../api.ts";
 import { connection } from "../index.ts";
 import { completionsTap } from "../tap.ts";
 import type { Wire } from "../types.ts";
 
 // Converts to the OpenAI wire format, dropping UI-only fields like reasoning.
 // `images` maps image ids to base64 data (read per request, never saved).
-export function toWire(m: ChatMessage, images?: Record<string, string>) {
+// With `sendThinking` on (default off), an assistant message that has
+// reasoning also carries it as reasoning_content, for templates that keep it.
+export function toWire(m: ChatMessage, images?: Record<string, string>, sendThinking = false) {
   if (m.role === "tool") return { role: "tool", tool_call_id: m.toolCallId, content: m.content };
+  const thinking = sendThinking && m.role === "assistant" && m.reasoning ? { reasoning_content: m.reasoning } : {};
   if (m.toolCalls?.length) {
     return {
       role: m.role,
       content: m.content,
+      ...thinking,
       tool_calls: m.toolCalls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.arguments } })),
     };
   }
@@ -33,7 +37,7 @@ export function toWire(m: ChatMessage, images?: Record<string, string>) {
     if (text) parts.push({ type: "text", text });
     return { role: m.role, content: parts };
   }
-  return { role: m.role, content: [m.content, m.update, m.note].filter(Boolean).join("\n\n") };
+  return { role: m.role, content: [m.content, m.update, m.note].filter(Boolean).join("\n\n"), ...thinking };
 }
 
 // llama.cpp puts a timings block on the last chunk: cache_n tokens reused,
@@ -72,7 +76,7 @@ export function readUsage(chunk: any): Usage | undefined {
 // as parsed JSON, so llama.cpp's own fields (reasoning_content, timings) are
 // there, just not in its types.
 export async function streamCompletions(
-  { connectorId, kind, model, messages, options, purpose, tools, images }: ChatRequest,
+  { connectorId, kind, model, messages, options, purpose, tools, images, sendThinkingBack }: ChatRequest,
   onDelta: (d: StreamDelta) => void,
   signal: AbortSignal,
 ): Promise<ChatReply> {
@@ -84,10 +88,14 @@ export async function streamCompletions(
     dangerouslyAllowBrowser: true,
     ...(conn.maxRetries === undefined ? {} : { maxRetries: conn.maxRetries }),
   });
+  // Earlier turns go back with their reasoning only when the connection says
+  // this model's template keeps it; unknown sends what was always sent.
+  const asked = conn.sendsThinkingBack(conn.needsCapabilities ? await getCapabilities(connectorId, model, kind) : undefined);
+  const sendThinking = sendThinkingBack === true && asked;
   const params = {
     model,
     stream: true,
-    messages: messages.map((m) => toWire(m, images)),
+    messages: messages.map((m) => toWire(m, images, sendThinking)),
     ...(await requestParts(connectorId, kind, model, options, purpose)).fields,
     ...(tools?.length ? { tools } : {}),
   };
