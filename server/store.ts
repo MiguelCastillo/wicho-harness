@@ -47,6 +47,13 @@ export interface Preferences {
   // Send the model's earlier thinking back with each turn (only where the
   // model's template keeps it). Off by default.
   sendThinkingBack: boolean;
+  thinkAllSteps: boolean;
+  // The reasoning effort to ask for (Settings → Llama). Absent means the user
+  // chose nothing: the llama connector then uses its own default (medium where
+  // the model lists it) when it builds a request. That default is never saved
+  // here, so old files stay as they are. A saved level always wins; whether it
+  // is sent is the connector's call (it must be one the template lists).
+  reasoningEffort?: string;
 }
 
 // Features still being tried, each a switch that is off until the user turns
@@ -126,7 +133,7 @@ const empty = (): Store => ({
   connectors: [],
   toolsEnabled: true,
   disabledTools: [],
-  preferences: { showContextMeter: true, renderMarkdown: true, freshPlanSteps: true, showModelName: false, sendThinkingBack: false },
+  preferences: { showContextMeter: true, renderMarkdown: true, freshPlanSteps: true, showModelName: false, sendThinkingBack: false, thinkAllSteps: false },
   experiments: { ...EXPERIMENT_DEFAULTS },
   models: {},
   checkCommands: {},
@@ -183,6 +190,8 @@ async function loadNow(): Promise<Store> {
   // steps" was a preference once; an old file may still hold it, so it's dropped.
   const preferences: Preferences = { ...base.preferences, ...raw.preferences };
   delete (preferences as any).showSteps;
+  // Effort is a non-empty string or absent; anything else in the file reads as unset.
+  if (typeof preferences.reasoningEffort !== "string" || preferences.reasoningEffort === "") delete preferences.reasoningEffort;
   // Known experiments only, each a boolean; anything else in the file is dropped.
   const experiments = { ...EXPERIMENT_DEFAULTS };
   for (const key of Object.keys(EXPERIMENT_DEFAULTS) as (keyof Experiments)[]) {

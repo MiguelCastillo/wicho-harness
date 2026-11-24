@@ -23,7 +23,7 @@ import { setScrollMode, useScrollMode, type ScrollMode } from "./scrollMode";
 
 // Display options for the chat screen. Add a row to OPTIONS for each new
 // boolean preference.
-const OPTIONS: { key: keyof Preferences; label: string; summary: string }[] = [
+const OPTIONS: { key: Exclude<keyof Preferences, "reasoningEffort">; label: string; summary: string }[] = [
   {
     key: "showContextMeter",
     label: "Show context meter",
@@ -40,12 +40,6 @@ const OPTIONS: { key: keyof Preferences; label: string; summary: string }[] = [
     key: "showModelName",
     label: "Show model name",
     summary: "Show which model wrote each reply, in the line under it with the time and speed. Off hides the name; the reply still remembers it.",
-  },
-  {
-    key: "sendThinkingBack",
-    label: "Send the model's thinking back",
-    summary:
-      "When the model's template keeps its thinking, send it back with each turn. Larger requests; on one test it made the model answer a hidden-choice task much faster, on others no difference. Off by default.",
   },
 ];
 

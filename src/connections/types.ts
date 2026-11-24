@@ -114,6 +114,44 @@ export type Purpose =
   | { kind: "aside"; round: number } // a side question while a plan runs
   | { kind: "background" }; // session naming, a thread's report: one-shot, no settings
 
+// Preferences a reply carries for its connector (left out: all off).
+export interface VendorPreferences {
+  thinkAllSteps?: boolean;
+  // The reasoning effort to ask for. A connector sends it only when the model's
+  // own template lists it; anything else sends nothing.
+  reasoningEffort?: string;
+}
+
+// The preferences a request carries, or undefined when it carries none.
+export function vendorPreferences(thinkAllSteps?: boolean, reasoningEffort?: string): VendorPreferences | undefined {
+  const prefs: VendorPreferences = {
+    ...(thinkAllSteps === true ? { thinkAllSteps } : {}),
+    ...(reasoningEffort ? { reasoningEffort } : {}),
+  };
+  return Object.keys(prefs).length > 0 ? prefs : undefined;
+}
+
+// One on/off preference a connector owns (Settings → its own page, e.g.
+// Llama). The connector declares the rows as data; shared Settings code only
+// draws the rows of the connector kinds the user has. `key` is a saved
+// preference (server/store.ts). A later option adds a row here and its key.
+//
+// A row with `levels` is a choice, not a switch: it offers "not set" and the
+// levels the models' profiles list, and the page draws it only when at least
+// one model lists a level. `levels` reads them from a model's capabilities, so
+// the vendor's field names stay in its connector.
+export interface PreferenceRow {
+  key: "sendThinkingBack" | "thinkAllSteps" | "reasoningEffort";
+  label: string;
+  description: string;
+  levels?: (caps: Capabilities | undefined) => string[];
+  // For a choice row: the level the connector uses when the user has chosen
+  // nothing, provided the model lists it. It is used when the request is built;
+  // it is never saved. The page reads it only to name the first option
+  // ("Default (medium)"), so shared code never needs the vendor's field names.
+  defaultLevel?: string;
+}
+
 // One setting a model row shows.
 export type Knob =
   | { key: "think"; label: string; help: string }
@@ -206,7 +244,9 @@ export interface Connection {
   // newest tool results the request sends whole (all but requestCount in
   // toolResults.ts), for a server that clears the others itself; left out
   // while nothing is cleared.
-  fields(options: ModelOptions | undefined, purpose: Purpose, caps?: Capabilities, keepToolResults?: number): Record<string, unknown>;
+  // `prefs` are the user's vendor preferences (Settings → Llama) for a reply;
+  // a connector reads the ones it knows and ignores the rest.
+  fields(options: ModelOptions | undefined, purpose: Purpose, caps?: Capabilities, keepToolResults?: number, prefs?: VendorPreferences): Record<string, unknown>;
   // Headers the request needs for those fields (a beta a field belongs to).
   headers(caps?: Capabilities, options?: ModelOptions): Record<string, string>;
   // The message's settings with the experiments this connection knows added
@@ -249,6 +289,9 @@ export interface Connection {
   // connection answers; one with no notes always says "reasoning". Shared code
   // (wires, the log) asks this and never reads signatures or settings itself.
   classifyThinking(block: ThinkingBlock, sent: Record<string, unknown>): ThinkingKind;
+  // The preference rows this connection owns, for its Settings page. Left out:
+  // none (Claude has none).
+  preferenceRows?: PreferenceRow[];
   // Whether earlier assistant turns go back with their reasoning, for this
   // model. Unknown answers false (the request is sent as it always was). Every
   // connection answers; shared code asks and never reads a template field.

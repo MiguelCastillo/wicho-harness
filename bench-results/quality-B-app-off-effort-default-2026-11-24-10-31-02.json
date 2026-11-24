@@ -1,0 +1,136 @@
+{
+  "label": "quality-B-app-off-effort-default",
+  "date": "2026-11-24T10:31:02.064Z",
+  "code": {
+    "commit": "29026a3",
+    "branch": "llama/effort-levels",
+    "uncommitted": true
+  },
+  "probe": "B",
+  "think": "app",
+  "effort": "default",
+  "mode": "off",
+  "base": "http://127.0.0.1:5172",
+  "connectorId": "9091c1a9-4dc5-490a-825b-39f267c12a4f",
+  "model": "ggml-org/Qwen3.8-27B-GGUF:Q4_K_M",
+  "max_tokens": 3000,
+  "build_info": "b12359-b1b770d90",
+  "context_size": 100096,
+  "summary": {
+    "successes": 2,
+    "trials": 2,
+    "reruns": 0,
+    "avg_generated_tokens": 166,
+    "avg_prompt_tokens_sent": 2620,
+    "avg_wall_ms": 5571
+  },
+  "reruns": [],
+  "trials": [
+    {
+      "trial": 1,
+      "think": "app",
+      "mode": "off",
+      "sendBack": false,
+      "probe": "B",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        }
+      ],
+      "reasoning_messages_in_last_request": 0,
+      "reasoning_chars": 90,
+      "cache_n_sum": 1822,
+      "prompt_n_sum": 798,
+      "success": true,
+      "failure": null,
+      "details": {
+        "value": 380,
+        "numbers": [
+          "380"
+        ],
+        "used_decoy": false,
+        "tool_calls": 5
+      },
+      "generated_tokens": 161,
+      "wall_ms": 5968,
+      "prompt_tokens_sent": 2620,
+      "requests": 6,
+      "replies": [
+        "",
+        "",
+        "",
+        "",
+        "",
+        "380"
+      ]
+    },
+    {
+      "trial": 2,
+      "think": "app",
+      "mode": "off",
+      "sendBack": false,
+      "probe": "B",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        },
+        {
+          "enable_thinking": false
+        }
+      ],
+      "reasoning_messages_in_last_request": 0,
+      "reasoning_chars": 144,
+      "cache_n_sum": 2509,
+      "prompt_n_sum": 111,
+      "success": true,
+      "failure": null,
+      "details": {
+        "value": 493,
+        "numbers": [
+          "493"
+        ],
+        "used_decoy": false,
+        "tool_calls": 5
+      },
+      "generated_tokens": 171,
+      "wall_ms": 5173,
+      "prompt_tokens_sent": 2620,
+      "requests": 6,
+      "replies": [
+        "",
+        "",
+        "",
+        "",
+        "",
+        "493"
+      ]
+    }
+  ]
+}

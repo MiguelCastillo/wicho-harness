@@ -111,6 +111,23 @@ describe("llama.cpp's Think", () => {
     expect(t({ kind: "planning", round: 0 })).toBe(false);
     expect(t({ kind: "background" })).toBe(false);
   });
+  it("with keep-thinking-on, thinks in every reply request; without it or with the flag off, as before", () => {
+    const t = (options: any, purpose: Purpose, prefs?: any) => (llama.fields(options, purpose, readProps(QWEN_PROPS), undefined, prefs) as any).chat_template_kwargs.enable_thinking;
+    const on = { think: true };
+    expect(t(on, { kind: "reply", round: 0 }, { thinkAllSteps: true })).toBe(true);
+    expect(t(on, { kind: "reply", round: 1 }, { thinkAllSteps: true })).toBe(true);
+    expect(t(on, { kind: "planStep", round: 2 }, { thinkAllSteps: true })).toBe(true);
+    expect(t(on, { kind: "reply", round: 0 }, { thinkAllSteps: false })).toBe(true);
+    expect(t(on, { kind: "reply", round: 1 }, { thinkAllSteps: false })).toBe(false);
+    expect(t(on, { kind: "reply", round: 1 }, {})).toBe(false);
+  });
+  it("keep-thinking-on changes nothing when the model's own think is off, or for planning and background", () => {
+    const t = (options: any, purpose: Purpose) => (llama.fields(options, purpose, readProps(QWEN_PROPS), undefined, { thinkAllSteps: true }) as any).chat_template_kwargs.enable_thinking;
+    expect(t({ think: false }, { kind: "reply", round: 0 })).toBe(false);
+    expect(t(undefined, { kind: "reply", round: 1 })).toBe(false);
+    expect(t({ think: true }, { kind: "planning", round: 1 })).toBe(false);
+    expect(t({ think: true }, { kind: "background" })).toBe(false);
+  });
 });
 
 describe("the knobs", () => {

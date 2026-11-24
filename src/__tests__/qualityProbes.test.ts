@@ -7,6 +7,8 @@ import {
   SECRET_FINAL,
   TWO_QUESTIONS,
   lookupResult,
+  makeArithmetic,
+  scoreArithmetic,
   openBoxResult,
   parseAnimal,
   parseReveal,
@@ -157,5 +159,23 @@ describe("two secrets probe", () => {
     expect(scoreTwoSecrets(bad, "otter, 37").failure).toBe("unparseable answers");
     expect(scoreTwoSecrets(repliesFor("otter", 37), "otter").failure).toBe("unparseable reveal");
     expect(scoreTwoSecrets(repliesFor("otter", 37), "otter, 37", true).failure).toBe("cut off");
+  });
+});
+
+describe("probe E, long arithmetic", () => {
+  it("makes the same problem from the same random source, with an answer that follows its steps", () => {
+    const seq = () => { let i = 0; return () => ((i++ * 0.37) % 1); };
+    const a = makeArithmetic(seq());
+    expect(makeArithmetic(seq())).toEqual(a);
+    expect(a.prompt).toContain("Step 8");
+    expect(Number.isInteger(a.answer) && a.answer >= 0).toBe(true);
+  });
+  it("scores only the exact number as success", () => {
+    expect(scoreArithmetic("1234", 1234).success).toBe(true);
+    expect(scoreArithmetic("1,234", 1234).success).toBe(true);
+    expect(scoreArithmetic("1235", 1234).failure).toBe("wrong number");
+    expect(scoreArithmetic("it is 1234 or 12", 1234).failure).toBe("wrong number");
+    expect(scoreArithmetic("", 1234).failure).toBe("no answer");
+    expect(scoreArithmetic("1234", 1234, true).failure).toBe("cut off");
   });
 });

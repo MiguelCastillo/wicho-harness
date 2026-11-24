@@ -1,0 +1,189 @@
+{
+  "label": "quality-D-app-off-effort-default",
+  "date": "2026-11-24T10:17:42.896Z",
+  "code": {
+    "commit": "29026a3",
+    "branch": "llama/effort-levels",
+    "uncommitted": true
+  },
+  "probe": "D",
+  "think": "app",
+  "effort": "default",
+  "mode": "off",
+  "base": "http://127.0.0.1:5172",
+  "connectorId": "9091c1a9-4dc5-490a-825b-39f267c12a4f",
+  "model": "ggml-org/Qwen3.8-27B-GGUF:Q4_K_M",
+  "max_tokens": 3000,
+  "build_info": "b12359-b1b770d90",
+  "context_size": 100096,
+  "summary": {
+    "successes": 2,
+    "trials": 2,
+    "reruns": 1,
+    "avg_generated_tokens": 3839,
+    "avg_prompt_tokens_sent": 6830,
+    "avg_wall_ms": 98839
+  },
+  "reruns": [
+    {
+      "trial": 2,
+      "error": "chat/completions: 502 {\"error\":\"Can't reach llama.cpp: UND_ERR_SOCKET\"}"
+    }
+  ],
+  "trials": [
+    {
+      "trial": 1,
+      "think": "app",
+      "mode": "off",
+      "sendBack": false,
+      "probe": "D",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        }
+      ],
+      "reasoning_messages_in_last_request": 0,
+      "reasoning_chars": 12804,
+      "cache_n_sum": 5980,
+      "prompt_n_sum": 850,
+      "success": true,
+      "failure": null,
+      "details": {
+        "answers": [
+          false,
+          false,
+          true,
+          true,
+          false,
+          true,
+          false,
+          true
+        ],
+        "animal": "elephant",
+        "number": 55,
+        "matches": 8,
+        "ready_reply": "Ready"
+      },
+      "generated_tokens": 3775,
+      "wall_ms": 99217,
+      "prompt_tokens_sent": 6830,
+      "requests": 10,
+      "replies": [
+        "Ready",
+        "No",
+        "No",
+        "Yes",
+        "yes",
+        "no",
+        "yes",
+        "no",
+        "yes",
+        "elephant, 55"
+      ]
+    },
+    {
+      "trial": 2,
+      "think": "app",
+      "mode": "off",
+      "sendBack": false,
+      "probe": "D",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        },
+        {
+          "enable_thinking": true
+        }
+      ],
+      "reasoning_messages_in_last_request": 0,
+      "reasoning_chars": 13330,
+      "cache_n_sum": 6446,
+      "prompt_n_sum": 384,
+      "success": true,
+      "failure": null,
+      "details": {
+        "answers": [
+          true,
+          true,
+          true,
+          false,
+          true,
+          true,
+          true,
+          true
+        ],
+        "animal": "flamingo",
+        "number": 78,
+        "matches": 8,
+        "ready_reply": "Ready"
+      },
+      "generated_tokens": 3902,
+      "wall_ms": 98461,
+      "prompt_tokens_sent": 6830,
+      "requests": 10,
+      "replies": [
+        "Ready",
+        "yes",
+        "yes",
+        "yes",
+        "no",
+        "yes",
+        "yes",
+        "yes",
+        "yes",
+        "flamingo, 78"
+      ]
+    }
+  ]
+}

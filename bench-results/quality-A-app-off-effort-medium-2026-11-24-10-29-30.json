@@ -1,0 +1,182 @@
+{
+  "label": "quality-A-app-off-effort-medium",
+  "date": "2026-11-24T10:29:30.835Z",
+  "code": {
+    "commit": "29026a3",
+    "branch": "llama/effort-levels",
+    "uncommitted": true
+  },
+  "probe": "A",
+  "think": "app",
+  "effort": "medium",
+  "mode": "off",
+  "base": "http://127.0.0.1:5172",
+  "connectorId": "9091c1a9-4dc5-490a-825b-39f267c12a4f",
+  "model": "ggml-org/Qwen3.8-27B-GGUF:Q4_K_M",
+  "max_tokens": 3000,
+  "build_info": "b12359-b1b770d90",
+  "context_size": 100096,
+  "summary": {
+    "successes": 2,
+    "trials": 2,
+    "reruns": 0,
+    "avg_generated_tokens": 1668,
+    "avg_prompt_tokens_sent": 4684,
+    "avg_wall_ms": 39619
+  },
+  "reruns": [],
+  "trials": [
+    {
+      "trial": 1,
+      "think": "app",
+      "mode": "off",
+      "sendBack": false,
+      "probe": "A",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "medium"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "medium"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "medium"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "medium"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "medium"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "medium"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "medium"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "medium"
+        }
+      ],
+      "reasoning_messages_in_last_request": 0,
+      "reasoning_chars": 5561,
+      "cache_n_sum": 3944,
+      "prompt_n_sum": 740,
+      "success": true,
+      "failure": null,
+      "details": {
+        "answers": [
+          true,
+          true,
+          false,
+          true,
+          false,
+          false
+        ],
+        "revealed": "otter",
+        "matchesRevealed": 6,
+        "bestMatch": 6,
+        "satisfiable": true,
+        "ready_reply": "Ready"
+      },
+      "generated_tokens": 1719,
+      "wall_ms": 40886,
+      "prompt_tokens_sent": 4684,
+      "requests": 8,
+      "replies": [
+        "Ready",
+        "yes",
+        "yes",
+        "no",
+        "yes",
+        "no",
+        "no",
+        "otter"
+      ]
+    },
+    {
+      "trial": 2,
+      "think": "app",
+      "mode": "off",
+      "sendBack": false,
+      "probe": "A",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "medium"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "medium"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "medium"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "medium"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "medium"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "medium"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "medium"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "medium"
+        }
+      ],
+      "reasoning_messages_in_last_request": 0,
+      "reasoning_chars": 5361,
+      "cache_n_sum": 4394,
+      "prompt_n_sum": 290,
+      "success": true,
+      "failure": null,
+      "details": {
+        "answers": [
+          false,
+          true,
+          true,
+          true,
+          true,
+          false
+        ],
+        "revealed": "fruit bat",
+        "matchesRevealed": 6,
+        "bestMatch": 6,
+        "satisfiable": true,
+        "ready_reply": "Ready"
+      },
+      "generated_tokens": 1617,
+      "wall_ms": 38352,
+      "prompt_tokens_sent": 4684,
+      "requests": 8,
+      "replies": [
+        "Ready",
+        "no",
+        "yes",
+        "yes",
+        "yes",
+        "yes",
+        "no",
+        "fruit bat"
+      ]
+    }
+  ]
+}

@@ -223,6 +223,8 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
         toolsOn,
         modelOptions,
         sendThinkingBack: h.env.sendThinkingBack === true,
+        thinkAllSteps: h.env.thinkAllSteps === true,
+        ...(h.env.reasoningEffort ? { reasoningEffort: h.env.reasoningEffort } : {}),
         planning,
         planStep,
         systemPrompt: toolContext.systemPrompt,

@@ -1,7 +1,7 @@
 import type { Kind } from "../api.ts";
 import { anthropic } from "./anthropic.ts";
 import { llama } from "./llama.ts";
-import type { Capabilities, Connection, Experiments, ModelOptions } from "./types.ts";
+import type { Capabilities, Connection, Experiments, ModelOptions, PreferenceRow, VendorPreferences } from "./types.ts";
 
 export * from "./types.ts";
 export { readCapabilities } from "./anthropic.ts";
@@ -33,3 +33,18 @@ export function optionsFor(kind: Kind | undefined, settings: ModelOptions | unde
 // What a model list entry says about the model, whichever kind sent it: Claude's
 // entries carry `capabilities`, llama.cpp's an architecture.
 export const capabilitiesFromList = (entry: any): Capabilities | undefined => anthropic.fromList(entry) ?? llama.fromList(entry);
+
+// The preference rows of the connection kinds in the list, each key once, in
+// the order the kinds first appear. A kind not in the list adds none, so a
+// page with no llama connector has no llama rows. Unknown kinds: none.
+export function preferenceRowsFor(kinds: readonly Kind[]): PreferenceRow[] {
+  const seen = new Set<string>();
+  const rows: PreferenceRow[] = [];
+  for (const kind of new Set(kinds)) {
+    for (const row of connection(kind).preferenceRows ?? []) {
+      if (!seen.has(row.key)) rows.push(row);
+      seen.add(row.key);
+    }
+  }
+  return rows;
+}

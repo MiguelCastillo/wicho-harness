@@ -1,0 +1,182 @@
+{
+  "label": "quality-A-app-off-effort-xhigh",
+  "date": "2026-11-24T10:56:54.383Z",
+  "code": {
+    "commit": "29026a3",
+    "branch": "llama/effort-levels",
+    "uncommitted": true
+  },
+  "probe": "A",
+  "think": "app",
+  "effort": "xhigh",
+  "mode": "off",
+  "base": "http://127.0.0.1:5172",
+  "connectorId": "9091c1a9-4dc5-490a-825b-39f267c12a4f",
+  "model": "ggml-org/Qwen3.8-27B-GGUF:Q4_K_M",
+  "max_tokens": 3000,
+  "build_info": "b12359-b1b770d90",
+  "context_size": 100096,
+  "summary": {
+    "successes": 2,
+    "trials": 2,
+    "reruns": 0,
+    "avg_generated_tokens": 1653,
+    "avg_prompt_tokens_sent": 5020,
+    "avg_wall_ms": 42446
+  },
+  "reruns": [],
+  "trials": [
+    {
+      "trial": 1,
+      "think": "app",
+      "mode": "off",
+      "sendBack": false,
+      "probe": "A",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        }
+      ],
+      "reasoning_messages_in_last_request": 0,
+      "reasoning_chars": 5786,
+      "cache_n_sum": 4730,
+      "prompt_n_sum": 290,
+      "success": true,
+      "failure": null,
+      "details": {
+        "answers": [
+          true,
+          true,
+          false,
+          true,
+          false,
+          true
+        ],
+        "revealed": "seal",
+        "matchesRevealed": 6,
+        "bestMatch": 6,
+        "satisfiable": true,
+        "ready_reply": "Ready"
+      },
+      "generated_tokens": 1600,
+      "wall_ms": 41118,
+      "prompt_tokens_sent": 5020,
+      "requests": 8,
+      "replies": [
+        "Ready",
+        "yes",
+        "yes",
+        "no",
+        "yes",
+        "no",
+        "yes",
+        "seal"
+      ]
+    },
+    {
+      "trial": 2,
+      "think": "app",
+      "mode": "off",
+      "sendBack": false,
+      "probe": "A",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        }
+      ],
+      "reasoning_messages_in_last_request": 0,
+      "reasoning_chars": 6030,
+      "cache_n_sum": 4730,
+      "prompt_n_sum": 290,
+      "success": true,
+      "failure": null,
+      "details": {
+        "answers": [
+          true,
+          true,
+          false,
+          true,
+          false,
+          true
+        ],
+        "revealed": "seal",
+        "matchesRevealed": 6,
+        "bestMatch": 6,
+        "satisfiable": true,
+        "ready_reply": "Ready"
+      },
+      "generated_tokens": 1706,
+      "wall_ms": 43774,
+      "prompt_tokens_sent": 5020,
+      "requests": 8,
+      "replies": [
+        "Ready",
+        "yes",
+        "yes",
+        "no",
+        "yes",
+        "no",
+        "yes",
+        "seal"
+      ]
+    }
+  ]
+}

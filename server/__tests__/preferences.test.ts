@@ -95,3 +95,67 @@ describe("the model name preference", () => {
     await expect(invoke("PATCH", { showModelName: "yes" })).rejects.toThrow(/Invalid preference/);
   });
 });
+
+describe("the keep-thinking-on preference", () => {
+  const writeSettings = (preferences: object) => {
+    const dir = path.join(home.dir, ".llama-mui");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ preferences }));
+  };
+
+  it("is off by default", async () => {
+    writeSettings({});
+    expect((await load()).preferences.thinkAllSteps).toBe(false);
+  });
+
+  it("is off for an old settings file without it, and saving another preference keeps it off", async () => {
+    writeSettings({ renderMarkdown: false });
+    expect((await load()).preferences.thinkAllSteps).toBe(false);
+    expect((await invoke("PATCH", { renderMarkdown: true })).body.thinkAllSteps).toBe(false);
+    expect((await load()).preferences.thinkAllSteps).toBe(false);
+  });
+
+  it("reads true when saved true", async () => {
+    writeSettings({ thinkAllSteps: true });
+    expect((await load()).preferences.thinkAllSteps).toBe(true);
+    expect((await invoke("GET")).body.thinkAllSteps).toBe(true);
+  });
+
+  it("must be a boolean", async () => {
+    await expect(invoke("PATCH", { thinkAllSteps: "yes" })).rejects.toThrow(/Invalid preference/);
+  });
+});
+
+describe("the reasoning effort preference", () => {
+  const writeSettings = (preferences: object) => {
+    const dir = path.join(home.dir, ".llama-mui");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ preferences }));
+  };
+
+  it("is unset by default and for an old file, and saving another preference keeps it unset", async () => {
+    writeSettings({ renderMarkdown: false });
+    expect((await load()).preferences).not.toHaveProperty("reasoningEffort");
+    expect((await invoke("PATCH", { renderMarkdown: true })).body).not.toHaveProperty("reasoningEffort");
+    expect((await invoke("GET")).body).not.toHaveProperty("reasoningEffort");
+  });
+
+  it("is saved, read back, and cleared with an empty string", async () => {
+    writeSettings({});
+    expect((await invoke("PATCH", { reasoningEffort: "low" })).body.reasoningEffort).toBe("low");
+    expect((await load()).preferences.reasoningEffort).toBe("low");
+    expect((await invoke("PATCH", { reasoningEffort: "" })).body).not.toHaveProperty("reasoningEffort");
+    expect((await load()).preferences).not.toHaveProperty("reasoningEffort");
+  });
+
+  it("reads as unset when the file holds something that is not a level name", async () => {
+    writeSettings({ reasoningEffort: 3 });
+    expect((await load()).preferences).not.toHaveProperty("reasoningEffort");
+    writeSettings({ reasoningEffort: "" });
+    expect((await load()).preferences).not.toHaveProperty("reasoningEffort");
+  });
+
+  it("must be a string", async () => {
+    await expect(invoke("PATCH", { reasoningEffort: 3 })).rejects.toThrow(/Invalid preference/);
+  });
+});

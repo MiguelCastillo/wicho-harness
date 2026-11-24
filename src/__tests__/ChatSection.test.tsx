@@ -30,23 +30,11 @@ async function mount(calls: unknown[][]) {
   await act(async () => root!.render(<ChatSection />));
   await act(async () => {});
 }
-const toggle = () => document.querySelector(`input[aria-label="${LABEL}"]`) as HTMLInputElement;
 
-describe("the Chat section's thinking-back toggle", () => {
-  it("shows the toggle off by default, with its plain description", async () => {
+describe("the Chat section", () => {
+  it("no longer holds the thinking-back toggle (it moved to Settings → Llama)", async () => {
     await mount([]);
-    expect(toggle()).toBeTruthy();
-    expect(toggle().checked).toBe(false);
-    expect(document.body.textContent).toContain("Off by default.");
-  });
-
-  it("saves only that preference when it is switched on", async () => {
-    const calls: unknown[][] = [];
-    await mount(calls);
-    await act(async () => toggle().click());
-    const patch = calls.find((c) => c[0] === "PATCH");
-    expect(patch).toBeTruthy();
-    expect(JSON.parse(String(patch![2]))).toEqual({ sendThinkingBack: true });
-    expect(toggle().checked).toBe(true);
+    expect(document.querySelector('input[aria-label="Show context meter"]')).toBeTruthy();
+    expect(document.querySelector(`input[aria-label="${LABEL}"]`)).toBeNull();
   });
 });

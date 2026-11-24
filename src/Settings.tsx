@@ -40,6 +40,7 @@ import BarChartOutlinedIcon from "@mui/icons-material/BarChartOutlined";
 import BuildOutlinedIcon from "@mui/icons-material/BuildOutlined";
 import SmartToyOutlinedIcon from "@mui/icons-material/SmartToyOutlined";
 import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
+import PetsOutlinedIcon from "@mui/icons-material/PetsOutlined";
 import ChatOutlinedIcon from "@mui/icons-material/ChatOutlined";
 import SmartphoneOutlinedIcon from "@mui/icons-material/SmartphoneOutlined";
 import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
@@ -58,6 +59,8 @@ import {
 import AgentSection from "./AgentSection";
 import SkillsSection from "./SkillsSection";
 import ChatSection from "./ChatSection";
+import LlamaSection from "./LlamaSection";
+import { useConnectorKinds } from "./useConnectorKinds";
 import ModelsSection from "./ModelsSection";
 import PhoneSection from "./PhoneSection";
 import { StatusIcon } from "./StatusMark";
@@ -66,16 +69,21 @@ import UsageSection from "./UsageSection";
 import { hasWelcomeMarker, WELCOME_HASH, afterSave, setWelcomeHidden, settingsHash, welcomeBannerStep } from "./welcomeState";
 
 // Settings sections, shown in the left nav. Add new ones here.
-const SECTIONS = [
+const ALL_SECTIONS = [
   { id: "connectors", label: "Connectors", icon: <DnsOutlinedIcon />, Component: ConnectorsSection },
   { id: "models", label: "Models", icon: <ViewInArOutlinedIcon />, Component: ModelsSection },
   { id: "tools", label: "Tools", icon: <BuildOutlinedIcon />, Component: ToolsSection },
   { id: "agent", label: "Agent", icon: <SmartToyOutlinedIcon />, Component: AgentSection },
   { id: "skills", label: "Skills", icon: <AutoAwesomeOutlinedIcon />, Component: SkillsSection },
   { id: "chat", label: "Chat", icon: <ChatOutlinedIcon />, Component: ChatSection },
+  // Only with a llama connector (see Settings below).
+  { id: "llama", label: "Llama", icon: <PetsOutlinedIcon />, Component: LlamaSection },
   { id: "phone", label: "Phone", icon: <SmartphoneOutlinedIcon />, Component: PhoneSection },
   { id: "usage", label: "Usage", icon: <BarChartOutlinedIcon />, Component: UsageSection },
 ];
+
+// Pages that exist only for one kind of connector.
+const ONLY_FOR: Record<string, Kind> = { llama: "llama" };
 
 export default function Settings({
   section,
@@ -87,8 +95,16 @@ export default function Settings({
   welcome?: boolean;
   onClose: () => void;
 }) {
-  // Unknown sections (old links) fall back to the first.
-  const current = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0];
+  // A kind's page is listed only once the connector list shows that kind;
+  // until it arrives, or if it can't be read, it is not listed.
+  const kinds = useConnectorKinds();
+  const SECTIONS = ALL_SECTIONS.filter((s) => !ONLY_FOR[s.id] || kinds?.includes(ONLY_FOR[s.id]));
+  // Unknown sections (old links) fall back to the first. A kind's page that
+  // is not listed shows Chat once the list is known, and nothing while it loads.
+  const hiddenKindPage = ONLY_FOR[section] !== undefined && !SECTIONS.some((s) => s.id === section);
+  const current =
+    SECTIONS.find((s) => s.id === section) ??
+    (hiddenKindPage ? (kinds ? SECTIONS.find((s) => s.id === "chat")! : null) : SECTIONS[0]);
   // Phones get a scrolling tab strip under the top bar; the computer keeps the side list.
   const isPhone = useMediaQuery((t) => t.breakpoints.down("md"));
   // The page watch (src/pageWatch.ts) records what the page does after a field
@@ -115,7 +131,7 @@ export default function Settings({
         </Toolbar>
         {isPhone && (
           <Tabs
-            value={current.id}
+            value={current?.id ?? false}
             onChange={(_, value) => (location.hash = settingsHash(String(value), welcome))}
             // One row, scrolling sideways on a phone; the tabs keep their size.
             variant="scrollable"
@@ -152,8 +168,8 @@ export default function Settings({
         >
           <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", alignItems: "center", columnGap: 2, rowGap: 0.5 }}>
             <Typography variant="body2" sx={{ flexGrow: 1 }}>
-              Getting started{current.id === "connectors" || current.id === "models" ? ", " : ""}
-              {welcomeBannerStep(current.id)}
+              Getting started{current?.id === "connectors" || current?.id === "models" ? ", " : ""}
+              {welcomeBannerStep(current?.id ?? "")}
             </Typography>
             <Button size="small" onClick={() => (location.hash = WELCOME_HASH)}>
               Back to checklist
@@ -164,7 +180,7 @@ export default function Settings({
               variant="body2"
               onClick={() => {
                 setWelcomeHidden(true);
-                location.hash = settingsHash(current.id);
+                location.hash = settingsHash(current?.id ?? "chat");
               }}
             >
               Exit
@@ -181,7 +197,7 @@ export default function Settings({
             {SECTIONS.map((s) => (
               <ListItemButton
                 key={s.id}
-                selected={s.id === current.id}
+                selected={s.id === current?.id}
                 href={settingsHash(s.id, welcome)}
                 sx={{ borderRadius: 1 }}
               >
@@ -200,7 +216,7 @@ export default function Settings({
             </ListItemButton>
           </List>
           <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-            <current.Component />
+            {current && <current.Component />}
           </Box>
         </Stack>
       </Container>

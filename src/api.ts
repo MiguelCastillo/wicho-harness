@@ -23,7 +23,7 @@ export { closeOpenToolCalls } from "./closeOpenToolCalls.ts";
 export { EMPTY_REPLY, STREAM_ERROR } from "./connections/wires/messages.ts";
 export { readUsage } from "./connections/wires/completions.ts";
 import { countBuckets, scaleBuckets, toolResultSizes, type Buckets, type ToolResultSize } from "./contextBuckets.ts";
-import { type Connection, type Capabilities, type Effort, type Experiments, type ModelOptions, type Purpose, capabilitiesFromList, connection } from "./connections/index.ts";
+import { type Connection, type Capabilities, type Effort, type Experiments, type ModelOptions, type Purpose, type VendorPreferences, capabilitiesFromList, connection } from "./connections/index.ts";
 import { installedDetails } from "./modelCapabilities.ts";
 import { type Cleared, type CutState, clearOldToolResults, clearedBy, requestCount, rereads, resultCount } from "./toolResults.ts";
 export { EFFORTS, type Effort, isEffort, type ModelOptions, type Purpose, type Capabilities, type Experiments } from "./connections/index.ts";
@@ -604,6 +604,11 @@ export interface Preferences {
   freshPlanSteps: boolean;
   showModelName: boolean;
   sendThinkingBack: boolean;
+  thinkAllSteps: boolean;
+  // Absent means the user chose nothing; the llama connector then uses its
+  // default (medium where the model lists it) when it builds a request. The
+  // default is not saved here. Send "" to go back to that.
+  reasoningEffort?: string;
 }
 export const getPreferences = () => call<Preferences>("GET", "/api/preferences");
 export const updatePreferences = (changes: Partial<Preferences>) => call<Preferences>("PATCH", "/api/preferences", changes);
@@ -1429,6 +1434,15 @@ export interface ChatRequest {
   // left out. Only a reply sets it, never a background call; the connector
   // still has to say its template keeps thinking.
   sendThinkingBack?: boolean;
+  // Keep thinking on in every request of a reply (Settings → Llama). Off when
+  // left out; only a reply sets it, and only the llama connector reads it.
+  thinkAllSteps?: boolean;
+  // The level the user saved (Settings → Llama). Left out means the user chose
+  // nothing, and the llama connector then applies its own default (medium
+  // where the model lists it); the page never fills the default in. Only a
+  // reply sets it, and only the llama connector reads it (and only a level its
+  // template lists).
+  reasoningEffort?: string;
   // The tools figure (tokens) of the last request that carried tool
   // definitions, kept when this one carries none.
   toolsTokens?: number;
@@ -1537,8 +1551,9 @@ export async function requestParts(
   options: ModelOptions | undefined,
   purpose: Purpose,
   keepToolResults?: number,
+  prefs?: VendorPreferences,
 ) {
   const conn = connection(kind);
   const caps = conn.needsCapabilities ? await getCapabilities(connectorId, model, kind) : undefined;
-  return { fields: conn.fields(options, purpose, caps, keepToolResults), headers: conn.headers(caps, options) };
+  return { fields: conn.fields(options, purpose, caps, keepToolResults, prefs), headers: conn.headers(caps, options) };
 }

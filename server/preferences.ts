@@ -11,6 +11,9 @@ const VALIDATORS: Record<keyof Preferences, (v: unknown) => boolean> = {
   freshPlanSteps: (v) => typeof v === "boolean",
   showModelName: (v) => typeof v === "boolean",
   sendThinkingBack: (v) => typeof v === "boolean",
+  thinkAllSteps: (v) => typeof v === "boolean",
+  // A level name; "" clears it back to unset.
+  reasoningEffort: (v) => typeof v === "string",
 };
 
 // Handles /api/preferences; returns false for anything else.
@@ -29,7 +32,8 @@ export async function preferenceRoutes({ req, res, parts, method }: Route): Prom
     for (const [key, value] of Object.entries(body)) {
       const valid = VALIDATORS[key as keyof Preferences];
       if (!valid?.(value)) throw new HttpError(400, `Invalid preference: ${key}`);
-      (store.preferences as any)[key] = value;
+      if (key === "reasoningEffort" && value === "") delete store.preferences.reasoningEffort;
+      else (store.preferences as any)[key] = value;
     }
     await save(store);
     sendJson(res, 200, store.preferences);

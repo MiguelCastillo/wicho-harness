@@ -71,3 +71,20 @@ describe("a llama.cpp request and the thinking of earlier turns", () => {
     expect(sent[2]).not.toHaveProperty("reasoning_content");
   });
 });
+
+describe("a llama.cpp reply and keeping thinking on", () => {
+  async function twoRounds(thinkAllSteps?: boolean) {
+    bodies = [];
+    for (const round of [0, 1]) {
+      await streamChat({ connectorId: "c1", kind: "llama", api: "openai", model: "m", options: { think: true }, purpose: { kind: "reply", round }, messages: history, ...(thinkAllSteps === undefined ? {} : { thinkAllSteps }) } as any, () => {}, new AbortController().signal);
+    }
+    return bodies.map((b) => b.chat_template_kwargs.enable_thinking);
+  }
+  it("thinks on the first request and not after a tool result by default", async () => {
+    expect(await twoRounds()).toEqual([true, false]);
+    expect(await twoRounds(false)).toEqual([true, false]);
+  });
+  it("thinks on both requests with the flag on", async () => {
+    expect(await twoRounds(true)).toEqual([true, true]);
+  });
+});

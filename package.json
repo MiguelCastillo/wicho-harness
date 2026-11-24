@@ -9,6 +9,7 @@
     "why": "node server/why/cli.ts",
     "bench:template": "node scripts/templateBench.ts",
     "bench:scripted": "node scripts/scriptedBench.ts",
+    "bench:plan": "node scripts/planBench.ts",
     "bench:quality": "node scripts/qualityBench.ts",
     "bench:compare": "node scripts/benchCompare.ts",
     "test": "vitest run"
