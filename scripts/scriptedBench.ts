@@ -1,14 +1,10 @@
-// Scripted bench: a pre-written conversation (no model-written text in the
-// history) sent one request per point where the app would ask the model. By
-// default the model writes its normal reply (capped by --max-tokens, default
-// 1000); --max-tokens 1 gives the old one-token requests. Every run starts
-// cold: a unique run id is the first line of the system prompt.
+// Scripted bench: a pre-written conversation (no model-written text) sent one
+// request per point where the app would ask the model, each asking for a single
+// token, so the cache holds only prompt tokens. Every run starts cold: a unique
+// run id is the first line of the system prompt.
 //
-//   npm run bench:scripted -- <connector id> <model id> <on|off> [--base http://127.0.0.1:5172] [--label name] [--think app|on|off] [--effort level] [--max-tokens n]
+//   npm run bench:scripted -- <connector id> <model id> <on|off> [--base http://127.0.0.1:5172] [--label name] [--think app|on|off]
 //
-// --effort <level>: asks the llama connector for that reasoning effort (sent only when the
-// model's template lists it). Left out: the app's default (medium when listed, otherwise
-// nothing). For the old behaviour (nothing sent, the model's own xhigh) pass --effort xhigh.
 // --think app (default): the thinking setting the app sends (on at round 0, off after).
 // --think on / off: that value on every request.
 //
@@ -18,9 +14,7 @@ import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { scriptedRequests, TOOLS } from "./scriptedConversation.ts";
-import { effortLabel, isThinkMode, settingOf, thinkFields } from "./thinkMode.ts";
-import { readProps } from "../src/connections/index.ts";
-import type { Capabilities } from "../src/connections/types.ts";
+import { isThinkMode, thinkFields } from "./thinkMode.ts";
 
 function codeVersion() {
   const git = (a: string) => {
@@ -42,16 +36,13 @@ const take = (flag: string) => {
 const base = take("--base") ?? "http://127.0.0.1:5172";
 const labelArg = take("--label");
 const thinkArg = take("--think") ?? "app";
-const effortArg = take("--effort");
-const maxTokens = Number(take("--max-tokens") ?? 1000);
 const [connectorId, model, mode] = args;
 if (!connectorId || !model || (mode !== "on" && mode !== "off") || !isThinkMode(thinkArg)) {
-  console.error("Usage: npm run bench:scripted -- <connector id> <model id> <on|off> [--base <url>] [--label <name>] [--think app|on|off] [--effort <level>] [--max-tokens <n>]");
+  console.error("Usage: npm run bench:scripted -- <connector id> <model id> <on|off> [--base <url>] [--label <name>] [--think app|on|off]");
   process.exit(2);
 }
 const think = thinkArg;
-const label = labelArg ?? `scripted-${mode}-effort-${effortLabel(effortArg)}`;
-let caps: Capabilities | undefined;
+const label = labelArg ?? `scripted-${mode}`;
 const route = `${base}/api/c/${connectorId}`;
 
 async function json(path: string) {
@@ -63,11 +54,8 @@ async function json(path: string) {
 interface Row {
   turn: number;
   step: string;
-  thinking: boolean | null;
-  effort: string | null;
   cache_n: number | null;
   prompt_n: number | null;
-  reply_n: number | null;
   sent: number | null;
   first_token_ms: number | null;
   total_ms: number;
@@ -75,8 +63,8 @@ interface Row {
 }
 
 async function send(messages: unknown[], round: number): Promise<Omit<Row, "turn" | "step">> {
-  const fields = thinkFields(think, round, effortArg, caps);
-  const body = { model, stream: true, messages, max_tokens: maxTokens, cache_prompt: true, ...fields, tools: TOOLS };
+  const fields = thinkFields(think, round);
+  const body = { model, stream: true, messages, max_tokens: 1, cache_prompt: true, ...fields, tools: TOOLS };
   const started = performance.now();
   const res = await fetch(`${route}/v1/chat/completions`, {
     method: "POST",
@@ -106,14 +94,11 @@ async function send(messages: unknown[], round: number): Promise<Omit<Row, "turn
   }
   const total = performance.now() - started;
   const num = (v: unknown) => (typeof v === "number" ? v : null);
-  const setting = settingOf(fields);
   const cache_n = num(timings?.cache_n);
   const prompt_n = num(timings?.prompt_n);
   return {
-    ...setting,
     cache_n,
     prompt_n,
-    reply_n: num(timings?.predicted_n),
     sent: cache_n === null && prompt_n === null ? null : (cache_n ?? 0) + (prompt_n ?? 0),
     first_token_ms: first === null ? null : Math.round(first),
     total_ms: Math.round(total),
@@ -136,7 +121,6 @@ async function main() {
     process.exit(1);
   }
   const props = await json(`/props?model=${encodeURIComponent(model)}&autoload=false`).catch(() => ({}));
-  caps = readProps(props);
   const nCtx = props?.default_generation_settings?.n_ctx ?? null;
   const ctxArg = entry.status?.args?.indexOf("--ctx-size");
   const ctxSize = nCtx || (ctxArg >= 0 ? Number(entry.status.args[ctxArg + 1]) : null);
@@ -150,8 +134,7 @@ async function main() {
     const row = { turn: r.turn, step: r.step, ...(await send(r.messages, r.round)) };
     rows.push(row);
     const f = (v: number | null) => (v === null ? "unknown" : String(v));
-    const setting = row.thinking === null ? "think ?" : `think ${row.thinking ? "on" : "off"}${row.effort ? ` ${row.effort}` : ""}`;
-    console.log(`turn ${row.turn}, ${row.step} (${setting}): sent ${f(row.sent)}, cached ${f(row.cache_n)}, fresh ${f(row.prompt_n)}, reply ${f(row.reply_n)} tokens, ${row.total_ms} ms`);
+    console.log(`turn ${row.turn}, ${row.step}: sent ${f(row.sent)}, cached ${f(row.cache_n)}, fresh ${f(row.prompt_n)}`);
   }
 
   const sum = (k: "sent" | "cache_n" | "prompt_n") => rows.reduce((a, r) => a + (r[k] ?? 0), 0);
@@ -160,10 +143,10 @@ async function main() {
 
   const date = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
   mkdirSync("bench-results", { recursive: true });
-  const file = `bench-results/scripted-${mode}-effort-${effortLabel(effortArg)}-${date}.json`;
+  const file = `bench-results/scripted-${mode}-${date}.json`;
   writeFileSync(
     file,
-    JSON.stringify({ label, mode, think, effort: effortLabel(effortArg), maxTokens, date: new Date().toISOString(), code: codeVersion(), sentThinking, base, connectorId, model, runId, build_info: props?.build_info ?? null, context_size: ctxSize, totals, requests: rows }, null, 2),
+    JSON.stringify({ label, mode, think, date: new Date().toISOString(), code: codeVersion(), sentThinking, base, connectorId, model, runId, build_info: props?.build_info ?? null, context_size: ctxSize, totals, requests: rows }, null, 2),
   );
   console.log(`Saved ${file}`);
 }

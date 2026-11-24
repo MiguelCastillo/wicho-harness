@@ -117,39 +117,16 @@ export type Purpose =
 // Preferences a reply carries for its connector (left out: all off).
 export interface VendorPreferences {
   thinkAllSteps?: boolean;
-  // The reasoning effort to ask for. A connector sends it only when the model's
-  // own template lists it; anything else sends nothing.
-  reasoningEffort?: string;
-}
-
-// The preferences a request carries, or undefined when it carries none.
-export function vendorPreferences(thinkAllSteps?: boolean, reasoningEffort?: string): VendorPreferences | undefined {
-  const prefs: VendorPreferences = {
-    ...(thinkAllSteps === true ? { thinkAllSteps } : {}),
-    ...(reasoningEffort ? { reasoningEffort } : {}),
-  };
-  return Object.keys(prefs).length > 0 ? prefs : undefined;
 }
 
 // One on/off preference a connector owns (Settings → its own page, e.g.
 // Llama). The connector declares the rows as data; shared Settings code only
 // draws the rows of the connector kinds the user has. `key` is a saved
 // preference (server/store.ts). A later option adds a row here and its key.
-//
-// A row with `levels` is a choice, not a switch: it offers "not set" and the
-// levels the models' profiles list, and the page draws it only when at least
-// one model lists a level. `levels` reads them from a model's capabilities, so
-// the vendor's field names stay in its connector.
 export interface PreferenceRow {
-  key: "sendThinkingBack" | "thinkAllSteps" | "reasoningEffort";
+  key: "sendThinkingBack" | "thinkAllSteps";
   label: string;
   description: string;
-  levels?: (caps: Capabilities | undefined) => string[];
-  // For a choice row: the level the connector uses when the user has chosen
-  // nothing, provided the model lists it. It is used when the request is built;
-  // it is never saved. The page reads it only to name the first option
-  // ("Default (medium)"), so shared code never needs the vendor's field names.
-  defaultLevel?: string;
 }
 
 // One setting a model row shows.

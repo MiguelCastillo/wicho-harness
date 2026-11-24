@@ -31,10 +31,6 @@ export interface RunnerEnv {
   // Settings → Llama, "Keep thinking on after tool results"; read the same
   // way. Off unless true.
   thinkAllSteps?: boolean;
-  // Settings → Llama, "Reasoning effort"; read the same way.
-  // Left out means the user chose nothing; the llama connector then uses its
-  // default (medium where the model lists it). The saved value is passed on as is.
-  reasoningEffort?: string;
 }
 
 // What a reply needs from its runner: the live session, a way to change it,

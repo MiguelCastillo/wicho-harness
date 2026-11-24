@@ -131,7 +131,6 @@ export async function startAside(
           modelOptions: env.modelOptions,
           sendThinkingBack: env.sendThinkingBack === true,
           thinkAllSteps: env.thinkAllSteps === true,
-          ...(env.reasoningEffort ? { reasoningEffort: env.reasoningEffort } : {}),
           planning: false,
           aside: true,
           note: asideNote(s.plan, latest),

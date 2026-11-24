@@ -93,12 +93,6 @@ describe("Settings → Llama", () => {
   it("draws nothing for a kind the connector list lacks", () => {
     expect(preferenceRowsFor([]).length).toBe(0);
     expect(preferenceRowsFor(["anthropic"]).length).toBe(0);
-    expect(preferenceRowsFor(["llama", "anthropic", "llama"]).map((r) => r.key)).toEqual(["sendThinkingBack", "reasoningEffort", "thinkAllSteps"]);
-  });
-
-  it("hands the page the effort row's default as data (the page names no level itself)", () => {
-    const row = preferenceRowsFor(["llama"]).find((r) => r.key === "reasoningEffort")!;
-    expect(row.defaultLevel).toBe("medium");
-    expect(row.description).toContain("medium");
+    expect(preferenceRowsFor(["llama", "anthropic", "llama"]).map((r) => r.key)).toEqual(["sendThinkingBack", "thinkAllSteps"]);
   });
 });
