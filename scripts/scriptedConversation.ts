@@ -93,9 +93,9 @@ export interface ScriptedRequest {
 // message (round 0) and after each tool result (round counts up within a turn).
 // The first line of the system prompt is the run id, so no run shares a cache
 // prefix with another run.
-export function scriptedRequests(runId: string, sendThinking: boolean): ScriptedRequest[] {
+export function scriptedRequests(runId: string, sendThinking: boolean, system: string = SYSTEM): ScriptedRequest[] {
   const out: ScriptedRequest[] = [];
-  const history: ChatMessage[] = [{ role: "system", content: `Run ${runId}\n${SYSTEM}` }];
+  const history: ChatMessage[] = [{ role: "system", content: `Run ${runId}\n${system}` }];
   let turn = 0;
   let round = 0;
   for (const m of SCRIPT) {

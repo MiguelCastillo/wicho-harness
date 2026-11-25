@@ -10,9 +10,26 @@ import { type Capabilities, type Connection, InvalidOptions, type ModelOptions, 
 // background call. The step check thinks on its first round only.
 //
 // Keep thinking on (Settings → Llama, `thinkAllSteps`) turns that into every
-// request of a reply, tool rounds included, so the start of the prompt does
-// not change between requests and the server's cache keeps working. Left out
-// or false, the rule above holds.
+// request of a reply, tool rounds included, so thinking does not switch
+// inside a reply. That matters for the cache only when the effort line is
+// written (effort unset, low or xhigh; see the note below): the start of the
+// prompt then no longer changes between a reply's requests. Planning still
+// never thinks, so a plan switches once either way. At medium it makes no
+// difference to the cache and only costs tokens. Left out or false, the rule
+// above holds. Numbers: docs/guide.md, "Llama options".
+//
+// Why planning and background calls never think: they are short, hidden work
+// (a plan, a title, a summary) where a long reasoning phase only costs time.
+// Why the first request thinks and later ones do not: the answer to the user's
+// message is where thinking pays; tool rounds mostly pass results along.
+//
+// How this meets the effort line (see DEFAULT_EFFORT): the template writes
+// "Reasoning effort is set to ..." at the top of the system message only when
+// thinking is on, so the thinking-on and thinking-off requests of one chat
+// start differently, and the server re-reads the system prompt and tools when
+// thinking switches. At medium the template writes no such line, so the two
+// prompts share their start and nothing is re-read. The effort is therefore
+// sent only when this function says true, and never for planning or background.
 export function thinks(options: ModelOptions | undefined, purpose: Purpose, prefs?: VendorPreferences): boolean {
   if (options?.think !== true) return false;
   if (purpose.kind === "background" || purpose.kind === "planning") return false;
@@ -91,6 +108,45 @@ export function sendsThinkingBack(caps: Capabilities | undefined): boolean {
   return caps?.template?.keepsThinking === true;
 }
 
+// The reasoning effort used when the user has chosen none: "medium", but only
+// for a model whose template lists it. Both the Settings row (below) and
+// fields() read this one constant, so the page and the request cannot drift.
+//
+// Where it applies: only the request, when it is built. Nothing is saved, so
+// an old settings file stays "unset" and a reload or restart changes nothing
+// stored. A level the user saved always wins over this (see fields()).
+//
+// Why medium (measured on one model, Qwen3.8-27B Q4_K_M on one llama.cpp
+// server; the files are in bench-results/):
+// - effort-levels-check.md: the template puts a line "Reasoning effort is set
+//   to <level>..." at the top of the system message, but only when thinking is
+//   ON. With no level sent, the template behaves as xhigh. Low adds a short
+//   line. Medium adds NO line. Thinking off adds none and ignores the level.
+//   The server accepted low, medium and xhigh; "high" (not listed) gave a 500.
+// - effort-cache-prompt-check.md: at medium the prompt with thinking on is an
+//   exact prefix of the prompt with thinking off. At unset, low and xhigh the
+//   two differ after 19 characters, so the server's saved start of the prompt
+//   cannot be reused when thinking switches.
+// - plan-cache-summary.md: in a chat with a plan (system prompt about 5,700
+//   tokens), unset, low and xhigh pay ONE extra full read of the system prompt
+//   and tools (about 5,800 tokens, about 4.5 s) at the first request that
+//   switches thinking off; later switches read only the new content (173 vs 66
+//   tokens). Medium costs the same as a chat that never thinks: 7,145 fresh
+//   tokens per run against 13,300-13,900, and 9.3 s of prompt time against
+//   14-14.5 s.
+// - effort-summary.md: quality was the same within luck (36 trials per
+//   setting; right 34, 35, 36, 35 for unset, low, medium, xhigh). Low and
+//   medium used about a third fewer tokens on thinking-heavy tasks (low -38%,
+//   medium -34%). Time differences under about 20% were noise.
+//
+// NOT known: other models or templates (a model without medium gets nothing
+// sent, so it is unchanged), system prompts of other sizes, large pasted
+// content (the extra read per switch grows with what is sent between tool
+// results), long real chats, and quality on harder work than the puzzles
+// used. To get the old behaviour (the model's own default, which is xhigh
+// here), choose xhigh in Settings → Llama.
+export const DEFAULT_EFFORT = "medium";
+
 export const llama: Connection = {
   // llama.cpp serves both: the Completions wire for "openai", else Messages.
   wire: (api) => (api === "openai" ? completionsWire : messagesWire),
@@ -108,13 +164,21 @@ export const llama: Connection = {
       key: "sendThinkingBack",
       label: "Send the model's thinking back",
       description:
-        "When the model's template keeps its thinking, send it back with each turn. Larger requests. In tests it made a model that thinks a lot about a hidden choice about 5 times faster, changed nothing on tool tasks, and scored lower on two no-tool tasks (mostly empty replies). Off by default.",
+        "When the model's template keeps its thinking, send it back with each turn. Larger requests. In tests it sped up a model that thinks a lot about a hidden choice, changed nothing on tool tasks, and scored lower on two no-tool tasks. Off by default. Numbers are in the guide.",
+    },
+    {
+      key: "reasoningEffort",
+      label: "Reasoning effort",
+      description:
+        "How hard the model thinks. With nothing chosen, the app uses medium where the model offers it; otherwise it sends nothing and the model uses its own setting. Picking a level overrides that. Only applies when thinking is on. Medium keeps the start of the prompt the same with thinking on or off, so the server does not re-read the system prompt once per chat; in tests it answered about as well as the others and thinks less than xhigh. Changing the level in the middle of a chat re-reads the chat once.",
+      levels: (caps) => caps?.template?.effortLevels ?? [],
+      defaultLevel: DEFAULT_EFFORT,
     },
     {
       key: "thinkAllSteps",
       label: "Keep thinking on after tool results",
       description:
-        "Normally the model thinks on the first request after your message and not after a tool result, which is faster but makes the server re-read most of the chat after each tool result. On keeps thinking on for every request: the server reuses its cache, but the model writes more after each tool result (about 2.5 s and 65-75% more tokens in a small test). Off by default. Only matters when the model's own thinking switch is on.",
+        "Normally the model thinks on the first request after your message and not after a tool result, which is faster. Unless the reasoning effort is medium, that switch changes the start of the prompt, so the server re-reads the system prompt once per chat. On keeps thinking on for every request, so that does not happen, but the model writes more after each tool result. Off by default. Only matters when the model's own thinking switch is on.",
     },
   ],
 
@@ -132,7 +196,26 @@ export const llama: Connection = {
   },
 
   // Not in the SDK's types, but both SDKs send the field.
-  fields: (options, purpose, _caps, _keep, prefs) => ({ chat_template_kwargs: { enable_thinking: thinks(options, purpose, prefs) } }),
+  fields: (options, purpose, caps, _keep, prefs) => {
+    const think = thinks(options, purpose, prefs);
+    const listed = caps?.template?.effortLevels ?? [];
+    // Which level is wanted:
+    // 1. A level the user saved (a non-empty text) always wins. If the model
+    //    does not list it, nothing is sent: it is NOT swapped for the default,
+    //    because the user chose something else and a silent swap would hide it.
+    // 2. Nothing saved (absent or empty): the default (see DEFAULT_EFFORT), but
+    //    only when the model lists it. Unknown capabilities list nothing, so
+    //    nothing is sent and the request is as it was before this preference.
+    // Nothing here is written back to the saved settings.
+    const saved = prefs?.reasoningEffort;
+    const effort = typeof saved === "string" && saved !== "" ? saved : DEFAULT_EFFORT;
+    // The effort goes only with thinking on (the template ignores it with
+    // thinking off, and planning and background calls never think), and only
+    // when the template lists it (the server answers 500 to a level its
+    // template does not know, e.g. "high" on the test model).
+    const sendEffort = think && listed.includes(effort);
+    return { chat_template_kwargs: { enable_thinking: think, ...(sendEffort ? { reasoning_effort: effort } : {}) } };
+  },
   headers: () => ({}),
   // llama.cpp has no experiment: the settings are left as they are.
   withExperiments: (options) => options,

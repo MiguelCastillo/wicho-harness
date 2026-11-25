@@ -1,0 +1,132 @@
+{
+  "label": "cachebench-app-unset-r3d",
+  "mode": "off",
+  "think": "app",
+  "effort": "default",
+  "maxTokens": 1000,
+  "date": "2026-11-24T14:33:27.956Z",
+  "code": {
+    "commit": "29026a3",
+    "branch": "llama/effort-levels",
+    "uncommitted": true
+  },
+  "sentThinking": false,
+  "base": "http://127.0.0.1:5146",
+  "connectorId": "9091c1a9-4dc5-490a-825b-39f267c12a4f",
+  "model": "ggml-org/Qwen3.8-27B-GGUF:Q4_K_M",
+  "runId": "8132a678-d124-4fb9-8820-a3a9ee8f21f5",
+  "build_info": "b12359-b1b770d90",
+  "context_size": 100096,
+  "totals": {
+    "requests": 8,
+    "sent": 4088,
+    "cached": 2788,
+    "fresh": 1300
+  },
+  "requests": [
+    {
+      "turn": 1,
+      "step": "reply",
+      "thinking": true,
+      "effort": null,
+      "cache_n": 0,
+      "prompt_n": 362,
+      "reply_n": 42,
+      "sent": 362,
+      "first_token_ms": 625,
+      "total_ms": 1479,
+      "finish_reason": "stop"
+    },
+    {
+      "turn": 2,
+      "step": "reply",
+      "thinking": true,
+      "effort": null,
+      "cache_n": 358,
+      "prompt_n": 44,
+      "reply_n": 50,
+      "sent": 402,
+      "first_token_ms": 295,
+      "total_ms": 1313,
+      "finish_reason": "tool_calls"
+    },
+    {
+      "turn": 2,
+      "step": "after tool",
+      "thinking": false,
+      "effort": null,
+      "cache_n": 0,
+      "prompt_n": 429,
+      "reply_n": 13,
+      "sent": 429,
+      "first_token_ms": 731,
+      "total_ms": 1596,
+      "finish_reason": "stop"
+    },
+    {
+      "turn": 3,
+      "step": "reply",
+      "thinking": true,
+      "effort": null,
+      "cache_n": 398,
+      "prompt_n": 100,
+      "reply_n": 109,
+      "sent": 498,
+      "first_token_ms": 418,
+      "total_ms": 3351,
+      "finish_reason": "stop"
+    },
+    {
+      "turn": 4,
+      "step": "reply",
+      "thinking": true,
+      "effort": null,
+      "cache_n": 494,
+      "prompt_n": 49,
+      "reply_n": 66,
+      "sent": 543,
+      "first_token_ms": 327,
+      "total_ms": 1890,
+      "finish_reason": "stop"
+    },
+    {
+      "turn": 5,
+      "step": "reply",
+      "thinking": true,
+      "effort": null,
+      "cache_n": 539,
+      "prompt_n": 39,
+      "reply_n": 65,
+      "sent": 578,
+      "first_token_ms": 317,
+      "total_ms": 1753,
+      "finish_reason": "tool_calls"
+    },
+    {
+      "turn": 5,
+      "step": "after tool",
+      "thinking": false,
+      "effort": null,
+      "cache_n": 425,
+      "prompt_n": 177,
+      "reply_n": 11,
+      "sent": 602,
+      "first_token_ms": 526,
+      "total_ms": 777,
+      "finish_reason": "stop"
+    },
+    {
+      "turn": 6,
+      "step": "reply",
+      "thinking": true,
+      "effort": null,
+      "cache_n": 574,
+      "prompt_n": 100,
+      "reply_n": 68,
+      "sent": 674,
+      "first_token_ms": 403,
+      "total_ms": 1779,
+      "finish_reason": "stop"
+    }
+  ]
+}

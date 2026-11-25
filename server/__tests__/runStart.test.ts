@@ -119,6 +119,20 @@ afterEach(async () => {
 });
 
 describe("the run command's starter", () => {
+  it("hands the saved reasoning effort to the run, and nothing when it is unset", async () => {
+    saved("re1");
+    await start("re1");
+    expect(envs[0]).not.toHaveProperty("reasoningEffort");
+    const settings = await load();
+    await save({ ...settings, preferences: { ...settings.preferences, reasoningEffort: "low" } });
+    try {
+      saved("re2");
+      await start("re2");
+      expect(envs[1]!.reasoningEffort).toBe("low");
+    } finally {
+      await save({ ...settings });
+    }
+  });
   it("keeps thinking on after tool results only when the saved preference is on, off by default", async () => {
     saved("ta1");
     await start("ta1");

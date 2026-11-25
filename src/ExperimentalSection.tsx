@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Alert, Box, CircularProgress, List, ListItem, ListItemText, Paper, Stack, Switch, Typography } from "@mui/material";
+import { Alert, Box, CircularProgress, Paper, Stack, Switch, Typography } from "@mui/material";
 import type { Experiments } from "./api";
 import { useExperiments } from "./useExperiments";
+import SettingsOption from "./SettingsOption";
 
 // The features still being tried, each a switch that is off until turned on.
 // Add a row to EXPERIMENTS for each new one (and its key to Experiments in
@@ -25,26 +26,21 @@ export const EXPERIMENTS: { key: keyof Experiments; label: string; summary: stri
 export function ExperimentRows({ experiments, onChange }: { experiments: Experiments; onChange: (changes: Partial<Experiments>) => void }) {
   return (
     <Paper variant="outlined">
-      <List disablePadding>
-        {EXPERIMENTS.map((x, i) => (
-          <ListItem
-            key={x.key}
-            divider={i < EXPERIMENTS.length - 1}
-            // Room for the switch, which is wider than ListItem leaves by default.
-            sx={{ pr: 10 }}
-            secondaryAction={
-              <Switch
-                edge="end"
-                checked={experiments[x.key]}
-                onChange={(e) => onChange({ [x.key]: e.target.checked })}
-                slotProps={{ input: { "aria-label": x.label } }}
-              />
-            }
-          >
-            <ListItemText primary={x.label} secondary={x.summary} />
-          </ListItem>
-        ))}
-      </List>
+      {EXPERIMENTS.map((x, i) => (
+        <SettingsOption
+          key={x.key}
+          label={x.label}
+          description={x.summary}
+          divider={i < EXPERIMENTS.length - 1}
+          control={
+            <Switch
+              checked={experiments[x.key]}
+              onChange={(e) => onChange({ [x.key]: e.target.checked })}
+              slotProps={{ input: { "aria-label": x.label } }}
+            />
+          }
+        />
+      ))}
     </Paper>
   );
 }

@@ -2139,7 +2139,7 @@ model, build and context size it used.
 
 ## Llama options
 
-Two preferences belong only to llama.cpp connections. Both are off by default.
+Three preferences belong only to llama.cpp connections. Two are switches that are off by default; the third, Reasoning effort, is a choice list that is unset by default and, when unset, uses medium where the model offers it (details below).
 
 - **Send the model's thinking back** (`sendThinkingBack`). Off: earlier thinking
   is not sent again. On: when the model's template keeps thinking, each turn
@@ -2149,12 +2149,77 @@ Two preferences belong only to llama.cpp connections. Both are off by default.
   vs 12/12, mostly empty replies).
 - **Keep thinking on after tool results** (`thinkAllSteps`). Off is the mixed
   rule: thinking on for the first request after the user's message, off after
-  tool results. That is faster, but switching changes the very start of the
-  prompt, so the server re-reads most of the chat after each tool result. On
-  keeps thinking on for every reply request, so the server's cache keeps working,
-  at about 2.5 s and 65-75% more generated tokens per tool trial, with no
-  measured quality gain. It only matters when the model's own think switch
+  tool results. That is faster. Unless the effort is medium, switching changes
+  the very start of the prompt (the template's effort line), so the server
+  re-reads the system prompt and tools once per chat (about 5,800 tokens, 4.5 s
+  in the plan bench; later switches read only new content; see "Reasoning
+  effort" below). This replaces an earlier reading, from a small test with
+  tiny prompts, that the server re-reads most of the chat after every tool
+  result. On keeps thinking on for every reply request, so thinking does not
+  switch inside a reply (planning still never thinks), at about 2.5 s and
+  65-75% more generated tokens per tool trial in that small test, with no
+  measured quality gain. At medium it changes nothing for the cache. It only matters when the model's own think switch
   (Settings → Models) is on. Background calls never use it.
+
+A third preference, **Reasoning effort** (`reasoningEffort`), is a choice list
+instead of a switch. The page lists only the levels the model's template offers
+(for the test model: low, medium, xhigh).
+
+**The default is medium where the model lists it.** Nothing is saved for it: a
+settings file with no choice stays that way, and the choice is worked out when
+a request is built, in the llama connector (`src/connections/llama.ts`,
+`DEFAULT_EFFORT`) and nowhere else. The page, the saved preferences and the
+server only pass the saved value along. The rules:
+
+- A level the user saved always wins. Choose xhigh to get the old behaviour
+  (before this default, a request with no level behaved as xhigh on this
+  template, so the prompt is identical).
+- If the user saved a level the model does not list, nothing is sent. It is
+  never swapped for medium.
+- Nothing saved and the model lists medium: medium is sent.
+- Nothing saved and the model does not list medium, or its template is unknown:
+  nothing is sent, as before.
+- Only when thinking is on. Thinking off, planning, background calls and
+  Anthropic never get it. The Settings list shows its first option as
+  "Default (medium)" when the models list medium, otherwise "Not set".
+
+**Why medium.** Facts about the test model's template
+(`bench-results/effort-levels-check.md`): the field is `reasoning_effort`
+inside `chat_template_kwargs`; low, medium and xhigh are accepted, "high" makes
+the server answer 500. With thinking on, the template writes a line "Reasoning
+effort is set to ..." at the top of the system message. With no level it
+behaves as xhigh. Low adds a short line; medium adds no line; with thinking off
+no line is added and the level is ignored.
+
+That top line matters for the server's cache. A chat switches thinking off
+after a tool result or for planning, and the server re-reads a prompt from the
+first place it differs. At medium the thinking-on prompt is an exact prefix of
+the thinking-off prompt; at unset, low and xhigh they differ after 19
+characters (`bench-results/effort-cache-prompt-check.md`). Cost model
+(`bench-results/plan-cache-summary.md`, a chat with a plan and a system prompt
+of about 5,700 tokens): with unset, low or xhigh the server pays one extra full
+read of the system prompt and tools per chat, about 5,800 tokens and 4.5 s, at
+the first request that switches thinking off; later switches read only the new
+content (173 against 66 tokens). Medium costs the same as a chat that never
+thinks: 7,145 fresh tokens per run against 13,300-13,900, and 9.3 s of prompt
+time against 14-14.5 s. The extra read per switch should grow with what the user
+sends between tool results; that was not measured.
+
+Quality (`bench-results/effort-summary.md`, 36 trials per setting): right 34,
+35, 36 and 35 out of 36 for unset, low, medium and xhigh, all within luck. Low
+and medium used about a third fewer tokens on thinking-heavy tasks (low -38%,
+medium -34%). Time differences under about 20% were noise. The earlier
+`effort-cache-summary.md` overstated the cache effect and carries a correction.
+
+**Not measured:** other models or templates, other system prompt sizes, large
+pasted content, long real chats, and quality on harder work than the puzzles
+used. The server ran one slot. A model without medium is unchanged. Changing
+the level in the middle of a chat re-reads the chat once.
+
+**To measure again:** `npm run bench:plan`, `npm run bench:quality` and
+`npm run bench:scripted` (see `scripts/`). Without `--effort` they test the
+app's default; add `--effort xhigh` for the old behaviour, or `--effort low`.
+The older result notes were taken when "default" meant no level sent.
 
 **Where they live.** Settings → Llama, between Chat and Phone. The nav link and
 page show only when at least one llama connector exists. The rows are declared
@@ -2167,7 +2232,9 @@ row there. Anthropic declares none.
 **Evidence.** The bench result notes in `bench-results/`:
 `thinking-everywhere-summary.md` (quality and speed of sending thinking back),
 `cache-after-tool-summary.md` (why switching thinking between requests costs a
-re-read) and `thinking-template-check.md` (how the template reads sent thinking).
+re-read) and `thinking-template-check.md` (how the template reads sent thinking),
+`effort-levels-check.md` (what the effort levels render) and
+`effort-summary.md` (speed and quality per level).
 
 ## Connection kinds
 
@@ -3367,6 +3434,13 @@ HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`) and stop it when done.
 
 ### Styling (full wording)
 
+- **A look that already exists is drawn with the shared component, never
+  re-drawn.** A settings option (a name, a description and a control such as a
+  switch or a picker) is `SettingsOption` (`src/SettingsOption.tsx`); a screen
+  with a message box is `ChatLayout`; and so on. Re-drawing one — or restyling
+  a control to fix how it sits in its row — breaks the app's consistent look
+  and feel, so a layout problem is fixed in the shared component or the row,
+  never by changing the control itself (its size, border or text style).
 - **Container and text sizes are rem, or relative** (text, icons, widths,
   heights, spacing), so the UI scales with the browser's font size. Use MUI's
   text styles (`body1`, `body2`, `caption`) and theme spacing (one unit is

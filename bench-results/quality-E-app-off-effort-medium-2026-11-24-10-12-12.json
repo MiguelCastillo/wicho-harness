@@ -1,0 +1,162 @@
+{
+  "label": "quality-E-app-off-effort-medium",
+  "date": "2026-11-24T10:12:12.084Z",
+  "code": {
+    "commit": "29026a3",
+    "branch": "llama/effort-levels",
+    "uncommitted": true
+  },
+  "probe": "E",
+  "think": "app",
+  "effort": "medium",
+  "mode": "off",
+  "base": "http://127.0.0.1:5172",
+  "connectorId": "9091c1a9-4dc5-490a-825b-39f267c12a4f",
+  "model": "ggml-org/Qwen3.8-27B-GGUF:Q4_K_M",
+  "max_tokens": 3000,
+  "build_info": "b12359-b1b770d90",
+  "context_size": 100096,
+  "summary": {
+    "successes": 4,
+    "trials": 4,
+    "reruns": 0,
+    "avg_generated_tokens": 1060,
+    "avg_prompt_tokens_sent": 156,
+    "avg_wall_ms": 21714
+  },
+  "reruns": [],
+  "trials": [
+    {
+      "trial": 1,
+      "think": "app",
+      "mode": "off",
+      "sendBack": false,
+      "probe": "E",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "medium"
+        }
+      ],
+      "reasoning_messages_in_last_request": 0,
+      "reasoning_chars": 1386,
+      "cache_n_sum": 0,
+      "prompt_n_sum": 156,
+      "success": true,
+      "failure": null,
+      "details": {
+        "answer": 30120,
+        "numbers": [
+          "30120"
+        ],
+        "reasoning_chars": 1386
+      },
+      "generated_tokens": 945,
+      "wall_ms": 19514,
+      "prompt_tokens_sent": 156,
+      "requests": 1,
+      "replies": [
+        "30120"
+      ]
+    },
+    {
+      "trial": 2,
+      "think": "app",
+      "mode": "off",
+      "sendBack": false,
+      "probe": "E",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "medium"
+        }
+      ],
+      "reasoning_messages_in_last_request": 0,
+      "reasoning_chars": 1723,
+      "cache_n_sum": 0,
+      "prompt_n_sum": 156,
+      "success": true,
+      "failure": null,
+      "details": {
+        "answer": 743,
+        "numbers": [
+          "743"
+        ],
+        "reasoning_chars": 1723
+      },
+      "generated_tokens": 1276,
+      "wall_ms": 25946,
+      "prompt_tokens_sent": 156,
+      "requests": 1,
+      "replies": [
+        "743"
+      ]
+    },
+    {
+      "trial": 3,
+      "think": "app",
+      "mode": "off",
+      "sendBack": false,
+      "probe": "E",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "medium"
+        }
+      ],
+      "reasoning_messages_in_last_request": 0,
+      "reasoning_chars": 1122,
+      "cache_n_sum": 0,
+      "prompt_n_sum": 156,
+      "success": true,
+      "failure": null,
+      "details": {
+        "answer": 18420,
+        "numbers": [
+          "18420"
+        ],
+        "reasoning_chars": 1122
+      },
+      "generated_tokens": 792,
+      "wall_ms": 16229,
+      "prompt_tokens_sent": 156,
+      "requests": 1,
+      "replies": [
+        "18420"
+      ]
+    },
+    {
+      "trial": 4,
+      "think": "app",
+      "mode": "off",
+      "sendBack": false,
+      "probe": "E",
+      "chat_template_kwargs_per_request": [
+        {
+          "enable_thinking": true,
+          "reasoning_effort": "medium"
+        }
+      ],
+      "reasoning_messages_in_last_request": 0,
+      "reasoning_chars": 1659,
+      "cache_n_sum": 0,
+      "prompt_n_sum": 156,
+      "success": true,
+      "failure": null,
+      "details": {
+        "answer": 1445,
+        "numbers": [
+          "1445"
+        ],
+        "reasoning_chars": 1659
+      },
+      "generated_tokens": 1228,
+      "wall_ms": 25165,
+      "prompt_tokens_sent": 156,
+      "requests": 1,
+      "replies": [
+        "1445"
+      ]
+    }
+  ]
+}

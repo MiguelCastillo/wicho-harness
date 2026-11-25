@@ -101,6 +101,7 @@ export async function buildEnv(session: any, options: RunOptions): Promise<Runne
     freshSteps: options.freshSteps,
     sendThinkingBack: preferences.sendThinkingBack === true,
     thinkAllSteps: preferences.thinkAllSteps === true,
+    ...(typeof preferences.reasoningEffort === "string" && preferences.reasoningEffort !== "" ? { reasoningEffort: preferences.reasoningEffort } : {}),
   };
 }
 

@@ -605,6 +605,10 @@ export interface Preferences {
   showModelName: boolean;
   sendThinkingBack: boolean;
   thinkAllSteps: boolean;
+  // Absent means the user chose nothing; the llama connector then uses its
+  // default (medium where the model lists it) when it builds a request. The
+  // default is not saved here. Send "" to go back to that.
+  reasoningEffort?: string;
 }
 export const getPreferences = () => call<Preferences>("GET", "/api/preferences");
 export const updatePreferences = (changes: Partial<Preferences>) => call<Preferences>("PATCH", "/api/preferences", changes);
@@ -1433,6 +1437,12 @@ export interface ChatRequest {
   // Keep thinking on in every request of a reply (Settings → Llama). Off when
   // left out; only a reply sets it, and only the llama connector reads it.
   thinkAllSteps?: boolean;
+  // The level the user saved (Settings → Llama). Left out means the user chose
+  // nothing, and the llama connector then applies its own default (medium
+  // where the model lists it); the page never fills the default in. Only a
+  // reply sets it, and only the llama connector reads it (and only a level its
+  // template lists).
+  reasoningEffort?: string;
   // The tools figure (tokens) of the last request that carried tool
   // definitions, kept when this one carries none.
   toolsTokens?: number;

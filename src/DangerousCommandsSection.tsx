@@ -6,9 +6,6 @@ import {
   CircularProgress,
   Divider,
   IconButton,
-  List,
-  ListItem,
-  ListItemText,
   Paper,
   Stack,
   Switch,
@@ -16,6 +13,7 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
+import SettingsOption from "./SettingsOption";
 import AddIcon from "@mui/icons-material/Add";
 import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
@@ -97,9 +95,14 @@ export function DangerousCommandsView({
         </Box>
       </Stack>
       <Divider />
-      <ListItem
-        sx={{ pr: 10 }}
-        secondaryAction={
+      <SettingsOption
+        label="Always ask before dangerous commands"
+        description={
+          setting.enabled
+            ? "On: commands in the list below always ask."
+            : "Off: \"approve all commands\" covers every command, including the ones below. Your choices are kept for when you turn it back on."
+        }
+        control={
           <Switch
             edge="end"
             checked={setting.enabled}
@@ -108,24 +111,15 @@ export function DangerousCommandsView({
             slotProps={{ input: { "aria-label": "Always ask before dangerous commands" } }}
           />
         }
-      >
-        <ListItemText
-          primary="Always ask before dangerous commands"
-          secondary={
-            setting.enabled
-              ? "On: commands in the list below always ask."
-              : "Off: \"approve all commands\" covers every command, including the ones below. Your choices are kept for when you turn it back on."
-          }
-        />
-      </ListItem>
-      <Divider />
-      <List disablePadding sx={{ opacity: setting.enabled ? 1 : 0.5 }}>
-        {BUILT_IN_ENTRIES.map((e) => (
-          <ListItem
+      />
+      <Box sx={{ opacity: setting.enabled ? 1 : 0.5 }}>
+        {BUILT_IN_ENTRIES.map((e, i) => (
+          <SettingsOption
             key={e.id}
-            divider
-            sx={{ pr: 10 }}
-            secondaryAction={
+            label={e.label}
+            description={e.description}
+            divider={i < BUILT_IN_ENTRIES.length - 1}
+            control={
               <Switch
                 edge="end"
                 checked={!setting.off.includes(e.id)}
@@ -134,11 +128,9 @@ export function DangerousCommandsView({
                 slotProps={{ input: { "aria-label": `Ask before: ${e.label}` } }}
               />
             }
-          >
-            <ListItemText primary={e.label} secondary={e.description} />
-          </ListItem>
+          />
         ))}
-      </List>
+      </Box>
 
       <Box sx={{ p: 2 }}>
         <Typography variant="subtitle1">Your own entries</Typography>

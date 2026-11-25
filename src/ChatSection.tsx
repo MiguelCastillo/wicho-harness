@@ -6,9 +6,6 @@ import {
   FormControl,
   FormControlLabel,
   FormLabel,
-  List,
-  ListItem,
-  ListItemText,
   Paper,
   Radio,
   RadioGroup,
@@ -16,6 +13,7 @@ import {
   Switch,
   Typography,
 } from "@mui/material";
+import SettingsOption from "./SettingsOption";
 import type { Preferences } from "./api";
 import { usePreferences } from "./usePreferences";
 import { setShowSteps, useShowSteps } from "./showSteps";
@@ -23,7 +21,7 @@ import { setScrollMode, useScrollMode, type ScrollMode } from "./scrollMode";
 
 // Display options for the chat screen. Add a row to OPTIONS for each new
 // boolean preference.
-const OPTIONS: { key: keyof Preferences; label: string; summary: string }[] = [
+const OPTIONS: { key: Exclude<keyof Preferences, "reasoningEffort">; label: string; summary: string }[] = [
   {
     key: "showContextMeter",
     label: "Show context meter",
@@ -66,13 +64,14 @@ export default function ChatSection() {
         <CircularProgress sx={{ alignSelf: "center" }} />
       ) : (
         <Paper variant="outlined">
-          <List disablePadding>
+          <Stack>
             {/* Kept in this browser, not in the settings file, so the page knows it
                 before it draws a reply (see showSteps.ts). */}
-            <ListItem
+            <SettingsOption
               divider
-              sx={{ pr: 10 }}
-              secondaryAction={
+              label="Show steps"
+              description="Show each round's steps (thinking and tool calls) as a line under its text. Off shows only the text, the answer, and the live line at the bottom while a reply runs. Saved in this browser, so each device has its own; off until you turn it on."
+              control={
                 <Switch
                   edge="end"
                   checked={showSteps}
@@ -80,14 +79,9 @@ export default function ChatSection() {
                   slotProps={{ input: { "aria-label": "Show steps" } }}
                 />
               }
-            >
-              <ListItemText
-                primary="Show steps"
-                secondary="Show each round's steps (thinking and tool calls) as a line under its text. Off shows only the text, the answer, and the live line at the bottom while a reply runs. Saved in this browser, so each device has its own; off until you turn it on."
-              />
-            </ListItem>
+            />
             {/* Also kept in this browser (see scrollMode.ts). */}
-            <ListItem divider sx={{ display: "block" }}>
+            <Box sx={{ px: 2, py: 1.5, borderBottom: 1, borderColor: "divider" }}>
               <FormControl>
                 <FormLabel id="scroll-mode-label" sx={{ color: "text.primary" }}>
                   When I send a message
@@ -123,14 +117,14 @@ export default function ChatSection() {
                   />
                 </RadioGroup>
               </FormControl>
-            </ListItem>
+            </Box>
             {OPTIONS.map((o, i) => (
-              <ListItem
+              <SettingsOption
                 key={o.key}
                 divider={i < OPTIONS.length - 1}
-                // Room for the switch, which is wider than ListItem leaves by default.
-                sx={{ pr: 10 }}
-                secondaryAction={
+                label={o.label}
+                description={o.summary}
+                control={
                   <Switch
                     edge="end"
                     checked={prefs[o.key]}
@@ -138,11 +132,9 @@ export default function ChatSection() {
                     slotProps={{ input: { "aria-label": o.label } }}
                   />
                 }
-              >
-                <ListItemText primary={o.label} secondary={o.summary} />
-              </ListItem>
+              />
             ))}
-          </List>
+          </Stack>
         </Paper>
       )}
     </Stack>

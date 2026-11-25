@@ -5,7 +5,7 @@ import OpenAI from "openai";
 import { type ChatMessage, type ChatReply, type ChatRequest, type StreamDelta, type ToolCall, type Usage, getCapabilities, originOf, requestParts, sessionHeaders } from "../../api.ts";
 import { connection } from "../index.ts";
 import { completionsTap } from "../tap.ts";
-import type { Wire } from "../types.ts";
+import { type Wire, vendorPreferences } from "../types.ts";
 
 // Converts to the OpenAI wire format, dropping UI-only fields like reasoning.
 // `images` maps image ids to base64 data (read per request, never saved).
@@ -76,7 +76,7 @@ export function readUsage(chunk: any): Usage | undefined {
 // as parsed JSON, so llama.cpp's own fields (reasoning_content, timings) are
 // there, just not in its types.
 export async function streamCompletions(
-  { connectorId, kind, model, messages, options, purpose, tools, images, sendThinkingBack, thinkAllSteps }: ChatRequest,
+  { connectorId, kind, model, messages, options, purpose, tools, images, sendThinkingBack, thinkAllSteps, reasoningEffort }: ChatRequest,
   onDelta: (d: StreamDelta) => void,
   signal: AbortSignal,
 ): Promise<ChatReply> {
@@ -96,7 +96,7 @@ export async function streamCompletions(
     model,
     stream: true,
     messages: messages.map((m) => toWire(m, images, sendThinking)),
-    ...(await requestParts(connectorId, kind, model, options, purpose, undefined, thinkAllSteps === true ? { thinkAllSteps } : undefined)).fields,
+    ...(await requestParts(connectorId, kind, model, options, purpose, undefined, vendorPreferences(thinkAllSteps, reasoningEffort))).fields,
     ...(tools?.length ? { tools } : {}),
   };
 

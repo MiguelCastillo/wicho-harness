@@ -3,11 +3,15 @@
 // "on" (thinking sent back) or "off", through the app's own route, message
 // conversion and llama request fields.
 //
-//   npm run bench:quality -- <connector id> <model id> <probe A|B|C|D> <mode on|off> <trials> [--think on|app] [--base url] [--label name]
+//   npm run bench:quality -- <connector id> <model id> <probe A|B|C|D|E> <mode on|off> <trials> [--think on|app] [--effort level] [--base url] [--label name]
 //
 // --think app (default): the app's rule (thinking on at round 0, off after tool
 // results). --think on: enable_thinking true on every request.
-// Probes: A secret animal, B lookup chain, C binary search with a tool, D two secrets.
+// --effort <level>: asks the llama connector for that reasoning effort; it sends it
+// only when the model's template lists it. Left out: the app's default (medium when
+// the template lists it, otherwise nothing). To measure the old behaviour (no effort
+// sent, the model's own xhigh) pass --effort xhigh: the prompt is identical.
+// Probes: A secret animal, B lookup chain, C binary search with a tool, D two secrets, E long arithmetic (the hard one).
 //
 // Prints one line per trial and saves bench-results/quality-<probe>-<think>-<mode>-<date>.json.
 // Trials lost to a dropped connection (502 / socket error) or a server 500 about
@@ -15,7 +19,9 @@
 import { execSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { buildWireMessages } from "./benchMessages.ts";
-import { isThinkMode, thinkFields } from "./thinkMode.ts";
+import { effortLabel, isThinkMode, thinkFields } from "./thinkMode.ts";
+import { readProps } from "../src/connections/index.ts";
+import type { Capabilities } from "../src/connections/types.ts";
 import type { ChatMessage } from "../src/api.ts";
 import {
   CHAIN_PROMPT,
@@ -33,6 +39,8 @@ import {
   SECRET_FINAL,
   SECRET_START,
   lookupResult,
+  makeArithmetic,
+  scoreArithmetic,
   randomValue,
   scoreChain,
   scoreSecret,
@@ -58,16 +66,18 @@ const take = (flag: string, fallback: string | null) => {
 const base = take("--base", "http://127.0.0.1:5172")!;
 const labelArg = take("--label", null);
 const thinkArg = take("--think", "app")!;
+const effortArg = take("--effort", null) ?? undefined;
 const [connectorId, model, probeArg, mode, trialsArg] = args;
 const probe = (probeArg ?? "").toUpperCase();
 const trials = Number(trialsArg);
-if (!connectorId || !model || !["A", "B", "C", "D"].includes(probe) || !["on", "off"].includes(mode ?? "") || !(trials >= 1) || !isThinkMode(thinkArg) || thinkArg === "off") {
-  console.error("Usage: npm run bench:quality -- <connector id> <model id> <probe A|B|C|D> <mode on|off> <trials> [--think on|app] [--base <url>] [--label <name>]");
+if (!connectorId || !model || !["A", "B", "C", "D", "E"].includes(probe) || !["on", "off"].includes(mode ?? "") || !(trials >= 1) || !isThinkMode(thinkArg) || thinkArg === "off") {
+  console.error("Usage: npm run bench:quality -- <connector id> <model id> <probe A|B|C|D|E> <mode on|off> <trials> [--think on|app] [--effort <level>] [--base <url>] [--label <name>]");
   process.exit(2);
 }
 const sendThinking = mode === "on";
 const think = thinkArg as "on" | "app";
-const label = labelArg ?? `quality-${probe}-${think}-${mode}`;
+const label = labelArg ?? `quality-${probe}-${think}-${mode}-effort-${effortLabel(effortArg)}`;
+let caps: Capabilities | undefined;
 const route = `${base}/api/c/${connectorId}`;
 const MAX_TOKENS = 3000;
 
@@ -93,7 +103,7 @@ let stat = fresh();
 class Retryable extends Error {}
 
 async function request(messages: ChatMessage[], round: number, tools?: unknown[]): Promise<Call> {
-  const fields = thinkFields(think, round);
+  const fields = thinkFields(think, round, effortArg, caps);
   const wireMessages = buildWireMessages(messages, sendThinking);
   stat.kwargs.push((fields as any).chat_template_kwargs ?? null);
   stat.reasoningMessagesInLastRequest = wireMessages.filter((m: any) => m.role === "assistant" && typeof m.reasoning_content === "string" && m.reasoning_content.length > 0).length;
@@ -287,6 +297,19 @@ async function trialD(): Promise<Body> {
   return { success, failure, details: { ...details, ready_reply: replies[0] }, generated_tokens: tokens, wall_ms: ms, prompt_tokens_sent: sent, requests, replies };
 }
 
+async function trialE(): Promise<Body> {
+  const { prompt, answer } = makeArithmetic();
+  const c = await request([{ role: "user", content: prompt }], 0);
+  const cutOff = c.finish === "length";
+  const s = scoreArithmetic(c.reply.content, answer, cutOff);
+  return {
+    success: s.success,
+    failure: s.failure,
+    details: { answer, numbers: s.numbers, reasoning_chars: c.reply.reasoning?.length ?? 0 },
+    generated_tokens: c.predicted, wall_ms: c.ms, prompt_tokens_sent: c.sent, requests: 1, replies: [c.reply.content],
+  };
+}
+
 async function main() {
   const list = await json("/v1/models").catch((e) => {
     console.error(`Could not reach the connector at ${route}: ${e.message}`);
@@ -302,6 +325,8 @@ async function main() {
     process.exit(1);
   }
   const props = await json(`/props?model=${encodeURIComponent(model)}&autoload=false`).catch(() => ({}));
+  caps = readProps(props);
+  if (effortArg && !caps.template?.effortLevels?.includes(effortArg)) console.log(`Note: the model's template does not list effort "${effortArg}", so the connector sends none.`);
   const nCtx = props?.default_generation_settings?.n_ctx ?? null;
   const ctxArg = entry.status?.args?.indexOf("--ctx-size");
   const ctxSize = nCtx || (ctxArg >= 0 ? Number(entry.status.args[ctxArg + 1]) : null);
@@ -312,7 +337,7 @@ async function main() {
     for (let attempt = 0; ; attempt++) {
       try {
         stat = fresh();
-        const r = await ({ A: trialA, B: trialB, C: trialC, D: trialD } as Record<string, () => Promise<Body>>)[probe]();
+        const r = await ({ A: trialA, B: trialB, C: trialC, D: trialD, E: trialE } as Record<string, () => Promise<Body>>)[probe]();
         const rec: Trial = {
           trial: i, think, mode, sendBack: sendThinking, probe,
           chat_template_kwargs_per_request: stat.kwargs,
@@ -341,10 +366,10 @@ async function main() {
 
   const date = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
   mkdirSync("bench-results", { recursive: true });
-  const file = `bench-results/quality-${probe}-${think}-${mode}-${date}.json`;
+  const file = `bench-results/quality-${probe}-${think}-${mode}-effort-${effortLabel(effortArg)}-${date}.json`;
   writeFileSync(
     file,
-    JSON.stringify({ label, date: new Date().toISOString(), code: codeVersion(), probe, think, mode, base, connectorId, model, max_tokens: MAX_TOKENS, build_info: props?.build_info ?? null, context_size: ctxSize, summary, reruns, trials: records }, null, 2),
+    JSON.stringify({ label, date: new Date().toISOString(), code: codeVersion(), probe, think, effort: effortLabel(effortArg), mode, base, connectorId, model, max_tokens: MAX_TOKENS, build_info: props?.build_info ?? null, context_size: ctxSize, summary, reruns, trials: records }, null, 2),
   );
   console.log(`Saved ${file}`);
 }

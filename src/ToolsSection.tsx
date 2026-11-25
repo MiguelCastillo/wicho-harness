@@ -4,9 +4,6 @@ import {
   Box,
   CircularProgress,
   Divider,
-  List,
-  ListItem,
-  ListItemText,
   Paper,
   Stack,
   Switch,
@@ -19,6 +16,7 @@ import TerminalOutlinedIcon from "@mui/icons-material/TerminalOutlined";
 import PublicOutlinedIcon from "@mui/icons-material/PublicOutlined";
 import ChecklistOutlinedIcon from "@mui/icons-material/ChecklistOutlined";
 import { type ToolGroup, getTools, setToolEnabled, setToolsEnabled } from "./api";
+import SettingsOption from "./SettingsOption";
 import { usePreferences } from "./usePreferences";
 import DangerousCommandsSection from "./DangerousCommandsSection";
 
@@ -88,8 +86,14 @@ export default function ToolsSection() {
 
       {state && (
         <Paper variant="outlined">
-          <ListItem
-            secondaryAction={
+          <SettingsOption
+            label="Use tools"
+            description={
+              state.enabled
+                ? "The model can use the tools that are on below."
+                : "Off: chat runs without tools. The choices below are kept for when you turn it back on."
+            }
+            control={
               <Switch
                 edge="end"
                 checked={state.enabled}
@@ -97,16 +101,7 @@ export default function ToolsSection() {
                 slotProps={{ input: { "aria-label": "Use tools" } }}
               />
             }
-          >
-            <ListItemText
-              primary="Use tools"
-              secondary={
-                state.enabled
-                  ? "The model can use the tools that are on below."
-                  : "Off: chat runs without tools. The choices below are kept for when you turn it back on."
-              }
-            />
-          </ListItem>
+          />
         </Paper>
       )}
 
@@ -131,14 +126,26 @@ export default function ToolsSection() {
 
 
               <Divider />
-              <List disablePadding>
+              <Stack>
                 {g.tools.map((t, i) => (
-                  <ListItem
+                  <SettingsOption
                     key={t.name}
                     divider={i < g.tools.length - 1}
-                    // Room for the switch, which is wider than ListItem leaves by default.
-                    sx={{ pr: 10 }}
-                    secondaryAction={
+                    label={
+                      <>
+                        {t.label}
+                        <Typography
+                          component="span"
+                          variant="caption"
+                          color="text.secondary"
+                          sx={{ ml: 1, fontFamily: "monospace" }}
+                        >
+                          {t.name}
+                        </Typography>
+                      </>
+                    }
+                    description={t.summary}
+                    control={
                       <Switch
                         edge="end"
                         checked={t.enabled}
@@ -147,51 +154,35 @@ export default function ToolsSection() {
                         slotProps={{ input: { "aria-label": `Allow ${t.label}` } }}
                       />
                     }
-                  >
-                    <ListItemText
-                      primary={
-                        <>
-                          {t.label}
-                          <Typography
-                            component="span"
-                            variant="caption"
-                            color="text.secondary"
-                            sx={{ ml: 1, fontFamily: "monospace" }}
-                          >
-                            {t.name}
-                          </Typography>
-                        </>
-                      }
-                      secondary={t.summary}
-                    />
-                  </ListItem>
+                  />
                 ))}
                 {/* Plan behaviour, not a tool, so it sits under the plan's tool, in a
                     panel of its own that says whose option it is. */}
                 {g.id === "plan" && prefs && (
-                  <ListItem sx={{ display: "block", pt: 0, pb: 2 }}>
+                  <Box sx={{ pt: 0, pb: 2 }}>
                     <Box sx={{ border: 1, borderColor: "divider", borderRadius: 1, bgcolor: "action.hover", p: 1.5 }}>
                       <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 0.5, letterSpacing: "0.04em" }}>
                         OPTION FOR PLAN TASKS
                       </Typography>
-                      <Stack direction="row" spacing={2} sx={{ alignItems: "center" }}>
-                        <ListItemText
-                          sx={{ m: 0, opacity: planToolOn ? 1 : 0.6 }}
-                          primary="Fresh context for each plan step"
-                          secondary="Each step of a plan sends the model only the request, the plan, the files earlier steps changed and the step's own work, not the whole session, so long plans don't fill the context. The session keeps everything. Off sends it all, as before. Here for testing; it will become the only way."
+                      <Box sx={{ opacity: planToolOn ? 1 : 0.6 }}>
+                        <SettingsOption
+                          label="Fresh context for each plan step"
+                          description="Each step of a plan sends the model only the request, the plan, the files earlier steps changed and the step's own work, not the whole session, so long plans don't fill the context. The session keeps everything. Off sends it all, as before. Here for testing; it will become the only way."
+                          control={
+                            <Switch
+                              edge="end"
+                              checked={prefs.freshPlanSteps}
+                              disabled={!state.enabled || !planToolOn}
+                              onChange={(e) => set({ freshPlanSteps: e.target.checked })}
+                              slotProps={{ input: { "aria-label": "Fresh context for each plan step" } }}
+                            />
+                          }
                         />
-                        <Switch
-                          edge="end"
-                          checked={prefs.freshPlanSteps}
-                          disabled={!state.enabled || !planToolOn}
-                          onChange={(e) => set({ freshPlanSteps: e.target.checked })}
-                          slotProps={{ input: { "aria-label": "Fresh context for each plan step" } }}
-                        />
-                      </Stack>
+                      </Box>
                     </Box>
-                  </ListItem>
+                  </Box>
                 )}
-              </List>
+              </Stack>
             </Paper>
           );
         })

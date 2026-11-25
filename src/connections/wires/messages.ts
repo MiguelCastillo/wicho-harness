@@ -6,7 +6,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { type ChatReply, type ChatRequest, type StreamDelta, type ToolCall, originOf, requestParts, sessionHeaders, toMessages } from "../../api.ts";
 import { connection } from "../index.ts";
 import { messagesTap } from "../tap.ts";
-import type { CountPlan, CountRequest, Wire } from "../types.ts";
+import { type CountPlan, type CountRequest, type Wire, vendorPreferences } from "../types.ts";
 
 // The Messages API requires a cap. Big enough for a step that writes a whole
 // file; llama.cpp stops sooner when the context fills.
@@ -46,7 +46,7 @@ export function messagesCountPlan(model: string, system: string, tools: readonly
 }
 
 export async function streamMessages(
-  { connectorId, kind, model, messages, options, purpose, tools, images, thinkAllSteps }: ChatRequest,
+  { connectorId, kind, model, messages, options, purpose, tools, images, thinkAllSteps, reasoningEffort }: ChatRequest,
   onDelta: (d: StreamDelta) => void,
   signal: AbortSignal,
   // How many of the newest tool results go whole, for a server that clears the rest.
@@ -63,7 +63,7 @@ export async function streamMessages(
     ...(conn.maxRetries === undefined ? {} : { maxRetries: conn.maxRetries }),
   });
   const { system, messages: wire } = toMessages(messages, images);
-  const extra = await requestParts(connectorId, kind, model, options, purpose, keepToolResults, thinkAllSteps === true ? { thinkAllSteps } : undefined);
+  const extra = await requestParts(connectorId, kind, model, options, purpose, keepToolResults, vendorPreferences(thinkAllSteps, reasoningEffort));
   const params = {
     model,
     max_tokens: MAX_TOKENS,

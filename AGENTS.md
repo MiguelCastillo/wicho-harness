@@ -170,6 +170,12 @@ Details: docs/guide.md, "Servers, ports and protocols: details" and
 
 ## Styling
 
+- **A look that already exists is drawn with the shared component, never
+  re-drawn.** A settings option (name, description, a switch or picker) is
+  `SettingsOption`; a screen with a message box is `ChatLayout`; and so on.
+  Re-drawing one — or restyling a control to fix its row — breaks the app's
+  consistent look and feel. A layout problem is fixed in the shared component
+  or the row, never by changing the control itself.
 - **Container and text sizes are rem, or relative**, never px. Use MUI's text
   styles and theme spacing, or `rem` / `em` / `%`. Chat and plan text is `body1`.
 - **Borders are px**; no need to ask.
