@@ -104,6 +104,15 @@ export function readTemplate(props: any): TemplateProfile | undefined {
 // Whether earlier assistant turns should go back with their reasoning. Only a
 // template that said it keeps thinking (keepsThinking true) gets it; false and
 // unknown both mean the request is sent as it always was.
+// Whether the model gets no tools, because its template says it can't take
+// them (takesTools false). Unknown and true both keep sending them. Not known:
+// no real model reporting false has been seen (the test server's two models
+// both say true), so what llama.cpp does with tools for such a template is
+// untested; this is checked with made-up answers only.
+export function withholdsTools(caps: Capabilities | undefined): boolean {
+  return caps?.template?.takesTools === false;
+}
+
 export function sendsThinkingBack(caps: Capabilities | undefined): boolean {
   return caps?.template?.keepsThinking === true;
 }
@@ -235,4 +244,5 @@ export const llama: Connection = {
   // always the model's own reasoning, whatever the block carries.
   classifyThinking: () => "reasoning",
   sendsThinkingBack,
+  withholdsTools,
 };

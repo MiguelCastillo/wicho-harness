@@ -255,4 +255,6 @@ export const anthropic: Connection = {
   },
   // Claude's own thinking blocks go back as saved blocks, never as this field.
   sendsThinkingBack: () => false,
+  // Claude always takes tools.
+  withholdsTools: () => false,
 };

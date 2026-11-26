@@ -776,6 +776,9 @@ export const getToolContext = (
   persona?: string,
   personaText?: string,
   projectInstructions?: ProjectInstructionsFixed | null,
+  // True when the model's connector says it withholds tools (withholdsTools):
+  // the server then offers none and leaves the tool text out of the prompt.
+  withoutTools?: boolean,
 ) =>
   call<ToolContext>("POST", "/api/tools/context", {
     workingDir,
@@ -786,7 +789,15 @@ export const getToolContext = (
     ...(personaText !== undefined ? { personaText } : {}),
     // null is a fixed "no file"; left out, the server reads the file.
     ...(projectInstructions !== undefined ? { projectInstructions } : {}),
+    ...(withoutTools ? { withoutTools: true } : {}),
   });
+
+// Whether this model gets no tools: the connection's answer on the model's
+// capabilities. Unknown (no answer yet, a failed ask) is false.
+export async function modelWithholdsTools(connectorId: string, model: string, kind?: Kind): Promise<boolean> {
+  const conn = connection(kind);
+  return conn.needsCapabilities && conn.withholdsTools(await getCapabilities(connectorId, model, kind));
+}
 
 // Using Tapirino from a phone (see server/phones.ts). Managing is for the
 // computer running it; a phone only ever calls pairDevice.
@@ -1476,14 +1487,22 @@ export async function streamChat(req: ChatRequest, onDelta: (d: StreamDelta) => 
   if (req.messages.some((m) => m.images?.length) && (await getCapabilities(req.connectorId, req.model, req.kind))?.images === false) {
     repaired = { ...repaired, messages: withoutImages(repaired.messages), images: undefined };
   }
+  // A model whose template says it can't take tools is sent none, and the
+  // tools figure is zero rather than the one from the round before (it was
+  // not sent). Unknown capabilities keep the tools. This is the last guard;
+  // the prompt's own tool text is left out earlier, when the tool context is
+  // asked for with withoutTools (the server builds that prompt).
+  if ((req.tools?.length || req.toolsTokens !== undefined) && (await modelWithholdsTools(req.connectorId, req.model, req.kind))) {
+    repaired = { ...repaired, tools: undefined, toolsTokens: undefined };
+  }
   // What is really sent, counted in buckets (contextBuckets.ts) before the
   // wire reshapes it. A request without tool definitions (a turn's last one)
   // keeps the tools figure the caller passes from the one before.
   const conn = connection(req.kind);
-  const buckets = countRequest(repaired.messages, req.tools, req.toolsTokens, conn);
+  const buckets = countRequest(repaired.messages, repaired.tools, repaired.toolsTokens, conn);
   const results = toolResultSizes(sizedMessages(repaired.messages, conn));
   const reply = await conn.wire(repaired.api).stream(repaired, onDelta, signal, { keepToolResults: keep });
-  return withClearing(reply, cleared, here, buckets, results, conn, { toolsInRequest: !!req.tools?.length, toolsFromBefore: req.toolsTokens !== undefined });
+  return withClearing(reply, cleared, here, buckets, results, conn, { toolsInRequest: !!repaired.tools?.length, toolsFromBefore: repaired.toolsTokens !== undefined });
 }
 
 // The request's messages without the system ones, each with the size its

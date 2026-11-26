@@ -22,6 +22,7 @@
 import { createHash } from "node:crypto";
 import { attachedPaths } from "../src/runnerReply.ts";
 import { connection } from "../src/connections/index.ts";
+import { modelWithholdsTools } from "../src/api.ts";
 import { cleanPersona } from "../src/persona.ts";
 import { exactBuckets } from "../src/contextBuckets.ts";
 import { apiOf, callConnector, kindOf } from "./connectors.ts";
@@ -58,6 +59,7 @@ async function count(id: string, session: any, host: unknown): Promise<Exact | u
       persona: cleanPersona(session.persona) ?? undefined,
       personaText: typeof session.personaText === "string" ? session.personaText : undefined,
       projectInstructions: session.projectInstructions === null || typeof session.projectInstructions === "object" ? session.projectInstructions : undefined,
+      withoutTools: await modelWithholdsTools(connector.id, model, kindOf(connector)),
     },
     host,
   );

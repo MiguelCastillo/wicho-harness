@@ -2099,14 +2099,35 @@ never look at the server's raw fields.
 set to false. A missing capabilities block, an empty answer or a template
 without the feature all leave the fields undefined (`templateProfile.test.ts`).
 Code that uses a field must treat "left out" as "don't know" and keep today's
-behaviour.
+behaviour. In use today: `keepsThinking`, `effortLevels` and `takesTools`; the
+rest are read but nothing acts on them yet.
 
 **How later layers attach.** Each one reads one field and adds its own beside it;
 none changes how the profile is read:
 - sending thinking back: reads `keepsThinking`;
 - finish reason handling: a new field here, filled by the connector;
 - effort control: reads `effortLevels`;
-- image and video options: read `numberedImages` and `video`.
+- image and video options: read `numberedImages` and `video`;
+- tools: reads `takesTools` (next paragraph).
+
+**Tools and `takesTools`.** The llama connector answers one question,
+`withholdsTools(caps)`: true only when `takesTools` is exactly `false`. Unknown
+(field left out, no capabilities yet) and `true` both answer false, so tools are
+sent as they always were; the Anthropic connector always answers false. When it
+is true:
+- the request leaves out the tool list (`req.tools`) and the tools figure of the
+  round before, so the context meter's tools bucket counts zero;
+- the system prompt is built without its tool text (the page and thread runs ask
+  the server for the tool context with `withoutTools`), so no tool-related text
+  is sent either;
+- the message box shows a plain line saying the model's template can't take tools,
+  so none are sent. It depends only on the model, so it is not drawn and taken
+  back during a reply. The page draws it only when the connector's answer is yes.
+
+**Not verified.** No real model reporting `takesTools: false` was found on the
+test server (`bench-results/takes-tools-check.md`), so this behaviour is checked
+with fixtures and request-body tests only. Whether a real template that refuses
+tools can still chat well without them is not known.
 
 Sending thinking back is controlled by two things together: the Settings → Chat
 toggle "Send the model's thinking back" (`sendThinkingBack`, a global preference,
@@ -2509,7 +2530,9 @@ buckets:
   instructions file, the standing rules, the persona, and the attached/off note
   the app adds.
 - **Tools**: the tool definitions. All of them are sent when tools are on,
-  including ones switched off.
+  including ones switched off. None are sent, and the bucket counts zero, when
+  the model's connector withholds tools (its template said it can't take them;
+  see "The template profile and the template bench").
 - **Skills**: only the text of skills the model has opened (results of the
   skill-loading tool). It is decided by a recorded fact: the call that
   produced the result was the skill-loading tool, found by the call's id and

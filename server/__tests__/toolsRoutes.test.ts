@@ -73,6 +73,34 @@ const setUpFolders = async () => {
 const readWith = (ctx: { workingDir?: string | null; attachments?: string[] }, file: string) =>
   post("call", { name: "read_file", arguments: { path: file }, chatId: "chat-wd", attachments: [], ...ctx });
 
+// withoutTools is what the page and runs send when the model's connector says
+// its template can't take tools. Only a plain true counts; no real model that
+// says so has been seen, so this is checked with the flag only.
+describe("the tool context for a model that can't take tools", () => {
+  it("offers nothing and leaves out every word about tools, but keeps the rules", async () => {
+    const withTools = await post("context", { attachments: [], promptDir: "/work" });
+    const without = await post("context", { attachments: [], promptDir: "/work", withoutTools: true });
+    expect(without.offered).toEqual([]);
+    expect(without.definitions).toEqual([]);
+    expect(without.systemPrompt).not.toContain("You have tools");
+    expect(without.systemPrompt).not.toContain("Working directory:");
+    expect(without.systemPrompt.length).toBeGreaterThan(0);
+    expect(without.systemPrompt.length).toBeLessThan(withTools.systemPrompt.length);
+    expect(without.update).toContain("can't take tools");
+  });
+
+  it("changes nothing for false, a text, or a missing flag", async () => {
+    const plain = await post("context", { attachments: [], promptDir: "/work" });
+    for (const flag of [false, "true", 1, null]) {
+      const got = await post("context", { attachments: [], promptDir: "/work", withoutTools: flag });
+      expect(got.offered).toEqual(plain.offered);
+      expect(got.definitions.length).toBe(plain.definitions.length);
+      expect(got.systemPrompt).toBe(plain.systemPrompt);
+    }
+    expect(plain.offered.length).toBeGreaterThan(0);
+  });
+});
+
 describe("the working directory in the tool context", () => {
   beforeAll(setUpFolders);
 

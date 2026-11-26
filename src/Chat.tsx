@@ -8,6 +8,7 @@ import { StopButton } from "./StopButton";
 import AttachFileIcon from "@mui/icons-material/AttachFile";
 import { isImageFile, prepareImage, revokePreview } from "./images";
 import { attachButton, refusedImages, unsentImages } from "./imageRule";
+import { NoToolsNote } from "./toolsRule";
 import { lifecycleNote } from "./modelBadges";
 import ModelBadgeIcons from "./ModelBadgeIcons";
 import {
@@ -1973,6 +1974,10 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
       .catch(() => setPersonaList(null));
   }, [visible]);
 
+  // Asked of the model's connector, never worked out here: true only when the
+  // template said it can't take tools (unknown is false). Then the tool
+  // context is asked for without tools.
+  const withoutTools = connection(connector?.kind).withholdsTools(models.find((m) => m.id === model)?.capabilities);
   // Bumped to fetch the tool context again, after a check command changes.
   const [contextVersion, setContextVersion] = useState(0);
   // Settings → Tools or the attachments may have changed what's available.
@@ -1980,10 +1985,10 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     if (!visible) return;
     // The session this was asked for: a failure that arrives later belongs to it.
     const askedFor = sessionId;
-    getToolContext(workingDir, attachedPaths(attachments), promptDir, undefined, persona, personaText, projectInstructions)
+    getToolContext(workingDir, attachedPaths(attachments), promptDir, undefined, persona, personaText, projectInstructions, withoutTools)
       .then(setToolContext)
       .catch((e) => showSessionError(askedFor, e.message));
-  }, [visible, attachments, workingDir, promptDir, persona, personaText, projectInstructions, contextVersion]);
+  }, [visible, attachments, workingDir, promptDir, persona, personaText, projectInstructions, contextVersion, withoutTools]);
 
   // On only when the user wants tools and some are ready in this chat.
   const toolsOn = toolContext.offered.length > 0;
@@ -3497,6 +3502,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
             reply={pendingReply}
             onCancelReply={() => setReplyTarget(null)}
             noImages={modelCapabilities?.images === false ? model : undefined}
+            toolsNote={<NoToolsNote kind={connector?.kind} capabilities={modelCapabilities} model={model} />}
             // Stop here is for a reply that is streaming. A plan run is paused
             // from its card, and the box keeps Send for messages to it.
             onStop={turnRunning ? () => showFailure(stopRunner(sessionId)) : undefined}
@@ -3600,7 +3606,10 @@ function Composer({
   reply,
   onCancelReply,
   noImages,
+  toolsNote,
 }: {
+  // The line that says the model gets no tools (draws nothing otherwise).
+  toolsNote?: React.ReactNode;
   // The chosen model's name when it says it can't read images, else undefined.
   // The paperclip is off then, pasted and dropped images are refused with a
   // note, and images already in the box say they won't be sent.
@@ -3979,6 +3988,7 @@ function Composer({
           ))}
         </Stack>
       )}
+      {toolsNote}
       {/* Images added before the model changed to one that can't read them, or one just refused. */}
       {noImages !== undefined && pendingImages.length > 0 && (
         <Typography variant="caption" color="warning.main" role="status">

@@ -296,6 +296,11 @@ export interface Connection {
   // model. Unknown answers false (the request is sent as it always was). Every
   // connection answers; shared code asks and never reads a template field.
   sendsThinkingBack(caps: Capabilities | undefined): boolean;
+  // Whether this model gets no tool definitions at all, because its template
+  // said it can't take them. Only a plain "no" from the template counts:
+  // unknown answers false, so tools are sent as they always were. Every
+  // connection answers; shared code asks and never reads a template field.
+  withholdsTools(caps: Capabilities | undefined): boolean;
 }
 
 // A thinking block as a wire (or the server's log) collected it: whether it

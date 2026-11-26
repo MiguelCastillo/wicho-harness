@@ -309,6 +309,7 @@ async function chatUpdate(
   ctx: ToolContext,
   promptDir: string | null,
   personaNote: string | null = null,
+  withoutTools = false,
 ): Promise<string> {
   const dir = ctx.workingDir;
   const others = ctx.attachments;
@@ -318,7 +319,9 @@ async function chatUpdate(
     ...(dir !== promptDir ? [dir ? `The working directory is now ${dir}.` : "There's no working directory now."] : []),
     ...(personaNote ? [personaNote] : []),
     others.length ? `Also attached:\n${others.map((d) => `- ${d}`).join("\n")}` : "Nothing else is attached.",
-    ...(!ctx.store.toolsEnabled
+    ...(withoutTools
+      ? ["This model's template can't take tools, so none are offered."]
+      : !ctx.store.toolsEnabled
       ? ["Tools are turned off in Settings, so calls to any of them fail."]
       : off.length
         ? [`Turned off in Settings, so calls to them fail: ${off.join(", ")}.`]
@@ -336,7 +339,13 @@ export async function toolContextAnswer(body: any, host: unknown) {
   // The working directory the session's system prompt names: fixed at its
   // first message (see promptDir in Chat.tsx), so it can differ from now's.
   const promptDir = typeof body.promptDir === "string" ? body.promptDir : null;
-  const offered = TOOLS.filter((t) => isOffered(ctx, t)).map((t) => t.name);
+  // The page (or a run) sets withoutTools from the connector's own answer
+  // (withholdsTools): the model's template said it can't take tools. Then
+  // nothing is offered, so the prompt has none of its tool text, the
+  // definitions are empty, and the chat's update line says why. Unknown is
+  // never sent as true, so only a plain `true` counts here.
+  const withoutTools = body.withoutTools === true;
+  const offered = withoutTools ? [] : TOOLS.filter((t) => isOffered(ctx, t)).map((t) => t.name);
   // The persona: its name is the chat's saved one, or the default when none
   // is saved yet (see personaForChat). Its text is fixed with the prompt at
   // the first reply and again after Clear context, like promptDir, so
@@ -368,7 +377,7 @@ export async function toolContextAnswer(body: any, host: unknown) {
         ? { file: sent.file, text: sent.text }
         : await readProjectInstructions(promptDir);
   return {
-    definitions: TOOLS.map((t) => t.definition),
+    definitions: withoutTools ? [] : TOOLS.map((t) => t.definition),
     // The user's rules go out with or without tools; the rest only with them.
     systemPrompt: toolsSystemPrompt(
       promptDir,
@@ -385,7 +394,7 @@ export async function toolContextAnswer(body: any, host: unknown) {
     persona: personaName,
     // The text the prompt was built with, for the chat to fix at its first reply.
     personaText,
-    update: await chatUpdate(ctx, promptDir, personaNote),
+    update: await chatUpdate(ctx, promptDir, personaNote, withoutTools),
     // The working directory's only: attachments have none (see SessionSettings).
     checkCommands: ctx.workingDir && ctx.store.checkCommands[ctx.workingDir]
       ? { [ctx.workingDir]: ctx.store.checkCommands[ctx.workingDir] }

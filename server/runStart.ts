@@ -17,7 +17,7 @@
 // runPlan with src/runnerReply's makeReply unless a test passes fakes.
 
 import { randomUUID } from "node:crypto";
-import { type Connector, type Model, type Session, type ToolContext, getConnectors, getToolContext, listModels } from "../src/api.ts";
+import { type Connector, type Model, type Session, type ToolContext, getConnectors, getToolContext, listModels, modelWithholdsTools } from "../src/api.ts";
 import { cleanPersona } from "../src/persona.ts";
 import { isFreshPlan, planToThread } from "../src/planThread.ts";
 import { attachedPaths } from "../src/runnerReply.ts";
@@ -89,6 +89,7 @@ export async function buildEnv(session: any, options: RunOptions): Promise<Runne
       cleanPersona(session.persona),
       typeof session.personaText === "string" ? session.personaText : undefined,
       session.projectInstructions === null || typeof session.projectInstructions === "object" ? session.projectInstructions : undefined,
+      await modelWithholdsTools(connector.id, stored.model, connector.kind),
     ),
   );
   return {
