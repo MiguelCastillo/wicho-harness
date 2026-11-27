@@ -752,7 +752,7 @@ reprocess everything after it (measured: about a minute for a 40k-token chat).
 - **Your rules** tune that and govern the model; tools are only
   helpers under them. They are a plain file, `~/.llama-mui/rules.md`. When
   you ask the model to remember something it proposes one line and you
-  approve it (`add_rule`); you can also edit the file by hand. Settings →
+  approve it (`add_rule`; `change_rule` edits or removes one); you can also edit the file by hand. Settings →
   Agent only says where it is. They come right after the persona,
   under a heading that says they are your standing rules, where the
   file is, that they apply in every chat, with or without tools, and that they
@@ -764,10 +764,12 @@ reprocess everything after it (measured: about a minute for a 40k-token chat).
   still running the old code keeps working).
   Unlike the working directory they aren't fixed per session, so a change
   applies from the next message and makes the model reprocess the start of
-  that chat once. The model can add a rule with `add_rule` (the
-  Rules group in Settings → Tools): you see the exact line as a diff and
-  approve it, "approve all changes" never covers it, and the file can't be
-  overwritten by it.
+  that chat once. The model can add a rule with `add_rule` and replace or
+  delete one existing line with `change_rule` (the Rules group in
+  Settings → Tools). `change_rule` finds the line by its text and refuses
+  with a plain error if no line or several lines match. Both show the exact
+  change as a diff and wait for your approval, "approve all changes" never
+  covers either, and neither can overwrite the whole file.
 - A path the model made up, where neither it nor its folder exists, is answered with an error
   that tells it to use `locate_path` or ask you, for its first two such guesses
   in a session; only a model that keeps guessing is brought to you with the

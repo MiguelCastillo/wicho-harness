@@ -194,6 +194,93 @@ describe("the system prompt", () => {
   });
 });
 
+describe("change_rule", () => {
+  const ctx = (approved: string | null = null) => ({ approved }) as any;
+  const change = RULE_TOOLS.find((t) => t.name === "change_rule")!;
+  const run = (args: unknown, approved: string | null = null) => change.run(ctx(approved), args);
+  const asked = async (args: unknown) => {
+    try {
+      await run(args);
+    } catch (e) {
+      if (e instanceof ApprovalNeeded) return e.approval;
+      throw e;
+    }
+    throw new Error("expected an approval");
+  };
+  const approved = async (args: unknown) => run(args, JSON.stringify(await asked(args)));
+  const three = "- Be brief.\n- Check git first.\n- Answer in French.\n";
+
+  it("replaces one line in place and leaves the others", async () => {
+    await invoke("PUT", { text: three });
+    const out = await approved({ old_text: "Check git first.", new_text: "Check git log before naming an author." });
+    expect(out).toMatch(/Changed the rule/);
+    expect(await readFile(file(), "utf8")).toBe("- Be brief.\n- Check git log before naming an author.\n- Answer in French.\n");
+  });
+
+  it("matches after trimming whitespace and a leading '- '", async () => {
+    await invoke("PUT", { text: three });
+    await approved({ old_text: "  -   Check   git first. ", new_text: "- Check git twice." });
+    expect(await readFile(file(), "utf8")).toBe("- Be brief.\n- Check git twice.\n- Answer in French.\n");
+  });
+
+  it("deletes only that line when new_text is empty or missing", async () => {
+    await invoke("PUT", { text: three });
+    expect(await approved({ old_text: "Check git first.", new_text: "" })).toMatch(/Deleted the rule/);
+    expect(await readFile(file(), "utf8")).toBe("- Be brief.\n- Answer in French.\n");
+    await approved({ old_text: "- Be brief." });
+    expect(await readFile(file(), "utf8")).toBe("- Answer in French.\n");
+  });
+
+  it("asks first with the exact change as a diff, and writes nothing until approved", async () => {
+    await invoke("PUT", { text: three });
+    const approval = (await asked({ old_text: "Be brief.", new_text: "Be short.", reason: "You asked me to reword it" })) as any;
+    expect(approval).toMatchObject({ type: "change", path: file(), action: "edit", reason: "You asked me to reword it" });
+    expect(approval.diff).toContain("-- Be brief.");
+    expect(approval.diff).toContain("+- Be short.");
+    expect(await readFile(file(), "utf8")).toBe(three);
+    // A refused approval leaves the file as it was: no approval, no write.
+    await expect(run({ old_text: "Be brief.", new_text: "Be short." }, null)).rejects.toBeInstanceOf(ApprovalNeeded);
+    expect(await readFile(file(), "utf8")).toBe(three);
+  });
+
+  it("asks again if the file changed after the user saw the diff", async () => {
+    await invoke("PUT", { text: three });
+    const args = { old_text: "Be brief.", new_text: "Be short." };
+    const approval = await asked(args);
+    await invoke("PUT", { text: `${three}- Something else.\n` });
+    await expect(run(args, JSON.stringify(approval))).rejects.toBeInstanceOf(ApprovalNeeded);
+  });
+
+  it("says which rules exist when no line matches, and writes nothing", async () => {
+    await invoke("PUT", { text: three });
+    const err = await run({ old_text: "Not a rule", new_text: "x" }).catch((e) => e);
+    expect(err.message).toMatch(/No line of the rules matches/);
+    expect(err.message).toContain('"Be brief."');
+    expect(err.message).toContain('"Answer in French."');
+    expect(await readFile(file(), "utf8")).toBe(three);
+  });
+
+  it("refuses when several lines match", async () => {
+    await invoke("PUT", { text: "- Be brief.\n- Other.\n- Be brief.\n" });
+    await expect(run({ old_text: "Be brief.", new_text: "Be short." })).rejects.toThrow(/2 lines of the rules match/);
+  });
+
+  it("refuses a replacement equal to the old line, an empty old_text, a long one, and a result past the size limit", async () => {
+    await invoke("PUT", { text: three });
+    await expect(run({ old_text: "Be brief.", new_text: "- Be brief." })).rejects.toThrow(/same as the existing rule/);
+    await expect(run({ old_text: "  " })).rejects.toThrow(/old_text is required/);
+    await expect(run({ old_text: "Be brief.", new_text: "a".repeat(601) })).rejects.toThrow(/one sentence/);
+    await invoke("PUT", { text: `- Be brief.\n${"a".repeat(MAX_RULES - 20)}` });
+    await expect(run({ old_text: "Be brief.", new_text: "b".repeat(100) })).rejects.toThrow(/over 20000/);
+  });
+
+  it("is never approved by 'approve all changes'", async () => {
+    await invoke("PUT", { text: three });
+    const approval = (await asked({ old_text: "Be brief.", new_text: "Be short." })) as any;
+    expect(autoApproves({ changes: true }, approval)).toBe(false);
+  });
+});
+
 describe("add_rule", () => {
   const ctx = (approved: string | null = null) => ({ approved }) as any;
   const run = (args: unknown, approved: string | null = null) => RULE_TOOLS[0].run(ctx(approved), args);

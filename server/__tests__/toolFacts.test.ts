@@ -101,6 +101,11 @@ describe("facts a tool adds to its audit line", () => {
     });
     expect(get("web_search").audit!({ query: "llama news" })).toEqual({ query: "llama news" });
     expect(get("add_rule").audit!({ text: "Be brief." })).toEqual({ chars: 9 });
+    // Lengths only: never the rule text itself.
+    const changed = get("change_rule").audit!({ old_text: "Be brief.", new_text: "Be very brief indeed." });
+    expect(changed).toEqual({ oldChars: 9, newChars: 21 });
+    expect(JSON.stringify(changed)).not.toContain("brief");
+    expect(get("change_rule").audit!({ old_text: "Be brief." })).toEqual({ oldChars: 9, newChars: 0 });
     expect(get("create_worktree").audit!({ repo: "/r", name: "n" })).toMatchObject({ repo: "/r", name: "n" });
   });
 });

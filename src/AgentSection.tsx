@@ -4,8 +4,8 @@ import { type PersonaList, getPersonas, setDefaultPersona } from "./api";
 import PersonaDefault from "./PersonaDefault";
 
 // Settings → Agent: the persona new chats start with, and where the user's own
-// rules are kept. The rules aren't edited here: the model proposes a line and
-// the user approves it (add_rule), and the file is plain text for anyone who
+// rules are kept. The rules aren't edited here: the model proposes a line to add
+// or change (add_rule, change_rule) and the user approves it, and the file is plain text for anyone who
 // wants to change it by hand.
 export default function AgentSection() {
   const [personas, setPersonas] = useState<PersonaList | null>(null);
