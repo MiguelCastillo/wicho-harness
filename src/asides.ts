@@ -39,16 +39,53 @@ export function splitAsides(messages: ChatMessage[]): { plain: ChatMessage[]; gr
   return { plain, groups };
 }
 
+// ============================================================================
+// KNOWN WEAK SPOT: READ THIS BEFORE CHANGING HOW SIDE QUESTIONS ARE SAVED.
+//
+// What went wrong (chat 32f76300-d6ee-4d38-815e-6eb9036bb5ff):
+//   A side question is asked while a plan runs. The plan owns the message list
+//   and writes back its own list on every reply, so the run keeps side
+//   questions apart as groups, each placed by `at` = how many plan messages
+//   came before it, and weaves them back in after every change.
+//   If the question is asked while a tool call is waiting, `at` is the
+//   position right after the assistant message holding the call. The result
+//   has not been saved yet. When it arrives, the plan's list grows by the
+//   result, and a plain weave put the group at `at`, which is now BETWEEN the
+//   call and its result:
+//       assistant (tool call) -> side question -> side answer -> tool result
+//   Anthropic needs the result directly after the call and answers 400
+//   "tool_use ids were found without tool_result blocks" on the next reply, so
+//   the chat could not be continued.
+//
+// What this does about it:
+//   weaveAsides never puts a group before a tool result. A group that would
+//   land inside a call and its results goes after the whole run of results.
+//   It also repairs the order when an already broken session is read back
+//   (splitAsides, then weaveAsides). The fix is in what is SAVED; nothing
+//   reorders at send time on purpose.
+//
+// Why it is only a patch:
+//   Side questions are mixed into the same list the model's history is built
+//   from, and held in place by a position count that the plan's own writes can
+//   shift. Any other place that inserts into or reads that list can break the
+//   call/result pairing again. The lasting fix is to keep side questions out of
+//   the plan's message list (their own list, drawn beside the chat). See the
+//   todo "Revamp how side questions are stored".
+// ============================================================================
+
 // The session's messages: `plain` with each group before the message it was
 // asked ahead of (at the end if the plan has fewer messages by now). Groups at
-// the same place keep their order.
+// the same place keep their order. A group never lands between a tool call and
+// its results: one that would go before a tool result goes after the run of
+// results instead (the API needs the results right after the call).
 export function weaveAsides(plain: ChatMessage[], groups: AsideGroup[]): ChatMessage[] {
   if (!groups.length) return plain;
   const ordered = groups.map((g, i) => ({ g, i })).sort((a, b) => a.g.at - b.g.at || a.i - b.i).map((x) => x.g);
   const out: ChatMessage[] = [];
   let next = 0;
   for (let i = 0; i < plain.length; i++) {
-    while (next < ordered.length && ordered[next].at <= i) out.push(...ordered[next++].messages);
+    const insideResults = i > 0 && plain[i].role === "tool";
+    if (!insideResults) while (next < ordered.length && ordered[next].at <= i) out.push(...ordered[next++].messages);
     out.push(plain[i]);
   }
   while (next < ordered.length) out.push(...ordered[next++].messages);

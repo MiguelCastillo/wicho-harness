@@ -195,6 +195,28 @@ describe("a side question during a plan", () => {
     await run.done;
   });
 
+  it("never saves a side question between a tool call and its result", async () => {
+    const run = await runPlan();
+    await vi.waitFor(() => expect(handles.has("a")).toBe(true));
+    // The step has made a tool call whose result has not come yet.
+    const toolCall: ChatMessage = { role: "assistant", content: "", planStep: "s1", tool_calls: [{ id: "t1", type: "function", function: { name: "read_file", arguments: "{}" } }] } as any;
+    const withCall: ChatMessage[] = [...earlier, toolCall];
+    planWrites("a", withCall);
+    const { done } = await startAside("a", env, "Status?", { turn: fakeTurn });
+    finishReply();
+    await done;
+    // Now the result arrives and the step writes back its list.
+    planWrites("a", [...withCall, { role: "tool", content: "file text", tool_call_id: "t1", planStep: "s1" } as any]);
+    finish("a", "s1");
+    finish("a", "s2");
+    await run.done;
+    const saved = fileOf("a").messages as ChatMessage[];
+    const at = saved.findIndex((m) => m.role === "tool");
+    expect(saved[at - 1].role).toBe("assistant");
+    expect(saved[at - 1].aside).toBeUndefined();
+    expect(saved.slice(at + 1).map((m) => !!m.aside)).toEqual([true, true]);
+  });
+
   it("takes one at a time: a second is refused with a plain reason, until the first is over", async () => {
     const run = await runPlan();
     await vi.waitFor(() => expect(handles.has("a")).toBe(true));
