@@ -1,8 +1,8 @@
 // The app's saved settings: llama servers, which tools are turned off,
 // per-model options, and chat display preferences. Lives in
-// ~/.wicho/settings.json, next to the saved sessions, readable only by you;
+// <data folder>/settings.json, next to the saved sessions, readable only by you;
 // only this server code touches it. The servers' API keys are not in that file:
-// they are encrypted in ~/.wicho/.keys (see secrets.ts). A Connector has
+// they are encrypted in <data folder>/.keys (see secrets.ts). A Connector has
 // its `apiKey` in memory, filled in by load() and taken out again by save().
 
 import { readFile } from "node:fs/promises";
@@ -157,7 +157,7 @@ async function readSettings(): Promise<any> {
   } catch (e: any) {
     if (e.code !== "ENOENT") throw e;
   }
-  // Nothing in ~/.wicho yet: bring over the old file, if there is one.
+  // Nothing in the data folder yet: bring over the old file, if there is one.
   return (await moveOldSettings()) ? readSettings() : null;
 }
 

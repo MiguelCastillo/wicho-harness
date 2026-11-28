@@ -50,7 +50,7 @@ export interface SessionInfo {
 }
 
 export interface WipOptions {
-  // Where sessions' own worktree folders live (default ~/.wicho/sessions).
+  // Where sessions' own worktree folders live (default <data folder>/sessions).
   sessionsRoot?: string;
   // All saved sessions; default reads them from disk. Only called when a
   // worktree could not be placed by its folder alone.

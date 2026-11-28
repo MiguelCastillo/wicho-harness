@@ -1,9 +1,10 @@
 import { mkdir, readFile, realpath, symlink, writeFile } from "node:fs/promises";
+import { dataDir } from "../dataDir.ts";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 // disk.ts reads the home folder when it loads, so it's pointed at a temp one
-// first: these tests must never write in the real ~/.wicho.
+// first: these tests must never write in the real the data folder.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
@@ -39,7 +40,7 @@ const read = (file: string) => tool("read_file").run(ctx(), { path: file });
 
 describe("a session's worktrees folder", () => {
   it("is under the temp home, not the real one", () => {
-    expect(sessionsDir).toBe(path.join(home.dir, ".wicho", "sessions"));
+    expect(sessionsDir).toBe(path.join(dataDir(home.dir), "sessions"));
   });
 
   it("takes a new file with no access prompt and no change approval", async () => {
@@ -65,7 +66,7 @@ describe("a session's worktrees folder", () => {
   });
 });
 
-describe("the rest of ~/.wicho", () => {
+describe("the rest of the data folder", () => {
   it("asks for access to a session's chat file, to read it or to replace it", async () => {
     await mkdir(session, { recursive: true });
     await writeFile(chatFile, "{}\n");
@@ -82,8 +83,8 @@ describe("the rest of ~/.wicho", () => {
     expect(await outcome(write(path.join(session, "worktrees-old", "a.txt")))).toBe("asked for access");
   });
 
-  it("asks for access to a new file in ~/.wicho outside sessions", async () => {
-    expect(await outcome(write(path.join(home.dir, ".wicho", "audit", "a.log")))).toBe("asked for access");
+  it("asks for access to a new file in the data folder outside sessions", async () => {
+    expect(await outcome(write(path.join(dataDir(home.dir), "audit", "a.log")))).toBe("asked for access");
   });
 
   it("asks for access when a .. segment leads from a worktree to the chat file", async () => {

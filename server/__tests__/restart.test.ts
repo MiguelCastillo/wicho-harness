@@ -1,9 +1,10 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { dataDir } from "../dataDir.ts";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The modules read the home folder when they load, so it's pointed at a temp
-// one first: these tests must never touch the real ~/.wicho. The session
+// one first: these tests must never touch the real the data folder. The session
 // files are real files in it.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
@@ -18,7 +19,7 @@ const hub = await import("../runHub.ts");
 const { INTERRUPTED_NOTE, markInterrupted, recoverInterruptedRuns } = await import("../restart.ts");
 const { NOT_STARTED_CALL, MAY_HAVE_RUN_CALL, SAFE_TO_REPEAT_CALL, UNFINISHED_CALL } = await import("../../src/closeOpenToolCalls.ts");
 
-const file = (id: string) => path.join(home.dir, ".wicho", "sessions", id, "session.json");
+const file = (id: string) => path.join(dataDir(home.dir), "sessions", id, "session.json");
 const put = async (id: string, session: object) => {
   await mkdir(path.dirname(file(id)), { recursive: true });
   await writeFile(file(id), JSON.stringify({ id, title: id, updatedAt: 1, ...session }));

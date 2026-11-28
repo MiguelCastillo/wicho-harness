@@ -53,7 +53,7 @@ describe("a saved API key", () => {
     expect(JSON.parse(out.text).connectors[0].hasKey).toBe(true);
   });
 
-  it("can't be read with read_file or grep, even in an attached ~/.wicho", async () => {
+  it("can't be read with read_file or grep, even in an attached data folder", async () => {
     const read = await call("read_file", { path: SETTINGS_FILE }, [appDir]);
     expect(read.result).toContain("can't be read");
     const grep = await call("grep", { pattern: "apiKey|sk-test" }, [appDir]);

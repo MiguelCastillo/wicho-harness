@@ -1,10 +1,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { dataDir } from "../dataDir.ts";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 
-// Home is a temp folder before anything loads: never the real ~/.wicho.
+// Home is a temp folder before anything loads: never the real the data folder.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
@@ -41,7 +42,7 @@ const dir = path.join(home.dir, "proj");
 
 describe("facts a tool adds to its audit line", () => {
   it("an edit in a session worktree, which asks nothing, says approvedBy worktree", async () => {
-    const wt = path.join(home.dir, ".wicho", "sessions", "s-wt", "worktrees", "w1");
+    const wt = path.join(dataDir(home.dir), "sessions", "s-wt", "worktrees", "w1");
     await mkdir(wt, { recursive: true });
     const file = path.join(wt, "x.txt");
     const out = await call({ name: "write_file", arguments: { path: file, content: "WT-BODY" }, chatId: "s-wt", workingDir: null, attachments: [] });

@@ -2,7 +2,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-// The home folder is pointed at a temp one first: never the real ~/.wicho.
+// The home folder is pointed at a temp one first: never the real the data folder.
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");

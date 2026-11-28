@@ -1,11 +1,12 @@
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { dataDir } from "../dataDir.ts";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadSkills, skillSources } from "../skills.ts";
 
 // Every test builds its own folder under the system temp folder; the real
-// ~/.wicho is never read.
+// the data folder is never read.
 const tmp = () => mkdtemp(path.join(os.tmpdir(), "wicho-skills-"));
 
 async function skill(root: string, folder: string, text: string) {
@@ -65,7 +66,7 @@ describe("skillSources", () => {
       process.env.LLAMA_MUI_SKILLS_DIR = "/tmp/somewhere";
       expect(skillSources().map((s) => s.dir)).toEqual(["/tmp/somewhere"]);
       delete process.env.LLAMA_MUI_SKILLS_DIR;
-      expect(skillSources()[0].dir).toBe(path.join(os.homedir(), ".wicho", "skills"));
+      expect(skillSources()[0].dir).toBe(path.join(dataDir(os.homedir()), "skills"));
     } finally {
       if (before === undefined) delete process.env.LLAMA_MUI_SKILLS_DIR;
       else process.env.LLAMA_MUI_SKILLS_DIR = before;

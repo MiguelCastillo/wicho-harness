@@ -1,4 +1,4 @@
-// Saved sessions, one folder each in ~/.wicho/sessions/<id>/ with the
+// Saved sessions, one folder each in <data folder>/sessions/<id>/ with the
 // session itself in session.json, so reloading the page, or coming back later,
 // picks up where you left off. The files stay on this machine, outside the
 // project, readable only by you. The folder's worktrees/ is the one part the

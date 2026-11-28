@@ -1,11 +1,13 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { dataDir } from "../dataDir.ts";
+import { DATA_NAME } from "../../src/dataNames.ts";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 
 // The modules read the home folder when they load, so it's pointed at a temp
-// one first: these tests must never touch the real ~/.wicho.
+// one first: these tests must never touch the real the data folder.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
@@ -24,7 +26,7 @@ const { RULE_TOOLS } = await import("../rules.ts");
 const { ApprovalNeeded } = await import("../toolkit.ts");
 const { autoApproves } = await import("../../src/autoApprove.ts");
 
-const file = () => path.join(home.dir, ".wicho", "rules.md");
+const file = () => path.join(dataDir(home.dir), "rules.md");
 
 const invoke = async (method: string, body?: unknown) => {
   const req = Object.assign(Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]), {
@@ -48,7 +50,7 @@ const prompt = async () => {
 describe("the agent's rules file", () => {
   it("copies the old instructions.md to rules.md once when there is no rules.md, and leaves the old file", async () => {
     await invoke("DELETE");
-    const legacy = path.join(home.dir, ".wicho", "instructions.md");
+    const legacy = path.join(dataDir(home.dir), "instructions.md");
     await mkdir(path.dirname(legacy), { recursive: true });
     await writeFile(legacy, "Old rule.");
     expect((await invoke("GET")).body).toEqual({ text: "Old rule.", isDefault: false });
@@ -105,7 +107,7 @@ describe("the system prompt", () => {
     await invoke("PUT", { text: "Be brief." });
     const parts = (await prompt()).split("\n\n");
     expect(parts[0]).toBe(workingRules(true, builderText));
-    expect(parts[1]).toMatch(/^Standing rules from the user\..*~\/\.wicho\/rules\.md.*with or without tools.*built-in/s);
+    expect(parts[1]).toMatch(new RegExp(`^Standing rules from the user\\..*~/${DATA_NAME.replace(".", "\\.")}/rules\\.md.*with or without tools.*built-in`, "s"));
     expect(parts[2]).toBe("Be brief.");
     expect(parts[3]).toMatch(/^You have tools/);
     expect(parts[3]).toContain("never write a tool call as text");

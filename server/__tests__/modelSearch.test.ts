@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // The route only talks to Hugging Face through the audited fetch wrapper, so
-// that is replaced: nothing here touches the network or the real ~/.wicho.
+// that is replaced: nothing here touches the network or the real the data folder.
 const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock("../io/fetch.ts", () => ({ auditedFetch: fetchMock }));
 

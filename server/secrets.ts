@@ -1,8 +1,8 @@
 // The connectors' API keys, encrypted. They used to sit in settings.json as
-// plain text, so copying or backing up ~/.wicho copied them too. Now each
-// key is sealed with AES-256-GCM into ~/.wicho/.keys, and the random key
+// plain text, so copying or backing up the data folder copied them too. Now each
+// key is sealed with AES-256-GCM into <data folder>/.keys, and the random key
 // that unlocks them lives outside that folder (SECRET_KEY_FILE), so a copy of
-// ~/.wicho alone holds nothing usable. It doesn't stop a program running
+// the data folder alone holds nothing usable. It doesn't stop a program running
 // as you that can read both places.
 //
 // The unlocking key is made at random the first time a key is saved. A server

@@ -1,8 +1,9 @@
 import { readFile } from "node:fs/promises";
+import { dataDir } from "../dataDir.ts";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
-// Point the home folder at a temp one: these tests must never touch ~/.wicho.
+// Point the home folder at a temp one: these tests must never touch the data folder.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
@@ -16,7 +17,7 @@ const { fileRunStore, ownerOf } = await import("../runRecord.ts");
 const { writeSession, readSession } = await import("../sessionFile.ts");
 
 const onDisk = async (id: string) =>
-  JSON.parse(await readFile(path.join(home.dir, ".wicho", "sessions", id, "session.json"), "utf8"));
+  JSON.parse(await readFile(path.join(dataDir(home.dir), "sessions", id, "session.json"), "utf8"));
 const owner = { pid: 123, port: 5173, checkedAt: 1000 };
 
 describe("run record store", () => {

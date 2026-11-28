@@ -1,4 +1,5 @@
 import { readFile, readdir } from "node:fs/promises";
+import { dataDir } from "../dataDir.ts";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { PassThrough } from "node:stream";
@@ -40,7 +41,7 @@ describe("lines with no chat behind them", () => {
   });
 
   it("phones.save, with no request around it, is written without a session", async () => {
-    const file = path.join(home.dir, ".wicho", "devices.json");
+    const file = path.join(dataDir(home.dir), "devices.json");
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, JSON.stringify([{ id: "d1", name: "Phone", hash: "x", pairedAt: 1, lastSeen: 1 }]));
     const req = { headers: {}, socket: { remoteAddress: "127.0.0.1" } } as any;
@@ -52,7 +53,7 @@ describe("lines with no chat behind them", () => {
   });
 
   it("sessions.migrate is written without a session", async () => {
-    const old = path.join(home.dir, ".wicho", "chats");
+    const old = path.join(dataDir(home.dir), "chats");
     mkdirSync(old, { recursive: true });
     writeFileSync(path.join(old, "old-1.json"), JSON.stringify({ id: "old-1", title: "Old", messages: [] }));
     const req = { method: "GET", url: "/sessions", headers: { "x-llama-session": "old-1" }, socket: { remoteAddress: "127.0.0.1" } } as any;

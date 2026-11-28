@@ -54,14 +54,14 @@ export const isInside = (child: string, root: string) =>
   child === root || child.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
 
 // The one place the model may work with no access prompt and no change
-// approval: a worktree, ~/.wicho/sessions/<id>/worktrees/. The rest of a
-// session's folder (its chat file and plans), ~/.wicho and everything else
+// approval: a worktree, <data folder>/sessions/<id>/worktrees/. The rest of a
+// session's folder (its chat file and plans), the data folder and everything else
 // stay behind the normal prompts, so the model can't rewrite its own history.
 //
 // `real` is a path with symlinks already resolved (by resolveAllowed or
 // resolveWritable), so a link in a worktree that points at the chat file
 // resolves outside and doesn't count. The sessions folder is also checked by
-// its real path, in case ~/.wicho is itself reached by a link.
+// its real path, in case the data folder is itself reached by a link.
 export async function inSessionWorktrees(real: string): Promise<boolean> {
   for (const root of [sessionsDir, await realpath(sessionsDir).catch(() => sessionsDir)]) {
     if (!isInside(real, root)) continue;

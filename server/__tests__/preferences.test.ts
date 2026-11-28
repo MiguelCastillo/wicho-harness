@@ -1,4 +1,5 @@
 import { mkdirSync, writeFileSync } from "node:fs";
+import { dataDir } from "../dataDir.ts";
 import path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
@@ -31,7 +32,7 @@ const invoke = async (method: string, body?: unknown) => {
 
 describe("the send-thinking-back preference", () => {
   const writeSettings = (preferences: object) => {
-    const dir = path.join(home.dir, ".wicho");
+    const dir = dataDir(home.dir);
     mkdirSync(dir, { recursive: true });
     writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ preferences }));
   };
@@ -65,7 +66,7 @@ describe("the model name preference", () => {
   });
 
   it("is off for a settings file saved before it existed, and the other preferences are kept", async () => {
-    const dir = path.join(home.dir, ".wicho");
+    const dir = dataDir(home.dir);
     mkdirSync(dir, { recursive: true });
     writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ preferences: { renderMarkdown: false } }));
     const prefs = (await load()).preferences;
@@ -74,7 +75,7 @@ describe("the model name preference", () => {
   });
 
   it("loads a settings file that still holds the removed Show steps preference, and doesn't return it", async () => {
-    const dir = path.join(home.dir, ".wicho");
+    const dir = dataDir(home.dir);
     mkdirSync(dir, { recursive: true });
     writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ preferences: { showSteps: false, renderMarkdown: false } }));
     const prefs = (await load()).preferences;
@@ -98,7 +99,7 @@ describe("the model name preference", () => {
 
 describe("the keep-thinking-on preference", () => {
   const writeSettings = (preferences: object) => {
-    const dir = path.join(home.dir, ".wicho");
+    const dir = dataDir(home.dir);
     mkdirSync(dir, { recursive: true });
     writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ preferences }));
   };
@@ -128,7 +129,7 @@ describe("the keep-thinking-on preference", () => {
 
 describe("the reasoning effort preference", () => {
   const writeSettings = (preferences: object) => {
-    const dir = path.join(home.dir, ".wicho");
+    const dir = dataDir(home.dir);
     mkdirSync(dir, { recursive: true });
     writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ preferences }));
   };

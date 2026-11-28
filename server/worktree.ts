@@ -64,7 +64,7 @@ export function checkName(name: string): string {
   return name;
 }
 
-// The session's worktrees folder: ~/.wicho/sessions/<session id>/worktrees.
+// The session's worktrees folder: <data folder>/sessions/<session id>/worktrees.
 // It's built from the open session's id and from nothing else. Without a valid
 // id there is no folder, and no other place is used instead.
 export function worktreesFolder(ctx: ToolContext): string {
@@ -94,7 +94,7 @@ export function worktreeTarget(ctx: ToolContext, name: string): string {
   return target;
 }
 
-// Only repos inside the user's home, and never anything inside ~/.wicho
+// Only repos inside the user's home, and never anything inside the data folder
 // (the app's own data: a branch of a session folder would reach its files).
 async function checkRepoLocation(repo: string, given: string) {
   const home = await realpath(os.homedir());

@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { dataDir } from "../dataDir.ts";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -43,7 +44,7 @@ describe("audit", () => {
   });
 
   it("swallows failures", () => {
-    writeFileSync(path.join(home, ".wicho"), "a file, not a folder");
+    writeFileSync(dataDir(home), "a file, not a folder");
     expect(() => audit("a", { n: 1 })).not.toThrow();
     const circular: any = {};
     circular.self = circular;

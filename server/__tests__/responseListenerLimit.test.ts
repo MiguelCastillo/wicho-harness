@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 
 // The modules read the home folder when they load, so it's pointed at a temp
-// one first: these tests must never touch the real ~/.wicho.
+// one first: these tests must never touch the real the data folder.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();

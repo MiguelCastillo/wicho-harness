@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// Point the home folder at a temp one: these tests must never touch ~/.wicho.
+// Point the home folder at a temp one: these tests must never touch the data folder.
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");

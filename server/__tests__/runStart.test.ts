@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { dataDir } from "../dataDir.ts";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunnerEnv } from "../../src/runnerTypes.ts";
@@ -630,7 +631,7 @@ describe("a plan that hasn't started", () => {
       const settings = await load();
       await save({ ...settings, experiments: { ...settings.experiments, planWorktrees: on } });
     };
-    const made = { repo: "/work/app", path: "/h/.wicho/sessions/child-1/worktrees/plan-child-1", branch: "llama/plan-child-1", base: "HEAD" };
+    const made = { repo: "/work/app", path: `${dataDir("/h")}/sessions/child-1/worktrees/plan-child-1`, branch: "llama/plan-child-1", base: "HEAD" };
     const startWith = (make: any) =>
       startFromOptions("p", options, { run: fakes.run("child-1"), reply: fakes.reply, newId: () => "child-1", makeWorktree: make });
 

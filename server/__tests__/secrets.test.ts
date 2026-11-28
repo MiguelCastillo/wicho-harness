@@ -1,8 +1,9 @@
 import { chmod, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { dataDir } from "../dataDir.ts";
 import { describe, expect, it, vi } from "vitest";
 
 // The modules read the home folder when they load, so it's pointed at a temp
-// one first: these tests never touch the real ~/.wicho or ~/.config.
+// one first: these tests never touch the real the data folder or ~/.config.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
@@ -30,8 +31,8 @@ describe("the encrypted keys", () => {
     expect((await openKeys()).keys).toEqual({ a: KEY, b: "other-key" });
   });
 
-  it("keeps the unlocking key outside ~/.wicho", () => {
-    expect(SECRET_KEY_FILE.startsWith(home.dir + "/.wicho/")).toBe(false);
+  it("keeps the unlocking key outside the data folder", () => {
+    expect(SECRET_KEY_FILE.startsWith(dataDir(home.dir) + "/")).toBe(false);
   });
 
   it("won't open an entry that was changed or moved to another connector", async () => {

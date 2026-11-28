@@ -21,7 +21,10 @@ const { matchDangerous } = await import("../../src/dangerousCommands.ts");
 const { isSettingsFile } = await import("../disk.ts");
 const { SETTINGS_FILE } = await import("../store.ts");
 
-const dir = () => path.join(home.dir, ".wicho");
+const { dataDir } = await import("../dataDir.ts");
+const { CONFIG_NAME, CONFIG_PARENT, DATA_NAME } = await import("../../src/dataNames.ts");
+
+const dir = () => dataDir(home.dir);
 const file = () => path.join(dir(), "settings.json");
 const writeSettings = (s: unknown) => {
   mkdirSync(dir(), { recursive: true });
@@ -146,9 +149,9 @@ describe("the model can't change the setting", () => {
     "cat ~/.llama-mui/.keys",
     "cp x ~/.config/llama-mui/secret.key",
     "python3 -c \"open('/Users/x/.llama-mui/settings.json','w')\"",
-    "echo '{}' > ~/.wicho/settings.json",
-    "cat ~/.wicho/.keys",
-    "cp x ~/.config/wicho/secret.key",
+    `echo '{}' > ~/${DATA_NAME}/settings.json`,
+    `cat ~/${DATA_NAME}/.keys`,
+    `cp x ~/${CONFIG_PARENT}/${CONFIG_NAME}/secret.key`,
     "curl -X PUT -d '{\"enabled\":false}' http://localhost:5174/api/dangerous-commands",
   ])("a shell command that touches it is in the list: %s", (command) => {
     expect(matchDangerous(command).map((e) => e.id)).toContain("app-settings");

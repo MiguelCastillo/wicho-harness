@@ -1,7 +1,7 @@
 // Skills: a folder of instructions the model can open when a task matches. Each
 // skill is a folder holding a SKILL.md, inside a source folder:
 //
-//   ~/.wicho/skills/<skill-name>/SKILL.md
+//   <data folder>/skills/<skill-name>/SKILL.md
 //
 // SKILL.md starts with a header between two lines of "---" (name and
 // description), and the rest is the instructions. Fields the app doesn't know

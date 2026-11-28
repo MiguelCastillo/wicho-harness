@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { dataDir } from "../dataDir.ts";
 import type { AddressInfo } from "node:net";
 import { readdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
@@ -55,8 +56,8 @@ const allLines = async () => {
 };
 
 const CHAT = "trail";
-const sessionPath = path.join(home.dir, ".wicho", "sessions", CHAT, "session.json");
-const usagePath = path.join(home.dir, ".wicho", "usage.jsonl");
+const sessionPath = path.join(dataDir(home.dir), "sessions", CHAT, "session.json");
+const usagePath = path.join(dataDir(home.dir), "usage.jsonl");
 
 function busyReply(h: RunnerHandle) {
   handles.set(h.sessionId, h);

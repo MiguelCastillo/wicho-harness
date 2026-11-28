@@ -1,10 +1,10 @@
 // A lock file for the time one process is updating something on disk that
 // another wicho process could update too (two servers on one
-// ~/.wicho, say the dev server and the prod one). The lock is held only
+// the data folder, say the dev server and the prod one). The lock is held only
 // while the update runs, and a lock a crashed process left behind can't block
 // anyone for long:
 //
-//  - a lock is taken by creating ~/.wicho/locks/<name>.lock, which fails if
+//  - a lock is taken by creating <data folder>/locks/<name>.lock, which fails if
 //    it exists; it holds the owner's pid, a random token and the time;
 //  - it's released by deleting it, but only if it still holds our token, so a
 //    process whose lock was taken over never deletes the new owner's;

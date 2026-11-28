@@ -1,11 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { dataDir } from "../dataDir.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 
 // The modules read the home folder when they load, so it's pointed at a temp
-// one first: these tests must never touch the real ~/.wicho.
+// one first: these tests must never touch the real the data folder.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
@@ -20,7 +21,7 @@ const { sessionRoutes } = await import("../sessions.ts");
 const hub = await import("../runHub.ts");
 const { createAndSave, createChat } = await import("./createChat.ts");
 
-const sessionFile = (id: string) => path.join(home.dir, ".wicho", "sessions", id, "session.json");
+const sessionFile = (id: string) => path.join(dataDir(home.dir), "sessions", id, "session.json");
 const onDisk = async (id: string) => JSON.parse(await readFile(sessionFile(id), "utf8"));
 
 // Answers the way the plugin does: an HttpError's extra fields sit next to `error`.

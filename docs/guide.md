@@ -15,6 +15,10 @@ moved to match:
   `~/.config/wicho` (`AppData\Roaming\wicho` on Windows);
 - the browser storage keys start with `wicho:`.
 
+The folder names are written once, in `src/dataNames.ts` (no node imports, so
+the page can use it too). Server code asks `server/dataDir.ts` for the paths,
+and a test fails if a name is written out anywhere else.
+
 **Transition note.** The first time a server starts after the rename, it moves
 `~/.llama-mui` to `~/.wicho` and `~/.config/llama-mui` to `~/.config/wicho`,
 and leaves a symlink at each old name so anything still using the old path

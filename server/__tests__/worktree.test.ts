@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { dataDir } from "../dataDir.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -6,7 +7,7 @@ import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 
 // The modules read the home folder when they load, so it's pointed at a temp
-// one first: these tests must never touch the real ~/.wicho or any repo.
+// one first: these tests must never touch the real the data folder or any repo.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
@@ -98,7 +99,7 @@ describe("create_worktree", () => {
 
   it.each([
     ["a repo outside the home folder", async () => ({ repo: await outside(), name: "x" }), "outside your home folder"],
-    ["a repo inside ~/.wicho", async () => ({ repo: await insideApp(), name: "x" }), "app's own data"],
+    ["a repo inside the data folder", async () => ({ repo: await insideApp(), name: "x" }), "app's own data"],
     ["a folder that is not a git repo", async () => ({ repo: await plain(), name: "x" }), "not in a git repository"],
     ["a folder that does not exist", async () => ({ repo: path.join(home.dir, "nope"), name: "x" }), "does not exist"],
     ["a name that is already a worktree", async () => ({ repo, name: "made" }), "already exists"],
@@ -144,8 +145,8 @@ describe("where a worktree goes", () => {
   const ctx = (chatId: string) => ({ chatId, attachments: [] }) as unknown as Parameters<typeof worktreesFolder>[0];
 
   it("is the open session's own folder, built from its id", () => {
-    expect(worktreesFolder(ctx("sess-1"))).toBe(path.join(home.dir, ".wicho", "sessions", "sess-1", "worktrees"));
-    expect(worktreesFolder(ctx("sess-2"))).toBe(path.join(home.dir, ".wicho", "sessions", "sess-2", "worktrees"));
+    expect(worktreesFolder(ctx("sess-1"))).toBe(path.join(dataDir(home.dir), "sessions", "sess-1", "worktrees"));
+    expect(worktreesFolder(ctx("sess-2"))).toBe(path.join(dataDir(home.dir), "sessions", "sess-2", "worktrees"));
   });
 
   it.each(["a", "my-app", "app.v2", "A_b-1"])("puts %s directly inside that folder", (name) => {
@@ -227,7 +228,7 @@ async function outside() {
 }
 
 async function insideApp() {
-  const dir = path.join(home.dir, ".wicho", "somewhere");
+  const dir = path.join(dataDir(home.dir), "somewhere");
   await makeRepo(dir);
   return dir;
 }

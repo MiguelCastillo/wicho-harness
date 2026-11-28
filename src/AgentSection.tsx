@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Alert, Box, Stack, Typography } from "@mui/material";
 import { type PersonaList, getPersonas, setDefaultPersona } from "./api";
 import PersonaDefault from "./PersonaDefault";
+import { dataPathText } from "./dataNames";
 
 // Settings → Agent: the persona new chats start with, and where the user's own
 // rules are kept. The rules aren't edited here: the model proposes a line to add
@@ -47,7 +48,7 @@ export default function AgentSection() {
       <Box>
         <Typography variant="h6">Your rules</Typography>
         <Typography color="text.secondary">
-          Rules you've kept for every chat are in <code>~/.wicho/rules.md</code>. When you ask the model to
+          Rules you've kept for every chat are in <code>{dataPathText("rules.md")}</code>. When you ask the model to
           remember something, it proposes a line and you approve it.
         </Typography>
       </Box>

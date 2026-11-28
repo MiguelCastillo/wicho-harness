@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { dataDir } from "../dataDir.ts";
 import { copyFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -22,7 +23,7 @@ const { load, save } = await import("../store.ts");
 const { appPersonasDir } = await import("../personas.ts");
 const { ensureChat } = await import("./createChat.ts");
 
-const testPersonas = path.join(home.dir, ".wicho", "personas");
+const testPersonas = path.join(dataDir(home.dir), "personas");
 process.env.LLAMA_MUI_PERSONAS_DIR = testPersonas;
 mkdirSync(testPersonas, { recursive: true });
 for (const f of ["Builder.md", "Explainer.md", "Reviewer.md"]) copyFileSync(path.join(appPersonasDir(), f), path.join(testPersonas, f));

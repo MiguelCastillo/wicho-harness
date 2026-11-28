@@ -1,5 +1,5 @@
 // The last few working directories chosen, newest first, in their own small
-// file in ~/.wicho: paths on this machine, which is where every working
+// file in the data folder: paths on this machine, which is where every working
 // directory lives (the server reads it and runs commands in it), so every
 // browser that opens the app sees the same list. Not in settings.json, which
 // holds API keys; this file holds no secrets.

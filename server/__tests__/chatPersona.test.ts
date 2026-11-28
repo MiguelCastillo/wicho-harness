@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { dataDir } from "../dataDir.ts";
 import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -25,7 +26,7 @@ const { appPersonasDir } = await import("../personas.ts");
 const { ensureChat } = await import("./createChat.ts");
 
 // Personas come from a folder of the test's own, starting with the app's Builder.md.
-const testPersonas = path.join(home.dir, ".wicho", "personas");
+const testPersonas = path.join(dataDir(home.dir), "personas");
 process.env.LLAMA_MUI_PERSONAS_DIR = testPersonas;
 mkdirSync(testPersonas, { recursive: true });
 copyFileSync(path.join(appPersonasDir(), "Builder.md"), path.join(testPersonas, "Builder.md"));
@@ -53,7 +54,7 @@ const putSession = async (id: string, extra: object) => {
 const getSession = async (id: string) => (await send(sessionRoutes, ["sessions", id], "GET")).body;
 
 const writePersona = (file: string, text: string) => {
-  const dir = path.join(home.dir, ".wicho", "personas");
+  const dir = path.join(dataDir(home.dir), "personas");
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, file), text);
 };

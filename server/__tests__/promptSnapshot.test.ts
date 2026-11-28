@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { dataDir } from "../dataDir.ts";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -14,7 +15,7 @@ import { describe, expect, it, vi } from "vitest";
 //   Only the tools-on snapshots change; the tools-off ones have no persona text.
 
 // The modules read the home folder when they load, so it's pointed at a temp
-// one first: these tests must never touch the real ~/.wicho.
+// one first: these tests must never touch the real the data folder.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
@@ -27,7 +28,7 @@ vi.mock("node:os", async (importOriginal) => {
 const { toolRoutes } = await import("../tools.ts");
 const { load, save } = await import("../store.ts");
 
-const rulesFile = () => path.join(home.dir, ".wicho", "rules.md");
+const rulesFile = () => path.join(dataDir(home.dir), "rules.md");
 
 const setRules = async (text: string | null) => {
   if (text === null) return rm(rulesFile(), { force: true });

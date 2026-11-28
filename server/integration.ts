@@ -15,7 +15,7 @@ import { mkdir, remove, symlink } from "./io/fs.ts";
 import { load } from "./store.ts";
 
 export interface PrepareOptions {
-  // Where integration worktrees live (default ~/.wicho/integration).
+  // Where integration worktrees live (default <data folder>/integration).
   integrationRoot?: string;
 }
 

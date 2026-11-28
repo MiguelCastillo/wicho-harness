@@ -3,7 +3,7 @@ import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 
 // The log writes under the home folder, so it's pointed at a temp one first:
-// these tests must never touch the real ~/.wicho.
+// these tests must never touch the real the data folder.
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");

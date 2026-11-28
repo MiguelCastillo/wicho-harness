@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statS
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
-// Home is a temp folder before anything loads: never the real ~/.wicho.
+// Home is a temp folder before anything loads: never the real the data folder.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();

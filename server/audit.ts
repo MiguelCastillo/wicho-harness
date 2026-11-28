@@ -1,4 +1,4 @@
-// The audit log: one JSON object per line in ~/.wicho/audit/audit-<day>.log,
+// The audit log: one JSON object per line in <data folder>/audit/audit-<day>.log,
 // for finding out afterwards what the model and the pages did: which tools ran,
 // what was approved and by whom, which requests were refused. A line is
 // `{ "t": ISO time, "pid", "event", ...fields }`. Days are UTC, as in the file name.

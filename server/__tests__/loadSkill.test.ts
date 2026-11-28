@@ -5,7 +5,7 @@ import { Readable } from "node:stream";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 // The home folder is pointed at a temp one first: these tests must never touch
-// the real ~/.wicho.
+// the real the data folder.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();

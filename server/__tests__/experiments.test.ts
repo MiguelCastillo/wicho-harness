@@ -1,4 +1,5 @@
 import { mkdirSync, writeFileSync } from "node:fs";
+import { dataDir } from "../dataDir.ts";
 import path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
@@ -32,7 +33,7 @@ const invoke = async (method: string, body?: unknown) => {
 };
 
 const writeSettings = (settings: unknown) => {
-  const dir = path.join(home.dir, ".wicho");
+  const dir = dataDir(home.dir);
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, "settings.json"), JSON.stringify(settings));
 };

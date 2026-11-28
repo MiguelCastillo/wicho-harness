@@ -1,10 +1,11 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dataDir } from "../dataDir.ts";
 import path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 
-// Home folder pointed at a temp one: these tests never touch the real ~/.wicho.
+// Home folder pointed at a temp one: these tests never touch the real the data folder.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
@@ -92,7 +93,7 @@ describe("editTodo", () => {
 });
 
 describe("POST /api/sessions/<id>/todos/<todoId>", () => {
-  const file = (id: string) => path.join(home.dir, ".wicho", "sessions", id, "session.json");
+  const file = (id: string) => path.join(dataDir(home.dir), "sessions", id, "session.json");
   const read = async (id: string) => JSON.parse(await readFile(file(id), "utf8"));
   const seed = async (id: string, extra: object = {}) => {
     await mkdir(path.dirname(file(id)), { recursive: true });

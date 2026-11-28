@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { dataDir } from "../dataDir.ts";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunnerEnv } from "../../src/runnerTypes.ts";
@@ -9,7 +10,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import nodePath from "node:path";
 
 // The modules read the home folder when they load, so it's pointed at a temp
-// one first: these tests must never touch the real ~/.wicho. The session
+// one first: these tests must never touch the real the data folder. The session
 // files themselves are held in memory (see memorySessions.ts).
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
@@ -57,7 +58,7 @@ async function command(id: string, name: string, body: unknown = {}, method = "P
 }
 
 const options = { connectorId: "c", model: "m", toolsOn: true, modelOptions: {} };
-const settingsFile = () => nodePath.join(home.dir, ".wicho", "settings.json");
+const settingsFile = () => nodePath.join(dataDir(home.dir), "settings.json");
 const writeSettings = (s: unknown) => {
   mkdirSync(nodePath.dirname(settingsFile()), { recursive: true });
   writeFileSync(settingsFile(), typeof s === "string" ? s : JSON.stringify(s));

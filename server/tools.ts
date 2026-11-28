@@ -28,6 +28,7 @@ import { personaForChat } from "./personaChoice.ts";
 import { type ProjectInstructions, readProjectInstructions } from "./projectInstructions.ts";
 import { BUILDER_NAME, type Persona, loadPersonas, personaPromptText } from "./personas.ts";
 import { cleanPersona } from "../src/persona.ts";
+import { dataPathText } from "../src/dataNames.ts";
 import { readSession, sessionFolder } from "./sessionFile.ts";
 import { SKILL_TOOLS, loadSkills, skillsPromptText } from "./skills.ts";
 import { sessionHash } from "../src/sessionRoute.ts";
@@ -93,7 +94,7 @@ const GROUPS: Group[] = [
     id: "skills",
     label: "Skills",
     description:
-      "Lets the model open a skill (a folder of instructions in ~/.wicho/skills) when a task matches it. " +
+      `Lets the model open a skill (a folder of instructions in ${dataPathText("skills")}) when a task matches it. ` +
       "Only the skill's name and description are in the prompt; this reads the rest. It changes nothing.",
     // The skill list, with its own sentence about load_skill, is added to the prompt by skillsPromptText.
     instructions: "",
@@ -217,7 +218,7 @@ const isOffered = (ctx: ToolContext, t: ToolSpec) => ctx.store.toolsEnabled && !
 //
 // Everything but the last line is the same in every session, so a new one
 // reuses another's cached start (the tool list comes first, then this). The
-// user's rules (~/.wicho/rules.md) are read each time the
+// user's rules (<data folder>/rules.md) are read each time the
 // prompt is built, not frozen per session like the working directory: freezing
 // them would mean saving their text in the session. An edit therefore makes the
 // next message reprocess the start once, and the same for every session. Only

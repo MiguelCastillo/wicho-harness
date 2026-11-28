@@ -1,10 +1,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { dataDir } from "../dataDir.ts";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 
-// Home folder pointed at a temp one: these tests never touch the real ~/.wicho.
+// Home folder pointed at a temp one: these tests never touch the real the data folder.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
@@ -20,7 +21,7 @@ const { writeSession } = await import("../sessionFile.ts");
 const { createAndSave } = await import("./createChat.ts");
 
 const onDisk = async (id: string) =>
-  JSON.parse(await readFile(path.join(home.dir, ".wicho", "sessions", id, "session.json"), "utf8"));
+  JSON.parse(await readFile(path.join(dataDir(home.dir), "sessions", id, "session.json"), "utf8"));
 
 const put = async (id: string, body: unknown) => {
   const req = Readable.from([Buffer.from(JSON.stringify(body))]) as unknown as IncomingMessage;

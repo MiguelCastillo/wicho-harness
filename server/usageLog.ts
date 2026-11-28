@@ -1,4 +1,4 @@
-// The token usage log: one JSON object per line in ~/.wicho/usage.jsonl,
+// The token usage log: one JSON object per line in <data folder>/usage.jsonl,
 // one line for each finished turn. It is append-only. Nothing here prices a
 // turn or blocks one; a later layer can add a cost field to a record (unknown
 // fields are kept as they are) or check the totals before a turn starts.

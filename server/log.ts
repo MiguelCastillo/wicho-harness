@@ -1,4 +1,4 @@
-// The server's log: one JSON object per line in ~/.wicho/logs/server-<day>.log,
+// The server's log: one JSON object per line in <data folder>/logs/server-<day>.log,
 // for finding out afterwards what happened between wicho and a model
 // server (a reply cut off, a server that stopped answering, wicho itself
 // restarting). A line is `{ "t": ISO time, "pid", "event", ...fields }`.

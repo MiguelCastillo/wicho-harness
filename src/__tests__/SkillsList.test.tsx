@@ -2,14 +2,17 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import SkillsList from "../SkillsList";
 
+import { DATA_NAME } from "../dataNames";
+
+const FOLDER = `/home/me/${DATA_NAME}/skills`;
 const render = (list: Partial<Parameters<typeof SkillsList>[0]["list"]> = {}) =>
-  renderToStaticMarkup(<SkillsList list={{ skills: [], problems: [], folder: "/home/me/.wicho/skills", ...list }} />);
+  renderToStaticMarkup(<SkillsList list={{ skills: [], problems: [], folder: FOLDER, ...list }} />);
 
 describe("skills in settings", () => {
   it("says there are none and shows the folder", () => {
     const html = render();
     expect(html).toContain("No skills yet");
-    expect(html).toContain("/home/me/.wicho/skills");
+    expect(html).toContain(FOLDER);
     expect(html).not.toContain("skills-problems");
   });
 

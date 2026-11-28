@@ -1,4 +1,5 @@
 import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dataDir } from "../dataDir.ts";
 import path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
@@ -19,7 +20,7 @@ const { personaRoutes, resolveDefaultPersona } = await import("../personaRoutes.
 const { appPersonasDir } = await import("../personas.ts");
 
 // Personas come from a folder of the test's own, starting with the app's Builder.md.
-const testPersonas = path.join(home.dir, ".wicho", "personas");
+const testPersonas = path.join(dataDir(home.dir), "personas");
 process.env.LLAMA_MUI_PERSONAS_DIR = testPersonas;
 mkdirSync(testPersonas, { recursive: true });
 copyFileSync(path.join(appPersonasDir(), "Builder.md"), path.join(testPersonas, "Builder.md"));
@@ -35,7 +36,7 @@ const invoke = async (method: string, parts: string[], body?: unknown) => {
   return { handled, status: res.statusCode, body: text ? JSON.parse(text) : {} };
 };
 
-const personasDir = () => path.join(home.dir, ".wicho", "personas");
+const personasDir = () => path.join(dataDir(home.dir), "personas");
 const writePersona = (file: string, text: string) => {
   mkdirSync(personasDir(), { recursive: true });
   writeFileSync(path.join(personasDir(), file), text);
@@ -82,7 +83,7 @@ describe("the default persona", () => {
   });
 
   it("is Builder for a settings file saved before it existed", async () => {
-    writeFileSync(path.join(home.dir, ".wicho", "settings.json"), JSON.stringify({ toolsEnabled: true }));
+    writeFileSync(path.join(dataDir(home.dir), "settings.json"), JSON.stringify({ toolsEnabled: true }));
     expect((await load()).defaultPersona).toBe("Builder");
   });
 

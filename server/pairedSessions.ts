@@ -11,7 +11,7 @@
 // with no proxy header: a reverse proxy running here (Tailscale serve, say)
 // connects from loopback too, but says who it's forwarding for.
 //
-// Only a hash of each device's cookie is saved, in ~/.wicho/devices.json,
+// Only a hash of each device's cookie is saved, in <data folder>/devices.json,
 // so that file alone lets nobody in. Pairing tokens live in memory and are
 // good once, for a few minutes. Plain http on a shared network can be sniffed;
 // docs/guide.md says what that means.

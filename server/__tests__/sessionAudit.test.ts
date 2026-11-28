@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { dataDir } from "../dataDir.ts";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -18,7 +19,7 @@ const { sessionRoutes } = await import("../sessions.ts");
 const { noteSession, auditDir } = await import("../audit.ts");
 
 const put = async (id: string, extra: object = {}) => {
-  const dir = path.join(home.dir, ".wicho", "sessions", id);
+  const dir = path.join(dataDir(home.dir), "sessions", id);
   await mkdir(dir, { recursive: true });
   await writeFile(path.join(dir, "session.json"), JSON.stringify({ id, title: `Title of ${id}`, workingDir: "/work", messages: [], ...extra }));
 };
@@ -59,7 +60,7 @@ describe("session.deleted", () => {
     await put("del-p", { title: "Parent chat" });
     await put("del-c", { title: "Child chat", parentId: "del-p" });
     await del("del-p");
-    await expect(readFile(path.join(home.dir, ".wicho", "sessions", "del-p", "session.json"))).rejects.toThrow();
+    await expect(readFile(path.join(dataDir(home.dir), "sessions", "del-p", "session.json"))).rejects.toThrow();
     const got = await lines("session.deleted");
     const parent = got.find((l) => l.session === "del-p");
     const child = got.find((l) => l.session === "del-c");

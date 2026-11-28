@@ -4,7 +4,7 @@ import { fakeRun, finish, handles, makeSession, promptNotes, resetFakes } from "
 import { fileOf, files, putFile } from "./memorySessions.ts";
 
 // The modules read the home folder when they load, so it's pointed at a temp
-// one first: these tests must never touch the real ~/.wicho. The session
+// one first: these tests must never touch the real the data folder. The session
 // files themselves are held in memory (see memorySessions.ts).
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {

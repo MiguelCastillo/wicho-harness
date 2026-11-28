@@ -9,6 +9,8 @@
 // Pure: no React, no I/O. The server decides with it; the page only draws
 // what the server sends (and uses it for the Settings test box).
 
+import { CONFIG_PATH_PATTERN, DATA_NAME_PATTERN } from './dataNames.ts'
+
 export type DangerousEntry = {
   id: string
   label: string
@@ -102,7 +104,11 @@ export const BUILT_IN_ENTRIES: DangerousEntry[] = [
     description:
       "A shell command that mentions the app's settings file, its saved keys or its secret key file. Changing those could switch this list off or leak a key.",
     scope: 'whole',
-    pattern: String.raw`\.(?:wicho|llama-mui)/(?:settings\.json|\.keys)|\.config/(?:wicho|llama-mui)|secret\.key|LLAMA_MUI_SECRET_KEY|/api/dangerous-commands`,
+    pattern:
+      DATA_NAME_PATTERN +
+      String.raw`/(?:settings\.json|\.keys)|` +
+      CONFIG_PATH_PATTERN +
+      String.raw`|secret\.key|LLAMA_MUI_SECRET_KEY|/api/dangerous-commands`,
   },
   {
     id: 'pipe-to-shell',

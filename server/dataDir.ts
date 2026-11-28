@@ -16,18 +16,17 @@ import { lstatSync, renameSync, symlinkSync, type Stats } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const NEW_NAME = ".wicho";
-const OLD_NAME = ".llama-mui";
+import { CONFIG_NAME, CONFIG_PARENT, DATA_NAME, OLD_CONFIG_NAME, OLD_DATA_NAME, WINDOWS_CONFIG_PARENT } from "../src/dataNames.ts";
 
 // Functions, not constants, so tests that point os.homedir elsewhere are respected.
-export const dataDir = (home = os.homedir()) => path.join(home, NEW_NAME);
-export const oldDataDir = (home = os.homedir()) => path.join(home, OLD_NAME);
+export const dataDir = (home = os.homedir()) => path.join(home, DATA_NAME);
+export const oldDataDir = (home = os.homedir()) => path.join(home, OLD_DATA_NAME);
 
 const win = () => process.platform === "win32";
-export const configDir = (home = os.homedir()) =>
-  win() ? path.join(home, "AppData", "Roaming", "wicho") : path.join(home, ".config", "wicho");
-export const oldConfigDir = (home = os.homedir()) =>
-  win() ? path.join(home, "AppData", "Roaming", "llama-mui") : path.join(home, ".config", "llama-mui");
+const configIn = (home: string, name: string) =>
+  win() ? path.join(home, ...WINDOWS_CONFIG_PARENT, name) : path.join(home, CONFIG_PARENT, name);
+export const configDir = (home = os.homedir()) => configIn(home, CONFIG_NAME);
+export const oldConfigDir = (home = os.homedir()) => configIn(home, OLD_CONFIG_NAME);
 
 export type MigrationResult = {
   from: string;

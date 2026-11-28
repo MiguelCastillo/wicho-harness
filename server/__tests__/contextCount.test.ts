@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { dataDir } from "../dataDir.ts";
 import { PassThrough, Readable } from "node:stream";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -36,7 +37,7 @@ async function ask(id: string) {
 }
 
 function chat(id: string, over: Record<string, unknown> = {}) {
-  const dir = `${home.dir}/.wicho/sessions/${id}`;
+  const dir = `${dataDir(home.dir)}/sessions/${id}`;
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     `${dir}/session.json`,
