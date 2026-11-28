@@ -61,7 +61,7 @@ model's tools, commands included, on its own.
 **Using it from your phone.** By default only this computer can connect. The
 servers do listen on every network interface, but a connection from any other
 device is closed the moment it arrives (`server/lan.ts`) until you turn on
-**Let other devices connect** in **Settings → Paired sessions**; the choice is
+**Let other devices connect** in **Settings → Pairing**; the choice is
 saved, and turning it off closes the connections from other devices that are
 open (replies and runs that are going aren't touched). Nothing on the network is
 let in until it is paired. The usual way starts on the new device: open
@@ -75,7 +75,7 @@ holds only the pending code's id, which is not a secret: what authorizes the
 scan is the scanning device's own cookie (or being this computer), and the
 code is good once, for five minutes — when it expires, the page offers a
 **New code** button. The same page also offers a short code to type instead:
-the computer's **Settings → Paired sessions → Show pairing** makes one and
+the computer's **Settings → Pairing → Show pairing** makes one and
 shows it there with a QR and the address to open, and the new device's page
 shows the typed-code field below its QR. Either way the new device is signed
 in with a cookie that lasts a year.
@@ -3259,7 +3259,7 @@ Moved from `AGENTS.md` to keep it short. The rules still apply.
 The server has no login, and its tools run commands, so a device that isn't this
 computer must be paired first (`server/pairedSessions.ts`). The first gate is
 `server/lan.ts`, which closes connections from other devices while they aren't allowed
-(Settings → Paired sessions). The second is in
+(Settings → Pairing). The second is in
 `server/plugin.ts`: every request under `/api` is let in only from this
 computer (loopback, no proxy header) or with a paired device's cookie. Open
 without a cookie: `POST /api/pair` (a code made on the computer), and the
@@ -3388,7 +3388,7 @@ and core sentence; this is the whole text as it was.
   - the block on `settings.json`, `.keys` and the key file (`isSettingsFile`);
   - the home-folder rule in `create_worktree`, and the approval `remove_worktree` asks for;
   - the connection check in `server/lan.ts`: servers listen on every interface and
-    close connections from other devices unless Settings → Paired sessions allows it;
+    close connections from other devices unless Settings → Pairing allows it;
   - the host check in `inspect_page` (`server/inspect.ts`): localhost opens freely, any other host asks first;
   - the dangerous-commands list (`src/dangerousCommands.ts`, "Dangerous commands always ask" in the guide):
     a command matching an active entry always asks, whatever the approval setting, and only
@@ -3434,7 +3434,7 @@ a minute is a stuck process: tell Miguel, and don't delete it yourself.
 
 The server has no login and its tools run commands, so another device must be
 paired first (`server/pairedSessions.ts`). Gate one: `server/lan.ts` closes
-connections from other devices unless Settings → Paired sessions allows them.
+connections from other devices unless Settings → Pairing allows them.
 Gate two:
 `server/plugin.ts` lets a request under `/api` in only from this computer
 (loopback, no proxy header) or with a paired device's cookie. Open without a

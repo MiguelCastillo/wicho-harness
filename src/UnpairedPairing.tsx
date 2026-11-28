@@ -140,7 +140,7 @@ export default function UnpairedPairing() {
 
       <Stack spacing={2} sx={{ width: "100%", maxWidth: "24rem" }}>
         <Typography variant="body2" color="text.secondary">
-          Or type the code from the computer's Paired sessions page:
+          Or type the code from the computer's Pairing page:
         </Typography>
         {codeDone ? (
           <Alert severity="success">Paired {codeDone}. Opening Tapirino…</Alert>

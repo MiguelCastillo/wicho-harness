@@ -114,7 +114,7 @@ export default function PairedSessionsSection() {
     return (
       <Stack spacing={3}>
         <Box>
-          <Typography variant="h5">Paired sessions</Typography>
+          <Typography variant="h5">Pairing</Typography>
           <Typography color="text.secondary">This device is signed in to Tapirino</Typography>
         </Box>
         {error && (
@@ -131,7 +131,7 @@ export default function PairedSessionsSection() {
   return (
     <Stack spacing={3}>
       <Box>
-        <Typography variant="h5">Paired sessions</Typography>
+        <Typography variant="h5">Pairing</Typography>
         <Typography color="text.secondary">
           Pair a device by scanning a code or typing a short code. The device must be on the same network as this
           computer. The code works once, for five minutes.

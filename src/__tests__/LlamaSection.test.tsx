@@ -70,11 +70,11 @@ describe("Settings → Llama", () => {
     expect(input(BACK)!.checked).toBe(false);
   });
 
-  it("is in the nav between Chat and Paired sessions with a llama connector", async () => {
+  it("is in the nav between Chat and Pairing with a llama connector", async () => {
     await mount("chat", [llamaConn]);
     const links = navLinks();
     expect(links.indexOf("Llama")).toBe(links.indexOf("Chat") + 1);
-    expect(links.indexOf("Paired sessions")).toBe(links.indexOf("Llama") + 1);
+    expect(links.indexOf("Pairing")).toBe(links.indexOf("Llama") + 1);
   });
 
   it("is not in the nav, and its page shows Chat, with only an Anthropic connector", async () => {

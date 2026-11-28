@@ -78,7 +78,7 @@ const ALL_SECTIONS = [
   { id: "chat", label: "Chat", icon: <ChatOutlinedIcon />, Component: ChatSection },
   // Only with a llama connector (see Settings below).
   { id: "llama", label: "Llama", icon: <PetsOutlinedIcon />, Component: LlamaSection },
-  { id: "paired-sessions", label: "Paired sessions", icon: <SmartphoneOutlinedIcon />, Component: PairedSessionsSection },
+  { id: "paired-sessions", label: "Pairing", icon: <SmartphoneOutlinedIcon />, Component: PairedSessionsSection },
   { id: "usage", label: "Usage", icon: <BarChartOutlinedIcon />, Component: UsageSection },
 ];
 

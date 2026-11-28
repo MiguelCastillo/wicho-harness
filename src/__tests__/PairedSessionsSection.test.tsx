@@ -38,7 +38,7 @@ async function mount(local: boolean, calls: unknown[][]) {
   await act(async () => {});
 }
 
-describe("the Paired sessions section on a paired device", () => {
+describe("the Pairing section on a paired device", () => {
   it("shows the sign-out page, not the pairing management", async () => {
     await mount(false, []);
     expect(document.body.textContent).toContain("This device is signed in to Tapirino");
@@ -59,10 +59,10 @@ describe("the Paired sessions section on a paired device", () => {
   });
 });
 
-describe("the Paired sessions section on the computer", () => {
+describe("the Pairing section on the computer", () => {
   it("shows the pairing management as before", async () => {
     await mount(true, []);
-    expect(document.body.textContent).toContain("Paired sessions");
+    expect(document.body.textContent).toContain("Pairing");
     expect(document.body.textContent).toContain("Let other devices connect");
     expect(document.body.textContent).toContain("Show QR code");
     expect(document.body.textContent).toContain("Devices");
