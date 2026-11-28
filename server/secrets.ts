@@ -1,8 +1,8 @@
 // The connectors' API keys, encrypted. They used to sit in settings.json as
-// plain text, so copying or backing up ~/.llama-mui copied them too. Now each
-// key is sealed with AES-256-GCM into ~/.llama-mui/.keys, and the random key
+// plain text, so copying or backing up ~/.wicho copied them too. Now each
+// key is sealed with AES-256-GCM into ~/.wicho/.keys, and the random key
 // that unlocks them lives outside that folder (SECRET_KEY_FILE), so a copy of
-// ~/.llama-mui alone holds nothing usable. It doesn't stop a program running
+// ~/.wicho alone holds nothing usable. It doesn't stop a program running
 // as you that can read both places.
 //
 // The unlocking key is made at random the first time a key is saved. A server
@@ -21,16 +21,13 @@ import { readFile, stat } from "node:fs/promises";
 import * as fsio from "./io/fs.ts";
 import os from "node:os";
 import path from "node:path";
+import { configDir, dataDir } from "./dataDir.ts";
 
-export const KEYS_FILE = path.join(os.homedir(), ".llama-mui", ".keys");
+export const KEYS_FILE = path.join(dataDir(), ".keys");
 
 // Under the home folder on every platform, never in an environment variable's
 // folder, so tests that point os.homedir elsewhere can't reach the real one.
-const configDir =
-  process.platform === "win32"
-    ? path.join(os.homedir(), "AppData", "Roaming", "llama-mui")
-    : path.join(os.homedir(), ".config", "llama-mui");
-export const SECRET_KEY_FILE = path.join(configDir, "secret.key");
+export const SECRET_KEY_FILE = path.join(configDir(), "secret.key");
 
 const ENV_KEY = "LLAMA_MUI_SECRET_KEY";
 
@@ -73,7 +70,7 @@ async function unlockingKey(create: boolean): Promise<Buffer | null> {
     if (e.code !== "ENOENT") throw e;
   }
   if (!create) return null;
-  await fsio.mkdir(configDir, { recursive: true, mode: 0o700 }, { why: "secrets.key" });
+  await fsio.mkdir(configDir(), { recursive: true, mode: 0o700 }, { why: "secrets.key" });
   const fresh = randomBytes(32);
   try {
     // "wx": never overwrite a key another request just made.

@@ -47,7 +47,7 @@ export default function AgentSection() {
       <Box>
         <Typography variant="h6">Your rules</Typography>
         <Typography color="text.secondary">
-          Rules you've kept for every chat are in <code>~/.llama-mui/rules.md</code>. When you ask the model to
+          Rules you've kept for every chat are in <code>~/.wicho/rules.md</code>. When you ask the model to
           remember something, it proposes a line and you approve it.
         </Typography>
       </Box>

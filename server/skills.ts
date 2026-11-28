@@ -1,7 +1,7 @@
 // Skills: a folder of instructions the model can open when a task matches. Each
 // skill is a folder holding a SKILL.md, inside a source folder:
 //
-//   ~/.llama-mui/skills/<skill-name>/SKILL.md
+//   ~/.wicho/skills/<skill-name>/SKILL.md
 //
 // SKILL.md starts with a header between two lines of "---" (name and
 // description), and the rest is the instructions. Fields the app doesn't know
@@ -17,6 +17,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { dataDir } from "./dataDir.ts";
 import { parsePersonaFile } from "./personas.ts";
 import { ToolError, type ToolSpec, fn } from "./toolkit.ts";
 
@@ -40,7 +41,7 @@ export type SkillSource = { name: string; dir: string };
 export function skillSources(): SkillSource[] {
   const override = process.env.LLAMA_MUI_SKILLS_DIR;
   if (override) return [{ name: "test", dir: override }];
-  return [{ name: "user", dir: path.join(os.homedir(), ".llama-mui", "skills") }];
+  return [{ name: "user", dir: path.join(dataDir(), "skills") }];
 }
 
 // The part of the system prompt that tells the model what skills exist: one

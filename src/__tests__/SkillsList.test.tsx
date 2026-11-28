@@ -3,13 +3,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import SkillsList from "../SkillsList";
 
 const render = (list: Partial<Parameters<typeof SkillsList>[0]["list"]> = {}) =>
-  renderToStaticMarkup(<SkillsList list={{ skills: [], problems: [], folder: "/home/me/.llama-mui/skills", ...list }} />);
+  renderToStaticMarkup(<SkillsList list={{ skills: [], problems: [], folder: "/home/me/.wicho/skills", ...list }} />);
 
 describe("skills in settings", () => {
   it("says there are none and shows the folder", () => {
     const html = render();
     expect(html).toContain("No skills yet");
-    expect(html).toContain("/home/me/.llama-mui/skills");
+    expect(html).toContain("/home/me/.wicho/skills");
     expect(html).not.toContain("skills-problems");
   });
 

@@ -92,7 +92,7 @@ const fetchUrl: ToolSpec = {
           {
             redirect: "manual",
             signal: AbortSignal.timeout(TIMEOUT_MS),
-            headers: { "user-agent": "Tapirino/1.0", accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.5" },
+            headers: { "user-agent": "wicho/1.0", accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.5" },
           },
           { why: "page.fetch" },
         );

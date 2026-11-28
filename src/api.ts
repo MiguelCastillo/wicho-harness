@@ -819,7 +819,7 @@ export interface PairedDevice {
   lastSeen: number;
 }
 export interface PhoneInfo {
-  // Whether this page's own connection is the computer running Tapirino (loopback, no proxy header).
+  // Whether this page's own connection is the computer running wicho (loopback, no proxy header).
   local: boolean;
   // Whether other devices may connect (Settings → Phone), as saved.
   otherDevices: boolean;

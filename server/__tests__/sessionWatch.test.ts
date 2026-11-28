@@ -8,7 +8,7 @@ vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");
   const nodePath = await import("node:path");
-  h.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "llama-mui-home-")));
+  h.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "wicho-home-")));
   return { ...actual, homedir: () => h.dir, default: { ...actual, homedir: () => h.dir } };
 });
 

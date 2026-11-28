@@ -3,13 +3,13 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 // The modules read the home folder when they load, so it's pointed at a temp
-// one first: these tests must never touch the real ~/.llama-mui.
+// one first: these tests must never touch the real ~/.wicho.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");
   const nodePath = await import("node:path");
-  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "llama-mui-home-")));
+  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "wicho-home-")));
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 

@@ -43,7 +43,7 @@ describe("audit", () => {
   });
 
   it("swallows failures", () => {
-    writeFileSync(path.join(home, ".llama-mui"), "a file, not a folder");
+    writeFileSync(path.join(home, ".wicho"), "a file, not a folder");
     expect(() => audit("a", { n: 1 })).not.toThrow();
     const circular: any = {};
     circular.self = circular;

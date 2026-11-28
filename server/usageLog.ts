@@ -1,4 +1,4 @@
-// The token usage log: one JSON object per line in ~/.llama-mui/usage.jsonl,
+// The token usage log: one JSON object per line in ~/.wicho/usage.jsonl,
 // one line for each finished turn. It is append-only. Nothing here prices a
 // turn or blocks one; a later layer can add a cost field to a record (unknown
 // fields are kept as they are) or check the totals before a turn starts.
@@ -7,6 +7,7 @@ import { readFile } from "node:fs/promises";
 import { appendBatched } from "./io/fs.ts";
 import os from "node:os";
 import path from "node:path";
+import { dataDir } from "./dataDir.ts";
 
 export type UsageRecord = {
   // When the turn finished, as an ISO time (UTC).
@@ -26,7 +27,7 @@ export type UsageRecord = {
 export type UsageTotals = { input: number; output: number; cacheRead: number; cacheWrite: number; total: number; turns: number };
 
 // Read at call time, so a test can point the home folder elsewhere.
-export const usageFile = () => path.join(os.homedir(), ".llama-mui", "usage.jsonl");
+export const usageFile = () => path.join(dataDir(), "usage.jsonl");
 
 const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
 

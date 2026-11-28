@@ -4,12 +4,12 @@ import { createdWorktrees, worktreeRecord } from "../createdWorktrees.ts";
 const call = (id: string, name = "create_worktree") => ({ role: "assistant", content: "", toolCalls: [{ id, name, arguments: "{}" }] });
 const result = (id: string, content: string) => ({ role: "tool", toolCallId: id, content });
 const ok = (name: string, repo = "/Users/m/Projects/app") =>
-  `Created a worktree of ${repo} at /h/.llama-mui/sessions/s1/worktrees/${name} on a new branch llama/${name}, from HEAD. It holds only the files git tracks.`;
+  `Created a worktree of ${repo} at /h/.wicho/sessions/s1/worktrees/${name} on a new branch llama/${name}, from HEAD. It holds only the files git tracks.`;
 
 describe("createdWorktrees", () => {
   it("reads a success", () => {
     expect(createdWorktrees([call("a"), result("a", ok("ui"))])).toEqual([
-      { name: "ui", path: "/h/.llama-mui/sessions/s1/worktrees/ui", branch: "llama/ui", repo: "/Users/m/Projects/app" },
+      { name: "ui", path: "/h/.wicho/sessions/s1/worktrees/ui", branch: "llama/ui", repo: "/Users/m/Projects/app" },
     ]);
   });
   it("ignores an error result", () => {
@@ -25,7 +25,7 @@ describe("createdWorktrees", () => {
     expect(createdWorktrees(undefined)).toEqual([]);
   });
   it("finds a worktree the server recorded, like one the tool made", () => {
-    const w = { repo: "/Users/m/My App", path: "/h/.llama-mui/sessions/s1/worktrees/plan-abc", branch: "llama/plan-abc", base: "HEAD" };
+    const w = { repo: "/Users/m/My App", path: "/h/.wicho/sessions/s1/worktrees/plan-abc", branch: "llama/plan-abc", base: "HEAD" };
     expect(createdWorktrees(worktreeRecord(w, "srv-1"))).toEqual([{ name: "plan-abc", path: w.path, branch: w.branch, repo: w.repo }]);
   });
   it("ignores a call with no result yet", () => {

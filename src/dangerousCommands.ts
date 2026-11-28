@@ -102,7 +102,7 @@ export const BUILT_IN_ENTRIES: DangerousEntry[] = [
     description:
       "A shell command that mentions the app's settings file, its saved keys or its secret key file. Changing those could switch this list off or leak a key.",
     scope: 'whole',
-    pattern: String.raw`\.llama-mui/(?:settings\.json|\.keys)|\.config/llama-mui|secret\.key|LLAMA_MUI_SECRET_KEY|/api/dangerous-commands`,
+    pattern: String.raw`\.(?:wicho|llama-mui)/(?:settings\.json|\.keys)|\.config/(?:wicho|llama-mui)|secret\.key|LLAMA_MUI_SECRET_KEY|/api/dangerous-commands`,
   },
   {
     id: 'pipe-to-shell',

@@ -93,7 +93,7 @@ const GROUPS: Group[] = [
     id: "skills",
     label: "Skills",
     description:
-      "Lets the model open a skill (a folder of instructions in ~/.llama-mui/skills) when a task matches it. " +
+      "Lets the model open a skill (a folder of instructions in ~/.wicho/skills) when a task matches it. " +
       "Only the skill's name and description are in the prompt; this reads the rest. It changes nothing.",
     // The skill list, with its own sentence about load_skill, is added to the prompt by skillsPromptText.
     instructions: "",
@@ -109,7 +109,7 @@ const GROUPS: Group[] = [
       'folders the user attached are in "Chat update" notes on their messages; the latest one is current. ' +
       "If the user asks about other files or folders on this computer and gives " +
       "their absolute path, call the disk tools with it: the user is asked to allow it. If they name one without " +
-      'its path ("my notes", "the Tapirino project"), don\'t guess paths: call locate_path and they\'ll pick it. ' +
+      'its path ("my notes", "the wicho project"), don\'t guess paths: call locate_path and they\'ll pick it. ' +
       "Mention which files you looked at.",
   },
   {
@@ -217,7 +217,7 @@ const isOffered = (ctx: ToolContext, t: ToolSpec) => ctx.store.toolsEnabled && !
 //
 // Everything but the last line is the same in every session, so a new one
 // reuses another's cached start (the tool list comes first, then this). The
-// user's rules (~/.llama-mui/rules.md) are read each time the
+// user's rules (~/.wicho/rules.md) are read each time the
 // prompt is built, not frozen per session like the working directory: freezing
 // them would mean saving their text in the session. An edit therefore makes the
 // next message reprocess the start once, and the same for every session. Only

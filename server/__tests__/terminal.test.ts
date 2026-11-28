@@ -6,7 +6,7 @@ import path from "node:path";
 // exec reads the login shell's environment once. A plain sh with a temp home
 // is used here, so no profile of the real user's runs (one that waits for a
 // passphrase would hang the test).
-const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "llama-mui-terminal-")));
+const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "wicho-terminal-")));
 process.env.SHELL = "/bin/sh";
 process.env.HOME = dir;
 const { exec, readLoginEnv } = await import("../terminal.ts");

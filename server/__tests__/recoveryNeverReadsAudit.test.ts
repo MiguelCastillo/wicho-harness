@@ -13,7 +13,7 @@ const read = (name: string) => readFileSync(path.join(serverDir, name), "utf8");
 const RECOVERY_FILES = ["restart.ts", "runRecord.ts", "sessionWatch.ts", "changedFiles.ts"];
 
 const IMPORTS_AUDIT = /(?:from\s+|import\s*\(\s*|require\s*\(\s*)["'][^"']*\/audit(?:Context)?(?:\.ts|\.js)?["']/;
-const TOUCHES_AUDIT_FILES = /auditDir|pruneAudit|["'`]audit["'`]|audit-|\.llama-mui\/audit/;
+const TOUCHES_AUDIT_FILES = /auditDir|pruneAudit|["'`]audit["'`]|audit-|\.(?:wicho|llama-mui)\/audit/;
 
 // The part of a file from `export function <name>` to the next top-level export.
 function functionSource(file: string, name: string): string {

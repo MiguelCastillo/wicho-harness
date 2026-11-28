@@ -3,13 +3,13 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 // disk.ts reads the home folder when it loads, so it's pointed at a temp one
-// first: these tests must never write in the real ~/.llama-mui.
+// first: these tests must never write in the real ~/.wicho.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");
   const nodePath = await import("node:path");
-  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "llama-mui-home-")));
+  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "wicho-home-")));
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
@@ -39,7 +39,7 @@ const read = (file: string) => tool("read_file").run(ctx(), { path: file });
 
 describe("a session's worktrees folder", () => {
   it("is under the temp home, not the real one", () => {
-    expect(sessionsDir).toBe(path.join(home.dir, ".llama-mui", "sessions"));
+    expect(sessionsDir).toBe(path.join(home.dir, ".wicho", "sessions"));
   });
 
   it("takes a new file with no access prompt and no change approval", async () => {
@@ -65,7 +65,7 @@ describe("a session's worktrees folder", () => {
   });
 });
 
-describe("the rest of ~/.llama-mui", () => {
+describe("the rest of ~/.wicho", () => {
   it("asks for access to a session's chat file, to read it or to replace it", async () => {
     await mkdir(session, { recursive: true });
     await writeFile(chatFile, "{}\n");
@@ -82,8 +82,8 @@ describe("the rest of ~/.llama-mui", () => {
     expect(await outcome(write(path.join(session, "worktrees-old", "a.txt")))).toBe("asked for access");
   });
 
-  it("asks for access to a new file in ~/.llama-mui outside sessions", async () => {
-    expect(await outcome(write(path.join(home.dir, ".llama-mui", "audit", "a.log")))).toBe("asked for access");
+  it("asks for access to a new file in ~/.wicho outside sessions", async () => {
+    expect(await outcome(write(path.join(home.dir, ".wicho", "audit", "a.log")))).toBe("asked for access");
   });
 
   it("asks for access when a .. segment leads from a worktree to the chat file", async () => {

@@ -14,7 +14,7 @@ vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");
   const nodePath = await import("node:path");
-  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "llama-mui-home-")));
+  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "wicho-home-")));
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 vi.mock("../sessionFile.ts", async (original) => (await import("./memorySessions.ts")).withMemory(await original<object>()));
@@ -630,7 +630,7 @@ describe("a plan that hasn't started", () => {
       const settings = await load();
       await save({ ...settings, experiments: { ...settings.experiments, planWorktrees: on } });
     };
-    const made = { repo: "/work/app", path: "/h/.llama-mui/sessions/child-1/worktrees/plan-child-1", branch: "llama/plan-child-1", base: "HEAD" };
+    const made = { repo: "/work/app", path: "/h/.wicho/sessions/child-1/worktrees/plan-child-1", branch: "llama/plan-child-1", base: "HEAD" };
     const startWith = (make: any) =>
       startFromOptions("p", options, { run: fakes.run("child-1"), reply: fakes.reply, newId: () => "child-1", makeWorktree: make });
 

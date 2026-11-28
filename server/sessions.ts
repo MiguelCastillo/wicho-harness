@@ -1,4 +1,4 @@
-// Saved sessions, one folder each in ~/.llama-mui/sessions/<id>/ with the
+// Saved sessions, one folder each in ~/.wicho/sessions/<id>/ with the
 // session itself in session.json, so reloading the page, or coming back later,
 // picks up where you left off. The files stay on this machine, outside the
 // project, readable only by you. The folder's worktrees/ is the one part the
@@ -9,6 +9,7 @@ import { readdir, readFile } from "node:fs/promises";
 import * as fsio from "./io/fs.ts";
 import os from "node:os";
 import path from "node:path";
+import { dataDir } from "./dataDir.ts";
 import { sessionsDir } from "./disk.ts";
 import { HttpError, type Route, readJson, sendJson } from "./http.ts";
 import * as hub from "./runHub.ts";
@@ -31,7 +32,7 @@ import { convertWorkingDir, deleteSession, draftOf, openTodoList, queueFieldsOf,
 export { openTodoList, sessionFolder, summaryOf } from "./sessionFile.ts";
 
 // Sessions used to be single files here, named <id>.json.
-const OLD_CHATS_DIR = path.join(os.homedir(), ".llama-mui", "chats");
+const OLD_CHATS_DIR = path.join(dataDir(), "chats");
 
 // Moves each old chat file into its session folder. A file is removed only
 // after the copy is read back and matches; one that doesn't parse, whose id

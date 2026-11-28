@@ -1,5 +1,5 @@
 // The last few working directories chosen, newest first, in their own small
-// file in ~/.llama-mui: paths on this machine, which is where every working
+// file in ~/.wicho: paths on this machine, which is where every working
 // directory lives (the server reads it and runs commands in it), so every
 // browser that opens the app sees the same list. Not in settings.json, which
 // holds API keys; this file holds no secrets.
@@ -8,12 +8,13 @@ import { readFile } from "node:fs/promises";
 import * as fsio from "./io/fs.ts";
 import os from "node:os";
 import path from "node:path";
+import { dataDir } from "./dataDir.ts";
 
 // How many working directories are remembered.
 export const RECENT_FOLDERS = 5;
 
 // Read at call time, not at load, so a test can point the home folder elsewhere.
-const recentFile = () => path.join(os.homedir(), ".llama-mui", "recent-folders.json");
+const recentFile = () => path.join(dataDir(), "recent-folders.json");
 
 // The list after `folder` is chosen: it moves to the top, the oldest drop off.
 export const withFolder = (list: string[], folder: string): string[] =>

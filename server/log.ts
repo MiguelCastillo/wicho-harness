@@ -1,6 +1,6 @@
-// The server's log: one JSON object per line in ~/.llama-mui/logs/server-<day>.log,
-// for finding out afterwards what happened between Tapirino and a model
-// server (a reply cut off, a server that stopped answering, Tapirino itself
+// The server's log: one JSON object per line in ~/.wicho/logs/server-<day>.log,
+// for finding out afterwards what happened between wicho and a model
+// server (a reply cut off, a server that stopped answering, wicho itself
 // restarting). A line is `{ "t": ISO time, "pid", "event", ...fields }`.
 //
 // What goes in: when requests to a model server start and how they ended, when
@@ -14,12 +14,13 @@
 import { appendFileSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { dataDir } from "./dataDir.ts";
 
 const KEEP_DAYS = 14;
 
 // A function, not a constant, so tests that point os.homedir elsewhere (and a
 // day that turns over) are respected.
-export const logsDir = () => path.join(os.homedir(), ".llama-mui", "logs");
+export const logsDir = () => path.join(dataDir(), "logs");
 const fileFor = (d: Date) => path.join(logsDir(), `server-${d.toISOString().slice(0, 10)}.log`);
 
 // Where today's log is and how to follow it, for the server to print when it
@@ -27,7 +28,7 @@ const fileFor = (d: Date) => path.join(logsDir(), `server-${d.toISOString().slic
 export function logHint(now = new Date()): string {
   const file = fileFor(now);
   const quoted = /[^\w./-]/.test(file) ? `'${file}'` : file;
-  return `Tapirino log: ${file}\n  follow it with: tail -f ${quoted}`;
+  return `wicho log: ${file}\n  follow it with: tail -f ${quoted}`;
 }
 
 let ensured: string | null = null;

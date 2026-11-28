@@ -57,7 +57,7 @@ export function welcomeBannerStep(section: string): string {
 
 // ── what's remembered ────────────────────────────────────────────────────────
 
-export const WELCOME_HIDDEN_KEY = "llama-mui:welcomeHidden";
+export const WELCOME_HIDDEN_KEY = "wicho:welcomeHidden";
 
 export function welcomeHidden(): boolean {
   try {

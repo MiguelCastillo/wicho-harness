@@ -11,7 +11,7 @@ vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");
   const nodePath = await import("node:path");
-  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "llama-mui-home-")));
+  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "wicho-home-")));
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
@@ -32,7 +32,7 @@ const invoke = async (method: string, body?: unknown) => {
 };
 
 const writeSettings = (settings: unknown) => {
-  const dir = path.join(home.dir, ".llama-mui");
+  const dir = path.join(home.dir, ".wicho");
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, "settings.json"), JSON.stringify(settings));
 };

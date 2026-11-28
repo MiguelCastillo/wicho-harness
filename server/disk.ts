@@ -14,6 +14,7 @@ import type { Dirent } from "node:fs";
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { dataDir, oldConfigDir, oldDataDir } from "./dataDir.ts";
 import { HttpError, type Route, readJson, sendJson } from "./http.ts";
 import { markRead } from "./reads.ts";
 import { KEYS_FILE, SECRET_KEY_FILE } from "./secrets.ts";
@@ -47,20 +48,20 @@ const SKIP_DIRS = new Set([".git", "node_modules"]);
 
 const expandHome = (p: string) => (p === "~" || p.startsWith("~/") ? path.join(os.homedir(), p.slice(1)) : p);
 
-export const sessionsDir = path.join(os.homedir(), ".llama-mui", "sessions");
+export const sessionsDir = path.join(dataDir(), "sessions");
 
 export const isInside = (child: string, root: string) =>
   child === root || child.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
 
 // The one place the model may work with no access prompt and no change
-// approval: a worktree, ~/.llama-mui/sessions/<id>/worktrees/. The rest of a
-// session's folder (its chat file and plans), ~/.llama-mui and everything else
+// approval: a worktree, ~/.wicho/sessions/<id>/worktrees/. The rest of a
+// session's folder (its chat file and plans), ~/.wicho and everything else
 // stay behind the normal prompts, so the model can't rewrite its own history.
 //
 // `real` is a path with symlinks already resolved (by resolveAllowed or
 // resolveWritable), so a link in a worktree that points at the chat file
 // resolves outside and doesn't count. The sessions folder is also checked by
-// its real path, in case ~/.llama-mui is itself reached by a link.
+// its real path, in case ~/.wicho is itself reached by a link.
 export async function inSessionWorktrees(real: string): Promise<boolean> {
   for (const root of [sessionsDir, await realpath(sessionsDir).catch(() => sessionsDir)]) {
     if (!isInside(real, root)) continue;
@@ -72,7 +73,17 @@ export async function inSessionWorktrees(real: string): Promise<boolean> {
 
 // settings.json, the encrypted .keys and the key that unlocks them are about
 // API keys, so no tool may read them even inside an attached folder.
-export const isSettingsFile = (p: string) => [SETTINGS_FILE, KEYS_FILE, SECRET_KEY_FILE].some((f) => p.startsWith(f));
+// The old folder names are links to the new ones, so a path written with the old
+// name (not yet resolved) must be refused too.
+const settingsPaths = () => [
+  SETTINGS_FILE,
+  KEYS_FILE,
+  SECRET_KEY_FILE,
+  path.join(oldDataDir(), "settings.json"),
+  path.join(oldDataDir(), ".keys"),
+  path.join(oldConfigDir(), "secret.key"),
+];
+export const isSettingsFile = (p: string) => settingsPaths().some((f) => p.startsWith(f));
 
 // The path the model sent, made absolute: ~ expanded, "../" resolved.
 // Relative paths start in the chat's working directory and nowhere else: an
@@ -358,17 +369,17 @@ const locatePath: ToolSpec = {
   group: "disk",
   effect: "none",
   label: "Ask where things are",
-  summary: "Ask you to pick a file or folder the model only knows by name, like \"the Tapirino project\".",
+  summary: "Ask you to pick a file or folder the model only knows by name, like \"the wicho project\".",
   definition: fn(
     "locate_path",
     "Ask the user to pick a file or folder they mentioned without its full path, like \"my notes\" or \"the " +
-      "Tapirino project\". They choose it in a file dialog, it's attached to the chat (or, for a folder in a chat with no working " +
+      "wicho project\". They choose it in a file dialog, it's attached to the chat (or, for a folder in a chat with no working " +
       "directory, they may make it the working directory), and you get its path. " +
       "Use this instead of guessing paths.",
     {
       type: "object",
       properties: {
-        description: { type: "string", description: "What to find, in the user's words, e.g. \"the Tapirino project\"." },
+        description: { type: "string", description: "What to find, in the user's words, e.g. \"the wicho project\"." },
         kind: { type: "string", enum: ["file", "folder"], description: "Whether it's a file or a folder." },
       },
       required: ["description", "kind"],

@@ -23,9 +23,9 @@ import { EFFORTS, type Capabilities, type Connection, type Effort, InvalidOption
 //
 // Old tool results: Anthropic clears them on its side (context editing,
 // clear_tool_uses, a beta), because Claude's thinking signatures are bound to
-// the exact history and an edit by Tapirino would break them; Anthropic's
+// the exact history and an edit by wicho would break them; Anthropic's
 // own clearing doesn't. Only for a model that reports the strategy, and only
-// when Tapirino has decided some results go (requestCount in toolResults.ts,
+// when wicho has decided some results go (requestCount in toolResults.ts,
 // which also decides when the cut may move without breaking the cache).
 // `keep` is the rest. The trigger is far below any real prompt: measured, with
 // a trigger near the prompt's size Anthropic stops clearing once the prompt

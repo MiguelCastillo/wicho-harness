@@ -6,7 +6,7 @@ import { PROJECT_INSTRUCTION_FILES, RECOMMENDED_PROJECT_INSTRUCTIONS, readProjec
 
 let dir = "";
 beforeEach(async () => {
-  dir = await realpath(await mkdtemp(path.join(os.tmpdir(), "llama-mui-project-")));
+  dir = await realpath(await mkdtemp(path.join(os.tmpdir(), "wicho-project-")));
 });
 const put = (name: string, text: string) => writeFile(path.join(dir, name), text);
 

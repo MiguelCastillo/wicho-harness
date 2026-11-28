@@ -2,6 +2,8 @@
 // options, the llama proxy, and the model's tools. It runs in both `vite` (dev) and
 // `vite preview`.
 
+// First import on purpose: it moves an old data folder to its new name before any other module reads it.
+import "./dataDir.ts";
 import { createServer as createHttpServer, type RequestListener, type Server } from "node:http";
 import type { Connect, Plugin } from "vite";
 import { SESSION_HEADER, setApiOrigin, setSessionLabel } from "../src/api.ts";
@@ -188,7 +190,7 @@ function serve(req: Connect.IncomingMessage, res: Parameters<Connect.NextHandleF
       if (ok) return route(r);
       why.reason = "unpaired";
       sendJson(res, 401, {
-        error: "This device isn't paired. On the computer running Tapirino, open Settings → Phone and scan the code.",
+        error: "This device isn't paired. On the computer running wicho, open Settings → Phone and scan the code.",
         reason: "unpaired",
       });
     })
@@ -239,11 +241,11 @@ export function whenServing(httpServer: Server | null, app?: RequestListener, ht
       const address = loopback.address();
       const origin = selfOrigin(address);
       if (origin) setApiOrigin(origin);
-      if (httpPort && address && typeof address === "object") console.log(`Tapirino listening on http://127.0.0.1:${address.port} (this computer only)`);
+      if (httpPort && address && typeof address === "object") console.log(`wicho listening on http://127.0.0.1:${address.port} (this computer only)`);
     };
     loopback.once("error", (e: NodeJS.ErrnoException) => {
       log("server.http-error", { code: e.code, error: e.message, port: httpPort });
-      console.error(`Tapirino: http on 127.0.0.1:${httpPort} didn't start (${e.code === "EADDRINUSE" ? "port in use; set HTTP_PORT" : e.message}); using another port`);
+      console.error(`wicho: http on 127.0.0.1:${httpPort} didn't start (${e.code === "EADDRINUSE" ? "port in use; set HTTP_PORT" : e.message}); using another port`);
       loopback.listen(0, "127.0.0.1", started);
     });
     loopback.listen(httpPort, "127.0.0.1", started);
@@ -271,7 +273,7 @@ export function whenServing(httpServer: Server | null, app?: RequestListener, ht
 // calls whenServing, and tests must never run the user's own login profile.
 export function api(): Plugin {
   return {
-    name: "llama-mui-api",
+    name: "wicho-api",
     configureServer(server) {
       server.middlewares.use("/api", handler);
       whenServing(server.httpServer as Server | null, server.middlewares as unknown as RequestListener, Number(process.env.HTTP_PORT ?? 5174));

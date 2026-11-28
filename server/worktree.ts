@@ -16,6 +16,7 @@ import * as fsio from "./io/fs.ts";
 import os from "node:os";
 import path from "node:path";
 import { createdText } from "./createdWorktrees.ts";
+import { dataDir, oldDataDir } from "./dataDir.ts";
 import { isInside, toAbsolute } from "./disk.ts";
 import { execFile } from "./io/exec.ts";
 import { sessionFolder } from "./sessions.ts";
@@ -63,7 +64,7 @@ export function checkName(name: string): string {
   return name;
 }
 
-// The session's worktrees folder: ~/.llama-mui/sessions/<session id>/worktrees.
+// The session's worktrees folder: ~/.wicho/sessions/<session id>/worktrees.
 // It's built from the open session's id and from nothing else. Without a valid
 // id there is no folder, and no other place is used instead.
 export function worktreesFolder(ctx: ToolContext): string {
@@ -93,12 +94,13 @@ export function worktreeTarget(ctx: ToolContext, name: string): string {
   return target;
 }
 
-// Only repos inside the user's home, and never anything inside ~/.llama-mui
+// Only repos inside the user's home, and never anything inside ~/.wicho
 // (the app's own data: a branch of a session folder would reach its files).
 async function checkRepoLocation(repo: string, given: string) {
   const home = await realpath(os.homedir());
   if (!isInside(repo, home)) throw new ToolError(`${given} is outside your home folder; worktrees are only made there`);
-  if (isInside(repo, path.join(home, ".llama-mui"))) throw new ToolError(`${given} is part of this app's own data`);
+  // The old name is a link to the same folder, so both are refused.
+  if (isInside(repo, dataDir(home)) || isInside(repo, oldDataDir(home))) throw new ToolError(`${given} is part of this app's own data`);
 }
 
 // Makes the worktree: the part of create_worktree that is the same whoever

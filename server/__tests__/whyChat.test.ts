@@ -4,7 +4,7 @@ import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { findChat } from "../why/chat.ts";
 
-const root = mkdtempSync(path.join(os.tmpdir(), "llama-mui-why-"));
+const root = mkdtempSync(path.join(os.tmpdir(), "wicho-why-"));
 const NOW = 1_700_000_000_000;
 
 function save(id: string, extra: Record<string, unknown> = {}) {

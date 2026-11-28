@@ -1,4 +1,4 @@
-// The audit log: one JSON object per line in ~/.llama-mui/audit/audit-<day>.log,
+// The audit log: one JSON object per line in ~/.wicho/audit/audit-<day>.log,
 // for finding out afterwards what the model and the pages did: which tools ran,
 // what was approved and by whom, which requests were refused. A line is
 // `{ "t": ISO time, "pid", "event", ...fields }`. Days are UTC, as in the file name.
@@ -19,12 +19,13 @@ import { appendFileSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from
 import type { IncomingMessage } from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { dataDir } from "./dataDir.ts";
 import { currentCause } from "./auditContext.ts";
 import { sessionFile } from "./sessionFile.ts";
 
 // A function, not a constant, so tests that point os.homedir elsewhere (and a
 // day that turns over) are respected.
-export const auditDir = () => path.join(os.homedir(), ".llama-mui", "audit");
+export const auditDir = () => path.join(dataDir(), "audit");
 const fileFor = (d: Date) => path.join(auditDir(), `audit-${d.toISOString().slice(0, 10)}.log`);
 
 export function audit(event: string, fields: Record<string, unknown> = {}): void {

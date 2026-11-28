@@ -1,15 +1,16 @@
 // A self-signed certificate for serving over https, read from files when they
 // exist (so the browser warning appears only once) or generated fresh at
 // startup when they don't. Browsers give the microphone (speech to text) only
-// to secure pages, and a phone reaches Tapirino at a network address, where
+// to secure pages, and a phone reaches wicho at a network address, where
 // plain http doesn't count as secure.
 
 import selfsigned from "selfsigned";
 import { readFileSync, existsSync } from "node:fs";
 import { mkdirSync, writeSync } from "./io/fs.ts";
 import { join } from "node:path";
+import { dataDir } from "./dataDir.ts";
 
-const certDir = process.env.LLAMA_MUI_HOME ?? join(process.env.HOME ?? "/tmp", ".llama-mui");
+const certDir = process.env.LLAMA_MUI_HOME ?? dataDir();
 const certPath = join(certDir, "cert.pem");
 const keyPath = join(certDir, "cert.key");
 

@@ -7,13 +7,13 @@ import { fakeRun, finish, handles, makeSession, resetFakes } from "./fakeRun.ts"
 import { fileOf, files, putFile } from "./memorySessions.ts";
 
 // The modules read the home folder when they load, so it's pointed at a temp
-// one first: these tests must never touch the real ~/.llama-mui. The session
+// one first: these tests must never touch the real ~/.wicho. The session
 // files themselves are held in memory (see memorySessions.ts).
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");
   const nodePath = await import("node:path");
-  const dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "llama-mui-home-")));
+  const dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "wicho-home-")));
   return { ...actual, homedir: () => dir, default: { ...actual, homedir: () => dir } };
 });
 vi.mock("../sessionFile.ts", async (original) => (await import("./memorySessions.ts")).withMemory(await original<object>()));

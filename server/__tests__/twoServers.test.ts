@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import type { RunPlanCallbacks } from "../../src/agent/agent.ts";
 import type { Ask, RunnerEnv, RunnerHandle } from "../../src/runnerTypes.ts";
 
-// Reproduction: the dev server and the prod server share ~/.llama-mui, and
+// Reproduction: the dev server and the prod server share ~/.wicho, and
 // each keeps its runs in its own memory. Two copies of the server modules
 // (loaded twice with vi.resetModules) stand in for the two processes; they
 // share one temp home folder and the real lock files, as the two servers do.
@@ -11,7 +11,7 @@ vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");
   const nodePath = await import("node:path");
-  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "llama-mui-home-")));
+  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "wicho-home-")));
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
@@ -77,7 +77,7 @@ afterAll(async () => {
 
 const plan = () => [1, 2, 3, 4, 5].map((n) => ({ id: `s${n}`, text: `Step ${n}`, status: n <= 3 ? "done" : "pending" }));
 
-describe("two servers on one ~/.llama-mui", () => {
+describe("two servers on one ~/.wicho", () => {
   it("refuses a second run of a plan that the other server is running, so nothing is overwritten", async () => {
     await A.sessionFile.writeSession(ID, {
       id: ID, title: ID, model: "m", messages: [], contextStart: 0, attachments: [], usage: null, failed: null,

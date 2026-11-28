@@ -1,4 +1,4 @@
-// Image storage for a session: files live in ~/.llama-mui/sessions/<id>/images/
+// Image storage for a session: files live in ~/.wicho/sessions/<id>/images/
 // so session.json stays small. The browser uploads raw bytes (POST), the
 // browser fetches them back via <img> (GET), and deleting a session removes
 // the folder. Base64 is never written into the session.

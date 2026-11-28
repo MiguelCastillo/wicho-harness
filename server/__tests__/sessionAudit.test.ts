@@ -10,7 +10,7 @@ vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");
   const nodePath = await import("node:path");
-  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "llama-mui-home-")));
+  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "wicho-home-")));
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
@@ -18,7 +18,7 @@ const { sessionRoutes } = await import("../sessions.ts");
 const { noteSession, auditDir } = await import("../audit.ts");
 
 const put = async (id: string, extra: object = {}) => {
-  const dir = path.join(home.dir, ".llama-mui", "sessions", id);
+  const dir = path.join(home.dir, ".wicho", "sessions", id);
   await mkdir(dir, { recursive: true });
   await writeFile(path.join(dir, "session.json"), JSON.stringify({ id, title: `Title of ${id}`, workingDir: "/work", messages: [], ...extra }));
 };
@@ -59,7 +59,7 @@ describe("session.deleted", () => {
     await put("del-p", { title: "Parent chat" });
     await put("del-c", { title: "Child chat", parentId: "del-p" });
     await del("del-p");
-    await expect(readFile(path.join(home.dir, ".llama-mui", "sessions", "del-p", "session.json"))).rejects.toThrow();
+    await expect(readFile(path.join(home.dir, ".wicho", "sessions", "del-p", "session.json"))).rejects.toThrow();
     const got = await lines("session.deleted");
     const parent = got.find((l) => l.session === "del-p");
     const child = got.find((l) => l.session === "del-c");

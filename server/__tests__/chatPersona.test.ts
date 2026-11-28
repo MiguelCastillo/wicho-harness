@@ -13,7 +13,7 @@ vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");
   const nodePath = await import("node:path");
-  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "llama-mui-home-")));
+  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "wicho-home-")));
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
@@ -25,7 +25,7 @@ const { appPersonasDir } = await import("../personas.ts");
 const { ensureChat } = await import("./createChat.ts");
 
 // Personas come from a folder of the test's own, starting with the app's Builder.md.
-const testPersonas = path.join(home.dir, ".llama-mui", "personas");
+const testPersonas = path.join(home.dir, ".wicho", "personas");
 process.env.LLAMA_MUI_PERSONAS_DIR = testPersonas;
 mkdirSync(testPersonas, { recursive: true });
 copyFileSync(path.join(appPersonasDir(), "Builder.md"), path.join(testPersonas, "Builder.md"));
@@ -53,7 +53,7 @@ const putSession = async (id: string, extra: object) => {
 const getSession = async (id: string) => (await send(sessionRoutes, ["sessions", id], "GET")).body;
 
 const writePersona = (file: string, text: string) => {
-  const dir = path.join(home.dir, ".llama-mui", "personas");
+  const dir = path.join(home.dir, ".wicho", "personas");
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, file), text);
 };

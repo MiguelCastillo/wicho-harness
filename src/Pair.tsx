@@ -48,9 +48,9 @@ export default function Pair({ token }: { token: string }) {
 
   return (
     <Stack spacing={2} sx={{ alignItems: "center", textAlign: "center", p: 3, mt: 8 }}>
-      <Typography variant="h5">Tapirino</Typography>
+      <Typography variant="h5">wicho</Typography>
       {state === "working" && <CircularProgress />}
-      {state === "done" && <Typography>Paired {message}. Opening Tapirino…</Typography>}
+      {state === "done" && <Typography>Paired {message}. Opening wicho…</Typography>}
       {state === "failed" && (
         <Box sx={{ maxWidth: "24rem" }}>
           <Alert severity="error">{message}</Alert>

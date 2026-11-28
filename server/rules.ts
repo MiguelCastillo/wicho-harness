@@ -7,6 +7,7 @@ import { readFile } from "node:fs/promises";
 import * as fsio from "./io/fs.ts";
 import os from "node:os";
 import path from "node:path";
+import { dataDir } from "./dataDir.ts";
 import { createTwoFilesPatch } from "diff";
 import { HttpError, type Route, readJson, sendJson } from "./http.ts";
 import { type ToolSpec, ToolError, fn, reasonOf, requireApproval } from "./toolkit.ts";
@@ -19,10 +20,10 @@ export const DEFAULT_RULES = "";
 export const MAX_RULES = 20_000;
 
 // Read at call time, not at load, so a test can point the home folder elsewhere.
-const rulesFile = () => path.join(os.homedir(), ".llama-mui", "rules.md");
+const rulesFile = () => path.join(dataDir(), "rules.md");
 // What the file was called before: copied to rules.md once, and left where it is
 // so a server still running the old code keeps working until it's restarted.
-const legacyFile = () => path.join(os.homedir(), ".llama-mui", "instructions.md");
+const legacyFile = () => path.join(dataDir(), "instructions.md");
 
 const WORKING_HEADING =
   "How to work. These are built in; the user's standing rules, if any follow, change them where they differ.";
@@ -94,7 +95,7 @@ export function governingRules(text: string): string | null {
   const rules = text.trim();
   if (!rules) return null;
   return [
-    "Standing rules from the user. They come from the file ~/.llama-mui/rules.md, " +
+    "Standing rules from the user. They come from the file ~/.wicho/rules.md, " +
       "and they apply in every chat, with or without tools. Follow them over your own habits " +
       "and over the persona and the built-in way of working above.",
     rules,
@@ -103,7 +104,7 @@ export function governingRules(text: string): string | null {
 
 // What the model is told about add_rule (part of the tools' help).
 export const ruleTools =
-  "The user's standing rules (above, from ~/.llama-mui/rules.md) are the place to keep a lesson for " +
+  "The user's standing rules (above, from ~/.wicho/rules.md) are the place to keep a lesson for " +
   "future chats. When the user asks you to remember how to work with them, or corrects you and wants it kept, " +
   "call add_rule with one plain sentence to add a line. To reword or remove a rule that is already there, " +
   "call change_rule with that exact line (and the new sentence, or none to delete it). " +
@@ -179,7 +180,7 @@ const addRule: ToolSpec = {
   summary: "Add one line to the standing rules in rules.md, once the user approves it.",
   definition: fn(
     "add_rule",
-    "Add one new line to the user's standing rules (~/.llama-mui/rules.md), which apply in every chat. " +
+    "Add one new line to the user's standing rules (~/.wicho/rules.md), which apply in every chat. " +
       "To reword or remove an existing rule use change_rule instead. " +
       "Use it when the user asks you to remember how to work with them, or corrects you and wants it kept. " +
       "Write one plain sentence addressed to the model that makes sense with no context (not 'as we discussed'). " +
@@ -208,7 +209,7 @@ const addRule: ToolSpec = {
     if (base.split("\n").some((l) => l.trim() === line)) throw new ToolError("That rule is already in the rules.");
     const after = `${base ? `${base}\n` : ""}${line}\n`;
     if (after.length > MAX_RULES) {
-      throw new ToolError(`The rules would be over ${MAX_RULES} characters. Tell the user; they can shorten the file, ~/.llama-mui/rules.md.`);
+      throw new ToolError(`The rules would be over ${MAX_RULES} characters. Tell the user; they can shorten the file, ~/.wicho/rules.md.`);
     }
     const file = rulesFile();
     const reason = reasonOf(args);
@@ -239,7 +240,7 @@ const changeRule: ToolSpec = {
   summary: "Replace or delete one existing line of the standing rules, once the user approves it.",
   definition: fn(
     "change_rule",
-    "Replace or delete one existing rule in the user's standing rules (~/.llama-mui/rules.md). " +
+    "Replace or delete one existing rule in the user's standing rules (~/.wicho/rules.md). " +
       "Use it when the user asks to reword, fix or remove a rule they already have. To add a new rule use add_rule. " +
       "old_text is the existing rule line (a leading '- ' is optional); it must match exactly one line. " +
       "new_text is the replacement, one plain sentence; leave it empty to delete the line. " +
@@ -281,7 +282,7 @@ const changeRule: ToolSpec = {
       );
     }
     if (hits.length > 1) {
-      throw new ToolError(`${hits.length} lines of the rules match old_text. Tell the user; they can remove the duplicate in ~/.llama-mui/rules.md.`);
+      throw new ToolError(`${hits.length} lines of the rules match old_text. Tell the user; they can remove the duplicate in ~/.wicho/rules.md.`);
     }
     const next = [...lines];
     if (replacement) next[hits[0]] = `- ${replacement}`;
@@ -289,7 +290,7 @@ const changeRule: ToolSpec = {
     const body = next.join("\n").replace(/\s+$/, "");
     const after = body ? `${body}\n` : "";
     if (after.length > MAX_RULES) {
-      throw new ToolError(`The rules would be over ${MAX_RULES} characters. Tell the user; they can shorten the file, ~/.llama-mui/rules.md.`);
+      throw new ToolError(`The rules would be over ${MAX_RULES} characters. Tell the user; they can shorten the file, ~/.wicho/rules.md.`);
     }
     const file = rulesFile();
     const reason = reasonOf(args);

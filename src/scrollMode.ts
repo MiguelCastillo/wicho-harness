@@ -8,7 +8,7 @@ import { useSyncExternalStore } from "react";
 
 export type ScrollMode = "follow" | "pin";
 
-const KEY = "llama-mui:scroll-mode";
+const KEY = "wicho:scroll-mode";
 
 /** What a browser that has never chosen gets. */
 export const DEFAULT_SCROLL_MODE: ScrollMode = "pin";

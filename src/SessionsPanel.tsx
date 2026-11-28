@@ -49,7 +49,7 @@ const SESSIONS_MIN_HEIGHT = "6rem";
 // Load the saved width, or default to 260.
 function loadWidth(): number {
   try {
-    const v = localStorage.getItem("llama-mui:sessionsWidth");
+    const v = localStorage.getItem("wicho:sessionsWidth");
     const n = Number(v);
     if (!Number.isNaN(n) && n >= MIN_WIDTH && n <= MAX_WIDTH) return n;
   } catch {
@@ -60,7 +60,7 @@ function loadWidth(): number {
 // Save the width, clamped to the valid range.
 function saveWidth(width: number) {
   try {
-    localStorage.setItem("llama-mui:sessionsWidth", String(width));
+    localStorage.setItem("wicho:sessionsWidth", String(width));
   } catch {
     // Storage unavailable; that's okay.
   }

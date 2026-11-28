@@ -62,7 +62,7 @@ export function findChrome(
 
 export const NO_CHROME =
   "Chrome wasn't found on this computer, so the page can't be opened. Tell the user to install Google Chrome, " +
-  "or to set the LLAMA_MUI_CHROME environment variable to the path of a Chrome or Chromium program and restart Tapirino. " +
+  "or to set the LLAMA_MUI_CHROME environment variable to the path of a Chrome or Chromium program and restart wicho. " +
   "fetch_url can still read the page's HTML as text.";
 
 // Cuts text to `max` characters and says so.
@@ -146,7 +146,7 @@ export function wrapScript(script: string): string {
 
 async function inspect(url: URL, script: string | undefined, chrome: string): Promise<string> {
   const puppeteer = (await import("puppeteer-core")).default;
-  const profile = await fsio.makeTempDir(path.join(os.tmpdir(), "llama-mui-chrome-"), { why: "inspect.profile" });
+  const profile = await fsio.makeTempDir(path.join(os.tmpdir(), "wicho-chrome-"), { why: "inspect.profile" });
   let browser: Awaited<ReturnType<typeof puppeteer.launch>> | undefined;
   let timer: NodeJS.Timeout | undefined;
   const run = async () => {

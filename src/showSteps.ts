@@ -6,7 +6,7 @@
 
 import { useSyncExternalStore } from "react";
 
-const KEY = "llama-mui:show-steps";
+const KEY = "wicho:show-steps";
 
 export function readShowSteps(): boolean {
   try {

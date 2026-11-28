@@ -5,7 +5,7 @@ import { createPendingPairing, pairingStatus, pairByCode } from "./api";
 import QrCode from "./QrCode";
 
 // What a device that isn't signed in yet sees: a QR code it makes itself.
-// A device already signed in to Tapirino scans it, and that scan signs this
+// A device already signed in to wicho scans it, and that scan signs this
 // device in. The code is not a secret — the scanner's cookie is what
 // authorizes — so this page can make one and poll its status without a cookie.
 // Below the QR, the typed short code from the computer's pairing page stays
@@ -92,7 +92,7 @@ export default function UnpairedPairing() {
   return (
     <Stack spacing={3} sx={{ alignItems: "center", textAlign: "center", p: 3, mt: 8 }}>
       <Box>
-        <Typography variant="h5">Tapirino</Typography>
+        <Typography variant="h5">wicho</Typography>
         <Typography color="text.secondary">This device isn't signed in yet.</Typography>
       </Box>
 
@@ -104,7 +104,7 @@ export default function UnpairedPairing() {
 
       {status === "paired" && (
         <Alert severity="success">
-          Paired. Opening Tapirino…
+          Paired. Opening wicho…
         </Alert>
       )}
 
@@ -114,14 +114,14 @@ export default function UnpairedPairing() {
 
       {pending && status !== "expired" && (
         <Stack spacing={2} sx={{ alignItems: "center", width: "100%", maxWidth: "18rem" }}>
-          <QrCode text={url} label="QR code to scan with a device already signed in to Tapirino" />
+          <QrCode text={url} label="QR code to scan with a device already signed in to wicho" />
           {status === "paired" ? (
             // The QR stays on screen while the reload is about to fire, so
             // the page never sits on a bare text screen.
             <LinearProgress sx={{ width: "100%" }} />
           ) : (
             <>
-              <Typography variant="body1">Scan this with a device already signed in to Tapirino.</Typography>
+              <Typography variant="body1">Scan this with a device already signed in to wicho.</Typography>
               <Typography variant="body2" color="text.secondary">
                 Waiting for a scan…
               </Typography>
@@ -143,7 +143,7 @@ export default function UnpairedPairing() {
           Or type the code from the computer's Pairing page:
         </Typography>
         {codeDone ? (
-          <Alert severity="success">Paired {codeDone}. Opening Tapirino…</Alert>
+          <Alert severity="success">Paired {codeDone}. Opening wicho…</Alert>
         ) : (
           <Stack direction="row" spacing={1}>
             <TextField

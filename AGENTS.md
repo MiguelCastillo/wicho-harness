@@ -1,4 +1,4 @@
-# Tapirino: notes for anyone changing it, agents included
+# wicho: notes for anyone changing it, agents included
 
 A web UI for chatting with llama.cpp servers (and Anthropic's API) where the
 model can use tools. `server/` is a Vite plugin that serves `/api`; `src/` is the
@@ -8,10 +8,10 @@ works, and this file says how to change it.
 
 ## Principles are the project's, not one person's
 
-The rules in this file are **design principles of Tapirino itself**. They are
+The rules in this file are **design principles of wicho itself**. They are
 not preferences of whoever is chatting with you, and they are not "how this
 user likes to work". Do not treat them as optional, do not wait to be reminded
-of them, and do not copy them into a personal rules file (`~/.llama-mui/rules.md`)
+of them, and do not copy them into a personal rules file (`~/.wicho/rules.md`)
 as if they belonged to one person. Personal rules say how to talk and work with
 one user; principles say how the app must be built, for every user and every
 model that changes it. They apply even when the user's message doesn't mention
@@ -120,7 +120,7 @@ here"):
 
 ## API keys
 
-A saved key lives encrypted in `~/.llama-mui/.keys` and in the headers of requests
+A saved key lives encrypted in `~/.wicho/.keys` and in the headers of requests
 to its own server, and nowhere else: not in `settings.json`, a browser response
 (only `hasKey`), a prompt, tool result, log or `session.json`. Code that writes
 session data must never be handed a key; nothing scrubs for you.
@@ -130,7 +130,7 @@ Details: docs/guide.md, "API keys (full wording)".
 
 Every write of a session goes through `lockSession` in `server/sessionFile.ts`;
 don't write session files any other way. If you find a lock file in
-`~/.llama-mui/locks`, wait and look again; never edit that `session.json` by hand
+`~/.wicho/locks`, wait and look again; never edit that `session.json` by hand
 or delete a lock yourself. Details: docs/guide.md, "Session files (full wording)".
 
 ## Other devices
@@ -206,10 +206,10 @@ Details: docs/guide.md, "Layout and the phone keyboard (full wording)".
   call carried. `server/__tests__/auditCoverage.test.ts` fails otherwise.
 - **The audit is write-only for the app. Recovery must never read it.** Recovery
   code works from the run record in `session.json` and must not import
-  `server/audit.ts` or read `~/.llama-mui/audit`;
+  `server/audit.ts` or read `~/.wicho/audit`;
   `server/__tests__/recoveryNeverReadsAudit.test.ts` fails if it does.
 - **To see everything for a chat, search for its id:**
-  `grep <id> ~/.llama-mui/audit/*.log`.
+  `grep <id> ~/.wicho/audit/*.log`.
 
 Details: docs/guide.md, "The audit log (full wording)".
 
@@ -243,9 +243,9 @@ Details: docs/guide.md, "Before designing a change (full wording)".
 - Check with `npx tsc --noEmit -p . && npx vitest run`.
 - **The open chat's data lives only in the session store** (`src/sessionStore.ts`);
   don't keep a second copy in a ref (`src/__tests__/noSessionRefs.test.ts`).
-- Tests never touch the real `~/.llama-mui`: they point `os.homedir` at a temp
+- Tests never touch the real `~/.wicho`: they point `os.homedir` at a temp
   folder before importing anything (see `server/__tests__/worktree.test.ts`).
-- Don't open `~/.llama-mui/.keys` or `~/.config/llama-mui/secret.key`; leave
+- Don't open `~/.wicho/.keys` or `~/.config/wicho/secret.key`; leave
   `settings.json` alone too.
 - Git commands that write (`commit`, `branch`, `reset`) are the user's to run in
   some setups; give the command as one line.

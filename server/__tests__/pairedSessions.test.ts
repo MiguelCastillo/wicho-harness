@@ -5,13 +5,13 @@ import { Readable } from "node:stream";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // The modules read the home folder when they load, so it's pointed at a temp
-// one first: these tests never touch the real ~/.llama-mui.
+// one first: these tests never touch the real ~/.wicho.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");
   const nodePath = await import("node:path");
-  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "llama-mui-home-")));
+  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "wicho-home-")));
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
@@ -130,7 +130,7 @@ describe("pairing", () => {
 
   it("saves only a hash of the cookie, in a private file", async () => {
     const cookie = await pair();
-    const file = path.join(home.dir, ".llama-mui", "devices.json");
+    const file = path.join(home.dir, ".wicho", "devices.json");
     const text = await readFile(file, "utf8");
     expect(text).not.toContain(cookie.split("=")[1]);
     expect((await stat(file)).mode & 0o777).toBe(0o600);

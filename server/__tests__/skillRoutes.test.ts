@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { skillRoutes } from "../skillRoutes.ts";
 
 // A folder of the test's own, so the real skills are never read.
-const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), "llama-mui-skills-")));
+const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), "wicho-skills-")));
 process.env.LLAMA_MUI_SKILLS_DIR = dir;
 
 const invoke = async (method: string, parts: string[]) => {

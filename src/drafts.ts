@@ -3,7 +3,7 @@
 // removed when the message goes or the box is emptied. Only the newest few
 // chats keep one, so abandoned new chats don't pile up.
 
-const KEY = "llama-mui:drafts";
+const KEY = "wicho:drafts";
 export const MAX_DRAFTS = 30;
 
 type Drafts = Record<string, string>;

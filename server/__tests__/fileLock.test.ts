@@ -9,7 +9,7 @@ vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");
   const nodePath = await import("node:path");
-  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "llama-mui-home-")));
+  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "wicho-home-")));
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
@@ -62,7 +62,7 @@ describe("withFileLock", () => {
       await vi.advanceTimersByTimeAsync(4000);
       const err = await result;
       expect(err.status).toBe(503);
-      expect(err.message).toMatch(/another Tapirino process is updating/i);
+      expect(err.message).toMatch(/another wicho process is updating/i);
       // Not ours, so not deleted.
       expect(await files()).toContain("f.lock");
     } finally {

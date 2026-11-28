@@ -4,13 +4,13 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 
-// Home folder pointed at a temp one: these tests never touch the real ~/.llama-mui.
+// Home folder pointed at a temp one: these tests never touch the real ~/.wicho.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");
   const nodePath = await import("node:path");
-  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "llama-mui-home-")));
+  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "wicho-home-")));
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
@@ -92,7 +92,7 @@ describe("editTodo", () => {
 });
 
 describe("POST /api/sessions/<id>/todos/<todoId>", () => {
-  const file = (id: string) => path.join(home.dir, ".llama-mui", "sessions", id, "session.json");
+  const file = (id: string) => path.join(home.dir, ".wicho", "sessions", id, "session.json");
   const read = async (id: string) => JSON.parse(await readFile(file(id), "utf8"));
   const seed = async (id: string, extra: object = {}) => {
     await mkdir(path.dirname(file(id)), { recursive: true });

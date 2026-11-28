@@ -8,13 +8,14 @@ import { existsSync } from "node:fs";
 import { readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { dataDir } from "./dataDir.ts";
 import { audit } from "./audit.ts";
 import { execFile } from "./io/exec.ts";
 import { mkdir, remove, symlink } from "./io/fs.ts";
 import { load } from "./store.ts";
 
 export interface PrepareOptions {
-  // Where integration worktrees live (default ~/.llama-mui/integration).
+  // Where integration worktrees live (default ~/.wicho/integration).
   integrationRoot?: string;
 }
 
@@ -55,7 +56,7 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
   return stdout.trim();
 }
 
-export const defaultIntegrationRoot = () => path.join(homedir(), ".llama-mui", "integration");
+export const defaultIntegrationRoot = () => path.join(dataDir(), "integration");
 
 // Remove an integration worktree and its branch, nothing else. Safe to repeat.
 export async function removeIntegration(repo: string, folder: string, integrationBranch: string): Promise<void> {

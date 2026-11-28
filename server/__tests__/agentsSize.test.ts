@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 // AGENTS.md is loaded whole into every chat in this folder, so it has a size
-// limit. These tests only read two files in the repo; they never touch ~/.llama-mui.
+// limit. These tests only read two files in the repo; they never touch ~/.wicho.
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const agents = readFileSync(join(root, "AGENTS.md"), "utf8");
 const guide = readFileSync(join(root, "docs", "guide.md"), "utf8");

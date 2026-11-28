@@ -1,7 +1,7 @@
-# Tapirino
+# wicho
 
 A chat app for your own llama.cpp server that does the legwork on code changes.
-Describe what you want; Tapirino reads your code, writes the plan, and works
+Describe what you want; wicho reads your code, writes the plan, and works
 through it step by step, so you review instead of doing it yourself.
 
 ## What you get
@@ -14,11 +14,11 @@ through it step by step, so you review instead of doing it yourself.
 - **Give the model hands.** It can browse and search your files, edit them (you
   approve each change as a diff), run commands (you approve each one), and
   look things up on the web.
-- **Plan first.** Tapirino reads your code and writes the plan
+- **Plan first.** wicho reads your code and writes the plan
   before it touches anything. You review it, adjust any step, and set it
   running. It works through the steps one at a time and checks each, so you step
   in to review and redirect, not to do the work. Rerun any step.
-- **Skills.** Drop a folder with a `SKILL.md` into `~/.llama-mui/skills` and the model
+- **Skills.** Drop a folder with a `SKILL.md` into `~/.wicho/skills` and the model
   opens it when a task matches.
 - **Work on a branch, not your checkout.** Ask for a git worktree and the model
   works on its own copy, so your repo stays as you left it.
@@ -48,7 +48,7 @@ Then open Settings (the gear icon) → Connectors and add your server.
 ## Token usage
 
 Every finished chat turn adds one line (time, chat, provider, model, input,
-output and cache tokens) to `~/.llama-mui/usage.jsonl`. The usage view shows
+output and cache tokens) to `~/.wicho/usage.jsonl`. The usage view shows
 totals for the chat, today, each provider and each day. Each open chat also
 has a usage button showing its token count; click it for details.
 

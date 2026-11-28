@@ -115,7 +115,7 @@ export default function PairedSessionsSection() {
       <Stack spacing={3}>
         <Box>
           <Typography variant="h5">Pairing</Typography>
-          <Typography color="text.secondary">This device is signed in to Tapirino</Typography>
+          <Typography color="text.secondary">This device is signed in to wicho</Typography>
         </Box>
         {error && (
           <Alert severity="error" onClose={() => setError(null)}>
@@ -160,7 +160,7 @@ export default function PairedSessionsSection() {
 
       {info && !info.reachable ? (
         <Alert severity="info">
-          Only this computer can reach Tapirino. Turn on "Let other devices connect" so a phone can pair. Turning it off
+          Only this computer can reach wicho. Turn on "Let other devices connect" so a phone can pair. Turning it off
           again closes the connections from other devices; paired phones stay paired and can connect again once it is on.
         </Alert>
       ) : !info ? null : info.addresses.length === 0 ? (
@@ -180,7 +180,7 @@ export default function PairedSessionsSection() {
             <Stack spacing={2}>
               <Stack direction="row" spacing={3} sx={{ alignItems: "flex-start" }}>
                 <Box>
-                  <QrCode text={url} label="QR code that pairs a phone with Tapirino" />
+                  <QrCode text={url} label="QR code that pairs a phone with wicho" />
                   <Typography variant="body2" color="text.secondary">
                     Scan it with your phone's camera.
                   </Typography>

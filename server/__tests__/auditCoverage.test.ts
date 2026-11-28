@@ -27,6 +27,7 @@ function sources(): [string, string][] {
 const RAW_ALLOWLIST: Record<string, string> = {
   "audit.ts": "writes the audit log itself; auditing it would recurse",
   "log.ts": "writes the server log itself; auditing it would recurse",
+  "dataDir.ts": "moves the old data folder to its new name at startup, before the audit log has a folder to write in",
   "fileLock.ts": "the lock file that guards other writes; it holds no data and is made and removed at every locked save",
 };
 

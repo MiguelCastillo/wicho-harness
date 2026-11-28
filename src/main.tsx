@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { CssBaseline, ThemeProvider, createTheme } from "@mui/material";
 import { blue } from "@mui/material/colors";
 import App from "./App";
+import { moveOldStorageNames } from "./storageNames";
 import { tooltipDefaultProps } from "./tooltipDefaults";
 
 // The app's one switch color, in both schemes: MUI's dark-mode primary.
@@ -44,6 +45,9 @@ const theme = createTheme({
     },
   },
 });
+
+// Before anything reads a saved choice: carry over values saved under the old name.
+moveOldStorageNames();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

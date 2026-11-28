@@ -2,13 +2,13 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
-// Point the home folder at a temp one: these tests must never touch ~/.llama-mui.
+// Point the home folder at a temp one: these tests must never touch ~/.wicho.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");
   const nodePath = await import("node:path");
-  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "llama-mui-home-")));
+  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "wicho-home-")));
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
@@ -16,7 +16,7 @@ const { fileRunStore, ownerOf } = await import("../runRecord.ts");
 const { writeSession, readSession } = await import("../sessionFile.ts");
 
 const onDisk = async (id: string) =>
-  JSON.parse(await readFile(path.join(home.dir, ".llama-mui", "sessions", id, "session.json"), "utf8"));
+  JSON.parse(await readFile(path.join(home.dir, ".wicho", "sessions", id, "session.json"), "utf8"));
 const owner = { pid: 123, port: 5173, checkedAt: 1000 };
 
 describe("run record store", () => {

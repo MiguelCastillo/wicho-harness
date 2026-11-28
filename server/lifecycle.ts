@@ -93,7 +93,7 @@ export function withLogFile(inner: Logger): Logger {
 // its logger and Vite reads customLogger afterwards, so it can be set here.
 export function logging(): Plugin {
   return {
-    name: "llama-mui-log",
+    name: "wicho-log",
     config(c) {
       return { customLogger: withLogFile(createLogger(c.logLevel, { allowClearScreen: c.clearScreen })) };
     },

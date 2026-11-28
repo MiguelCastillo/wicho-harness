@@ -5,20 +5,20 @@ import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 
 // The modules read the home folder when they load, so it's pointed at a temp
-// one first: these tests must never touch the real ~/.llama-mui.
+// one first: these tests must never touch the real ~/.wicho.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");
   const nodePath = await import("node:path");
-  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "llama-mui-home-")));
+  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "wicho-home-")));
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
 const { save, read, removeFolder, validateRefs, removeImage, imageRoutes } = await import("../images.ts");
 
 const SESSION_ID = "abc12345-def0-1234-5678-abcdef123456";
-const IMAGES_DIR = path.join(home.dir, ".llama-mui", "sessions", SESSION_ID, "images");
+const IMAGES_DIR = path.join(home.dir, ".wicho", "sessions", SESSION_ID, "images");
 
 const invokeRoute = async (method: string, parts: string[], body?: Buffer, contentType = "image/png") => {
   const req = Object.assign(Readable.from(body ?? []), {

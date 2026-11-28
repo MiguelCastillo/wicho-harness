@@ -15,7 +15,7 @@ vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");
   const nodePath = await import("node:path");
-  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "llama-mui-home-")));
+  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "wicho-home-")));
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 vi.mock("../sessionFile.ts", async (original) => (await import("./memorySessions.ts")).withMemory(await original<object>()));
@@ -55,8 +55,8 @@ const allLines = async () => {
 };
 
 const CHAT = "trail";
-const sessionPath = path.join(home.dir, ".llama-mui", "sessions", CHAT, "session.json");
-const usagePath = path.join(home.dir, ".llama-mui", "usage.jsonl");
+const sessionPath = path.join(home.dir, ".wicho", "sessions", CHAT, "session.json");
+const usagePath = path.join(home.dir, ".wicho", "usage.jsonl");
 
 function busyReply(h: RunnerHandle) {
   handles.set(h.sessionId, h);

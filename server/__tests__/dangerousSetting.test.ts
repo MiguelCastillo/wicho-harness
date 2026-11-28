@@ -11,7 +11,7 @@ vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");
   const nodePath = await import("node:path");
-  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "llama-mui-home-")));
+  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "wicho-home-")));
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
@@ -21,7 +21,7 @@ const { matchDangerous } = await import("../../src/dangerousCommands.ts");
 const { isSettingsFile } = await import("../disk.ts");
 const { SETTINGS_FILE } = await import("../store.ts");
 
-const dir = () => path.join(home.dir, ".llama-mui");
+const dir = () => path.join(home.dir, ".wicho");
 const file = () => path.join(dir(), "settings.json");
 const writeSettings = (s: unknown) => {
   mkdirSync(dir(), { recursive: true });
@@ -134,6 +134,10 @@ describe("reading the setting for a decision keeps the check on unless it is cer
 describe("the model can't change the setting", () => {
   it("the file tools refuse settings.json", () => {
     expect(isSettingsFile(SETTINGS_FILE)).toBe(true);
+    // The old folder name is a link to the new one, so a path written with it is refused too.
+    expect(isSettingsFile(path.join(home.dir, ".llama-mui", "settings.json"))).toBe(true);
+    expect(isSettingsFile(path.join(home.dir, ".llama-mui", ".keys"))).toBe(true);
+    expect(isSettingsFile(path.join(home.dir, ".config", "llama-mui", "secret.key"))).toBe(true);
   });
 
   it.each([
@@ -142,6 +146,9 @@ describe("the model can't change the setting", () => {
     "cat ~/.llama-mui/.keys",
     "cp x ~/.config/llama-mui/secret.key",
     "python3 -c \"open('/Users/x/.llama-mui/settings.json','w')\"",
+    "echo '{}' > ~/.wicho/settings.json",
+    "cat ~/.wicho/.keys",
+    "cp x ~/.config/wicho/secret.key",
     "curl -X PUT -d '{\"enabled\":false}' http://localhost:5174/api/dangerous-commands",
   ])("a shell command that touches it is in the list: %s", (command) => {
     expect(matchDangerous(command).map((e) => e.id)).toContain("app-settings");

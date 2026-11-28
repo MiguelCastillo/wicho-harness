@@ -5,13 +5,13 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 // The log goes under the home folder: point it at a temp one first, so these
-// tests never write the real ~/.llama-mui/logs.
+// tests never write the real ~/.wicho/logs.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");
   const nodePath = await import("node:path");
-  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "llama-mui-home-")));
+  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "wicho-home-")));
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
@@ -51,7 +51,7 @@ const ended = async (id: string) => {
   return found;
 };
 
-// A stand-in for the model server, and llama-mui's proxy in front of it.
+// A stand-in for the model server, and wicho's proxy in front of it.
 let llama: Server;
 let front: Server;
 let llamaUrl = "";
@@ -154,7 +154,7 @@ describe("log", () => {
   it("tells where today's log is and the command to follow it", () => {
     const hint = logHint(new Date("2026-11-06T12:00:00Z"));
     const file = path.join(logsDir(), "server-2026-11-06.log");
-    expect(hint).toContain(`Tapirino log: ${file}`);
+    expect(hint).toContain(`wicho log: ${file}`);
     expect(hint).toContain(`tail -f ${file}`);
   });
 

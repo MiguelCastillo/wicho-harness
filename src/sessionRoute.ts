@@ -6,7 +6,7 @@
 // the fresh Chrome inspect_page starts every time, opens an empty chat.
 
 // Which saved chat is open, so a reload reopens it.
-export const SESSION_KEY = "llama-mui:sessionId";
+export const SESSION_KEY = "wicho:sessionId";
 
 // The server's rule for an id (sessionFolder in server/sessionFile.ts): ids
 // become folder names, so only plain ones count.

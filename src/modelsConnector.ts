@@ -1,7 +1,7 @@
 // The connection last used, kept in this browser. The Models page opens on it
 // and keeps its own pick there; no connection is "active" for the whole app.
 
-const KEY = "llama-mui:models-connector";
+const KEY = "wicho:models-connector";
 
 // The connection to use: the remembered one if it still exists, else the
 // first, else none.

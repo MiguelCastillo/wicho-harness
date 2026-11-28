@@ -7,14 +7,14 @@ import { fakeRun, finish, handles, makeSession, resetFakes } from "./fakeRun.ts"
 import { fileOf, files, putFile } from "./memorySessions.ts";
 
 // The modules read the home folder when they load, so it's pointed at a temp
-// one first: these tests must never touch the real ~/.llama-mui. The session
+// one first: these tests must never touch the real ~/.wicho. The session
 // files themselves are held in memory (see memorySessions.ts).
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");
   const nodePath = await import("node:path");
-  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "llama-mui-home-")));
+  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "wicho-home-")));
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 vi.mock("../sessionFile.ts", async (original) => (await import("./memorySessions.ts")).withMemory(await original<object>()));
@@ -65,8 +65,8 @@ describe("image base64 collection in makeReply", () => {
     // Use UUID-format ids to match server/images.ts validation.
     const presentId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
     const missingId = "11111111-2222-3333-4444-555555555555";
-    // sessionsDir adds .llama-mui to the home dir, so files go there.
-    const imgDir = path.join(home.dir, ".llama-mui", "sessions", "b", "images");
+    // sessionsDir adds .wicho to the home dir, so files go there.
+    const imgDir = path.join(home.dir, ".wicho", "sessions", "b", "images");
     await mkdir(imgDir, { recursive: true });
     await writeFile(path.join(imgDir, `${presentId}.png`), Buffer.from("present-bytes"));
 
@@ -115,7 +115,7 @@ describe("image base64 collection in makeReply", () => {
     // Create two real image files with UUID-format ids.
     const img1Id = "aaaaaaaa-bbbb-cccc-dddd-111111111111";
     const img2Id = "aaaaaaaa-bbbb-cccc-dddd-222222222222";
-    const imgDir = path.join(home.dir, ".llama-mui", "sessions", "c", "images");
+    const imgDir = path.join(home.dir, ".wicho", "sessions", "c", "images");
     await mkdir(imgDir, { recursive: true });
     await writeFile(path.join(imgDir, `${img1Id}.png`), Buffer.from("bytes-1"));
     await writeFile(path.join(imgDir, `${img2Id}.jpeg`), Buffer.from("bytes-2"));
@@ -148,7 +148,7 @@ describe("image base64 collection in makeReply", () => {
 
   it("passes base64 for an image attached to the message being sent (history has none)", async () => {
     const newId = "aaaaaaaa-bbbb-cccc-dddd-444444444444";
-    const imgDir = path.join(home.dir, ".llama-mui", "sessions", "e", "images");
+    const imgDir = path.join(home.dir, ".wicho", "sessions", "e", "images");
     await mkdir(imgDir, { recursive: true });
     await writeFile(path.join(imgDir, `${newId}.png`), Buffer.from("new-bytes"));
 
@@ -197,7 +197,7 @@ describe("image base64 collection in makeReply", () => {
 
   it("does not include base64 in the saved session or events", async () => {
     const imgId = "aaaaaaaa-bbbb-cccc-dddd-333333333333";
-    const imgDir = path.join(home.dir, ".llama-mui", "sessions", "d", "images");
+    const imgDir = path.join(home.dir, ".wicho", "sessions", "d", "images");
     await mkdir(imgDir, { recursive: true });
     await writeFile(path.join(imgDir, `${imgId}.png`), Buffer.from("secret-base64-data"));
 

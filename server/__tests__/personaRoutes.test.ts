@@ -10,7 +10,7 @@ vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");
   const nodePath = await import("node:path");
-  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "llama-mui-home-")));
+  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "wicho-home-")));
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
@@ -19,7 +19,7 @@ const { personaRoutes, resolveDefaultPersona } = await import("../personaRoutes.
 const { appPersonasDir } = await import("../personas.ts");
 
 // Personas come from a folder of the test's own, starting with the app's Builder.md.
-const testPersonas = path.join(home.dir, ".llama-mui", "personas");
+const testPersonas = path.join(home.dir, ".wicho", "personas");
 process.env.LLAMA_MUI_PERSONAS_DIR = testPersonas;
 mkdirSync(testPersonas, { recursive: true });
 copyFileSync(path.join(appPersonasDir(), "Builder.md"), path.join(testPersonas, "Builder.md"));
@@ -35,7 +35,7 @@ const invoke = async (method: string, parts: string[], body?: unknown) => {
   return { handled, status: res.statusCode, body: text ? JSON.parse(text) : {} };
 };
 
-const personasDir = () => path.join(home.dir, ".llama-mui", "personas");
+const personasDir = () => path.join(home.dir, ".wicho", "personas");
 const writePersona = (file: string, text: string) => {
   mkdirSync(personasDir(), { recursive: true });
   writeFileSync(path.join(personasDir(), file), text);
@@ -82,7 +82,7 @@ describe("the default persona", () => {
   });
 
   it("is Builder for a settings file saved before it existed", async () => {
-    writeFileSync(path.join(home.dir, ".llama-mui", "settings.json"), JSON.stringify({ toolsEnabled: true }));
+    writeFileSync(path.join(home.dir, ".wicho", "settings.json"), JSON.stringify({ toolsEnabled: true }));
     expect((await load()).defaultPersona).toBe("Builder");
   });
 

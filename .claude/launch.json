@@ -2,7 +2,7 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "tapirino",
+      "name": "wicho",
       "runtimeExecutable": "npm",
       "runtimeArgs": [
         "run",

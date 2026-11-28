@@ -12,7 +12,7 @@
 // never approved this way either: it always asks.
 //
 // Removing a worktree is never approved this way, and neither is a change to
-// the user's standing rules (~/.llama-mui/rules.md). What the tools check before
+// the user's standing rules (~/.wicho/rules.md). What the tools check before
 // they ask (the paths a chat may reach, settings.json and the keys being off
 // limits) is unchanged: this only skips the question.
 
@@ -26,7 +26,7 @@ export const AUTO_KINDS = ["changes", "commands"] as const;
 export function autoApproves(flags: AutoApprove | undefined, approval: Approval): boolean {
   if (!flags) return false;
   // The user's standing rules are never approved for them: they govern every later reply.
-  if (approval.type === "change") return flags.changes === true && !/[\\/]\.llama-mui[\\/]rules\.md$/.test(approval.path);
+  if (approval.type === "change") return flags.changes === true && !/[\\/]\.(?:wicho|llama-mui)[\\/]rules\.md$/.test(approval.path);
   // A command in the dangerous-commands list always asks (the server sets `dangerous`).
   if (approval.type === "command") return flags.commands === true && !approval.dangerous?.length;
   return false;

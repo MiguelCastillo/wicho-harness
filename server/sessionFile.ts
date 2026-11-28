@@ -72,7 +72,7 @@ function writeText(file: string, text: string, sync = false) {
 }
 
 // Holds the lock on one session's file while `fn` reads and writes it, so
-// another Tapirino process on this folder can't write in between (fileLock.ts).
+// another wicho process on this folder can't write in between (fileLock.ts).
 export const lockSession = <T>(id: string, fn: () => Promise<T>): Promise<T> => withFileLock(`session-${sessionFolderName(id)}`, fn);
 
 export const writeSession = (id: string, session: unknown, opts: { sync?: boolean } = {}) =>

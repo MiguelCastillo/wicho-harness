@@ -97,7 +97,7 @@ describe("the unpaired pairing page", () => {
     const qr = document.querySelector('svg[role="img"]');
     expect(qr).not.toBeNull();
     expect(qr!.getAttribute("aria-label")).toContain("signed in");
-    expect(document.body.textContent).toContain("Scan this with a device already signed in to Tapirino");
+    expect(document.body.textContent).toContain("Scan this with a device already signed in to wicho");
     expect(document.body.textContent).toContain("Waiting for a scan…");
   });
 
@@ -109,7 +109,7 @@ describe("the unpaired pairing page", () => {
     expect(server.calls.filter((c) => c.url.startsWith("/api/phone/pairing/status")).length).toBe(first + 1);
     server.scan();
     await tick(1000);
-    expect(document.body.textContent).toContain("Paired. Opening Tapirino…");
+    expect(document.body.textContent).toContain("Paired. Opening wicho…");
     // The QR stays on screen while the reload is about to fire, so the page
     // never sits on a bare text screen.
     expect(document.querySelector('svg[role="img"]')).not.toBeNull();
@@ -133,13 +133,13 @@ describe("the unpaired pairing page", () => {
     await mount();
     server.scan();
     await tick(1000);
-    expect(document.body.textContent).toContain("Paired. Opening Tapirino…");
+    expect(document.body.textContent).toContain("Paired. Opening wicho…");
     // The code is spent, so the server now answers "expired" — before the
     // 1.2 s reload, that answer must not turn the page into "That code expired".
     server.expire();
     await tick(1000);
     expect(document.body.textContent).not.toContain("That code expired");
-    expect(document.body.textContent).toContain("Paired. Opening Tapirino…");
+    expect(document.body.textContent).toContain("Paired. Opening wicho…");
     await tick(1200);
     expect(window.location.reload).toHaveBeenCalled();
   });
@@ -163,7 +163,7 @@ describe("the unpaired pairing page", () => {
     expect(server.calls.filter((c) => c.url.startsWith("/api/phone/pairing/status")).length).toBe(2);
     server.scan();
     await tick(1000);
-    expect(document.body.textContent).toContain("Paired. Opening Tapirino…");
+    expect(document.body.textContent).toContain("Paired. Opening wicho…");
   });
 
   it("pairs by the typed short code as a second option", async () => {

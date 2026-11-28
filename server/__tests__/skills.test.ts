@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 import { loadSkills, skillSources } from "../skills.ts";
 
 // Every test builds its own folder under the system temp folder; the real
-// ~/.llama-mui is never read.
-const tmp = () => mkdtemp(path.join(os.tmpdir(), "llama-mui-skills-"));
+// ~/.wicho is never read.
+const tmp = () => mkdtemp(path.join(os.tmpdir(), "wicho-skills-"));
 
 async function skill(root: string, folder: string, text: string) {
   await mkdir(path.join(root, folder), { recursive: true });
@@ -65,7 +65,7 @@ describe("skillSources", () => {
       process.env.LLAMA_MUI_SKILLS_DIR = "/tmp/somewhere";
       expect(skillSources().map((s) => s.dir)).toEqual(["/tmp/somewhere"]);
       delete process.env.LLAMA_MUI_SKILLS_DIR;
-      expect(skillSources()[0].dir).toBe(path.join(os.homedir(), ".llama-mui", "skills"));
+      expect(skillSources()[0].dir).toBe(path.join(os.homedir(), ".wicho", "skills"));
     } finally {
       if (before === undefined) delete process.env.LLAMA_MUI_SKILLS_DIR;
       else process.env.LLAMA_MUI_SKILLS_DIR = before;

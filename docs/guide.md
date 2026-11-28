@@ -1,37 +1,45 @@
-# Tapirino: the full guide
+# wicho: the full guide
 
-How Tapirino works, in detail. The [README](../README.md) is the short version,
+How wicho works, in detail. The [README](../README.md) is the short version,
 and [AGENTS.md](../AGENTS.md) is for changing the code.
 
 ## Names kept from before the rename
 
-The app used to be called llama-mui. Its name is now Tapirino everywhere a
-person or the model reads it, but a few names that are not the app's name still
-say llama-mui, on purpose:
+The app used to be called Tapirino, and before that llama-mui. Its name is now
+wicho (lowercase), and the repo is called wicho-harness. The data it keeps was
+moved to match:
 
-- the data folder `~/.llama-mui` (chats, settings, keys file, rules, skills,
+- the data folder is `~/.wicho` (chats, settings, keys file, rules, skills,
   logs, audit);
-- the folder `~/.config/llama-mui` (and `AppData\Roaming\llama-mui` on Windows)
-  that holds the key unlocking the saved API keys;
-- the environment variables `LLAMA_MUI_*` (`LLAMA_MUI_HOME`, `LLAMA_MUI_CHROME`,
-  `LLAMA_MUI_SECRET_KEY`, `LLAMA_MUI_PERSONAS_DIR`, `LLAMA_MUI_SKILLS_DIR`);
-- the browser storage keys that start with `llama-mui:`.
+- the folder that holds the key unlocking the saved API keys is
+  `~/.config/wicho` (`AppData\Roaming\wicho` on Windows);
+- the browser storage keys start with `wicho:`.
 
-They stay so existing chats, keys, rules and settings are not orphaned: a new
-folder or key name would make the app look in an empty place. Renaming them
-needs a separate migration that moves the old data first.
+**Transition note.** The first time a server starts after the rename, it moves
+`~/.llama-mui` to `~/.wicho` and `~/.config/llama-mui` to `~/.config/wicho`,
+and leaves a symlink at each old name so anything still using the old path
+keeps working (`server/dataDir.ts`). It only renames: it never copies or
+deletes data. If the old name is already a link, or both folders exist, it
+moves nothing and prints one line saying so. The page does the same once for
+its saved choices, moving each `llama-mui:` browser storage key to `wicho:`.
+The symlinks are only for the transition; use the new paths.
+
+One name was not changed: the environment variables still start with
+`LLAMA_MUI_` (`LLAMA_MUI_HOME`, `LLAMA_MUI_CHROME`, `LLAMA_MUI_SECRET_KEY`,
+`LLAMA_MUI_PERSONAS_DIR`, `LLAMA_MUI_SKILLS_DIR`), so existing setups that set
+them keep working.
 
 ## Settings
 
-Settings are saved in `~/.llama-mui/settings.json`, outside the project and
+Settings are saved in `~/.wicho/settings.json`, outside the project and
 readable only by you (older versions kept `settings.json` in the project
 folder; it's moved on first start). The servers' API keys are not in that file:
-they are encrypted (AES-256-GCM) in `~/.llama-mui/.keys`, and the random key
-that unlocks them is in `~/.config/llama-mui/secret.key` (under
-`AppData\Roaming\llama-mui` on Windows), outside `~/.llama-mui`, so copying or
-backing up `~/.llama-mui` doesn't copy usable keys. On a server or in a
+they are encrypted (AES-256-GCM) in `~/.wicho/.keys`, and the random key
+that unlocks them is in `~/.config/wicho/secret.key` (under
+`AppData\Roaming\wicho` on Windows), outside `~/.wicho`, so copying or
+backing up `~/.wicho` doesn't copy usable keys. On a server or in a
 container, set `LLAMA_MUI_SECRET_KEY` (32 random bytes, base64) instead of the
-file. Like `ssh` with a private key, Tapirino refuses a `secret.key` that other
+file. Like `ssh` with a private key, wicho refuses a `secret.key` that other
 users can read and tells you the `chmod 600` to run. If the unlocking key is
 lost, Settings asks for the keys again; keys from an older `settings.json` are
 moved into `.keys` and checked on the first start. This doesn't stop a program
@@ -49,7 +57,7 @@ warning. An edit to the
 source never restarts it, which is why day-to-day use is there and dev is on
 its own port. Set `HTTPS_PORT` or `HTTP_PORT` to change the ports. Ctrl+C stops
 accepting requests, gives open ones 5 seconds, then exits (a second Ctrl+C
-exits at once). Both servers use the same `~/.llama-mui`, but a run lives in the
+exits at once). Both servers use the same `~/.wicho`, but a run lives in the
 memory of the process that started it, so don't open and run the same chat in
 both at once. A run records which process owns it, and a server starting up
 leaves the runs of another live process alone instead of marking them
@@ -65,9 +73,9 @@ device is closed the moment it arrives (`server/lan.ts`) until you turn on
 saved, and turning it off closes the connections from other devices that are
 open (replies and runs that are going aren't touched). Nothing on the network is
 let in until it is paired. The usual way starts on the new device: open
-Tapirino on it (over https), and since it isn't signed in it shows a pairing
+wicho on it (over https), and since it isn't signed in it shows a pairing
 page with a QR code and the line "Scan this with a device already signed in to
-Tapirino". Scan it with the camera of a device that already has a session (the
+wicho". Scan it with the camera of a device that already has a session (the
 computer's browser, say): that device opens a confirm page, and the scan signs
 the new device in with a cookie that lasts a year. The page the new device
 shows waits for the scan and reloads into the app once it happens. The QR
@@ -83,7 +91,7 @@ Requests from this computer itself need nothing, as before; any other device's
 `/api` request is refused (401) without that cookie, and only this computer can
 make pairings or manage devices (a paired device can't pair more devices).
 Paired devices are listed in the same place with a button to sign each one out.
-Only a hash of each device's cookie is saved, in `~/.llama-mui/devices.json`;
+Only a hash of each device's cookie is saved, in `~/.wicho/devices.json`;
 the QR's long token is kept in memory and goes after the `#` of the address, so
 it isn't sent to the server in a request line or logged. The pending code the
 new device shows in its QR is kept in memory the same way (only its hash is
@@ -479,7 +487,7 @@ image instead. Images work as before.
   "find this folder" prompt (see below). The chip shows the folder's name.
   Before the chat's first reply its menu is a picker: **Recent** (the last
   five folders you chose, newest first, each with its path on the right; kept
-  on the server in `~/.llama-mui/recent-folders.json`, so every browser sees
+  on the server in `~/.wicho/recent-folders.json`, so every browser sees
   the same list; one that no longer exists is left out), **Pick a folder…**
   (one folder; files aren't offered) and **Clear**. The folder's **check
   command** (see [How plans work](#how-plans-work)) is in that menu too. With no working
@@ -525,7 +533,7 @@ When nothing exists at the path or in its folder (the model guessed), the
 prompt says "File not found" or "Directory not found" and offers to choose the
 right file or folder in the system dialog instead: whatever you pick is
 attached, and the model is told to use it.
-When you name something without its path ("find tapirino"), the model calls
+When you name something without its path ("find wicho"), the model calls
 `locate_path` instead of guessing, and the reply pauses with the same Choose
 file / Choose folder buttons, and, for a folder, the Recent list.
 When the chat has no working directory, a folder asked for this way comes
@@ -559,8 +567,8 @@ written.
 The **Worktrees** group (`server/worktree.ts`) has `create_worktree` and
 `remove_worktree`. A worktree is a copy of a git repo's tracked files on a new
 branch (`llama/<name>`), made in the session's own folder,
-`~/.llama-mui/sessions/<id>/worktrees/<name>`. The repo has to be inside your
-home folder and not inside `~/.llama-mui`. Turning the group on lets the model
+`~/.wicho/sessions/<id>/worktrees/<name>`. The repo has to be inside your
+home folder and not inside `~/.wicho`. Turning the group on lets the model
 create worktrees in that folder without asking, which also adds a branch to the
 repo's own `.git`; it can only ever make them inside the open session's folder,
 and with no open session it fails instead. You approve a worktree being removed,
@@ -666,7 +674,7 @@ button). There is no screenshot, and the tool has no click or type option of
 its own; but the script runs in the page, so it can click, fill a field, scroll
 and wait, all inside one call (the next call starts from a fresh page). It uses the
 Chrome already installed (found through `LLAMA_MUI_CHROME`, then the usual
-places on macOS, Linux and Windows); Tapirino downloads no browser, and if
+places on macOS, Linux and Windows); wicho downloads no browser, and if
 none is found the tool says to install Chrome or set that variable. Pages on
 `localhost`, `127.0.0.1` and `[::1]` open without asking; any other site asks
 you first, because a page can run code. Each call uses a new empty browser
@@ -765,7 +773,7 @@ reprocess everything after it (measured: about a minute for a 40k-token chat).
   downloaded. Asking first (trust) is not built yet; the place for it is a
   small check in the reader that for now always says yes.
 - **Your rules** tune that and govern the model; tools are only
-  helpers under them. They are a plain file, `~/.llama-mui/rules.md`. When
+  helpers under them. They are a plain file, `~/.wicho/rules.md`. When
   you ask the model to remember something it proposes one line and you
   approve it (`add_rule`; `change_rule` edits or removes one); you can also edit the file by hand. Settings →
   Agent only says where it is. They come right after the persona,
@@ -913,7 +921,7 @@ A skill is a folder of instructions the model can open when a task matches.
 You write them; the app only reads them.
 
 - **Layout.** Each skill is a folder with a file named `SKILL.md` inside
-  `~/.llama-mui/skills`, for example `~/.llama-mui/skills/pdf-forms/SKILL.md`.
+  `~/.wicho/skills`, for example `~/.wicho/skills/pdf-forms/SKILL.md`.
   The folder can hold other files for the instructions to point at.
 - **Header.** `SKILL.md` starts with a block between two lines of `---` with
   a `name` and a `description`. Everything after it is the instructions.
@@ -1780,10 +1788,10 @@ step that was running when the page closed comes back as pending.
 
 ## Features
 
-- **Saved sessions**: each session is saved to `~/.llama-mui/sessions/<id>/session.json`
+- **Saved sessions**: each session is saved to `~/.wicho/sessions/<id>/session.json`
   a moment after it changes, so reloading the page reopens it. Sessions with
-  images also store them in `~/.llama-mui/sessions/<id>/images/`. Sessions saved in
-  `~/.llama-mui/chats/` by earlier versions move there the first time the app
+  images also store them in `~/.wicho/sessions/<id>/images/`. Sessions saved in
+  `~/.wicho/chats/` by earlier versions move there the first time the app
   asks for the list. The **Sessions** panel on the
   left lists them newest first; click one to switch, **+** starts a new session,
   and the trash icon deletes one.
@@ -1803,12 +1811,12 @@ step that was running when the page closed comes back as pending.
     session", and the page shows the run instead (see
     [Running in the background](#running-in-the-background)).
   - **Two servers on one folder**: the dev server and the prod server both use
-    `~/.llama-mui`, and neither knows what the other is writing. While a
+    `~/.wicho`, and neither knows what the other is writing. While a
     server reads and writes a session it holds a lock file,
-    `~/.llama-mui/locks/session-<id>.lock` (`server/fileLock.ts`), and lets go
+    `~/.wicho/locks/session-<id>.lock` (`server/fileLock.ts`), and lets go
     when the write is done, so the revision check and the write after it can't
     be split by the other server. A save that finds the lock held waits up to
-    3 seconds, then is refused with "Another Tapirino process is updating
+    3 seconds, then is refused with "Another wicho process is updating
     this session right now. Try again in a moment." A lock a crashed server
     left behind clears itself: it is taken over when the process that made it
     is gone, or when it is more than 30 seconds old. What the lock does not
@@ -1833,7 +1841,7 @@ step that was running when the page closed comes back as pending.
     visible, when a run ends, and on a one-minute timer. The timer stays
     because events only come from the server that made the change: a commit made
     by hand, or a change made by the other server (dev and prod share
-    `~/.llama-mui`), sends nothing, so only the timer catches it. The git calls behind the list are read-only,
+    `~/.wicho`), sends nothing, so only the timer catches it. The git calls behind the list are read-only,
     quiet and lock-free, and the timer is never made faster; guard tests fail
     if a new call per worktree or a faster poll is added. The Sessions panel
     follows it, so a session saved or deleted in another window changes its
@@ -1913,7 +1921,7 @@ step that was running when the page closed comes back as pending.
   arrow on it folds or unfolds it, and the browser remembers what you chose.
 - Models load only when you ask. A llama server in router mode would load a
   model on its own when a request names it, so before every request (a
-  message, a plan step, its check, Resend) Tapirino asks the server whether
+  message, a plan step, its check, Resend) wicho asks the server whether
   the model is loaded, and sends nothing if it isn't: your message stays in the
   box, with a note to load it from the model menu. Opening an old chat picks
   its model, but doesn't load it.
@@ -2325,7 +2333,7 @@ images and Think.
   model keeps what the list said, and is asked again a few seconds later or when
   the list is read with the model loaded. The server has no "thinks" flag, so
   Think is shown unless the model's template has no `enable_thinking` (the
-  variable Tapirino sends); a template that always thinks has no switch to turn.
+  variable wicho sends); a template that always thinks has no switch to turn.
   `reasoning_effort_levels` is read but not used yet (Qwen's is empty, and it
   has no effort control); llama's thinking rule is unchanged.
 - **Where it shows**: the paperclip (above), the model picker (small image, PDF
@@ -2489,20 +2497,20 @@ a beta) that its docs don't say, found by measuring:
 
 - With the `trigger` near the prompt's size, Anthropic stops clearing as
   soon as the prompt is under it, so how many it clears depends on sizes and
-  drifts from one request to the next, which breaks the cache. Tapirino
+  drifts from one request to the next, which breaks the cache. wicho
   therefore decides when the chat is long itself, and sends the trigger far
   below any real prompt (1,024 tokens), with `keep` set to exactly the
   results it wants kept; Anthropic then clears all but `keep`, every time.
 - `clear_at_least` is left out: when a request can't clear that much,
   nothing is cleared for it at all and the whole history goes again.
 
-**Why Anthropic does it on Claude, not Tapirino.** Claude's thinking blocks
+**Why Anthropic does it on Claude, not wicho.** Claude's thinking blocks
 carry a signature bound to the exact conversation before them. Editing an
 earlier message would make every later thinking block fail that check:
 Anthropic drops them or refuses the request ("bound to a different
 conversation"). Anthropic's own clearing happens after the check, so
-Tapirino sends the history unchanged and Anthropic swaps in the notes. On
-llama.cpp, whose thinking isn't signed, Tapirino builds the shorter request
+wicho sends the history unchanged and Anthropic swaps in the notes. On
+llama.cpp, whose thinking isn't signed, wicho builds the shorter request
 itself.
 
 **Replayed over the saved chats** (31 Claude chats, 12 llama.cpp chats,
@@ -2522,7 +2530,7 @@ something was cleared (4%), the call's arguments held text found only in a
 cleared result, typically an edit whose "find this" came from a file read
 two replies earlier; each would have cost a read first.
 
-**Measuring it as you go.** Each turn's line in `~/.llama-mui/usage.jsonl`
+**Measuring it as you go.** Each turn's line in `~/.wicho/usage.jsonl`
 has `clearedResults` and `clearedTokens` (summed over the turn's requests:
 Anthropic's own counts on Claude, an estimate from length on llama.cpp) and
 `rereads`, the tool calls that asked again for a result that had been left
@@ -2795,7 +2803,7 @@ of the list the model is sent: from `contextStart` on.
   conversation again: slow on a local server, and billed on Claude. That is why
   it is asked for right after a reply.
 - **Measuring whether it compacts too much.** Each turn's line in
-  `~/.llama-mui/usage.jsonl` also has `contextTokens` (how big the conversation
+  `~/.wicho/usage.jsonl` also has `contextTokens` (how big the conversation
   was at the turn's last request), `compaction: true` on a compaction turn, and
   `forgottenRereads` (tool calls in the turn that repeat one from before the
   history start, the same tool with the same arguments compared by meaning: work
@@ -2857,13 +2865,13 @@ branch. A copy of the app from a worktree is tested on spare ports, with its
 own manager, for example
 `MANAGER_PORT=5160 HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`, and stopped
 when done. Never stop or restart the dev-stable servers to test a change. A
-test copy reads and writes the same `~/.llama-mui` (chats, settings, keys), so
+test copy reads and writes the same `~/.wicho` (chats, settings, keys), so
 it can touch real chats.
 
 ## The server's log
 
-Tapirino's server (the one `npm run prod` or `npm run dev` starts, not the page)
-writes a log to `~/.llama-mui/logs/server-<day>.log`, one JSON object per line,
+wicho's server (the one `npm run prod` or `npm run dev` starts, not the page)
+writes a log to `~/.wicho/logs/server-<day>.log`, one JSON object per line,
 and keeps two weeks of it. It is for finding out afterwards why a reply was cut
 off or a step "couldn't be checked". The server prints where today's log is, and
 the `tail -f` command that follows it, when it starts. Each line has `t` (time), `pid` and `event`:
@@ -2879,12 +2887,12 @@ the `tail -f` command that follows it, when it starts. Each line has `t` (time),
   server's modules reloading in the same process (a Ctrl-C of the dev server reads
   `reload` too; `process.exit` says how the process really ended).
 - `run.abort`: a run's request was cut short on purpose, in the audit log
-  (`~/.llama-mui/audit`). It has the `session`, the `kind` (`stopped`, `restart` or
+  (`~/.wicho/audit`). It has the `session`, the `kind` (`stopped`, `restart` or
   `taken-over`), what was `open` (`request` or `aside`), the `request` kind and the
   `step`. The kind is also saved on the chat (and the run record) so the chat says
   "You stopped this reply" and so on; the kinds are in `src/runEnd.ts`.
 - `upstream.start` (only for requests that aren't GETs) and `upstream.end`: every
-  request Tapirino forwards to a model server. `upstream.end` says how it ended in
+  request wicho forwards to a model server. `upstream.end` says how it ended in
   `outcome`: `done`; `client-closed` (whoever asked hung up: Stop, a closed tab, a
   stopped run, a shutdown); `upstream-error` (the model server's connection broke
   mid-reply: `error` and `cause` say how, and `idleMs` is how long it had been
@@ -2893,7 +2901,7 @@ the `tail -f` command that follows it, when it starts. Each line has `t` (time),
   `taken-over`), or `unknown` when nothing explained the hang-up (a closed tab, a
   dropped connection). It is found through the chat named in the request, and only
   counts if it was given after the request started. It also has `ms`, `headersMs`,
-  `firstByteMs`, `bytes`, and `via` (`browser`, or `server` for calls Tapirino
+  `firstByteMs`, `bytes`, and `via` (`browser`, or `server` for calls wicho
   makes itself, which is what plan runs and chat replies are). A GET that went
   fine and fast isn't logged. A Messages API reply (`/v1/messages`) also has
   `model` and `tokens`: `{ input, cacheRead, cacheWrite, output }`, read from
@@ -2907,14 +2915,14 @@ the `tail -f` command that follows it, when it starts. Each line has `t` (time),
   held a label never seen), `thinkingUnclassified` says how many; it is absent
   when there were none. Nothing of the reply's text, and none of a thinking
   block's words or signature, is kept. To add up a day:
-  `grep '"tokens"' ~/.llama-mui/logs/server-<day>.log`.
+  `grep '"tokens"' ~/.wicho/logs/server-<day>.log`.
 - `plan.over_guideline`: a plan call (update_plan) with a step text, step summary
   or plan summary longer than its guideline (600, 80 and 200 characters). `steps`
   is how many steps the call had, `over` lists each field that went over (`step`,
   `field` as `text`, `summary` or `planSummary`, `chars`, and the guideline as
   `limit`) and `refused` is true when it was far enough over to be refused. Never
   the words. The plan itself is saved unless `refused`. To see how often it
-  happens: `grep plan.over_guideline ~/.llama-mui/logs/server-*.log`.
+  happens: `grep plan.over_guideline ~/.wicho/logs/server-*.log`.
 - `scroll.trace`: off by default. With `SCROLL_TRACE_ON` set to true in
   `src/scrollTrace.ts`, written by the page about 4 seconds after each send
   with "Move my message to the top" (`src/scrollRecorder.ts`); turn it on to
@@ -2937,7 +2945,7 @@ the `tail -f` command that follows it, when it starts. Each line has `t` (time),
   turns are on the page). `summary` gives the furthest overshoot (`worstOff`), the biggest
   one-frame jump after arriving, and `suspects`: changes above the message
   within 120 ms before either. Numbers and labels only, never text:
-  `jq -c 'select(.event=="scroll.trace") | .summary' ~/.llama-mui/logs/server-<day>.log`.
+  `jq -c 'select(.event=="scroll.trace") | .summary' ~/.wicho/logs/server-<day>.log`.
 - `page.watch`: on while `PAGE_WATCH_ON` in `src/pageWatch.ts` is true; the
   Settings page records for 4 seconds after a field gets focus and sends it
   (`POST /api/page-watch`). Made to find why a phone's Settings page jumps to
@@ -2949,7 +2957,7 @@ the `tail -f` command that follows it, when it starts. Each line has `t` (time),
   `INPUT.MuiInputBase`. `summary` says `scrollBefore`, `scrollLowest`,
   `wentToZero`, `zeroAt` and `before`, the entry just before the jump to 0.
   Numbers and labels only, never text:
-  `jq -c 'select(.event=="page.watch") | .summary' ~/.llama-mui/logs/server-<day>.log`.
+  `jq -c 'select(.event=="page.watch") | .summary' ~/.wicho/logs/server-<day>.log`.
 - `llama.watch`, `llama.down`, `llama.up`, `llama.model`: every 15 seconds the
   server asks each llama server for its models and writes a line only when
   something changed: it stopped answering, answered again (`downForMs` is how
@@ -2963,16 +2971,16 @@ Read the log next to the llama server's own: an `upstream-error` at 21:23:10 and
 Nothing secret goes in a line: no API key, header, prompt or reply, and a path is
 logged without its query. `jq` reads it well:
 
-    jq -c 'select(.event=="upstream.end" and .outcome!="done")' ~/.llama-mui/logs/server-*.log
+    jq -c 'select(.event=="upstream.end" and .outcome!="done")' ~/.wicho/logs/server-*.log
 
 ## The audit log
 
-Apart from the server's log, Tapirino keeps an audit log of what the model and
+Apart from the server's log, wicho keeps an audit log of what the model and
 the pages did that matters afterwards: which tools ran, what asked for approval,
 who or what approved it, which requests were refused. It is for answering "what
 happened to my files and commands, and who allowed it".
 
-It is in `~/.llama-mui/audit/audit-<day>.log` (day in UTC, folder private to you,
+It is in `~/.wicho/audit/audit-<day>.log` (day in UTC, folder private to you,
 files readable only by you), one JSON object per line with `t` (time), `pid` and
 `event`. Each file is deleted once it is more than 90 days old (`KEEP_DAYS` in
 `server/audit.ts`). The check runs when the server starts and once every 24 hours,
@@ -3003,14 +3011,14 @@ A failure to write a line never stops a reply or a request.
 - `command.run`: a saved shell command run by the "check" button, which uses no
   tool and no approval: command, folder, exit code and time. `process.start` is
   retired: it is no longer written (old files still hold it), because every
-  program Tapirino starts now leaves an `io.exec` line instead.
+  program wicho starts now leaves an `io.exec` line instead.
 - `io.exec`, `io.fetch`, `io.fs`, `io.fs.batch`: the lowest layer. Every program
   started, every network request made and every file or folder changed by the
   server goes through one wrapper in `server/io/` and leaves one of these lines,
   with a short `why` naming the reason and, when a chat tool call or an api request
   caused it, the same `session`, `call` or `request` as that call's own line. So a
   `tool.call` can be followed to what it did:
-  `jq -c 'select(.call=="<id>")' ~/.llama-mui/audit/audit-*.log`. `io.fs.batch`
+  `jq -c 'select(.call=="<id>")' ~/.wicho/audit/audit-*.log`. `io.fs.batch`
   is a once-a-minute count for state saved very often (a session's file, the
   usage log, the settings), so those saves are counted but don't drown the log.
   **One narrow exception:** the read-only git checks behind the work-in-progress
@@ -3161,15 +3169,15 @@ of an argument, not its value.
 Lines carry the session's id. `session.seen` and `session.deleted` carry the title
 and folder, so the id can be traced after the session file is deleted:
 
-    grep '"session.deleted"' ~/.llama-mui/audit/audit-*.log
-    grep '<session id>' ~/.llama-mui/audit/audit-*.log
+    grep '"session.deleted"' ~/.wicho/audit/audit-*.log
+    grep '<session id>' ~/.wicho/audit/audit-*.log
 
 ### Reading it
 
-    tail -f ~/.llama-mui/audit/audit-$(date -u +%F).log
-    jq -c 'select(.event=="tool.call" and .tool=="run_command")' ~/.llama-mui/audit/audit-*.log
-    jq -c 'select(.event=="ask.auto")' ~/.llama-mui/audit/audit-*.log
-    jq -c 'select(.event=="api.request" and .status>=400)' ~/.llama-mui/audit/audit-*.log
+    tail -f ~/.wicho/audit/audit-$(date -u +%F).log
+    jq -c 'select(.event=="tool.call" and .tool=="run_command")' ~/.wicho/audit/audit-*.log
+    jq -c 'select(.event=="ask.auto")' ~/.wicho/audit/audit-*.log
+    jq -c 'select(.event=="api.request" and .status>=400)' ~/.wicho/audit/audit-*.log
 
 ## Finding out why a chat is in its state
 
@@ -3244,12 +3252,12 @@ Moved from `AGENTS.md` to keep it short. The rules still apply.
   time, changed files) and nothing else. The audit may be pruned, is not written
   while auditing fails, and is not shared state between servers. Recovery code
   (`server/restart.ts`, `server/runRecord.ts`, `settleStale` in `server/runHub.ts`)
-  must not import `server/audit.ts` or read `~/.llama-mui/audit`;
+  must not import `server/audit.ts` or read `~/.wicho/audit`;
   `server/__tests__/recoveryNeverReadsAudit.test.ts` fails if it does. If recovery
   needs a fact, put it in the run record, written in its own call apart from the
   audit line.
 - **To see everything for a chat, search for its id:**
-  `grep <id> ~/.llama-mui/audit/*.log`. Every line caused by a chat carries it
+  `grep <id> ~/.wicho/audit/*.log`. Every line caused by a chat carries it
   (a thread's run id is `<chat>:<n>`, so searching the chat id finds those too).
   Lines with none are on purpose: startup, the certificate, background timers and
   anything else not caused by a chat.
@@ -3280,7 +3288,7 @@ need a secure context without a fallback: `crypto.randomUUID` (use `newId` in
   (no editor opens), and avoid interactive flags (`-i`, `add -p`). Put it in the
   command itself: don't ask the user to change their git config, which should
   keep behaving as usual when they run git themselves. Commands run through a
-  tool, or through Tapirino's `run_command`, have no terminal and never page.
+  tool, or through wicho's `run_command`, have no terminal and never page.
 
 ## Before designing a change: original wording (from AGENTS.md)
 
@@ -3411,19 +3419,19 @@ each principle also needs a test that fails when it is broken.
 
 ### API keys (full wording)
 
-A saved key lives encrypted in `~/.llama-mui/.keys` (AES-256-GCM, `server/secrets.ts`)
+A saved key lives encrypted in `~/.wicho/.keys` (AES-256-GCM, `server/secrets.ts`)
 and in the headers of requests to its own server, and nowhere else: not in
 `settings.json` (`load()` moves older ones out), not in a response to the browser
 (only `hasKey`), not in a prompt, tool result, log or `session.json`. The key that
-unlocks `.keys` lives outside `~/.llama-mui`, in `~/.config/llama-mui/secret.key`
-(or `LLAMA_MUI_SECRET_KEY`), so copying `~/.llama-mui` copies nothing usable.
+unlocks `.keys` lives outside `~/.wicho`, in `~/.config/wicho/secret.key`
+(or `LLAMA_MUI_SECRET_KEY`), so copying `~/.wicho` copies nothing usable.
 Code that writes session data must never be handed a key; nothing scrubs for you.
 
 ### Session files (full wording)
 
-Two servers (dev and prod) can share `~/.llama-mui`. Every write of a session goes
+Two servers (dev and prod) can share `~/.wicho`. Every write of a session goes
 through `lockSession` in `server/sessionFile.ts`, which holds
-`~/.llama-mui/locks/session-<id>.lock` while it reads and writes
+`~/.wicho/locks/session-<id>.lock` while it reads and writes
 `session.json`. Don't write session files any other way. If you find a lock file
 there, another process is updating that session: don't edit its `session.json`
 by hand or with a script; wait a few seconds and look again. A lock clears
@@ -3533,12 +3541,12 @@ HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`) and stop it when done.
   time, changed files) and nothing else. The audit may be pruned, is not written
   while auditing fails, and is not shared state between servers. Recovery code
   (`server/restart.ts`, `server/runRecord.ts`, `settleStale` in `server/runHub.ts`)
-  must not import `server/audit.ts` or read `~/.llama-mui/audit`;
+  must not import `server/audit.ts` or read `~/.wicho/audit`;
   `server/__tests__/recoveryNeverReadsAudit.test.ts` fails if it does. If recovery
   needs a fact, put it in the run record, written in its own call apart from the
   audit line.
 - **To see everything for a chat, search for its id:**
-  `grep <id> ~/.llama-mui/audit/*.log` (a thread's run id is `<chat>:<n>`, so
+  `grep <id> ~/.wicho/audit/*.log` (a thread's run id is `<chat>:<n>`, so
   it matches too).
 
 ### Vendors and wires (full wording)
@@ -3587,12 +3595,12 @@ HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`) and stop it when done.
   draw from its subscription, read `store.get()` in code that runs across waits,
   change it with `store.update`. Don't keep a second copy in a ref
   (`src/__tests__/noSessionRefs.test.ts`; `docs/guide.md`, "How the page holds the open chat").
-- Tests never touch the real `~/.llama-mui`: they point `os.homedir` at a temp
+- Tests never touch the real `~/.wicho`: they point `os.homedir` at a temp
   folder before importing anything (see `server/__tests__/worktree.test.ts`).
-- Don't open `~/.llama-mui/.keys` or `~/.config/llama-mui/secret.key`; they hold the API keys.
+- Don't open `~/.wicho/.keys` or `~/.config/wicho/secret.key`; they hold the API keys.
   Leave `settings.json` alone too: older versions kept the keys in it.
-- Where data lives: `~/.llama-mui/settings.json` (and `.keys`), and for each session
-  `~/.llama-mui/sessions/<id>/session.json` with its `worktrees/` beside it. The server's log is `~/.llama-mui/logs/server-<day>.log`
+- Where data lives: `~/.wicho/settings.json` (and `.keys`), and for each session
+  `~/.wicho/sessions/<id>/session.json` with its `worktrees/` beside it. The server's log is `~/.wicho/logs/server-<day>.log`
   (`server/log.ts`; `docs/guide.md`, "The server's log"): never put a key, header, prompt
   or reply in a line.
 - Git commands that write (`commit`, `branch`, `reset`) are the user's to run in

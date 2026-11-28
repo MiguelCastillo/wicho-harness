@@ -2,13 +2,13 @@ import { chmod, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { describe, expect, it, vi } from "vitest";
 
 // The modules read the home folder when they load, so it's pointed at a temp
-// one first: these tests never touch the real ~/.llama-mui or ~/.config.
+// one first: these tests never touch the real ~/.wicho or ~/.config.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");
   const nodePath = await import("node:path");
-  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "llama-mui-home-")));
+  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "wicho-home-")));
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
@@ -30,8 +30,8 @@ describe("the encrypted keys", () => {
     expect((await openKeys()).keys).toEqual({ a: KEY, b: "other-key" });
   });
 
-  it("keeps the unlocking key outside ~/.llama-mui", () => {
-    expect(SECRET_KEY_FILE.startsWith(home.dir + "/.llama-mui/")).toBe(false);
+  it("keeps the unlocking key outside ~/.wicho", () => {
+    expect(SECRET_KEY_FILE.startsWith(home.dir + "/.wicho/")).toBe(false);
   });
 
   it("won't open an entry that was changed or moved to another connector", async () => {

@@ -12,7 +12,7 @@ vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");
   const nodePath = await import("node:path");
-  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "llama-mui-home-")));
+  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "wicho-home-")));
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
@@ -22,7 +22,7 @@ const { load, save } = await import("../store.ts");
 const { appPersonasDir } = await import("../personas.ts");
 const { ensureChat } = await import("./createChat.ts");
 
-const testPersonas = path.join(home.dir, ".llama-mui", "personas");
+const testPersonas = path.join(home.dir, ".wicho", "personas");
 process.env.LLAMA_MUI_PERSONAS_DIR = testPersonas;
 mkdirSync(testPersonas, { recursive: true });
 for (const f of ["Builder.md", "Explainer.md", "Reviewer.md"]) copyFileSync(path.join(appPersonasDir(), f), path.join(testPersonas, f));

@@ -289,9 +289,9 @@ import { descendantIds, nestedHeldBy, nestedSessionFrom } from "./sessionTree";
 // Per-browser choices kept in localStorage: whether the toolbar is expanded,
 // and whether the sessions panel is open. Storage can be unavailable (private
 // windows), so failures fall back to the default.
-const TOOLBAR_KEY = "llama-mui:toolbarOpen";
+const TOOLBAR_KEY = "wicho:toolbarOpen";
 // Whether the chats panel is open (wide screens; on phones and small windows it's a drawer).
-const SESSIONS_OPEN_KEY = "llama-mui:sessionsOpen";
+const SESSIONS_OPEN_KEY = "wicho:sessionsOpen";
 function loadSessionId(): string {
   try {
     const id = localStorage.getItem(SESSION_KEY);
@@ -3090,7 +3090,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
           >
             <Box sx={{ minWidth: 0, maxWidth: "10rem", display: narrow ? "none" : "block" }}>
               <Typography variant="h6" sx={{ lineHeight: 1.2 }} noWrap>
-                Tapirino
+                wicho
               </Typography>
             </Box>
             {/* A refusal that named the connection marks this picker in the

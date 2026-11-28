@@ -1,10 +1,10 @@
 // A lock file for the time one process is updating something on disk that
-// another Tapirino process could update too (two servers on one
-// ~/.llama-mui, say the dev server and the prod one). The lock is held only
+// another wicho process could update too (two servers on one
+// ~/.wicho, say the dev server and the prod one). The lock is held only
 // while the update runs, and a lock a crashed process left behind can't block
 // anyone for long:
 //
-//  - a lock is taken by creating ~/.llama-mui/locks/<name>.lock, which fails if
+//  - a lock is taken by creating ~/.wicho/locks/<name>.lock, which fails if
 //    it exists; it holds the owner's pid, a random token and the time;
 //  - it's released by deleting it, but only if it still holds our token, so a
 //    process whose lock was taken over never deletes the new owner's;
@@ -20,6 +20,7 @@
 import { mkdir, open, readFile, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { dataDir } from "./dataDir.ts";
 import { randomBytes } from "node:crypto";
 import { HttpError } from "./http.ts";
 
@@ -27,7 +28,7 @@ export const STALE_MS = 30_000;
 export const WAIT_MS = 3_000;
 const RETRY_MS = 25;
 
-export const locksDir = () => path.join(os.homedir(), ".llama-mui", "locks");
+export const locksDir = () => path.join(dataDir(), "locks");
 
 // Whether a process with this pid is running. EPERM means it is, but isn't
 // ours to signal.
@@ -100,7 +101,7 @@ export async function withFileLock<T>(name: string, fn: () => Promise<T>): Promi
       continue;
     }
     if (Date.now() > deadline) {
-      throw new HttpError(503, "Another Tapirino process is updating this session right now. Try again in a moment.", {
+      throw new HttpError(503, "Another wicho process is updating this session right now. Try again in a moment.", {
         reason: "busy",
       });
     }

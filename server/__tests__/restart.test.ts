@@ -3,14 +3,14 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The modules read the home folder when they load, so it's pointed at a temp
-// one first: these tests must never touch the real ~/.llama-mui. The session
+// one first: these tests must never touch the real ~/.wicho. The session
 // files are real files in it.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");
   const nodePath = await import("node:path");
-  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "llama-mui-home-")));
+  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "wicho-home-")));
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
@@ -18,7 +18,7 @@ const hub = await import("../runHub.ts");
 const { INTERRUPTED_NOTE, markInterrupted, recoverInterruptedRuns } = await import("../restart.ts");
 const { NOT_STARTED_CALL, MAY_HAVE_RUN_CALL, SAFE_TO_REPEAT_CALL, UNFINISHED_CALL } = await import("../../src/closeOpenToolCalls.ts");
 
-const file = (id: string) => path.join(home.dir, ".llama-mui", "sessions", id, "session.json");
+const file = (id: string) => path.join(home.dir, ".wicho", "sessions", id, "session.json");
 const put = async (id: string, session: object) => {
   await mkdir(path.dirname(file(id)), { recursive: true });
   await writeFile(file(id), JSON.stringify({ id, title: id, updatedAt: 1, ...session }));

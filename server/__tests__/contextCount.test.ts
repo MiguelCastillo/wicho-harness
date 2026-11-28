@@ -9,7 +9,7 @@ vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");
   const nodePath = await import("node:path");
-  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "llama-mui-home-")));
+  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "wicho-home-")));
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
@@ -36,7 +36,7 @@ async function ask(id: string) {
 }
 
 function chat(id: string, over: Record<string, unknown> = {}) {
-  const dir = `${home.dir}/.llama-mui/sessions/${id}`;
+  const dir = `${home.dir}/.wicho/sessions/${id}`;
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     `${dir}/session.json`,

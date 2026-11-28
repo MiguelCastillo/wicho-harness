@@ -11,7 +11,7 @@ vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");
   const nodePath = await import("node:path");
-  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "llama-mui-home-")));
+  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "wicho-home-")));
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
@@ -40,7 +40,7 @@ describe("lines with no chat behind them", () => {
   });
 
   it("phones.save, with no request around it, is written without a session", async () => {
-    const file = path.join(home.dir, ".llama-mui", "devices.json");
+    const file = path.join(home.dir, ".wicho", "devices.json");
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, JSON.stringify([{ id: "d1", name: "Phone", hash: "x", pairedAt: 1, lastSeen: 1 }]));
     const req = { headers: {}, socket: { remoteAddress: "127.0.0.1" } } as any;
@@ -52,7 +52,7 @@ describe("lines with no chat behind them", () => {
   });
 
   it("sessions.migrate is written without a session", async () => {
-    const old = path.join(home.dir, ".llama-mui", "chats");
+    const old = path.join(home.dir, ".wicho", "chats");
     mkdirSync(old, { recursive: true });
     writeFileSync(path.join(old, "old-1.json"), JSON.stringify({ id: "old-1", title: "Old", messages: [] }));
     const req = { method: "GET", url: "/sessions", headers: { "x-llama-session": "old-1" }, socket: { remoteAddress: "127.0.0.1" } } as any;

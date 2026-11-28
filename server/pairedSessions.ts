@@ -11,7 +11,7 @@
 // with no proxy header: a reverse proxy running here (Tailscale serve, say)
 // connects from loopback too, but says who it's forwarding for.
 //
-// Only a hash of each device's cookie is saved, in ~/.llama-mui/devices.json,
+// Only a hash of each device's cookie is saved, in ~/.wicho/devices.json,
 // so that file alone lets nobody in. Pairing tokens live in memory and are
 // good once, for a few minutes. Plain http on a shared network can be sniffed;
 // docs/guide.md says what that means.
@@ -25,6 +25,7 @@ import * as fsio from "./io/fs.ts";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { dataDir } from "./dataDir.ts";
 import { HttpError, type Route, readJson, sendJson } from "./http.ts";
 
 export const COOKIE = "llama_mui_device";
@@ -45,7 +46,7 @@ interface Device {
 }
 
 // Read at call time, not at load, so a test can point the home folder elsewhere.
-const devicesFile = () => path.join(os.homedir(), ".llama-mui", "devices.json");
+const devicesFile = () => path.join(dataDir(), "devices.json");
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
@@ -329,7 +330,7 @@ export async function pairedSessionRoutes({ req, res, parts, method, search }: R
   // the QR. It signs that device in and uses up the pending code.
   if (parts[0] === "phone" && parts[1] === "pairing" && parts.length === 3 && parts[2] === "scan" && method === "POST") {
     if (!(isLocal(req) || (await deviceOf(req)) !== null)) {
-      throw new HttpError(403, "Only a device already signed in to Tapirino can scan this");
+      throw new HttpError(403, "Only a device already signed in to wicho can scan this");
     }
     const body = await readJson(req);
     const id = typeof body.id === "string" ? body.id : null;
@@ -367,7 +368,7 @@ export async function pairedSessionRoutes({ req, res, parts, method, search }: R
 
   // Managing devices is for the person at this computer; a paired phone can't
   // pair more phones or sign others out.
-  if (!isLocal(req)) throw new HttpError(403, "Pairing is set up on the computer running Tapirino");
+  if (!isLocal(req)) throw new HttpError(403, "Pairing is set up on the computer running wicho");
 
   if (parts.length === 2 && parts[1] === "other-devices" && method === "PUT") {
     const body = await readJson(req);

@@ -10,7 +10,7 @@ import { compactInstruction, compactInstructionFile } from "../compactInstructio
 
 const dirs: string[] = [];
 const fileWith = async (text: string) => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), "llama-mui-prompt-"));
+  const dir = await mkdtemp(path.join(os.tmpdir(), "wicho-prompt-"));
   dirs.push(dir);
   const file = path.join(dir, "compaction-instructions.md");
   await writeFile(file, text);
@@ -62,7 +62,7 @@ describe("compactInstruction", () => {
   });
 
   it("says in plain words which file couldn't be read", async () => {
-    const missing = path.join(os.tmpdir(), "llama-mui-no-such-prompt", "compaction-instructions.md");
+    const missing = path.join(os.tmpdir(), "wicho-no-such-prompt", "compaction-instructions.md");
     await expect(compactInstruction(missing)).rejects.toThrow(/couldn't be read from .*compaction-instructions\.md/);
   });
 

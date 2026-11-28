@@ -1,14 +1,15 @@
 // The app's saved settings: llama servers, which tools are turned off,
 // per-model options, and chat display preferences. Lives in
-// ~/.llama-mui/settings.json, next to the saved sessions, readable only by you;
+// ~/.wicho/settings.json, next to the saved sessions, readable only by you;
 // only this server code touches it. The servers' API keys are not in that file:
-// they are encrypted in ~/.llama-mui/.keys (see secrets.ts). A Connector has
+// they are encrypted in ~/.wicho/.keys (see secrets.ts). A Connector has
 // its `apiKey` in memory, filled in by load() and taken out again by save().
 
 import { readFile } from "node:fs/promises";
 import { mkdir, rename, writeAtomicBatched } from "./io/fs.ts";
 import os from "node:os";
 import path from "node:path";
+import { dataDir } from "./dataDir.ts";
 import { openKeys, sealKeys } from "./secrets.ts";
 import type { Effort, Experiments } from "../src/api.ts";
 
@@ -111,7 +112,7 @@ export interface Store {
 }
 
 // Exported so the file tools can refuse to read it: it holds API keys.
-export const SETTINGS_FILE = path.join(os.homedir(), ".llama-mui", "settings.json");
+export const SETTINGS_FILE = path.join(dataDir(), "settings.json");
 
 // Where older versions kept settings: the folder the dev server started in.
 const OLD_SETTINGS_FILE = path.resolve("settings.json");
@@ -156,7 +157,7 @@ async function readSettings(): Promise<any> {
   } catch (e: any) {
     if (e.code !== "ENOENT") throw e;
   }
-  // Nothing in ~/.llama-mui yet: bring over the old file, if there is one.
+  // Nothing in ~/.wicho yet: bring over the old file, if there is one.
   return (await moveOldSettings()) ? readSettings() : null;
 }
 

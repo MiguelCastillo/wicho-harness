@@ -4,13 +4,13 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 
-// Home is a temp folder before anything loads: never the real ~/.llama-mui.
+// Home is a temp folder before anything loads: never the real ~/.wicho.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");
   const nodePath = await import("node:path");
-  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "llama-mui-home-")));
+  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "wicho-home-")));
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
@@ -41,7 +41,7 @@ const dir = path.join(home.dir, "proj");
 
 describe("facts a tool adds to its audit line", () => {
   it("an edit in a session worktree, which asks nothing, says approvedBy worktree", async () => {
-    const wt = path.join(home.dir, ".llama-mui", "sessions", "s-wt", "worktrees", "w1");
+    const wt = path.join(home.dir, ".wicho", "sessions", "s-wt", "worktrees", "w1");
     await mkdir(wt, { recursive: true });
     const file = path.join(wt, "x.txt");
     const out = await call({ name: "write_file", arguments: { path: file, content: "WT-BODY" }, chatId: "s-wt", workingDir: null, attachments: [] });

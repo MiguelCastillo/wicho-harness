@@ -5,13 +5,13 @@ import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 
 // The modules read the home folder when they load, so it's pointed at a temp
-// one first: these tests must never touch the real ~/.llama-mui.
+// one first: these tests must never touch the real ~/.wicho.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   const fs = await import("node:fs");
   const nodePath = await import("node:path");
-  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "llama-mui-home-")));
+  home.dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(actual.tmpdir(), "wicho-home-")));
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
@@ -20,7 +20,7 @@ const { sessionRoutes } = await import("../sessions.ts");
 const hub = await import("../runHub.ts");
 const { createAndSave, createChat } = await import("./createChat.ts");
 
-const sessionFile = (id: string) => path.join(home.dir, ".llama-mui", "sessions", id, "session.json");
+const sessionFile = (id: string) => path.join(home.dir, ".wicho", "sessions", id, "session.json");
 const onDisk = async (id: string) => JSON.parse(await readFile(sessionFile(id), "utf8"));
 
 // Answers the way the plugin does: an HttpError's extra fields sit next to `error`.
