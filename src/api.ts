@@ -345,6 +345,17 @@ export function sessionHeaders(): Record<string, string> {
   return id ? { [SESSION_HEADER]: id } : {};
 }
 
+// The sentence to show for a failed answer's JSON body. Our own server puts a
+// plain string in `error`; a server we pass through (e.g. the llama server) may
+// put an object with a string `message`. Anything else gives the fallback.
+export function errorText(data: unknown, fallback: string): string {
+  const error = (data as { error?: unknown } | null | undefined)?.error;
+  if (typeof error === "string" && error) return error;
+  const message = (error as { message?: unknown } | null | undefined)?.message;
+  if (typeof message === "string" && message) return message;
+  return fallback;
+}
+
 async function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(apiOrigin ? apiOrigin + path : path, {
     method,
@@ -353,7 +364,7 @@ async function call<T>(method: string, path: string, body?: unknown, signal?: Ab
     signal,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(data.error ?? `${method} ${path}: ${res.status} ${res.statusText}`, res.status, data);
+  if (!res.ok) throw new ApiError(errorText(data, `${method} ${path}: ${res.status} ${res.statusText}`), res.status, data);
   return data;
 }
 

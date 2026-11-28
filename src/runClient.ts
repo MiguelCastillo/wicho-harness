@@ -24,7 +24,7 @@
 // Nothing here can hold an API key: the server never sends one, and the page
 // never had one.
 
-import { ApiError, type AutoKind, type Effort, type ImageRef, type ModelOptions, type Picked, type Session, getSession, sendCommand, sessionHeaders } from "./api";
+import { ApiError, errorText, type AutoKind, type Effort, type ImageRef, type ModelOptions, type Picked, type Session, getSession, sendCommand, sessionHeaders } from "./api";
 import { openAppEvents, resetAppEvents } from "./appEvents";
 import { applyPatch, type SessionPatch } from "../server/sessionPatch";
 import type { Answer, Ask } from "./runnerTypes";
@@ -349,7 +349,7 @@ export async function uploadImage(sessionId: string, blob: Blob): Promise<ImageR
     body: blob,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(data.error ?? `Upload failed: ${res.status}`, res.status, data);
+  if (!res.ok) throw new ApiError(errorText(data, `Upload failed: ${res.status}`), res.status, data);
   return data as ImageRef;
 }
 
