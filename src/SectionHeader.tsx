@@ -14,7 +14,7 @@ export const ARROW_SLOT = "1.5rem";
 // of the sessions list (sessions, groups, work in progress) all use it.
 // Every header is exactly this tall, so a header with a button in it (the
 // sessions one) and one without (work in progress) draw the same band.
-export const SECTION_HEADER_HEIGHT = "2.25rem";
+export const SECTION_HEADER_HEIGHT = "2.75rem";
 
 export const SECTION_HEADER_SX: SxProps<Theme> = {
   borderRadius: 1,

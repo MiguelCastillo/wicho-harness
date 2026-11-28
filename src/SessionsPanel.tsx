@@ -447,7 +447,18 @@ export default function SessionsPanel({
         action={
           <Tooltip title="New session">
             <span>
-              <IconButton size="small" onClick={onNew} disabled={busy} aria-label="New session" sx={{ mr: 0.5 }}>
+              <IconButton
+                size="small"
+                // The header band is itself the collapse button, so stop the
+                // click from reaching it: new session must not fold the list.
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onNew();
+                }}
+                disabled={busy}
+                aria-label="New session"
+                sx={{ mr: 0.5 }}
+              >
                 <AddCommentIcon fontSize="small" />
               </IconButton>
             </span>

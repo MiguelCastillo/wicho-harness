@@ -65,7 +65,7 @@ describe("SectionHeader", () => {
     expect(ARROW_SLOT).toBe("1.5rem");
     // Every header is exactly this tall, so a band with a button and one
     // without draw the same height.
-    expect(SECTION_HEADER_HEIGHT).toBe("2.25rem");
+    expect(SECTION_HEADER_HEIGHT).toBe("2.75rem");
     // The band is the tinted, rounded, hover-able header look.
     const sx = SECTION_HEADER_SX as Record<string, unknown>;
     expect(sx.borderRadius).toBe(1);

@@ -29,7 +29,7 @@ const entry = (over: Partial<WorkEntry> = {}): WorkEntry => ({
 
 const noop = () => {};
 
-const render = (over: { workEntries?: WorkEntry[] } = {}) =>
+const render = (over: { workEntries?: WorkEntry[]; onNew?: () => void } = {}) =>
   renderToStaticMarkup(
     <SessionsPanel
       sessions={[session()]}
@@ -40,7 +40,7 @@ const render = (over: { workEntries?: WorkEntry[] } = {}) =>
       attention={new Set()}
       inProgress={new Set()}
       onSelect={noop}
-      onNew={noop}
+      onNew={over.onNew ?? noop}
       onNewNested={noop}
       onDelete={noop}
       onRename={noop}
@@ -66,5 +66,14 @@ describe("SessionsPanel", () => {
     const html = render({ workEntries: [] });
     expect(html).toMatch(/Work in progress[\s\S]*?MuiTypography-caption[^>]*>0<\/span>/);
     expect(html).toContain("Nothing is in progress.");
+  });
+
+  it("keeps the sessions header band as the collapse button, with the new-session button inside it", () => {
+    const html = render({ workEntries: [] });
+    // The band is the collapse button (it carries the expanded state)…
+    expect(html).toMatch(/Sessions[\s\S]*?aria-expanded="true"/);
+    // …and the new-session button sits inside it, so its click must be
+    // stopped (in the component) before it can reach the band.
+    expect(html).toContain('aria-label="New session"');
   });
 });
