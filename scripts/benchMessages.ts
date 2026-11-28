@@ -3,11 +3,11 @@
 // app does: the llama connector decides from the model's capabilities whether
 // earlier thinking goes back, and that answer is the third argument of toWire.
 // Unknown capabilities (undefined) mean no, exactly as in the app.
-import { toWire } from "../src/connections/wires/completions.ts";
-import { connection } from "../src/connections/index.ts";
-import { readProps } from "../src/connections/llama.ts";
-import type { ChatMessage } from "../src/api.ts";
-import type { Capabilities } from "../src/connections/types.ts";
+import { toWire } from "../shared/connections/wires/completions.ts";
+import { connection } from "../shared/connections/index.ts";
+import { readProps } from "../shared/connections/llama.ts";
+import type { ChatMessage } from "../shared/api.ts";
+import type { Capabilities } from "../shared/connections/types.ts";
 
 // The capabilities the app would hold, from the model's /props answer; undefined
 // when the answer could not be read.

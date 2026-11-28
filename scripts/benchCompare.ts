@@ -1,4 +1,4 @@
-// Compares saved bench runs. Groups the files in bench-results by label and code
+// Compares saved bench runs. Groups the files in tmp/bench-results by label and code
 // commit and prints the median of each number, so before and after line up.
 //
 //   npm run bench:compare            (all runs)
@@ -6,12 +6,12 @@
 import { readdirSync, readFileSync } from "node:fs";
 
 const only = process.argv[2];
-const runs = readdirSync("bench-results")
+const runs = readdirSync("tmp/bench-results")
   .filter((f) => f.endsWith(".json"))
-  .map((f) => ({ f, ...JSON.parse(readFileSync(`bench-results/${f}`, "utf8")) }))
+  .map((f) => ({ f, ...JSON.parse(readFileSync(`tmp/bench-results/${f}`, "utf8")) }))
   .filter((r) => !only || r.label === only)
   // Scripted runs (npm run bench:scripted) have no summary block: they are one-token
-  // requests with a per-request list, written up in bench-results/scripted-summary.md.
+  // requests with a per-request list, written up in docs/bench/scripted-summary.md.
   .filter((r) => r.summary);
 
 const median = (v: number[]) => {
@@ -71,7 +71,7 @@ for (const r of runs) {
   const key = `${r.label} | code ${code} | ${r.build_info ?? "?"} | ctx ${r.context_size ?? "?"}`;
   groups.set(key, [...(groups.get(key) ?? []), r]);
 }
-if (!groups.size) console.log("No saved runs found in bench-results.");
+if (!groups.size) console.log("No saved runs found in tmp/bench-results.");
 for (const [key, rs] of groups) {
   const m = (k: string) => median(rs.map((r) => r.summary[k]));
   console.log(key);

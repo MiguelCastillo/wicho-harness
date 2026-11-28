@@ -4,9 +4,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "prod": "node server/manager/main.ts",
-    "prod:direct": "vite build && node server/main.ts",
-    "why": "node server/why/cli.ts",
+    "prod": "node backend/manager/main.ts",
+    "prod:direct": "vite build && node backend/api/main.ts",
+    "why": "node backend/why/cli.ts",
     "bench:template": "node scripts/templateBench.ts",
     "bench:scripted": "node scripts/scriptedBench.ts",
     "bench:plan": "node scripts/planBench.ts",

@@ -13,16 +13,16 @@
 // sent, the model's own xhigh) pass --effort xhigh: the prompt is identical.
 // Probes: A secret animal, B lookup chain, C binary search with a tool, D two secrets, E long arithmetic (the hard one).
 //
-// Prints one line per trial and saves bench-results/quality-<probe>-<think>-<mode>-<date>.json.
+// Prints one line per trial and saves tmp/bench-results/quality-<probe>-<think>-<mode>-<date>.json.
 // Trials lost to a dropped connection (502 / socket error) or a server 500 about
 // a cut-off tool call are rerun and counted in "reruns".
 import { execSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { buildWireMessages } from "./benchMessages.ts";
 import { effortLabel, isThinkMode, thinkFields } from "./thinkMode.ts";
-import { readProps } from "../src/connections/index.ts";
-import type { Capabilities } from "../src/connections/types.ts";
-import type { ChatMessage } from "../src/api.ts";
+import { readProps } from "../shared/connections/index.ts";
+import type { Capabilities } from "../shared/connections/types.ts";
+import type { ChatMessage } from "../shared/api.ts";
 import {
   CHAIN_PROMPT,
   CHAIN_TOOLS,
@@ -365,8 +365,8 @@ async function main() {
   console.log(`  average per trial: ${summary.avg_generated_tokens} generated tokens, ${summary.avg_prompt_tokens_sent} prompt tokens sent, ${(summary.avg_wall_ms / 1000).toFixed(1)} s`);
 
   const date = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
-  mkdirSync("bench-results", { recursive: true });
-  const file = `bench-results/quality-${probe}-${think}-${mode}-effort-${effortLabel(effortArg)}-${date}.json`;
+  mkdirSync("tmp/bench-results", { recursive: true });
+  const file = `tmp/bench-results/quality-${probe}-${think}-${mode}-effort-${effortLabel(effortArg)}-${date}.json`;
   writeFileSync(
     file,
     JSON.stringify({ label, date: new Date().toISOString(), code: codeVersion(), probe, think, effort: effortLabel(effortArg), mode, base, connectorId, model, max_tokens: MAX_TOKENS, build_info: props?.build_info ?? null, context_size: ctxSize, summary, reruns, trials: records }, null, 2),

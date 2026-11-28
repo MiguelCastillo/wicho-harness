@@ -5,8 +5,8 @@
 // The reasoning effort is never written here: it is passed to the connector as
 // the user's preference and the connector decides whether to send it, including
 // which level applies when none is given (the app's default).
-import { connection } from "../src/connections/index.ts";
-import type { Capabilities, Purpose } from "../src/connections/types.ts";
+import { connection } from "../shared/connections/index.ts";
+import type { Capabilities, Purpose } from "../shared/connections/types.ts";
 
 export type ThinkMode = "app" | "on" | "off";
 
@@ -18,7 +18,7 @@ export function isThinkMode(v: unknown): v is ThinkMode {
 // the app's own default: medium when the model's template lists it, otherwise
 // nothing is sent. It used to mean "no effort sent at all" (the model's own
 // level, xhigh on the Qwen test template); result files from before the app had
-// a default (see bench-results/*-summary.md) use the word that old way. To
+// a default (see docs/bench/*-summary.md) use the word that old way. To
 // measure the old behaviour now, pass --effort xhigh: the prompt is identical.
 export function effortLabel(effort: string | undefined): string {
   return effort ? effort : "default";

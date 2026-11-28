@@ -3,6 +3,63 @@
 How wicho works, in detail. The [README](../README.md) is the short version,
 and [AGENTS.md](../AGENTS.md) is for changing the code.
 
+## Where things live
+
+The code is in three top-level folders, and one rule says who may import whom:
+
+- `frontend/` may import `shared/`, never `backend/`.
+- `backend/` may import `shared/`, never `frontend/`.
+- `shared/` imports neither.
+
+`shared/__tests__/layerImports.test.ts` fails when an import breaks the rule.
+Code that both sides need goes in `shared/`; if a page file needs a piece of
+server code, move that piece to `shared/` (as was done for `shared/sessions/sessionPatch.ts`
+and `shared/prompt/projectNote.ts`).
+
+Server code (`backend/`), by what it is for:
+
+- `backend/api/`: the `/api` plugin, the plain Node entry point, http helpers,
+  the events stream and the route files.
+- `backend/sessions/`: chats on disk and in memory, the session lock, runs and
+  their records, the runners, and the list of allowed plan-card actions.
+- `backend/tools/`: the tools the model can call and what they share (reads,
+  writes, web, terminal, images, inspect).
+- `backend/models/`: connectors to model servers, model management, context
+  counting and speech-to-text.
+- `backend/work/`: worktrees, threads, todos and the work list.
+- `backend/prompt/`: personas, skills, rules, project instructions and the
+  compaction instruction.
+- `backend/platform/`: certificates, LAN and origin checks, secrets, the data
+  folder, file locks, the audit and other logs, and restart.
+- `backend/io/`, `backend/manager/`, `backend/why/`: the only place for raw exec,
+  fetch and file writes; the restart manager; the "why is it so" tool.
+
+Page code (`frontend/`):
+
+- `frontend/components/`: React pieces, in folders `settings`, `emptyChat`, `chat`,
+  `plan`, `work`, `models`, and `shared` for general ones.
+- `frontend/hooks/` (`use*`), `frontend/state/` (session and run logic, including the
+  session store), `frontend/scroll/` (pinning and scrolling), `frontend/lib/` (small
+  helpers), `frontend/models/` (model lists as the page shows them).
+
+Code both sides use (`shared/`):
+
+- `shared/agent/` (the turn loop and plan runner, no React) and
+  `shared/connections/` (one module per vendor).
+- `shared/api.ts` (the page's shared client), `shared/state/` (pure rules such as
+  auto-approve, run end and the context buckets), `shared/lib/`, `shared/models/`,
+  `shared/scroll/`, `shared/prompt/` and `shared/sessions/`.
+
+Other top-level folders:
+
+- `content/prompts/` and `content/personas/`: text the app loads and sends.
+- `docs/` (this guide), `docs/bench/` (the kept bench summaries) and `scripts/`.
+- `genfiles/`: **every artifact the server uses**, such as the built page in
+  `genfiles/dist/`. Generated, not committed.
+- `tmp/`: every other generated file, such as bench runs
+  (`tmp/bench-results/`) and the TypeScript build cache. Generated, not
+  committed.
+
 ## Names kept from before the rename
 
 The app used to be called Tapirino, and before that llama-mui. Its name is now
@@ -15,14 +72,14 @@ moved to match:
   `~/.config/wicho` (`AppData\Roaming\wicho` on Windows);
 - the browser storage keys start with `wicho:`.
 
-The folder names are written once, in `src/dataNames.ts` (no node imports, so
-the page can use it too). Server code asks `server/dataDir.ts` for the paths,
+The folder names are written once, in `shared/lib/dataNames.ts` (no node imports, so
+the page can use it too). Server code asks `backend/platform/dataDir.ts` for the paths,
 and a test fails if a name is written out anywhere else.
 
 **Transition note.** The first time a server starts after the rename, it moves
 `~/.llama-mui` to `~/.wicho` and `~/.config/llama-mui` to `~/.config/wicho`,
 and leaves a symlink at each old name so anything still using the old path
-keeps working (`server/dataDir.ts`). It only renames: it never copies or
+keeps working (`backend/platform/dataDir.ts`). It only renames: it never copies or
 deletes data. If the old name is already a link, or both folders exist, it
 moves nothing and prints one line saying so. The page does the same once for
 its saved choices, moving each `llama-mui:` browser storage key to `wicho:`.
@@ -49,10 +106,10 @@ lost, Settings asks for the keys again; keys from an older `settings.json` are
 moved into `.keys` and checked on the first start. This doesn't stop a program
 running as you that can read both places.
 
-The `/api` is served by `server/plugin.ts`, a Vite plugin that runs under
+The `/api` is served by `backend/api/plugin.ts`, a Vite plugin that runs under
 `npm run dev` (Vite: https on port 5175 and the same app as plain http on 5174,
-this computer only; `HTTPS_PORT` and `HTTP_PORT` change them), and by `server/main.ts`, a plain Node server
-that serves the built `dist/` and mounts the same handler. `npm run prod`
+this computer only; `HTTPS_PORT` and `HTTP_PORT` change them), and by `backend/api/main.ts`, a plain Node server
+that serves the built `genfiles/dist/` and mounts the same handler. `npm run prod`
 builds the client and starts it over https on port 5173;
 the same server also answers plain http on 5172 (`HTTP_PORT`), on this computer
 only. Only https gives a page
@@ -72,7 +129,7 @@ model's tools, commands included, on its own.
 
 **Using it from your phone.** By default only this computer can connect. The
 servers do listen on every network interface, but a connection from any other
-device is closed the moment it arrives (`server/lan.ts`) until you turn on
+device is closed the moment it arrives (`backend/platform/lan.ts`) until you turn on
 **Let other devices connect** in **Settings → Pairing**; the choice is
 saved, and turning it off closes the connections from other devices that are
 open (replies and runs that are going aren't touched). Nothing on the network is
@@ -115,7 +172,7 @@ open routes that don't need a cookie. Things to know:
   again. Guest networks that stop devices reaching each other won't work.
 - **The page works over `http`.** Browsers hide `crypto.randomUUID` and the
   clipboard from pages that aren't `https` or `localhost`, so ids come from
-  `src/uuid.ts` and Copy from `src/clipboard.ts`, which have fallbacks.
+  `shared/lib/uuid.ts` and Copy from `frontend/lib/clipboard.ts`, which have fallbacks.
 - Choosing a folder opens the system dialog on the computer, not the phone.
 
 **Connectors** are the model servers chat talks to. Each has a **provider**,
@@ -124,7 +181,7 @@ what else it offers:
 
 - **llama.cpp server**: a URL, an optional API key, a name, and the **Chat
   API** chat speaks to it. It also has llama.cpp's own API beyond chat: the
-  **Models** page manages its models (`server/modelAdmin.ts`). llama.cpp
+  **Models** page manages its models (`backend/models/modelAdmin.ts`). llama.cpp
   serves two chat APIs:
   - **Anthropic Messages** (`/v1/messages`), the default, through Anthropic's
     SDK (`@anthropic-ai/sdk`).
@@ -167,10 +224,10 @@ thinking only unchanged. Other replies are rebuilt from their text and tool
 calls, without thinking (llama.cpp's signatures are empty, and Qwen's chat
 template drops earlier thinking anyway).
 
-`streamChat` in `src/api.ts` picks the API by the connector, and the options
+`streamChat` in `shared/api.ts` picks the API by the connector, and the options
 by its provider; `toMessages` and `toWire` turn the chat into each API's
-shape, so everything that calls `streamChat` (`src/agent/agent.ts`,
-`src/agent/plan.ts`, `src/agent/sessionNaming.ts`) works the same with any.
+shape, so everything that calls `streamChat` (`shared/agent/agent.ts`,
+`shared/agent/plan.ts`, `shared/agent/sessionNaming.ts`) works the same with any.
 
 Connectors are configuration only: **Settings → Connectors** adds, edits and
 deletes them, and nothing there is "selected" or "active". Adding or editing
@@ -182,24 +239,24 @@ picked in a chat or on the Models page, else the first in the list). Nested
 chats and plan threads start on their parent's connection.
 
 **One create step.** A chat exists on the server only after the create step,
-`POST /api/sessions` (`server/sessions.ts`, checked by the create check in
-`server/sessionEnvironment.ts`). It needs a connection that is in Settings and
+`POST /api/sessions` (`backend/sessions/sessions.ts`, checked by the create check in
+`backend/sessions/sessionEnvironment.ts`). It needs a connection that is in Settings and
 a model; without them it answers 400 with a plain message and writes nothing.
 Until then a new chat is a draft kept only in the browser and never saved; at
 its first Send the page calls the create step with the connection, model,
 folder, attachments and persona chosen on the draft, and sends nothing if it
-is refused (`src/chatOnServer.ts`). A plan moved into a thread creates its
+is refused (`frontend/state/chatOnServer.ts`). A plan moved into a thread creates its
 child chat through the same check, with the parent's stored connection, model,
 folders and persona; a parent with no model or connection gets a 409 and no
-child (`server/runStart.ts`). A save (`PUT /api/sessions/<id>`) never creates a
+child (`backend/sessions/runStart.ts`). A save (`PUT /api/sessions/<id>`) never creates a
 chat: an unknown chat answers 404 and nothing is written, so a chat deleted
 while open becomes a draft again instead of coming back without a model. A
 save that sets the connection or model to null or empty text is refused with
 400, and a save always keeps the stored environment. Every run (replies, plan
 steps, threads, queued messages) uses the chat's stored connection and model,
 not what the page sends; a chat without them is refused with 409 and nothing
-is sent upstream. Tests: `server/__tests__/newChatEnvironment.test.ts`,
-`runStart.test.ts`, `commands.test.ts`, `src/__tests__/chatOnServer.test.ts`.
+is sent upstream. Tests: `backend/__tests__/newChatEnvironment.test.ts`,
+`runStart.test.ts`, `commands.test.ts`, `frontend/__tests__/chatOnServer.test.ts`.
 
 Each of these refusals (the create 400, the save 400, the thread and run
 409s) also says which fields are wrong, so the page can point at them. The
@@ -208,13 +265,13 @@ body is `{ error, reason, fields }`: `error` is still one plain sentence, and
 are `connectorId` and `model`; the problems are `missing` (not set) and
 `unknown` (a connection that isn't in Settings). Connection and model are
 checked apart, so a create with neither gets two entries. The page reads the
-list with `fieldProblemsOf` (`src/api.ts`), keeps the last refusal's list for
-the open chat (`src/fieldMarks.ts`) and marks the **Connection** or **Model**
+list with `fieldProblemsOf` (`shared/api.ts`), keeps the last refusal's list for
+the open chat (`frontend/lib/fieldMarks.ts`) and marks the **Connection** or **Model**
 picker in the error colour with the entry's message; choosing a value, opening
 another chat or a successful Send clears the mark. A field or problem name
 the page doesn't know is kept but marks nothing, so a later check (a folder
 or persona, say) can add names without breaking older pages. Tests:
-`src/__tests__/fieldMarks.test.ts` and the ones above.
+`frontend/__tests__/fieldMarks.test.ts` and the ones above.
 
 The plugin proxies
 chat requests at `/api/c/<id>/v1/...` to that chat's server with its key, so
@@ -222,7 +279,7 @@ keys never reach the browser (the SDK in the browser has a placeholder the
 proxy replaces).
 
 **Tools** are things the model can do while answering, grouped by what they
-reach and switched on or off one by one (`server/tools.ts`), in **Settings →
+reach and switched on or off one by one (`backend/tools/tools.ts`), in **Settings →
 Tools**. The model can use every tool that's on. **Use tools** at the top of
 that page turns the whole set off or on: off, chat runs without tools and the
 page dims the list, but each tool's own choice is kept for when it goes back on
@@ -235,11 +292,11 @@ the models in the server's cache with their status (loaded/unloaded), and you
 can load, unload, or delete them. It also lets you search Hugging Face for GGUF
 models and download them directly to the server.
 
-The **Plan** group (`server/plan.ts`) has `update_plan`, which the model
+The **Plan** group (`backend/tools/plan.ts`) has `update_plan`, which the model
 uses to write down the steps of a task that changes files. Chat runs those
 steps one at a time and checks each one; see [How plans work](#how-plans-work).
 
-The **Todos** group (`server/todos.ts`) is for things you want to come back
+The **Todos** group (`backend/work/todos.ts`) is for things you want to come back
 to ("I'm thinking about changing X, can we add a todo for it?"), which are not
 plans: no order, no run. `add_todo` saves a one-line summary the model writes,
 a description in your words, and the model's own notes on the conversation so
@@ -253,16 +310,16 @@ does nothing), then **Start**, an open-chat icon, **Done** and **Remove**. A tod
 stays in its chat's file with status `done` and drops off the list (the same as
 the model's `complete_todo`). **Remove** deletes the todo from its chat. Both go
 through one server route (`POST /api/sessions/<id>/todos/<todoId>`, logic in
-`server/todoEdit.ts`) that locks the session file, changes only that todo and
+`backend/work/todoEdit.ts`) that locks the session file, changes only that todo and
 answers with the chat's open todos; the page redraws from that answer, never
 from a local edit. After Remove, a "Removed: …" message with **Undo** shows for
 about six seconds; Undo sends `restore`, which puts the todo back at its old
 place and is refused if a todo with that id already exists. The model's tools
 are unchanged: it can add, list and complete todos, but not remove them.
 
-The **Ideas and action items** group (`server/replyNotes.ts`) lets the model
+The **Ideas and action items** group (`backend/tools/replyNotes.ts`) lets the model
 hand over short notes instead of writing them at the end of its reply text.
-The kinds of note live in one small table (`src/replyNoteKinds.ts`, plain
+The kinds of note live in one small table (`shared/state/replyNoteKinds.ts`, plain
 data that the server and chat both read). Each row has an id, the tool name,
 a one-sentence description of when to use it, any extra argument, the label on
 its box and a limit per reply. There are two rows today. `add_idea` is a
@@ -420,7 +477,7 @@ something is left out, the last line says how to get more: `step` for one
 step, or `summarize_thread` with a `focus`. A step's detail is at most 6000
 characters; when it is longer the start is cut, since what the step said and
 ran last explains how it ended, and the answer says it was cut. The limits are
-named constants in `server/threads.ts`.
+named constants in `backend/work/threads.ts`.
 
 The chat's model doesn't wait to be asked: when a thread ended failed or not
 finished, or its report hints at trouble (a step not done, a check failed or
@@ -448,7 +505,7 @@ be written. The thread's model is the thread's own, asked through the chat's
 server. This is how the model gets more than the short report in the note and
 the "Chat update".
 
-The **Disk** group (`server/disk.ts`) has read-only tools: `list_directory`,
+The **Disk** group (`backend/tools/disk.ts`) has read-only tools: `list_directory`,
 `read_file`, `find_files` (names, with `*` wildcards) and `grep` (regular
 expressions over file contents). They read only the chat's working directory
 and what's attached to it.
@@ -514,7 +571,7 @@ image instead. Images work as before.
   relative paths start.
 - **A new chat starts in the folder of the chat you were in**, and you can
   change it before the first message. This is a stopgap (`folderForNewChat` in
-  `src/sessionFolder.ts`); a new chat used to start with none.
+  `frontend/state/sessionFolder.ts`); a new chat used to start with none.
 - **Approvals** (the marker next to the context ring) appears only while
   "approve all file changes" or "approve all commands" is on, for this session
   only (see "Approving for a session" below): a prompt's "Approve all ... in
@@ -555,7 +612,7 @@ sends is checked against them after resolving symlinks and `../`. Searches
 skip symlinks, so they stay inside what's attached. `settings.json` itself
 can't be attached, read or searched, nor can `.keys` or `secret.key`.
 
-The **Write** group (`server/write.ts`) has `write_file` (create a file or
+The **Write** group (`backend/tools/write.ts`) has `write_file` (create a file or
 replace all of it) and `edit_file` (replace exact text in a file). They work
 in what's attached, under the same rules as the disk tools, and nothing is
 written until you approve it: the reply pauses on the change as a diff, with
@@ -568,7 +625,7 @@ reads in memory, so after a dev server restart the model reads files again
 before changing them. Files can't be deleted, and `settings.json`, `.keys` and `secret.key` can't be
 written.
 
-The **Worktrees** group (`server/worktree.ts`) has `create_worktree` and
+The **Worktrees** group (`backend/work/worktree.ts`) has `create_worktree` and
 `remove_worktree`. A worktree is a copy of a git repo's tracked files on a new
 branch (`llama/<name>`), made in the session's own folder,
 `~/.wicho/sessions/<id>/worktrees/<name>`. The repo has to be inside your
@@ -585,7 +642,7 @@ refused if it has uncommitted changes, and keeps the branch and its commits;
 deleting a session never removes its worktrees.
 
 Where a session's work lives is read from git, by the server, and never written
-by a model: `GET /api/sessions/<id>/worktrees` (`server/worktreeStatus.ts`)
+by a model: `GET /api/sessions/<id>/worktrees` (`backend/work/worktreeStatus.ts`)
 answers, for each worktree the session created (found in its own `create_worktree`
 calls that succeeded, so a worktree it didn't make, or a failed call, shows
 nothing), its branch, how many files
@@ -620,7 +677,7 @@ may reach and the files that are off limits (`settings.json`, the keys) are
 checked as before, and an approved change still shows its diff in the chat.
 
 **Dangerous commands always ask.** A list of dangerous kinds of command
-(`src/dangerousCommands.ts`) is checked on the server at the moment a command
+(`shared/lib/dangerousCommands.ts`) is checked on the server at the moment a command
 is about to be auto-approved. A command that matches an active entry is never
 covered by "Approve all commands in this session" (in a chat or a plan run): it
 raises the normal prompt, which says which entries matched and why, and the
@@ -644,7 +701,7 @@ shell commands that touch it are on the list). This is plain text matching, a
 stand-in for a real sandbox, not one: a determined or unusual command can slip
 past it.
 
-The **Terminal** group (`server/terminal.ts`) has `run_command`, which runs a
+The **Terminal** group (`backend/tools/terminal.ts`) has `run_command`, which runs a
 shell command the model suggests, in the working directory, an attached folder
 (or one you allow). With no working directory the model has to name the `cwd`.
 The reply pauses on the command and folder with Run / Deny, and it runs only
@@ -659,17 +716,17 @@ seconds is stopped, the server's own environment is used, and the server's log
 says so (`terminal.loginEnvFallback`). Holding Stop offers Stop everything,
 which also stops a command that is running.
 
-The **Web** group (`server/web.ts`) has `web_search`, which sends the model's
+The **Web** group (`backend/tools/web.ts`) has `web_search`, which sends the model's
 query to DuckDuckGo and returns titles, links and snippets. DuckDuckGo has no
 official API, so it reads the plain-HTML results page; if that page changes,
 `parseResults` is the place to fix.
 
-It also has `fetch_url` (`server/fetch.ts`), which opens a page and returns its
+It also has `fetch_url` (`backend/tools/fetch.ts`), which opens a page and returns its
 text, with HTML turned into plain text, 20,000 characters at a time. Pages are
 fetched from this machine, so the model can reach anything it can, including
 your local network.
 
-The third Web tool is `inspect_page` (`server/inspect.ts`), for checking how a
+The third Web tool is `inspect_page` (`backend/tools/inspect.ts`), for checking how a
 page looks, as a person would. It opens a URL in a headless Chrome and returns
 text: the page's title, its visible text and structure (headings, buttons,
 inputs and links, with their names) and, if the model gave a `script`, the
@@ -710,14 +767,14 @@ reprocess everything after it (measured: about a minute for a 40k-token chat).
   anything else called in the same round. After a call, the
   model sees it and its "Shown to the user." answer in later turns, so it knows
   what you were shown. Your standing rules can still shape when it uses them.
-- **The system prompt** (`toolsSystemPrompt` in `server/tools.ts`) is the
+- **The system prompt** (`toolsSystemPrompt` in `backend/tools/tools.ts`) is the
   same in every session except its last lines, the working directory and, when
   the `inspect_page` tool is on, the session's own address, so a new session
   reuses another's cached start; those lines have to stay last, the address
   after the working directory since no other session shares it. The address
   exists because `inspect_page` opens a fresh browser every time, and the page
   remembers which chat is open in the browser (`localStorage`), so a plain
-  address always shows an empty chat. `#/session/<id>` (`src/sessionRoute.ts`)
+  address always shows an empty chat. `#/session/<id>` (`shared/state/sessionRoute.ts`)
   opens that chat and the address stays: it always names the open chat, a chat
   you switch to adds a browser history entry (so the back and forward buttons
   move between chats, saving the one you leave), and the first load, going
@@ -801,9 +858,9 @@ reprocess everything after it (measured: about a minute for a 40k-token chat).
   that tells it to use `locate_path` or ask you, for its first two such guesses
   in a session; only a model that keeps guessing is brought to you with the
   prompt for pointing it to the right file. Any call that works starts that
-  count over (`runTool` in `server/tools.ts`).
-- **Chat updates** (`chatUpdate` in `server/tools.ts`) and **notes**
-  (`PLANNING_NOTE` in `src/agent/plan.ts`) both go after your message's text and
+  count over (`runTool` in `backend/tools/tools.ts`).
+- **Chat updates** (`chatUpdate` in `backend/tools/tools.ts`) and **notes**
+  (`PLANNING_NOTE` in `shared/agent/plan.ts`) both go after your message's text and
   aren't shown, and both are saved with the message, so later requests send
   the same text and keep matching the cache. They differ in meaning: a chat
   update is a fact the next one replaces ("Also attached: a, b", later "Also
@@ -839,10 +896,10 @@ example "say what you didn't check") makes the model list read-only looks it
 could have done, so leave those lines out.
 
 - **Where they live.** One file per persona, ending in `.md`, in the app's
-  `personas` folder at the top of the project. They ship with the app and
-  change with it, like its code: **Builder** (`personas/Builder.md`) is the
-  default, **Explainer** (`personas/Explainer.md`) explains how things work
-  without changing anything, **Reviewer** (`personas/Reviewer.md`) checks
+  `content/personas` folder of the project. They ship with the app and
+  change with it, like its code: **Builder** (`content/personas/Builder.md`) is the
+  default, **Explainer** (`content/personas/Explainer.md`) explains how things work
+  without changing anything, **Reviewer** (`content/personas/Reviewer.md`) checks
   finished work and reports what is wrong without changing it, and a new
   persona is a new file there. Settings → Agent shows the
   exact place. If `Builder.md` is missing or broken, a chat without another
@@ -949,9 +1006,9 @@ You write them; the app only reads them.
 Small models often say they're done when they aren't. A plan makes the work
 visible and checked: the model writes the steps, chat runs them one at a time,
 and a step only gets its checkmark when a separate check agrees it's done. The
-code is in `src/agent/` (`plan.ts` for the prompts and the check, `agent.ts`
-for `runPlan` and the turn loop), the plan card in `src/PlanView.tsx` (each
-step's row is `src/PlanStepRow.tsx`), and `server/plan.ts`. The logic in `src/agent/` has no React and is tested with
+code is in `shared/agent/` (`plan.ts` for the prompts and the check, `agent.ts`
+for `runPlan` and the turn loop), the plan card in `frontend/components/plan/PlanView.tsx` (each
+step's row is `frontend/components/plan/PlanStepRow.tsx`), and `backend/tools/plan.ts`. The logic in `shared/agent/` has no React and is tested with
 vitest (`npm test`).
 
 ### When a plan is made
@@ -1007,7 +1064,7 @@ vitest (`npm test`).
   being a write. Commands and file changes reach the normal approval prompt,
   so nothing runs or changes without you. A **side question** asked while a plan runs
   is different: it can't ask for approval, so it only gets the read-only
-  tools (`ASIDE_TOOLS` in `src/agent/plan.ts`: the read tools, the web tools
+  tools (`ASIDE_TOOLS` in `shared/agent/plan.ts`: the read tools, the web tools
   and the thread tools) and never `run_command`.
 - **Command prompts in the main chat** are labelled. `run_command` has an
   optional `read_only` argument the model sets to true only when the command
@@ -1023,7 +1080,7 @@ vitest (`npm test`).
   a plan, so it calls `update_plan` with the steps, this command, change,
   removal or page included, and stops. It is how you turn simple work into a
   plan when the model chose to do it in the chat. The button shows while the
-  open run is a chat turn (`canMakePlan` in `src/approvalWhy.ts`). Approvals
+  open run is a chat turn (`canMakePlan` in `frontend/state/approvalWhy.ts`). Approvals
   of a plan's own run, and the ones in a thread's notes, have only Allow and
   Deny. The server never refuses a Make plan answer.
 - Why it's done that way: llama.cpp reuses its cache for the part of a
@@ -1043,7 +1100,7 @@ vitest (`npm test`).
     fired). A call the plan tool refuses (say, over 12 steps) doesn't end
     the turn, so the model can try again.
   - **The model explains the plan in plain words first.** The tool's
-    instructions (`planInstructions` in `server/plan.ts`) tell it to write two
+    instructions (`planInstructions` in `backend/tools/plan.ts`) tell it to write two
     or three plain sentences before calling `update_plan`, as if to someone who
     hasn't read the code: what is wrong or missing as you see it, what will
     look or work differently afterwards, and what stays the same, with no file
@@ -1201,7 +1258,7 @@ vitest (`npm test`).
   retry asks it to read the files with `read_file`, quote the lines that
   settle it in a code block, and end with `STEP NOT DONE` (the check is
   right) or `STEP DONE` (the check is wrong) before changing anything
-  (`disputePrompt` in `src/agent/plan.ts`). The answer is about the step, since
+  (`disputePrompt` in `shared/agent/plan.ts`). The answer is about the step, since
   asked for "CHECK RIGHT" or "CHECK WRONG", the model showed the step was done
   and then wrote "CHECK RIGHT".
   - **Check right** (or no answer): it fixes the step, and the step is
@@ -1221,7 +1278,7 @@ vitest (`npm test`).
 - **Recovery rounds**: a step that's still not done after the retry may be
   blocked by something outside it (a merge stopped by an uncommitted edit, a
   wrong branch), so the model gets up to 2 more rounds (`MAX_RECOVERY_ROUNDS`;
-  `recoveryPrompt` in `src/agent/plan.ts`). The prompt says what the check
+  `recoveryPrompt` in `shared/agent/plan.ts`). The prompt says what the check
   found missing and gives the last ~3,000 characters of what the step's
   commands printed, and asks it to work out why from that and fix it with safe,
   reversible actions (stash, switch branch, rerun). After each round the
@@ -1259,11 +1316,11 @@ vitest (`npm test`).
 
 ### Running in the background
 
-A plan runs in the server, not in the page (`server/runners.ts`, no React),
+A plan runs in the server, not in the page (`backend/sessions/runners.ts`, no React),
 one run per session. Closing the tab, reloading it, or switching to another
 session doesn't stop it: open the session again and it shows the run as it is.
 The run uses the same code the page used to (`runPlan` and the reply in
-`src/agent/` and `src/runnerReply.ts`), and holds the session as plain saved
+`shared/agent/` and `shared/state/runnerReply.ts`), and holds the session as plain saved
 data. It saves it (debounced, through the server's owner of the session: see
 [Saved sessions](#features)) as it goes, and while it runs the page doesn't
 save that session at all. The server stopping or restarting (`npm run dev`
@@ -1282,7 +1339,7 @@ nothing starts again by itself: see
   beside each other; they are read as the same object. The server looks up the connector, its models and the tools
   itself. The API key never goes to the page and never into the run: the run
   talks to the server's own `/api`, whose proxy adds the key to the request.
-- The page is a view. It listens to the server's events (`src/runClient.ts`)
+- The page is a view. It listens to the server's events (`frontend/state/runClient.ts`)
   and shows the session as the run changes it: the saved copy first, then the
   run's own as soon as the event stream sends it. What you press goes back as
   an ordinary request (a command): `stop` (the card's **Pause**), `approve` (allow
@@ -1389,7 +1446,7 @@ first version of the rules; they are meant to be tuned after trying them.
 
 The commands behind it are `message` (answers `queued: true` when it was
 queued), `queue-remove`, `queue-clear` and `queue-send`, listed at the top of
-`server/commands.ts`.
+`backend/sessions/commands.ts`.
 
 ### Side questions while a plan runs
 
@@ -1424,7 +1481,7 @@ a small switch, **Ask** (the default) and **Tell the plan**.
 A model that is stuck keeps calling tools without getting anywhere, which costs
 time on your llama server (or money on a paid one). A count of rounds can't tell
 that from a long job that is getting somewhere, so a reply is stopped for what
-its calls did (`src/agent/progress.ts`), in plain words in the error:
+its calls did (`shared/agent/progress.ts`), in plain words in the error:
 
 - **The same output again and again.** Commands gave the same output 4 times in
   a row, whatever the commands were and whatever the model edited in between
@@ -1448,7 +1505,7 @@ calls and results, and nothing about a language or a tool's output format.
 
 A message to a session with no plan running is one chat reply, and it runs on
 the server as well, as a run one reply long (`startTurn` in
-`server/runners.ts`). So every session has one owner, whether you are chatting
+`backend/sessions/runners.ts`). So every session has one owner, whether you are chatting
 in it or it is running a plan.
 
 - **Send** (Enter on a wide screen, which has no button and uses Shift+Enter for a new line; on a phone the Send button, and Enter starts a new line) saves the session first, with the messages before this one, then
@@ -1493,21 +1550,21 @@ in it or it is running a plan.
 
 The open chat's data (its messages, plan, todos, queue and the rest of what is
 saved with it) lives on the page in one place, the session store
-(`src/sessionStore.ts`), a small store outside React shaped like the message
-box's (`src/messageBox.ts`) and the steps setting's (`src/showSteps.ts`).
+(`frontend/state/sessionStore.ts`), a small store outside React shaped like the message
+box's (`frontend/state/messageBox.ts`) and the steps setting's (`frontend/state/showSteps.ts`).
 
 - **One copy.** Drawing the chat reads it through a subscription
-  (`useSyncExternalStore(store.subscribe, store.get)` in `src/Chat.tsx`), so
+  (`useSyncExternalStore(store.subscribe, store.get)` in `frontend/components/chat/Chat.tsx`), so
   the page redraws when it changes. Code that runs across waits (a send, the
   plan runner, a tool call, a save) reads `store.get()`, which is always the
   latest state and never a value left from an older drawing. There is no
   second copy in a ref: a send once read the drawn messages while the latest
   ones were three ahead, and dropped messages. A test
-  (`src/__tests__/noSessionRefs.test.ts`) fails if such a ref comes back.
+  (`frontend/__tests__/noSessionRefs.test.ts`) fails if such a ref comes back.
 - **A value with the same content is not a change.** The server's copy of a
   chat is parsed afresh each time, so each piece is a new object even when
   nothing in it changed. The store keeps the object it holds when an update's
-  value has the same content (`sameValue` in `src/reuseMessages.ts`; Maps,
+  value has the same content (`sameValue` in `frontend/state/reuseMessages.ts`; Maps,
   Sets and Dates are never compared by content), and an update that changes
   nothing doesn't notify. Each such "change" used to redraw the whole chat,
   about 60 ms a time on a phone and in the middle of the send slide. Messages
@@ -1588,7 +1645,7 @@ characters of all the output together, when it is longer than that. Before
 this the check saw only those last 3,000 characters, and in a review of 26
 failures where the check said a measurement was missing, 25 had longer
 output and in 17 the model had produced the measurement. The sizes are
-constants in `src/agent/plan.ts` and nothing in them depends on the tool or the
+constants in `shared/agent/plan.ts` and nothing in them depends on the tool or the
 project.
 
 ### Where plans show
@@ -1696,7 +1753,7 @@ the step, not in the chat.
 
 ### How a status looks
 
-Every status is drawn from one shared table of looks (`src/StatusMark.tsx`),
+Every status is drawn from one shared table of looks (`frontend/components/plan/StatusMark.tsx`),
 all outlined icons. Change a look there, not where it is used, and give any new
 status one of these six rather than its own icon. Only the look is shared: the
 states themselves and their words (a step's pending, running, done, failed,
@@ -1745,7 +1802,7 @@ run, that is never read as "nobody owns it": not knowing removes buttons, it
 never adds them. When another server owns the run, the card offers only Take
 over, never Discard, Pause or Run. The page must not work an action out from
 its own state (a step marked running, a missing run). The rules live in the
-server's `server/allowedActions.ts`; the server sends the list with the session
+server's `backend/sessions/allowedActions.ts`; the server sends the list with the session
 answer and again whenever the owner or the plan's state changes. The page may
 remove Send when no model is chosen, and nothing else.
 
@@ -1817,7 +1874,7 @@ step that was running when the page closed comes back as pending.
   - **Two servers on one folder**: the dev server and the prod server both use
     `~/.wicho`, and neither knows what the other is writing. While a
     server reads and writes a session it holds a lock file,
-    `~/.wicho/locks/session-<id>.lock` (`server/fileLock.ts`), and lets go
+    `~/.wicho/locks/session-<id>.lock` (`backend/platform/fileLock.ts`), and lets go
     when the write is done, so the revision check and the write after it can't
     be split by the other server. A save that finds the lock held waits up to
     3 seconds, then is refused with "Another wicho process is updating
@@ -1851,7 +1908,7 @@ step that was running when the page closed comes back as pending.
     follows it, so a session saved or deleted in another window changes its
     row without reloading, and the list is read again after a dropped
     connection. The page opens one `/api/events`
-    connection and shares it (`src/appEvents.ts`) between the run client and the
+    connection and shares it (`frontend/state/appEvents.ts`) between the run client and the
     Sessions panel: a browser keeps only about six connections open to one
     address, and a request that finds none free (a click on Run, a page load)
     waits, so each tab holds as few as it can. `GET /api/sessions/<id>/events` is for the open session: it
@@ -1953,7 +2010,7 @@ step that was running when the page closed comes back as pending.
   step rows (the **Thoughts** and the tool calls), each with how long it
   took (hover for token counts). The line itself reads like "3 steps · 12s",
   the time those steps took. What Thoughts looks like depends on the
-  connection (`reasoningIsSummary` in `src/connections/`): Claude's reasoning
+  connection (`reasoningIsSummary` in `shared/connections/`): Claude's reasoning
   is a short summary written to be read, so it shows open, as text, above the
   tool calls; llama.cpp's is the model's raw thoughts, which are long, so
   they stay in a closed **Thoughts** bar you click to read, with its time
@@ -2011,7 +2068,7 @@ step that was running when the page closed comes back as pending.
     (125px on a phone) and the browser would otherwise clamp the scroll
     position and push the chat away from its target. The browser's own
     smooth scroll (scrollTo with behavior "smooth") is built but SWITCHED
-    OFF on purpose: `USE_BROWSER_SMOOTH_SCROLL` in `src/pinGlide.ts` is false,
+    OFF on purpose: `USE_BROWSER_SMOOTH_SCROLL` in `frontend/scroll/pinGlide.ts` is false,
     with a long note there on why and what to check before turning it on.
     While it is off, its stall check (`slide-fallback`) and push-back
     (`pushed:<px>`) do nothing. The message stays
@@ -2113,14 +2170,14 @@ afterwards with `DELETE /models?model=<id>`.
 ## The template profile and the template bench
 
 **What it holds.** For a llama.cpp model, the model's capabilities carry an
-optional `template` profile (`TemplateProfile` in `src/connections/types.ts`):
+optional `template` profile (`TemplateProfile` in `shared/connections/types.ts`):
 whether the chat template keeps assistant thinking (`keepsThinking`), the effort
 levels it renders (`effortLevels`), whether it takes tools and parallel tool
 calls (`takesTools`, `parallelToolCalls`), a system role (`systemRole`), video
 (`video`), whether it numbers images itself (`numberedImages`), and `raw`, the
 names of any capability keys the reader did not know.
 
-**Where it is read.** Only in `src/connections/llama.ts` (`readProps`), from the
+**Where it is read.** Only in `shared/connections/llama.ts` (`readProps`), from the
 props answer the server already fetches once per model. Shared code and the page
 never look at the server's raw fields.
 
@@ -2154,7 +2211,7 @@ is true:
   back during a reply. The page draws it only when the connector's answer is yes.
 
 **Not verified.** No real model reporting `takesTools: false` was found on the
-test server (`bench-results/takes-tools-check.md`), so this behaviour is checked
+test server (`docs/bench/takes-tools-check.md`), so this behaviour is checked
 with fixtures and request-body tests only. Whether a real template that refuses
 tools can still chat well without them is not known.
 
@@ -2168,8 +2225,8 @@ preferences; both put it on the request. Background requests (chat naming, threa
 reports) never send thinking back. The bench sends thinking back explicitly
 and showed about twice the prompt tokens sent, better reuse in plain replies, but much more
 fresh processing right after tool calls, so no clear gain overall
-(`bench-results/send-thinking-back-summary.md`); on one hidden-choice task it made the
-model answer much faster, on others no difference (`bench-results/quality-summary.md`).
+(`docs/bench/send-thinking-back-summary.md`); on one hidden-choice task it made the
+model answer much faster, on others no difference (`docs/bench/quality-summary.md`).
 An earlier version of the summary file said "no change" because the bench had not
 actually sent thinking back. Reply reading is unchanged.
 
@@ -2179,12 +2236,12 @@ actually sent thinking back. Reply reading is unchanged.
 message conversion, after one warm-up request. It prints, per request, reused
 and fresh prompt tokens, generated tokens, speeds, time to first token, total
 time and finish reason, then a summary, and saves
-`bench-results/<label>-<date>.json`. It refuses if the model is not loaded.
+`tmp/bench-results/<label>-<date>.json`. It refuses if the model is not loaded.
 Run it with nothing else using the model, since another chat takes the slot and
 wipes the cache. To compare, run the same label three times before a change and
 three times after, and compare the medians of fresh and reused tokens first
 (wall time moves with how long the model thinks). The first run may start cold.
-The baseline is in `bench-results/baseline-before-profile-summary.md`, with the
+The baseline is in `docs/bench/baseline-before-profile-summary.md`, with the
 model, build and context size it used.
 
 ## Llama options
@@ -2217,7 +2274,7 @@ instead of a switch. The page lists only the levels the model's template offers
 
 **The default is medium where the model lists it.** Nothing is saved for it: a
 settings file with no choice stays that way, and the choice is worked out when
-a request is built, in the llama connector (`src/connections/llama.ts`,
+a request is built, in the llama connector (`shared/connections/llama.ts`,
 `DEFAULT_EFFORT`) and nowhere else. The page, the saved preferences and the
 server only pass the saved value along. The rules:
 
@@ -2234,7 +2291,7 @@ server only pass the saved value along. The rules:
   "Default (medium)" when the models list medium, otherwise "Not set".
 
 **Why medium.** Facts about the test model's template
-(`bench-results/effort-levels-check.md`): the field is `reasoning_effort`
+(`docs/bench/effort-levels-check.md`): the field is `reasoning_effort`
 inside `chat_template_kwargs`; low, medium and xhigh are accepted, "high" makes
 the server answer 500. With thinking on, the template writes a line "Reasoning
 effort is set to ..." at the top of the system message. With no level it
@@ -2245,8 +2302,8 @@ That top line matters for the server's cache. A chat switches thinking off
 after a tool result or for planning, and the server re-reads a prompt from the
 first place it differs. At medium the thinking-on prompt is an exact prefix of
 the thinking-off prompt; at unset, low and xhigh they differ after 19
-characters (`bench-results/effort-cache-prompt-check.md`). Cost model
-(`bench-results/plan-cache-summary.md`, a chat with a plan and a system prompt
+characters (`docs/bench/effort-cache-prompt-check.md`). Cost model
+(`docs/bench/plan-cache-summary.md`, a chat with a plan and a system prompt
 of about 5,700 tokens): with unset, low or xhigh the server pays one extra full
 read of the system prompt and tools per chat, about 5,800 tokens and 4.5 s, at
 the first request that switches thinking off; later switches read only the new
@@ -2255,7 +2312,7 @@ thinks: 7,145 fresh tokens per run against 13,300-13,900, and 9.3 s of prompt
 time against 14-14.5 s. The extra read per switch should grow with what the user
 sends between tool results; that was not measured.
 
-Quality (`bench-results/effort-summary.md`, 36 trials per setting): right 34,
+Quality (`docs/bench/effort-summary.md`, 36 trials per setting): right 34,
 35, 36 and 35 out of 36 for unset, low, medium and xhigh, all within luck. Low
 and medium used about a third fewer tokens on thinking-heavy tasks (low -38%,
 medium -34%). Time differences under about 20% were noise. The earlier
@@ -2274,12 +2331,12 @@ The older result notes were taken when "default" meant no level sent.
 **Where they live.** Settings → Llama, between Chat and Phone. The nav link and
 page show only when at least one llama connector exists. The rows are declared
 as data (`preferenceRows`: key, label, description) by the llama connector
-module in `src/connections/llama.ts`, the way connectors declare model knobs;
+module in `shared/connections/llama.ts`, the way connectors declare model knobs;
 the shared Settings code only draws rows for connector kinds in the user's list.
 Later llama options (effort levels, image or video options) attach by adding a
 row there. Anthropic declares none.
 
-**Evidence.** The bench result notes in `bench-results/`:
+**Evidence.** The bench result notes in `docs/bench/`:
 `thinking-everywhere-summary.md` (quality and speed of sending thinking back),
 `cache-after-tool-summary.md` (why switching thinking between requests costs a
 re-read) and `thinking-template-check.md` (how the template reads sent thinking),
@@ -2289,8 +2346,8 @@ re-read) and `thinking-template-check.md` (how the template reads sent thinking)
 ## Connection kinds
 
 Everything about a model's settings and the request fields they turn into is
-decided in one module per connection kind, `src/connections/llama.ts` and
-`src/connections/anthropic.ts`, behind one interface (`types.ts`; `index.ts`
+decided in one module per connection kind, `shared/connections/llama.ts` and
+`shared/connections/anthropic.ts`, behind one interface (`types.ts`; `index.ts`
 picks the module by kind). The turn loop, the page and the server don't check
 the kind; they ask:
 
@@ -2304,7 +2361,7 @@ the kind; they ask:
 - **Request fields**: the settings plus the request's **purpose** (a reply's
   first request or a later tool round, a planning reply, a plan step, a step
   check, a side question, a background call) become fields of the request.
-  `src/api.ts` asks for them; `runTurn` and `reviewStep` only say why they
+  `shared/api.ts` asks for them; `runTurn` and `reviewStep` only say why they
   ask. llama.cpp: `chat_template_kwargs.enable_thinking` is true only on the
   first request of a reply, plan step, side question or step check, and only
   when Think is on; never while planning, nor in the background. Claude:
@@ -2317,7 +2374,7 @@ the kind; they ask:
 
 Each connection also says what a model can take, from what its server reports
 (`Capabilities` in `types.ts`; each module has `capabilitiesPath`, `fromList`
-and `fromAnswer`, and `getCapabilities` in `src/api.ts` asks once per model and
+and `fromAnswer`, and `getCapabilities` in `shared/api.ts` asks once per model and
 keeps the answer). The common facts are `images`, `pdf`, `thinking` and
 `contextSize`, and for Claude `maxOutput` and `deprecated` / `retiresAt`. A fact
 the server doesn't give is **unknown, which is not "no"**: only an explicit
@@ -2449,7 +2506,7 @@ the place of each:
 
 The note says which tool and how long the result was, so the model reads it
 again instead of guessing. The chat you see and the saved chat keep
-everything; only the requests change. The code is `src/toolResults.ts`; the
+everything; only the requests change. The code is `shared/state/toolResults.ts`; the
 numbers below are its constants.
 
 **Which results.** Only once the chat's history is past about 30,000 tokens
@@ -2646,7 +2703,7 @@ the text can go.
     "Removed to save space... Call the tool again if you need it" in their place.
     On Claude, Anthropic does this on its side and the app can't exempt a tool.
   - **Compaction**: the opened skill is in the stretch the summary replaces. The
-    compaction instructions (`prompts/compaction-instructions.md`) never mention
+    compaction instructions (`content/prompts/compaction-instructions.md`) never mention
     skills, so the summary only keeps whatever the model chose to write down
     about them, and nothing says which skills had been open.
 - **The model must open it again.** That costs the same tokens as the first
@@ -2673,7 +2730,7 @@ compaction adds two messages and changes only `contextStart` and `usage` among
 the fields that exist. A divider marks the **history start**, the point where
 what the model sees begins. Old messages stay readable above it. Nothing else
 ever moves the history start: starting a todo makes a new chat, and no action
-clears a chat (`src/__tests__/noContextClear.test.ts`).
+clears a chat (`frontend/__tests__/noContextClear.test.ts`).
 
 In `session.json`, after one compaction, it looks like this:
 
@@ -2763,8 +2820,8 @@ of the list the model is sent: from `contextStart` on.
   instead of reading the whole conversation again. The tools stay in the request
   but may not run: a call gets "Tools aren't available while you write the
   summary". The wording of the request is the file
-  `prompts/compaction-instructions.md` (at the top level, like `personas/`),
-  loaded by `server/compactInstruction.ts`. It tells the model the summary is for
+  `content/prompts/compaction-instructions.md` (in `content/`, next to `content/personas/`),
+  loaded by `backend/prompt/compactInstruction.ts`. It tells the model the summary is for
   itself, with no access to the messages above, and asks for headings: Goal,
   Where we are (the most recent part in the most detail), Decisions, Not
   working (error messages copied exactly), Exact details, Next. It also asks to
@@ -2775,7 +2832,7 @@ of the list the model is sent: from `contextStart` on.
   as a failed try. The request itself isn't shown in the chat: the divider says
   "Session compacted", and the model's summary is the reply under it.
 - **When.** After a reply ends and the chat is at 60% of the model's window or
-  more (`COMPACT_AT`, in `src/contextShare.ts`; the meter turns orange later, at
+  more (`COMPACT_AT`, in `shared/state/contextShare.ts`; the meter turns orange later, at
   80%), the server asks for the
   summary right then, while it still has the conversation in memory, which is
   when it costs least. A chat that was left (a computer asleep, a lost
@@ -2823,7 +2880,7 @@ of the list the model is sent: from `contextStart` on.
   of it, since the request starts exactly like the one before) and how many read
   less than half (`LOW_REUSE`, a guess), which is the sign that the summary
   request stopped starting like the one before it. Tokens only, no cost. The
-  test `src/__tests__/compactCache.test.ts` guards the same thing offline: it
+  test `shared/__tests__/compactCache.test.ts` guards the same thing offline: it
   checks that the summary request has the same system prompt, tools, settings and
   messages as the request before it, and then only the reply and the request for
   the summary.
@@ -2894,7 +2951,7 @@ the `tail -f` command that follows it, when it starts. Each line has `t` (time),
   (`~/.wicho/audit`). It has the `session`, the `kind` (`stopped`, `restart` or
   `taken-over`), what was `open` (`request` or `aside`), the `request` kind and the
   `step`. The kind is also saved on the chat (and the run record) so the chat says
-  "You stopped this reply" and so on; the kinds are in `src/runEnd.ts`.
+  "You stopped this reply" and so on; the kinds are in `shared/state/runEnd.ts`.
 - `upstream.start` (only for requests that aren't GETs) and `upstream.end`: every
   request wicho forwards to a model server. `upstream.end` says how it ended in
   `outcome`: `done`; `client-closed` (whoever asked hung up: Stop, a closed tab, a
@@ -2928,8 +2985,8 @@ the `tail -f` command that follows it, when it starts. Each line has `t` (time),
   the words. The plan itself is saved unless `refused`. To see how often it
   happens: `grep plan.over_guideline ~/.wicho/logs/server-*.log`.
 - `scroll.trace`: off by default. With `SCROLL_TRACE_ON` set to true in
-  `src/scrollTrace.ts`, written by the page about 4 seconds after each send
-  with "Move my message to the top" (`src/scrollRecorder.ts`); turn it on to
+  `shared/scroll/scrollTrace.ts`, written by the page about 4 seconds after each send
+  with "Move my message to the top" (`frontend/scroll/scrollRecorder.ts`); turn it on to
   track down a jump or jitter, and off again after. `frames` holds one entry per
   animation frame: the box's scroll position and sizes, `off` (where the
   message is against its place under the top bar: negative is past it),
@@ -2950,7 +3007,7 @@ the `tail -f` command that follows it, when it starts. Each line has `t` (time),
   one-frame jump after arriving, and `suspects`: changes above the message
   within 120 ms before either. Numbers and labels only, never text:
   `jq -c 'select(.event=="scroll.trace") | .summary' ~/.wicho/logs/server-<day>.log`.
-- `page.watch`: on while `PAGE_WATCH_ON` in `src/pageWatch.ts` is true; the
+- `page.watch`: on while `PAGE_WATCH_ON` in `shared/state/pageWatch.ts` is true; the
   Settings page records for 4 seconds after a field gets focus and sends it
   (`POST /api/page-watch`). Made to find why a phone's Settings page jumps to
   the top when a field is tapped. `entries` are moments, `t` in ms after the
@@ -2987,7 +3044,7 @@ happened to my files and commands, and who allowed it".
 It is in `~/.wicho/audit/audit-<day>.log` (day in UTC, folder private to you,
 files readable only by you), one JSON object per line with `t` (time), `pid` and
 `event`. Each file is deleted once it is more than 90 days old (`KEEP_DAYS` in
-`server/audit.ts`). The check runs when the server starts and once every 24 hours,
+`backend/platform/audit.ts`). The check runs when the server starts and once every 24 hours,
 and each deletion is itself a line (`audit.pruned`) naming the files removed.
 A failure to write a line never stops a reply or a request.
 
@@ -3018,7 +3075,7 @@ A failure to write a line never stops a reply or a request.
   program wicho starts now leaves an `io.exec` line instead.
 - `io.exec`, `io.fetch`, `io.fs`, `io.fs.batch`: the lowest layer. Every program
   started, every network request made and every file or folder changed by the
-  server goes through one wrapper in `server/io/` and leaves one of these lines,
+  server goes through one wrapper in `backend/io/` and leaves one of these lines,
   with a short `why` naming the reason and, when a chat tool call or an api request
   caused it, the same `session`, `call` or `request` as that call's own line. So a
   `tool.call` can be followed to what it did:
@@ -3082,7 +3139,7 @@ Fields that mean the same thing in every event:
 | `run`, `step` | string, string or null | The kind of run (`turn` or `plan`) and the plan step in flight. |
 
 The "what was asked" fields come from one place (`askFacts` in
-`server/runners.ts`) and are the same in every `ask.*` line and in `ask.answered`:
+`backend/sessions/runners.ts`) and are the same in every `ask.*` line and in `ask.answered`:
 `ask` (`approval`, `access` or `location`), then for an approval `approval` (the
 type: `change`, `command`, `worktree`, `page`...), `reason?`, and by type: a
 change has `path` and `action`; a command has `command`, `cwd` and `readOnly?`;
@@ -3119,9 +3176,9 @@ review:
    be a secret or content.
 2. A new way to answer a question, or to change something without a tool, needs
    its own event. Starting a program, making a network request and changing a
-   file or folder are not done directly: use the wrappers in `server/io/`
+   file or folder are not done directly: use the wrappers in `backend/io/`
    (`exec.ts`, `fetch.ts`, `fs.ts`), which write the line. The guard test
-   `server/__tests__/auditCoverage.test.ts` fails on a raw `node:child_process`
+   `backend/__tests__/auditCoverage.test.ts` fails on a raw `node:child_process`
    import, a global `fetch` or a file-changing import from `node:fs`. Only the
    files in its allowlist (the audit writer, the log writer and the lock file) are
    exempt, each with a reason, because auditing them would loop.
@@ -3132,7 +3189,7 @@ review:
    output, header, body, query string or file content. Add a field only if it is a
    plain fact.
 5. State that is saved many times a minute uses the batched write in
-   `server/io/fs.ts`, which gives one `io.fs.batch` line a minute. Everything else
+   `backend/io/fs.ts`, which gives one `io.fs.batch` line a minute. Everything else
    is one line per change.
 6. Anything that records a decision carries `approved` (boolean) and
    `approvedBy`, and a question's lines share an `askId`.
@@ -3208,7 +3265,7 @@ It prints four sections:
   server close lines can; a missing server id means the owner is known by port
   only. A fact in Missing is not guessed anywhere else in the report.
 
-The command lives in `server/why/`, one file per source (chat, timeline)
+The command lives in `backend/why/`, one file per source (chat, timeline)
 and one that builds the text. It starts no program. It is not recovery code: recovery never
 reads the audit, so recovery code must not import it. A new source is added by
 adding it to the report's list of sources.
@@ -3218,25 +3275,25 @@ adding it to the report's list of sources.
 Moved from `AGENTS.md` to keep it short. The rules still apply.
 
 - **https is HTTP/2, with HTTP/1.1 as the fallback.** Vite's https server speaks
-  HTTP/2 on its own. `server/main.ts` uses `node:http2` `createSecureServer`
+  HTTP/2 on its own. `backend/api/main.ts` uses `node:http2` `createSecureServer`
   with `allowHTTP1: true`, so a client that can't do HTTP/2 (older browsers, a
   `curl --http1.1`) still gets served. The plain http servers are HTTP/1.1 only.
 - **Why both https and http.** Only https gives a page a secure context (the
   microphone needs one, and so do phones at a network address). Plain http on
   the loopback exists so `inspect_page` opens the app without a certificate
-  warning. The certificate is self-signed and made at startup (`server/cert.ts`).
+  warning. The certificate is self-signed and made at startup (`backend/platform/cert.ts`).
 - **Don't assume HTTP/1.1 in server code.** An HTTP/2 request has no `Host`
   header: the address arrives as `:authority`. The cross-site check in
-  `server/plugin.ts` (`isCrossSite`) reads `host`, then `:authority`; without
+  `backend/api/plugin.ts` (`isCrossSite`) reads `host`, then `:authority`; without
   that fallback it refused the app's own requests over Vite's https with
   "Cross-site requests aren't allowed". HTTP/2 also forbids a `Connection`
-  header, so the event stream in `server/events.ts` leaves it out when
+  header, so the event stream in `backend/api/events.ts` leaves it out when
   `req.httpVersion` is `2.0`.
 - **Per-connection code has to cover HTTP/2 sessions.** `guardNetwork` in
-  `server/lan.ts` also watches the server's `session` event and closes the
+  `backend/platform/lan.ts` also watches the server's `session` event and closes the
   session, since an HTTP/2 connection's socket can be read but not closed
   directly. The timeouts in `limits()` and the shutdown in `trackConnections`
-  (`server/main.ts`) exist for the same reason: an HTTP/2 server has neither
+  (`backend/api/main.ts`) exist for the same reason: an HTTP/2 server has neither
   `closeAllConnections` nor its own timeout settings.
 - **Ports are strict in dev.** Vite uses `strictPort`, so a busy 5175 is an
   error, not a quiet move to another port. A stuck old Vite on 5175 can accept
@@ -3255,9 +3312,9 @@ Moved from `AGENTS.md` to keep it short. The rules still apply.
   interrupted note all work from the run record in `session.json` (owner, check-in
   time, changed files) and nothing else. The audit may be pruned, is not written
   while auditing fails, and is not shared state between servers. Recovery code
-  (`server/restart.ts`, `server/runRecord.ts`, `settleStale` in `server/runHub.ts`)
-  must not import `server/audit.ts` or read `~/.wicho/audit`;
-  `server/__tests__/recoveryNeverReadsAudit.test.ts` fails if it does. If recovery
+  (`backend/platform/restart.ts`, `backend/sessions/runRecord.ts`, `settleStale` in `backend/sessions/runHub.ts`)
+  must not import `backend/platform/audit.ts` or read `~/.wicho/audit`;
+  `backend/__tests__/recoveryNeverReadsAudit.test.ts` fails if it does. If recovery
   needs a fact, put it in the run record, written in its own call apart from the
   audit line.
 - **To see everything for a chat, search for its id:**
@@ -3269,10 +3326,10 @@ Moved from `AGENTS.md` to keep it short. The rules still apply.
 ## Other devices and terminal commands: original wording (from AGENTS.md)
 
 The server has no login, and its tools run commands, so a device that isn't this
-computer must be paired first (`server/pairedSessions.ts`). The first gate is
-`server/lan.ts`, which closes connections from other devices while they aren't allowed
+computer must be paired first (`backend/sessions/pairedSessions.ts`). The first gate is
+`backend/platform/lan.ts`, which closes connections from other devices while they aren't allowed
 (Settings → Pairing). The second is in
-`server/plugin.ts`: every request under `/api` is let in only from this
+`backend/api/plugin.ts`: every request under `/api` is let in only from this
 computer (loopback, no proxy header) or with a paired device's cookie. Open
 without a cookie: `POST /api/pair` (a code made on the computer), and the
 pending pairing's `POST /api/phone/pairing` and `GET /api/phone/pairing/status`
@@ -3283,7 +3340,7 @@ minutes). A new route is behind the gate automatically; keep routes under
 `/api`, and don't add one that skips `isAllowed`. Page code must run over
 plain `http` at a network address (a phone's case), so don't use features that
 need a secure context without a fallback: `crypto.randomUUID` (use `newId` in
-`src/uuid.ts`) and `navigator.clipboard` (use `copyText` in `src/clipboard.ts`).
+`shared/lib/uuid.ts`) and `navigator.clipboard` (use `copyText` in `frontend/lib/clipboard.ts`).
 
 - A command you hand the user for their terminal must never wait for input,
   since a tab stuck waiting leaves its Run button disabled. Put `--no-pager`
@@ -3299,7 +3356,7 @@ need a secure context without a fallback: `crypto.randomUUID` (use `newId` in
 - Read the section of `docs/guide.md` for the area first, and search the code
   by the problem ("what already shrinks what is sent?"), not only by the words
   in the request: the code may name the same thing differently (what the UI
-  calls compacting, `src/toolResults.ts` calls clearing and the cut).
+  calls compacting, `shared/state/toolResults.ts` calls clearing and the cut).
 - Before writing or planning, name which vendors the change touches and which
   module each piece goes in. If a plan step edits shared code to handle one
   vendor's quirk, stop and fix the plan first (see the vendor principle above).
@@ -3372,7 +3429,7 @@ and core sentence; this is the whole text as it was.
   and not as a side effect of another action (starting a todo, opening a chat,
   restarting). To begin fresh, make a new chat. Only the compaction the user
   turns on may move a chat's history start (`contextStart`). Enforced by
-  `src/__tests__/noContextClear.test.ts` ("nothing but compaction moves a
+  `frontend/__tests__/noContextClear.test.ts` ("nothing but compaction moves a
   chat's history start").
 - **Every piece of a chat request belongs to exactly one context bucket**
   (system, tools, skills, conversation), decided where the piece is made, never
@@ -3385,7 +3442,7 @@ and core sentence; this is the whole text as it was.
 - **Vendor-specific behaviour lives in that vendor's module, and shared code
   never guesses.** Anything only one vendor does (settings, headers, stream
   fields, signatures, what an error means) goes in that vendor's connector in
-  `src/connections/`. Shared code (a wire, `src/api.ts`, the agent loop, the UI)
+  `shared/connections/`. Shared code (a wire, `shared/api.ts`, the agent loop, the UI)
   asks the connector a question and uses the answer; it must not check a
   vendor's field itself, or work because another vendor leaves that field out.
   If shared code needs a vendor fact, add the question to the connector
@@ -3395,14 +3452,14 @@ and core sentence; this is the whole text as it was.
   and where secrets live stop damage whatever a tool does. A check inside a tool
   is a stand-in; when the environment takes over, the check goes. Today's
   stand-ins:
-  - the path checks and access prompts in `server/disk.ts` and `server/write.ts`,
+  - the path checks and access prompts in `backend/tools/disk.ts` and `backend/tools/write.ts`,
     including the `sessions/<id>/worktrees` exception;
   - the block on `settings.json`, `.keys` and the key file (`isSettingsFile`);
   - the home-folder rule in `create_worktree`, and the approval `remove_worktree` asks for;
-  - the connection check in `server/lan.ts`: servers listen on every interface and
+  - the connection check in `backend/platform/lan.ts`: servers listen on every interface and
     close connections from other devices unless Settings → Pairing allows it;
-  - the host check in `inspect_page` (`server/inspect.ts`): localhost opens freely, any other host asks first;
-  - the dangerous-commands list (`src/dangerousCommands.ts`, "Dangerous commands always ask" in the guide):
+  - the host check in `inspect_page` (`backend/tools/inspect.ts`): localhost opens freely, any other host asks first;
+  - the dangerous-commands list (`shared/lib/dangerousCommands.ts`, "Dangerous commands always ask" in the guide):
     a command matching an active entry always asks, whatever the approval setting, and only
     `enabled: false` read from settings skips it. Plain text matching; the real fix is sandboxing
     the stable servers.
@@ -3423,7 +3480,7 @@ each principle also needs a test that fails when it is broken.
 
 ### API keys (full wording)
 
-A saved key lives encrypted in `~/.wicho/.keys` (AES-256-GCM, `server/secrets.ts`)
+A saved key lives encrypted in `~/.wicho/.keys` (AES-256-GCM, `backend/platform/secrets.ts`)
 and in the headers of requests to its own server, and nowhere else: not in
 `settings.json` (`load()` moves older ones out), not in a response to the browser
 (only `hasKey`), not in a prompt, tool result, log or `session.json`. The key that
@@ -3434,7 +3491,7 @@ Code that writes session data must never be handed a key; nothing scrubs for you
 ### Session files (full wording)
 
 Two servers (dev and prod) can share `~/.wicho`. Every write of a session goes
-through `lockSession` in `server/sessionFile.ts`, which holds
+through `lockSession` in `backend/sessions/sessionFile.ts`, which holds
 `~/.wicho/locks/session-<id>.lock` while it reads and writes
 `session.json`. Don't write session files any other way. If you find a lock file
 there, another process is updating that session: don't edit its `session.json`
@@ -3445,10 +3502,10 @@ a minute is a stuck process: tell Miguel, and don't delete it yourself.
 ### Other devices (full wording)
 
 The server has no login and its tools run commands, so another device must be
-paired first (`server/pairedSessions.ts`). Gate one: `server/lan.ts` closes
+paired first (`backend/sessions/pairedSessions.ts`). Gate one: `backend/platform/lan.ts` closes
 connections from other devices unless Settings → Pairing allows them.
 Gate two:
-`server/plugin.ts` lets a request under `/api` in only from this computer
+`backend/api/plugin.ts` lets a request under `/api` in only from this computer
 (loopback, no proxy header) or with a paired device's cookie. Open without a
 cookie: `POST /api/pair` (a code made on the computer) and the pending
 pairing's `POST /api/phone/pairing` and `GET /api/phone/pairing/status` (a
@@ -3457,8 +3514,8 @@ is not open — it needs a paired device's cookie or this computer, and the
 pending code is not a secret, good once for five minutes). Keep routes under
 `/api` and never skip `isAllowed`.
 Page code runs over plain `http` at a network address, so use no secure-context
-feature without a fallback: `newId` (`src/uuid.ts`) not `crypto.randomUUID`,
-`copyText` (`src/clipboard.ts`) not `navigator.clipboard`.
+feature without a fallback: `newId` (`shared/lib/uuid.ts`) not `crypto.randomUUID`,
+`copyText` (`frontend/lib/clipboard.ts`) not `navigator.clipboard`.
 
 ### Servers, ports and protocols (full wording)
 
@@ -3467,9 +3524,9 @@ interface, and plain http on this computer only.
 
 | Run with | Server | https (all interfaces) | plain http (this computer only) |
 |---|---|---|---|
-| `npm run dev` | Vite (`vite.config.ts`, `/api` comes from `server/plugin.ts`) | 5175 (`HTTPS_PORT`) | 5174 (`HTTP_PORT`) |
-| `npm run prod` | Node (`server/main.ts`, serves `dist`) | 5173 (`HTTPS_PORT`) | 5172 (`HTTP_PORT`) |
-| restart manager (`server/manager/`, started by `npm run prod`) | none | none | 5170 (`MANAGER_PORT`) |
+| `npm run dev` | Vite (`vite.config.ts`, `/api` comes from `backend/api/plugin.ts`) | 5175 (`HTTPS_PORT`) | 5174 (`HTTP_PORT`) |
+| `npm run prod` | Node (`backend/api/main.ts`, serves `genfiles/dist`) | 5173 (`HTTPS_PORT`) | 5172 (`HTTP_PORT`) |
+| restart manager (`backend/manager/`, started by `npm run prod`) | none | none | 5170 (`MANAGER_PORT`) |
 
 5172 and 5173 are called dev-stable: no auto reload, restarted only by
 `POST /restart` on the manager. The manager never proxies traffic.
@@ -3477,14 +3534,14 @@ Never stop or restart the dev-stable servers (5170-5173) to test a change: run
 a copy from a worktree on spare ports (for example `MANAGER_PORT=5160
 HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`) and stop it when done.
 
-- **https is HTTP/2, with HTTP/1.1 as the fallback** (`server/main.ts` uses
+- **https is HTTP/2, with HTTP/1.1 as the fallback** (`backend/api/main.ts` uses
   `createSecureServer` with `allowHTTP1: true`; Vite does HTTP/2 itself). Plain
   http is HTTP/1.1 only. Only https gives a page a secure context (microphone,
   phones); plain http on the loopback lets `inspect_page` skip the self-signed
-  certificate warning (`server/cert.ts`).
+  certificate warning (`backend/platform/cert.ts`).
 - **Don't assume HTTP/1.1 in server code.** An HTTP/2 request has no `Host`
-  header (the address is `:authority`; `isCrossSite` in `server/plugin.ts`
-  reads both) and may not carry a `Connection` header (`server/events.ts`
+  header (the address is `:authority`; `isCrossSite` in `backend/api/plugin.ts`
+  reads both) and may not carry a `Connection` header (`backend/api/events.ts`
   leaves it out when `req.httpVersion` is `2.0`). Per-connection code must
   cover HTTP/2 sessions too (`guardNetwork`, `limits()`, `trackConnections`):
   an HTTP/2 socket can't be closed directly and the server has no
@@ -3499,7 +3556,7 @@ HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`) and stop it when done.
 
 - **A look that already exists is drawn with the shared component, never
   re-drawn.** A settings option (a name, a description and a control such as a
-  switch or a picker) is `SettingsOption` (`src/SettingsOption.tsx`); a screen
+  switch or a picker) is `SettingsOption` (`frontend/components/shared/SettingsOption.tsx`); a screen
   with a message box is `ChatLayout`; and so on. Re-drawing one — or restyling
   a control to fix how it sits in its row — breaks the app's consistent look
   and feel, so a layout problem is fixed in the shared component or the row,
@@ -3527,26 +3584,26 @@ HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`) and stop it when done.
 
 ### The audit log (full wording)
 
-- **Tools are logged by the framework** (`server/tools.ts` wraps every tool), so
+- **Tools are logged by the framework** (`backend/tools/tools.ts` wraps every tool), so
   don't add a log line to a tool. A new tool that touches files, commands or the
   network should add an `audit` describer (plain facts: a path, a command, a host;
   never a diff, contents, a prompt or a key).
-- **`server/io/` is the only place for raw exec, fetch and file writes.** To start
+- **`backend/io/` is the only place for raw exec, fetch and file writes.** To start
   a program, make a network request or change a file or folder, use the wrappers
   there (`exec.ts`, `fetch.ts`, `fs.ts`) and give every call a short constant
   `why`. They write the audit line; never log what the call carried. The guard
-  test `server/__tests__/auditCoverage.test.ts` fails on a raw
+  test `backend/__tests__/auditCoverage.test.ts` fails on a raw
   `node:child_process` import, a global `fetch` or a file-changing `node:fs`
-  import outside `server/io/` and its short reasoned allowlist (the audit and log
+  import outside `backend/io/` and its short reasoned allowlist (the audit and log
   writers and the lock file). `docs/guide.md`, "The audit log".
 - **The audit is write-only for the app. Recovery must never read it.** Deciding
   whether a run is live, settling a dead one, and the "files changed" list in the
   interrupted note all work from the run record in `session.json` (owner, check-in
   time, changed files) and nothing else. The audit may be pruned, is not written
   while auditing fails, and is not shared state between servers. Recovery code
-  (`server/restart.ts`, `server/runRecord.ts`, `settleStale` in `server/runHub.ts`)
-  must not import `server/audit.ts` or read `~/.wicho/audit`;
-  `server/__tests__/recoveryNeverReadsAudit.test.ts` fails if it does. If recovery
+  (`backend/platform/restart.ts`, `backend/sessions/runRecord.ts`, `settleStale` in `backend/sessions/runHub.ts`)
+  must not import `backend/platform/audit.ts` or read `~/.wicho/audit`;
+  `backend/__tests__/recoveryNeverReadsAudit.test.ts` fails if it does. If recovery
   needs a fact, put it in the run record, written in its own call apart from the
   audit line.
 - **To see everything for a chat, search for its id:**
@@ -3555,11 +3612,11 @@ HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`) and stop it when done.
 
 ### Vendors and wires (full wording)
 
-- **A vendor connector picks a wire.** The modules in `src/connections/` (one per
+- **A vendor connector picks a wire.** The modules in `shared/connections/` (one per
   vendor) hold what is vendor-specific: settings, validation, headers, retry
   count, how an error body is read. Each one says which wire to use for an API.
 - **A wire builds the request and reads the stream.** The wire modules in
-  `src/connections/wires/` (Messages, Completions) turn a chat into a request
+  `shared/connections/wires/` (Messages, Completions) turn a chat into a request
   and the stream into common events: text, thinking, call, usage, error, stop.
   Each wire also has a pure line reader the server log uses, so the page and the
   server read a stream the same way. The log never holds reply text.
@@ -3567,7 +3624,7 @@ HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`) and stop it when done.
   thinking blocks, signatures and progress notes are read by Claude's connector;
   the shared Messages wire collects a block and asks the connector what it is.
   The same goes for the server log's line readers.
-- **`src/api.ts` is the page's shared client**, not a vendor's: calls to the
+- **`shared/api.ts` is the page's shared client**, not a vendor's: calls to the
   server and the shared types. It prepares a chat's request and hands it to the
   connector's wire; it holds no vendor-specific logic.
 - **To add a vendor, write one connector module** and register it in the
@@ -3580,7 +3637,7 @@ HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`) and stop it when done.
 - Read the section of `docs/guide.md` for the area first, and search the code
   by the problem ("what already shrinks what is sent?"), not only by the words
   in the request: the code may name the same thing differently (what the UI
-  calls compacting, `src/toolResults.ts` calls clearing and the cut).
+  calls compacting, `shared/state/toolResults.ts` calls clearing and the cut).
 - Before writing or planning, name which vendors the change touches and which
   module each piece goes in. If a plan step edits shared code to handle one
   vendor's quirk, stop and fix the plan first (see the vendor principle above).
@@ -3595,17 +3652,17 @@ HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`) and stop it when done.
   `main`, work and test in it (on spare ports), and merge into `main` only when
   the checks pass and the user asks.
 - Check with `npx tsc --noEmit -p . && npx vitest run`.
-- **The open chat's data lives only in the session store** (`src/sessionStore.ts`):
+- **The open chat's data lives only in the session store** (`frontend/state/sessionStore.ts`):
   draw from its subscription, read `store.get()` in code that runs across waits,
   change it with `store.update`. Don't keep a second copy in a ref
-  (`src/__tests__/noSessionRefs.test.ts`; `docs/guide.md`, "How the page holds the open chat").
+  (`frontend/__tests__/noSessionRefs.test.ts`; `docs/guide.md`, "How the page holds the open chat").
 - Tests never touch the real `~/.wicho`: they point `os.homedir` at a temp
-  folder before importing anything (see `server/__tests__/worktree.test.ts`).
+  folder before importing anything (see `backend/__tests__/worktree.test.ts`).
 - Don't open `~/.wicho/.keys` or `~/.config/wicho/secret.key`; they hold the API keys.
   Leave `settings.json` alone too: older versions kept the keys in it.
 - Where data lives: `~/.wicho/settings.json` (and `.keys`), and for each session
   `~/.wicho/sessions/<id>/session.json` with its `worktrees/` beside it. The server's log is `~/.wicho/logs/server-<day>.log`
-  (`server/log.ts`; `docs/guide.md`, "The server's log"): never put a key, header, prompt
+  (`backend/platform/log.ts`; `docs/guide.md`, "The server's log"): never put a key, header, prompt
   or reply in a line.
 - Git commands that write (`commit`, `branch`, `reset`) are the user's to run in
   some setups; give the command as one line.

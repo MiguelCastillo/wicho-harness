@@ -4,14 +4,14 @@
 //
 //   npm run bench:template -- <connector id> <model id> <label> [--base http://127.0.0.1:5172]
 //
-// Prints one line per request and saves bench-results/<label>-<date>.json.
+// Prints one line per request and saves tmp/bench-results/<label>-<date>.json.
 // Compare runs by label; run with nothing else using the model, because another
 // chat takes the slot and wipes the cache.
 import { execSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { benchSendsThinking, buildWireMessages, capabilitiesFromProps } from "./benchMessages.ts";
-import { connection } from "../src/connections/index.ts";
-import type { ChatMessage } from "../src/api.ts";
+import { connection } from "../shared/connections/index.ts";
+import type { ChatMessage } from "../shared/api.ts";
 
 // Which code the run measured: the commit and branch of the checkout the
 // script runs from (it builds the messages), and whether it had uncommitted
@@ -243,8 +243,8 @@ async function main() {
   console.log(`  wall time           ${(summary.wall_ms / 1000).toFixed(1)} s`);
 
   const date = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
-  mkdirSync("bench-results", { recursive: true });
-  const file = `bench-results/${label.replace(/[^\w.-]+/g, "_")}-${date}.json`;
+  mkdirSync("tmp/bench-results", { recursive: true });
+  const file = `tmp/bench-results/${label.replace(/[^\w.-]+/g, "_")}-${date}.json`;
   writeFileSync(
     file,
     JSON.stringify({ label, date: new Date().toISOString(), code: codeVersion(), sentThinking, base, connectorId, model, build_info: props?.build_info ?? null, context_size: ctxSize, summary, requests: rows }, null, 2),

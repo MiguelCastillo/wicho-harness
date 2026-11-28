@@ -1,0 +1,234 @@
+// The app's saved settings: llama servers, which tools are turned off,
+// per-model options, and chat display preferences. Lives in
+// <data folder>/settings.json, next to the saved sessions, readable only by you;
+// only this server code touches it. The servers' API keys are not in that file:
+// they are encrypted in <data folder>/.keys (see secrets.ts). A Connector has
+// its `apiKey` in memory, filled in by load() and taken out again by save().
+
+import { readFile } from "node:fs/promises";
+import { mkdir, rename, writeAtomicBatched } from "../io/fs.ts";
+import os from "node:os";
+import path from "node:path";
+import { dataDir } from "../platform/dataDir.ts";
+import { openKeys, sealKeys } from "../platform/secrets.ts";
+import type { Effort, Experiments } from "../../shared/api.ts";
+
+export interface Connector {
+  id: string;
+  name: string;
+  url: string; // Server root, without /v1.
+  apiKey: string;
+  // What's on the other end, which decides the client, the key's header and
+  // what else there is: "llama", a llama.cpp server, with its model manager
+  // (backend/models/modelAdmin.ts); "anthropic", Anthropic's API. Missing, from
+  // before there was a choice, means "llama".
+  kind?: Kind;
+  // For a llama server, which API chat speaks to it: Anthropic's Messages
+  // (/v1/messages) or OpenAI's Chat Completions (/v1/chat/completions).
+  // llama.cpp serves both. Missing means "anthropic"; Anthropic's API is
+  // always "anthropic".
+  api?: Api;
+  // The model chat starts with on this server, chosen on the getting-started
+  // page or in Settings → Models. Not a secret. Missing means no choice yet.
+  defaultModel?: string;
+}
+
+export type Kind = "llama" | "anthropic";
+export type Api = "anthropic" | "openai";
+
+export interface Preferences {
+  showContextMeter: boolean;
+  // Formatting in messages; off shows the raw text.
+  renderMarkdown: boolean;
+  // Each plan step starts with a fresh context (see runPlan in
+  // shared/agent/agent.ts). A switch while it's tested; meant to go away.
+  freshPlanSteps: boolean;
+  // The model's name in the line under a finished reply.
+  showModelName: boolean;
+  // Send the model's earlier thinking back with each turn (only where the
+  // model's template keeps it). Off by default.
+  sendThinkingBack: boolean;
+  thinkAllSteps: boolean;
+  // The reasoning effort to ask for (Settings → Llama). Absent means the user
+  // chose nothing: the llama connector then uses its own default (medium where
+  // the model lists it) when it builds a request. That default is never saved
+  // here, so old files stay as they are. A saved level always wins; whether it
+  // is sent is the connector's call (it must be one the template lists).
+  reasoningEffort?: string;
+}
+
+// Features still being tried, each a switch that is off until the user turns
+// it on (Settings → Models, "Experimental"). One named key each, so another is
+// one more line in Experiments and in EXPERIMENT_DEFAULTS; a key this version doesn't
+// know is left out when settings load, and an old file without a key gets its
+// default.
+// The type is in shared/connections/types.ts, where each connection reads it.
+export const EXPERIMENT_DEFAULTS: Experiments = { progressNotes: false, planWorktrees: false };
+
+// Options for one model, keyed by its id (e.g. "unsloth/Qwen3.5-9B-GGUF:Q4_K_M"),
+// so they follow the model to any server that has it.
+export interface ModelSettings {
+  // Ask the chat template for a reasoning phase before the answer. llama.cpp
+  // only: Claude always thinks, and effort sets how much.
+  think: boolean;
+  // Claude only: how much effort it puts into a reply (output_config.effort).
+  // Left out, nothing is sent and the model's own default applies.
+  effort?: Effort;
+}
+
+export interface Store {
+  connectors: Connector[];
+  // The master switch in Settings → Tools: off, no tool is offered, and each
+  // tool's own setting below is kept for when it goes back on.
+  toolsEnabled: boolean;
+  // Tools are on by default, so new ones show up enabled.
+  disabledTools: string[];
+  preferences: Preferences;
+  experiments: Experiments;
+  models: Record<string, ModelSettings>;
+  // A command that checks a folder's code (a typecheck, tests), by the
+  // folder's path; chat runs it after each plan step. See docs/guide.md,
+  // "Running a plan".
+  checkCommands: Record<string, string>;
+  // The checks a merge must pass before the main branch moves (see
+  // backend/work/integration.ts), run in order, each a name and a shell command.
+  // Empty or missing means the default: the project's own test and build
+  // scripts from package.json. Add more entries to run more checks.
+  mergeChecks?: { name: string; command: string }[];
+  // The persona a new chat starts with, by name (see backend/prompt/personas.ts). Not a
+  // secret. A name that no longer exists falls back to Builder when it's used.
+  defaultPersona: string;
+  // The most tokens (input + output) to use in a day before the app warns.
+  // 0 means no limit. It only warns; nothing is blocked (see backend/api/usageRoutes.ts).
+  dailyTokenLimit: number;
+  // Whether devices other than this computer may connect (Settings → Phone;
+  // see backend/platform/lan.ts). Off until the user turns it on.
+  otherDevices: boolean;
+  // Commands that always ask for approval, whatever "approve all commands" says
+  // (see backend/tools/dangerousSetting.ts, which reads and checks this). Kept as
+  // saved, unknown fields included; only a boolean false in `enabled` turns the
+  // check off.
+  dangerousCommands: Record<string, unknown>;
+}
+
+// Exported so the file tools can refuse to read it: it holds API keys.
+export const SETTINGS_FILE = path.join(dataDir(), "settings.json");
+
+// Where older versions kept settings: the folder the dev server started in.
+const OLD_SETTINGS_FILE = path.resolve("settings.json");
+
+// Moves settings from the old place, if there are any. True if it moved them.
+async function moveOldSettings(): Promise<boolean> {
+  await mkdir(path.dirname(SETTINGS_FILE), { recursive: true, mode: 0o700 }, { why: "settings.migrate" });
+  try {
+    await rename(OLD_SETTINGS_FILE, SETTINGS_FILE, { why: "settings.migrate" });
+    return true;
+  } catch (e: any) {
+    if (e.code === "ENOENT") return false;
+    throw e;
+  }
+}
+
+// A function, not a constant, so callers never share (and mutate) its arrays.
+const empty = (): Store => ({
+  connectors: [],
+  toolsEnabled: true,
+  disabledTools: [],
+  preferences: { showContextMeter: true, renderMarkdown: true, freshPlanSteps: true, showModelName: false, sendThinkingBack: false, thinkAllSteps: false },
+  experiments: { ...EXPERIMENT_DEFAULTS },
+  models: {},
+  checkCommands: {},
+  defaultPersona: "Builder",
+  dailyTokenLimit: 0,
+  otherDevices: false,
+  dangerousCommands: { enabled: true, off: [], custom: [] },
+});
+
+// Ids of connectors whose saved key wouldn't open when a store was loaded, by
+// store: save() keeps their entries instead of erasing a key that is only
+// locked (say, LLAMA_MUI_SECRET_KEY wasn't set this time).
+const locked = new WeakMap<Store, string[]>();
+
+// Settings from the file, before the keys are put back (and with any key an
+// older version left in the file, which load() moves out).
+async function readSettings(): Promise<any> {
+  try {
+    return JSON.parse(await readFile(SETTINGS_FILE, "utf8"));
+  } catch (e: any) {
+    if (e.code !== "ENOENT") throw e;
+  }
+  // Nothing in the data folder yet: bring over the old file, if there is one.
+  return (await moveOldSettings()) ? readSettings() : null;
+}
+
+async function writeSettings(store: Store): Promise<void> {
+  // The keys stay out of the file.
+  const bare = { ...store, connectors: store.connectors.map(({ apiKey: _key, ...c }) => c) };
+  await writeAtomicBatched(SETTINGS_FILE, JSON.stringify(bare, null, 2) + "\n", { mode: 0o600, dirMode: 0o700 }, { why: "settings.save" });
+}
+
+// Loads and saves run one at a time. Two requests at once would otherwise both
+// move an old file's keys, or write the same temporary file.
+let queue: Promise<unknown> = Promise.resolve();
+function exclusive<T>(fn: () => Promise<T>): Promise<T> {
+  const run = queue.then(fn, fn);
+  queue = run.catch(() => {});
+  return run;
+}
+
+export const load = (): Promise<Store> => exclusive(loadNow);
+
+async function loadNow(): Promise<Store> {
+  const raw = await readSettings();
+  if (!raw) return empty();
+  const base = empty();
+  // The recent working directories were briefly kept here; they have their own file now.
+  delete raw.recentFolders;
+  // Older versions kept an "active" connection here; each chat picks its own now.
+  delete raw.activeId;
+  const connectors: any[] = Array.isArray(raw.connectors) ? raw.connectors : [];
+  // Merge preferences key by key so ones added later get their defaults. "Show
+  // steps" was a preference once; an old file may still hold it, so it's dropped.
+  const preferences: Preferences = { ...base.preferences, ...raw.preferences };
+  delete (preferences as any).showSteps;
+  // Effort is a non-empty string or absent; anything else in the file reads as unset.
+  if (typeof preferences.reasoningEffort !== "string" || preferences.reasoningEffort === "") delete preferences.reasoningEffort;
+  // Known experiments only, each a boolean; anything else in the file is dropped.
+  const experiments = { ...EXPERIMENT_DEFAULTS };
+  for (const key of Object.keys(EXPERIMENT_DEFAULTS) as (keyof Experiments)[]) {
+    if (typeof raw.experiments?.[key] === "boolean") experiments[key] = raw.experiments[key];
+  }
+  const { keys, locked: lockedIds } = await openKeys();
+  // Keys an older version left in the file: moved into .keys, read back to
+  // check, and only then taken out of the file. They win over what .keys holds,
+  // since only a version that didn't know about .keys could have written them.
+  const legacy = connectors.filter((c) => typeof c.apiKey === "string" && c.apiKey);
+  if (legacy.length > 0) {
+    const merged = { ...keys, ...Object.fromEntries(legacy.map((c) => [c.id, c.apiKey])) };
+    await sealKeys(merged, lockedIds);
+    const back = (await openKeys()).keys;
+    if (legacy.some((c) => back[c.id] !== c.apiKey)) throw new Error("Couldn't check the API keys after encrypting them; settings.json was left as it was.");
+    Object.assign(keys, merged);
+    await writeSettings({ ...base, ...raw, connectors, preferences, experiments });
+  }
+  const store: Store = {
+    ...base,
+    ...raw,
+    connectors: connectors.map((c) => ({ ...c, apiKey: keys[c.id] ?? "" })),
+    preferences,
+    experiments,
+  };
+  locked.set(store, lockedIds);
+  return store;
+}
+
+// Write-then-rename so a crash mid-write can't leave a truncated file. The keys
+// are sealed first: a failure there leaves settings.json as it was.
+export const save = (store: Store): Promise<void> => exclusive(() => saveNow(store));
+
+async function saveNow(store: Store): Promise<void> {
+  const keys = Object.fromEntries(store.connectors.filter((c) => c.apiKey).map((c) => [c.id, c.apiKey]));
+  const ids = new Set(store.connectors.map((c) => c.id));
+  await sealKeys(keys, (locked.get(store) ?? []).filter((id) => ids.has(id)));
+  await writeSettings(store);
+}

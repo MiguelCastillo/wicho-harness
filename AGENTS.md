@@ -1,8 +1,8 @@
 # wicho: notes for anyone changing it, agents included
 
 A web UI for chatting with llama.cpp servers (and Anthropic's API) where the
-model can use tools. `server/` is a Vite plugin that serves `/api`; `src/` is the
-React client; `src/agent/` is the turn loop and plan runner, with no React in it.
+model can use tools. `backend/` is a Vite plugin that serves `/api`; `frontend/` is the
+React client; `shared/` is what both import, and it imports neither (a test enforces it); `shared/agent/` is the turn loop and plan runner, with no React in it.
 The README is the short front page, `docs/guide.md` has the details of how it
 works, and this file says how to change it.
 
@@ -44,7 +44,7 @@ human to catch a violation is itself a failure of the principle.
     that shows it absent when the owner is another server or unknown.
   - **Stays current.** The server sends the list again whenever the owner or
     the plan's state changes, so a page can't keep an old button.
-  - Where the rules live: in `server/allowedActions.ts`. The server sends the
+  - Where the rules live: in `backend/sessions/allowedActions.ts`. The server sends the
     list with the session answer and with the session's events; the page only
     draws it. The page may remove an action for a reason only it knows (no
     model chosen removes Send), never add one.
@@ -63,7 +63,7 @@ human to catch a violation is itself a failure of the principle.
   and not as a side effect of another action (starting a todo, opening a chat,
   restarting). To begin fresh, make a new chat. Only the compaction the user
   turns on may move a chat's history start (`contextStart`). Enforced by
-  `src/__tests__/noContextClear.test.ts` ("nothing but compaction moves a
+  `frontend/__tests__/noContextClear.test.ts` ("nothing but compaction moves a
   chat's history start").
 - **Every piece of a chat request belongs to exactly one context bucket**
   (system, tools, skills, conversation), decided where the piece is made, never
@@ -128,7 +128,7 @@ Details: docs/guide.md, "API keys (full wording)".
 
 ## Session files
 
-Every write of a session goes through `lockSession` in `server/sessionFile.ts`;
+Every write of a session goes through `lockSession` in `backend/sessions/sessionFile.ts`;
 don't write session files any other way. If you find a lock file in
 `~/.wicho/locks`, wait and look again; never edit that `session.json` by hand
 or delete a lock yourself. Details: docs/guide.md, "Session files (full wording)".
@@ -137,8 +137,8 @@ or delete a lock yourself. Details: docs/guide.md, "Session files (full wording)
 
 The server has no login, so another device must be paired first. Keep routes
 under `/api` and never skip `isAllowed`. Page code runs over plain `http` at a
-network address: use `newId` (`src/uuid.ts`) not `crypto.randomUUID`, and
-`copyText` (`src/clipboard.ts`) not `navigator.clipboard`.
+network address: use `newId` (`shared/lib/uuid.ts`) not `crypto.randomUUID`, and
+`copyText` (`frontend/lib/clipboard.ts`) not `navigator.clipboard`.
 Details: docs/guide.md, "Other devices (full wording)".
 
 ## Servers, ports and protocols
@@ -148,9 +148,9 @@ interface, and plain http on this computer only.
 
 | Run with | Server | https (all interfaces) | plain http (this computer only) |
 |---|---|---|---|
-| `npm run dev` | Vite (`vite.config.ts`, `/api` comes from `server/plugin.ts`) | 5175 (`HTTPS_PORT`) | 5174 (`HTTP_PORT`) |
-| `npm run prod` | Node (`server/main.ts`, serves `dist`) | 5173 (`HTTPS_PORT`) | 5172 (`HTTP_PORT`) |
-| restart manager (`server/manager/`, started by `npm run prod`) | none | none | 5170 (`MANAGER_PORT`) |
+| `npm run dev` | Vite (`vite.config.ts`, `/api` comes from `backend/api/plugin.ts`) | 5175 (`HTTPS_PORT`) | 5174 (`HTTP_PORT`) |
+| `npm run prod` | Node (`backend/api/main.ts`, serves `genfiles/dist`) | 5173 (`HTTPS_PORT`) | 5172 (`HTTP_PORT`) |
+| restart manager (`backend/manager/`, started by `npm run prod`) | none | none | 5170 (`MANAGER_PORT`) |
 
 5172 and 5173 are called dev-stable: no auto reload, restarted only by
 `POST /restart` on the manager. The manager never proxies traffic.
@@ -177,7 +177,7 @@ Details: docs/guide.md, "Servers, ports and protocols: details" and
   consistent look and feel. A layout problem is fixed in the shared component
   or the row, never by changing the control itself.
 - **Banner buttons go in `NoticeAlert`'s `actions` row at the bottom**, never
-  in MUI Alert's `action` slot. Enforced by `src/__tests__/noAlertActionProp.test.ts`.
+  in MUI Alert's `action` slot. Enforced by `frontend/__tests__/noAlertActionProp.test.ts`.
 - **Container and text sizes are rem, or relative**, never px. Use MUI's text
   styles and theme spacing, or `rem` / `em` / `%`. Chat and plan text is `body1`.
 - **Borders are px**; no need to ask.
@@ -201,13 +201,13 @@ Details: docs/guide.md, "Layout and the phone keyboard (full wording)".
 
 - **Tools are logged by the framework**, so don't add a log line to a tool. A new
   tool that touches files, commands or the network should add an `audit` describer.
-- **`server/io/` is the only place for raw exec, fetch and file writes.** Use the
+- **`backend/io/` is the only place for raw exec, fetch and file writes.** Use the
   wrappers there and give every call a short constant `why`; never log what the
-  call carried. `server/__tests__/auditCoverage.test.ts` fails otherwise.
+  call carried. `backend/__tests__/auditCoverage.test.ts` fails otherwise.
 - **The audit is write-only for the app. Recovery must never read it.** Recovery
   code works from the run record in `session.json` and must not import
-  `server/audit.ts` or read `~/.wicho/audit`;
-  `server/__tests__/recoveryNeverReadsAudit.test.ts` fails if it does.
+  `backend/platform/audit.ts` or read `~/.wicho/audit`;
+  `backend/__tests__/recoveryNeverReadsAudit.test.ts` fails if it does.
 - **To see everything for a chat, search for its id:**
   `grep <id> ~/.wicho/audit/*.log`.
 
@@ -216,9 +216,9 @@ Details: docs/guide.md, "The audit log (full wording)".
 ## Vendors and wires
 
 - **A vendor connector picks a wire.** Vendor-specific things (settings, headers,
-  errors, stream meaning) live in `src/connections/`, one module per vendor.
-- **A wire builds the request and reads the stream** (`src/connections/wires/`).
-- **`src/api.ts` is the page's shared client**, not a vendor's: it holds no
+  errors, stream meaning) live in `shared/connections/`, one module per vendor.
+- **A wire builds the request and reads the stream** (`shared/connections/wires/`).
+- **`shared/api.ts` is the page's shared client**, not a vendor's: it holds no
   vendor-specific logic.
 - **To add a vendor, write one connector module** and register it in the
   connection index; reuse an existing wire if the vendor speaks that protocol.
@@ -241,10 +241,10 @@ Details: docs/guide.md, "Before designing a change (full wording)".
   with base `main`, work and test there (on spare ports), and merge into `main`
   only when the checks pass and the user asks.
 - Check with `npx tsc --noEmit -p . && npx vitest run`.
-- **The open chat's data lives only in the session store** (`src/sessionStore.ts`);
-  don't keep a second copy in a ref (`src/__tests__/noSessionRefs.test.ts`).
+- **The open chat's data lives only in the session store** (`frontend/state/sessionStore.ts`);
+  don't keep a second copy in a ref (`frontend/__tests__/noSessionRefs.test.ts`).
 - Tests never touch the real `~/.wicho`: they point `os.homedir` at a temp
-  folder before importing anything (see `server/__tests__/worktree.test.ts`).
+  folder before importing anything (see `backend/__tests__/worktree.test.ts`).
 - Don't open `~/.wicho/.keys` or `~/.config/wicho/secret.key`; leave
   `settings.json` alone too.
 - Git commands that write (`commit`, `branch`, `reset`) are the user's to run in

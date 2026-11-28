@@ -1,4 +1,4 @@
 node_modules
-dist
+genfiles
+tmp
 settings.json*
-*.tsbuildinfo

@@ -13,14 +13,14 @@
 // --think on / off: that value on every request.
 //
 // Mode "off": earlier reasoning is not sent back. Mode "on": it is.
-// Saves bench-results/scripted-<mode>-<date>.json and prints a short report.
+// Saves tmp/bench-results/scripted-<mode>-<date>.json and prints a short report.
 import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { scriptedRequests, TOOLS } from "./scriptedConversation.ts";
 import { effortLabel, isThinkMode, settingOf, thinkFields } from "./thinkMode.ts";
-import { readProps } from "../src/connections/index.ts";
-import type { Capabilities } from "../src/connections/types.ts";
+import { readProps } from "../shared/connections/index.ts";
+import type { Capabilities } from "../shared/connections/types.ts";
 
 function codeVersion() {
   const git = (a: string) => {
@@ -159,8 +159,8 @@ async function main() {
   console.log(`\nTotals: sent ${totals.sent}, cached ${totals.cached}, fresh ${totals.fresh}`);
 
   const date = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
-  mkdirSync("bench-results", { recursive: true });
-  const file = `bench-results/scripted-${mode}-effort-${effortLabel(effortArg)}-${date}.json`;
+  mkdirSync("tmp/bench-results", { recursive: true });
+  const file = `tmp/bench-results/scripted-${mode}-effort-${effortLabel(effortArg)}-${date}.json`;
   writeFileSync(
     file,
     JSON.stringify({ label, mode, think, effort: effortLabel(effortArg), maxTokens, date: new Date().toISOString(), code: codeVersion(), sentThinking, base, connectorId, model, runId, build_info: props?.build_info ?? null, context_size: ctxSize, totals, requests: rows }, null, 2),

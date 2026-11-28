@@ -13,14 +13,14 @@
 // --policy mixed (default): what the app does (thinking on at a reply's first request, off after a tool result, never while planning).
 // --policy on: "Keep thinking on after tool results" (planning still never thinks).
 // --policy off: thinking never on.
-// Saves bench-results/plan-<policy>-effort-<level>-<date>.json.
+// Saves tmp/bench-results/plan-<policy>-effort-<level>-<date>.json.
 import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { planRequests } from "./planScenario.ts";
 import { effortLabel, settingOf, thinkFields, type ThinkMode } from "./thinkMode.ts";
-import { readProps } from "../src/connections/index.ts";
-import type { Capabilities } from "../src/connections/types.ts";
+import { readProps } from "../shared/connections/index.ts";
+import type { Capabilities } from "../shared/connections/types.ts";
 
 const args = process.argv.slice(2);
 const take = (flag: string) => {
@@ -134,8 +134,8 @@ async function main() {
   console.log(`\nTotals: sent ${totals.sent}, cached ${totals.cached}, fresh ${totals.fresh}, prompt time ${totals.prompt_ms} ms`);
 
   const date = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
-  mkdirSync("bench-results", { recursive: true });
-  const file = `bench-results/plan-${policy}-effort-${effortLabel(effortArg)}-${date}.json`;
+  mkdirSync("tmp/bench-results", { recursive: true });
+  const file = `tmp/bench-results/plan-${policy}-effort-${effortLabel(effortArg)}-${date}.json`;
   const git = (a: string) => {
     try {
       return execSync(`git ${a}`, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();

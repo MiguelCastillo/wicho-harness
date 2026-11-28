@@ -3,15 +3,15 @@
 // prompt and tools go with it, and what history. Kept apart from the bench
 // script so a test can build it. Nothing in it is written by a model.
 //
-// What the app does (src/agent/agent.ts, runPlan): the planning replies never
+// What the app does (shared/agent/agent.ts, runPlan): the planning replies never
 // think; each plan step is a turn of its own with a fresh context (system
 // prompt, tools and the step's own messages), thinking on at its first request
 // and off after a tool result; the step's check is its own small conversation
 // with its own system prompt; a chat turn after the plan sees everything.
 import { buildWireMessages } from "./benchMessages.ts";
 import { scriptedRequests } from "./scriptedConversation.ts";
-import type { ChatMessage } from "../src/api.ts";
-import type { Purpose } from "../src/connections/types.ts";
+import type { ChatMessage } from "../shared/api.ts";
+import type { Purpose } from "../shared/connections/types.ts";
 
 export interface PlanRequest {
   segment: "chat" | "plan" | "check" | "after the plan";
