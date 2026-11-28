@@ -1,6 +1,6 @@
 import { useState } from "react";
-import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
+import { NoticeAlert } from "./NoticeAlert";
 import { sendCommand } from "./api";
 
 export const takeOverQuestion = (port: number) =>
@@ -45,14 +45,14 @@ export default function HeldElsewhereLine({
   const [busy, setBusy] = useState(false);
   if (port == null) return null;
   return (
-    <Alert
+    <NoticeAlert
       severity={error ? "error" : "info"}
       data-held-elsewhere
       sx={inPlan ? undefined : { position: "sticky", top: 0, zIndex: 1 }}
-      action={
+      actions={
         sessionId && canTakeOver ? (
           <Button
-            color="inherit"
+            variant="contained"
             size="small"
             disabled={busy}
             onClick={async () => {
@@ -68,6 +68,6 @@ export default function HeldElsewhereLine({
     >
       Running on port {port}. Sending, Resend and Continue are off here until that run ends.
       {error ? ` Could not take over: ${error}` : ""}
-    </Alert>
+    </NoticeAlert>
   );
 }

@@ -225,6 +225,7 @@ import {
 } from "./agent/replyNotes";
 import type { NoteKindId } from "./replyNoteKinds";
 import HeldElsewhereLine from "./HeldElsewhereLine";
+import { NoticeAlert } from "./NoticeAlert";
 import { drawnActions, pastPlanActions, type Action } from "./actions";
 import {
   PlanView,
@@ -3428,17 +3429,17 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
               </Alert>
             )}
             {problem?.kind === "unreachable" && (
-              <Alert
+              <NoticeAlert
                 severity="warning"
-                action={
-                  <Button color="inherit" size="small" onClick={() => connector && refreshModels(connector)}>
+                actions={
+                  <Button size="small" variant="contained" color="warning" onClick={() => connector && refreshModels(connector)}>
                     Try again
                   </Button>
                 }
               >
                 The connection {problem.name} can't be reached. Nothing was sent, and the chat's connection and model were left
                 unchanged. Check that its server is running, then try again, or pick another connection in the Connection menu.
-              </Alert>
+              </NoticeAlert>
             )}
             {missingModel && (
               <Alert severity="warning">
