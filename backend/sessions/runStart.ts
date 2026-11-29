@@ -105,6 +105,8 @@ export async function buildEnv(session: any, options: RunOptions): Promise<Runne
     freshSteps: options.freshSteps,
     sendThinkingBack: preferences.sendThinkingBack === true,
     thinkAllSteps: preferences.thinkAllSteps === true,
+    // Settings → Chat, "Check chat answers": on unless the user turned it off.
+    checkAnswers: preferences.checkChatAnswers !== false,
     ...(typeof preferences.reasoningEffort === "string" && preferences.reasoningEffort !== "" ? { reasoningEffort: preferences.reasoningEffort } : {}),
   };
 }

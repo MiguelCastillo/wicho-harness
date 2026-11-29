@@ -149,6 +149,21 @@ describe("the run command's starter", () => {
     }
   });
 
+  it("checks chat answers by default, and not when the saved preference is off", async () => {
+    saved("ac1");
+    await start("ac1");
+    expect(envs[0]!.checkAnswers).toBe(true);
+    const settings = await load();
+    await save({ ...settings, preferences: { ...settings.preferences, checkChatAnswers: false } });
+    try {
+      saved("ac2");
+      await start("ac2");
+      expect(envs[1]!.checkAnswers).toBe(false);
+    } finally {
+      await save({ ...settings });
+    }
+  });
+
   it("sends the model's thinking back only when the saved preference is on, off by default", async () => {
     saved("tb1");
     await start("tb1");

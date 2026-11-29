@@ -49,6 +49,11 @@ export interface Preferences {
   // model's template keeps it). Off by default.
   sendThinkingBack: boolean;
   thinkAllSteps: boolean;
+  // A second look checks each main-chat reply and asks for one correction when
+  // it finds a problem (Settings → Chat, "Check chat answers"; see
+  // shared/harness/answerCheck.ts). On by default, so an older file without it
+  // reads as on.
+  checkChatAnswers: boolean;
   // The reasoning effort to ask for (Settings → Llama). Absent means the user
   // chose nothing: the llama connector then uses its own default (medium where
   // the model lists it) when it builds a request. That default is never saved
@@ -134,7 +139,7 @@ const empty = (): Store => ({
   connectors: [],
   toolsEnabled: true,
   disabledTools: [],
-  preferences: { showContextMeter: true, renderMarkdown: true, freshPlanSteps: true, showModelName: false, sendThinkingBack: false, thinkAllSteps: false },
+  preferences: { showContextMeter: true, renderMarkdown: true, freshPlanSteps: true, showModelName: false, sendThinkingBack: false, thinkAllSteps: false, checkChatAnswers: true },
   experiments: { ...EXPERIMENT_DEFAULTS },
   models: {},
   checkCommands: {},

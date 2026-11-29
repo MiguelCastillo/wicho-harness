@@ -479,6 +479,8 @@ export interface Preferences {
   showModelName: boolean;
   sendThinkingBack: boolean;
   thinkAllSteps: boolean;
+  // A second look checks each chat reply (Settings → Chat). On by default.
+  checkChatAnswers: boolean;
   // Absent means the user chose nothing; the llama connector then uses its
   // default (medium where the model lists it) when it builds a request. The
   // default is not saved here. Send "" to go back to that.

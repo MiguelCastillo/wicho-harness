@@ -39,6 +39,12 @@ const OPTIONS: { key: Exclude<keyof Preferences, "reasoningEffort">; label: stri
     label: "Show model name",
     summary: "Show which model wrote each reply, in the line under it with the time and speed. Off hides the name; the reply still remembers it.",
   },
+  {
+    key: "checkChatAnswers",
+    label: "Check chat answers",
+    summary:
+      "A second look checks each chat reply against the question and what was read, and asks for one correction when it finds a problem.",
+  },
 ];
 
 export default function ChatSection() {

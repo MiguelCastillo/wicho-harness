@@ -38,6 +38,11 @@ export interface RunnerEnv {
   // Left out means the user chose nothing; the llama connector then uses its
   // default (medium where the model lists it). The saved value is passed on as is.
   reasoningEffort?: string;
+  // Check each main-chat reply once it ends (shared/harness/answerCheck.ts),
+  // with the session's own connection and model and the read-only tools. Off
+  // unless true. A different model for the check would be one more named
+  // member here (not built yet).
+  checkAnswers?: boolean;
 }
 
 // What a reply needs from its runner: the live session, a way to change it,

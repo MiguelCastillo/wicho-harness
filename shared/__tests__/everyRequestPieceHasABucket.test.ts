@@ -3,7 +3,7 @@
 // If a new kind of text is added to the request (a new message role, a new
 // bucket) without being assigned, this fails.
 import { describe, expect, it } from "vitest";
-import { breakdownRows, countBuckets, scaleBuckets, SKILL_TOOL } from "../harness/index";
+import { ANSWER_CHECK_PROMPT, answerFixPrompt, breakdownRows, checkAnswer, countBuckets, scaleBuckets, SKILL_TOOL } from "../harness/index";
 import type { Buckets, ChatMessage } from "../types/index";
 import { countRequest } from "../api";
 import { connection } from "../connections/index";
@@ -50,6 +50,42 @@ describe("every request piece has a bucket", () => {
     expect(asked("llama").conversation).toBeLessThan(200);
     const b = asked("anthropic");
     expect(BUCKETS.filter((k) => b[k] > 0)).toEqual(["conversation"]);
+  });
+
+  it("the chat answer check's request: its prompt is system, its question and reads are conversation", async () => {
+    const sent: { messages: ChatMessage[]; tools?: unknown[] }[] = [];
+    const answers = [
+      { text: "", toolCalls: [{ id: "r1", name: "read_file", arguments: '{"path":"a.ts"}' }] },
+      { text: "OK", toolCalls: [] },
+    ];
+    const streamChat = async (req: any, onDelta: (d: { content?: string }) => void) => {
+      sent.push({ messages: structuredClone(req.messages), tools: req.tools });
+      const a = answers.shift()!;
+      onDelta({ content: a.text });
+      return { toolCalls: a.toolCalls };
+    };
+    const reply: ChatMessage[] = [{ role: "assistant", content: "x".repeat(400) }];
+    const tools = [{ name: "read_file", description: "d".repeat(200) }];
+    await checkAnswer({ streamChat } as any, { connectorId: "c", model: "m", tools, read: async () => "y".repeat(400) }, "q".repeat(400), "", reply, new AbortController().signal);
+    expect(sent).toHaveLength(2);
+    for (const conn of [connection("llama"), connection("anthropic")]) {
+      const first = countRequest(sent[0].messages, sent[0].tools, undefined, conn);
+      expect(first.system).toBeGreaterThanOrEqual(Math.floor(ANSWER_CHECK_PROMPT.length / 4));
+      expect(first.conversation).toBeGreaterThan(200);
+      expect(first.tools).toBeGreaterThan(0);
+      expect(first.skills).toBe(0);
+      // Each read the check makes adds to conversation, and to nothing else.
+      const second = countRequest(sent[1].messages, sent[1].tools, undefined, conn);
+      expect(BUCKETS.filter((k) => second[k] !== first[k])).toEqual(["conversation"]);
+    }
+  });
+
+  it("the answer check's correction message is conversation, and nothing else", () => {
+    const before = countBuckets("", undefined, []);
+    const fix = { verdict: "fix" as const, fix: "f".repeat(200), rounds: 1, ms: 1 };
+    const msg: ChatMessage = { role: "user", content: answerFixPrompt(fix.fix), answerCheck: fix };
+    const after = countBuckets("", undefined, [msg]);
+    expect(BUCKETS.filter((k) => after[k] > before[k])).toEqual(["conversation"]);
   });
 
   it("scaled rows add up to the real prompt, and the rows plus the leftover equal the server's total", () => {

@@ -3,8 +3,10 @@
 // Everything runTurn reports is written into the runner's session, so the
 // session is the same whether or not Chat is showing it. No React in this file.
 
-import type { Attachment, Session } from "../types/index.ts";
+import type { Attachment, Session, ToolCall } from "../types/index.ts";
 import { type RunPlanCallbacks, type RunTurnCallbacks, runTurn } from "./agent.ts";
+import { checkAnswer } from "./answerCheck.ts";
+import { CHECK_TOOLS } from "./plan.ts";
 import { INTERRUPTED } from "./helpers.ts";
 import { askForSessionName } from "./sessionNaming.ts";
 import { splitAsides, weaveAsides } from "./asides.ts";
@@ -123,6 +125,36 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
         return s.failed === f && !stale ? s : { ...s, failed: f, ...(stale ? { endedBy: null } : {}) };
       });
 
+    // The chat answer check (answerCheck.ts): only for a main-chat reply, never
+    // a plan step or a compaction (runTurn skips side questions and the rest
+    // too). It asks the session's stored connection and model, the same as the
+    // reply, and reads with the read-only tools, limited to the chat's working
+    // directory and attachments, under a chat id of its own, the way the step
+    // check uses `:check`.
+    const checkAnswers = h.env.checkAnswers === true && !planStep && !compact;
+    const answerCheck: RunTurnCallbacks["checkAnswer"] = checkAnswers
+      ? (question, soFar, replyMessages, signal) => {
+          const s = h.getSession();
+          const read = async (call: ToolCall) => {
+            const out = await h.env.host.runTool(
+              call,
+              { chatId: `${h.sessionId}:answer-check`, workingDir: s.workingDir ?? null, attachments: attachedPaths(s.attachments) },
+              signal,
+            );
+            return "result" in out ? out.result : "Error: that isn't attached to this session";
+          };
+          const tools = toolContext.definitions.filter((d: any) => CHECK_TOOLS.has(d?.function?.name));
+          return checkAnswer(
+            h.env.host,
+            { connectorId: connector.id, kind: connector.kind, api: connector.api, model, options: modelOptions, tools, read },
+            question,
+            soFar,
+            replyMessages,
+            signal,
+          );
+        }
+      : undefined;
+
     const consumed = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, clearedResults: 0, clearedTokens: 0, rereads: 0 };
     let counted = false;
     // How full the conversation was at the turn's latest request.
@@ -198,6 +230,7 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
       planContext: now.planContext ?? null,
       planSummary: now.planSummary ?? null,
       planId: now.planId ?? null,
+      ...(answerCheck ? { checkAnswer: answerCheck } : {}),
     };
 
     // A turn that throws before its own error handling (building the request,
@@ -244,6 +277,7 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
         images,
         replyTo,
         ...(compact ? { compact: true } : {}),
+        ...(checkAnswers ? { checkAnswers: true } : {}),
         imagesBase64: Object.keys(imageMap).length > 0 ? imageMap : undefined,
         ...(clearCount !== undefined ? { clearCount } : {}),
       },

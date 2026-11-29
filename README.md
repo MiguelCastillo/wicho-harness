@@ -18,6 +18,9 @@ through it step by step, so you review instead of doing it yourself.
   before it touches anything. You review it, adjust any step, and set it
   running. It works through the steps one at a time and checks each, so you step
   in to review and redirect, not to do the work. Rerun any step.
+- **Checked answers.** A second look checks each chat reply against your
+  question and what was read, and asks the model for one correction when it
+  finds a problem (Settings → Chat → Check chat answers).
 - **Skills.** Drop a folder with a `SKILL.md` into `~/.wicho/skills` and the model
   opens it when a task matches.
 - **Work on a branch, not your checkout.** Ask for a git worktree and the model

@@ -12,6 +12,7 @@ const VALIDATORS: Record<keyof Preferences, (v: unknown) => boolean> = {
   showModelName: (v) => typeof v === "boolean",
   sendThinkingBack: (v) => typeof v === "boolean",
   thinkAllSteps: (v) => typeof v === "boolean",
+  checkChatAnswers: (v) => typeof v === "boolean",
   // A level name; "" clears it back to unset.
   reasoningEffort: (v) => typeof v === "string",
 };

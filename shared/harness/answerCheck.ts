@@ -1,0 +1,135 @@
+// The chat answer check: a second look at a finished chat reply, the way
+// reviewStep looks at a finished plan step. Most of the time is spent in
+// conversations, and a reply that answers the wrong question, or states what
+// it never looked at, costs a whole extra round with the user. The check reads
+// with the same read-only tools as the step check and answers with one line:
+// OK, or `FIX: <what>`. An answer it can't parse is "unclear" and asks for
+// nothing, so noise never starts a correction.
+// Who calls it and what a FIX does is up to the turn loop (agent.ts); this
+// file only asks and reads the answer.
+
+import type { Host } from "./host.ts";
+import type { Api, ModelOptions, Kind, ChatMessage, ToolCall, AnswerCheckResult } from "../types/index.ts";
+import { CHECK_TOOLS, reviewEntries } from "./plan.ts";
+
+// Reads the check makes before it must answer; it answers without tools then.
+export const MAX_ANSWER_CHECK_ROUNDS = 8;
+const MAX_REPLY_CHARS = 12000;
+const MAX_CHAT_CHARS = 8000;
+const MAX_FIX_CHARS = 300;
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}\n… (cut)` : s);
+
+export const ANSWER_CHECK_PROMPT =
+  "You check whether one chat reply really answers the user's question. You get the question, a short " +
+  "summary of the chat so far, what the reply's tool calls read or printed, and the reply. Read what you " +
+  "need with the tools (read_file takes start_line and max_lines) before you judge. The reply is answered " +
+  "when all of these hold: it gives a direct answer to the question first; its claims rest on what was " +
+  "looked at (in its tool calls or in what you read), not on memory or guesses; the only unknowns it " +
+  "leaves are ones a read-only look couldn't settle; and an earlier claim in the chat that turned out " +
+  "wrong is corrected. Don't judge style, length or wording. When you're done reading, answer with " +
+  "exactly one line: OK, or `FIX: <one short plain sentence saying what to fix, no more than about 25 " +
+  "words>`. Keep it short: the line is shown as you write it.";
+
+export type AnswerVerdict = AnswerCheckResult;
+
+// What the turn loop tells the model when the check asks for a fix. Sent as a
+// user message (conversation bucket) after the first reply, which stays.
+export const answerFixPrompt = (fix: string) =>
+  `A second look at your reply found this: ${fix} Read what you need and give the corrected answer, saying plainly what changed.`;
+
+// A short summary of the chat before the question, for the check: the last
+// few user and assistant texts, each cut short. Tool calls and results are
+// left out (the check gets this reply's own reads apart), and so are side
+// questions, plan steps and compaction turns.
+export function chatSoFar(history: ChatMessage[], max = 6, each = 600): string {
+  return history
+    .filter((m) => (m.role === "user" || m.role === "assistant") && m.content.trim() && !m.aside && !m.planStep && !m.compaction)
+    .slice(-max)
+    .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${clip(m.content.trim(), each)}`)
+    .join("\n\n");
+}
+
+// The check's answer: `FIX: <what>` anywhere wins, or else a line that is OK
+// (the last such line wins). "NOT OK" or an OK inside a sentence is no
+// verdict. Markup a model wraps the word in (`**OK**`) is ignored. null means
+// no clear answer.
+export function parseAnswerVerdict(answer: string): { ok: boolean; fix?: string } | null {
+  const fix = answer.match(/FIX:\s*(.+)/i);
+  if (fix) {
+    const what = fix[1].replace(/[*_`]/g, "").trim();
+    if (what) return { ok: false, fix: clip(what, MAX_FIX_CHARS) };
+  }
+  const lines = answer.split("\n").map((l) => l.replace(/[*_`>#]/g, "").trim());
+  const ok = lines.reverse().find((l) => /^OK\b/i.test(l) || /\bNOT\s+OK\b/i.test(l));
+  return ok && /^OK\b/i.test(ok) && !/\bnot\b/i.test(ok) ? { ok: true } : null;
+}
+
+// Asks the model whether `reply` (the reply's messages: its assistant rounds
+// and tool results, from after the question on) answers `question`.
+// `chatSoFar` is a short summary of the earlier chat, made by the caller.
+// `tools` are the read-only tools' definitions; `read` runs one of their calls.
+export async function checkAnswer(
+  host: Pick<Host, "streamChat">,
+  {
+    connectorId,
+    kind,
+    api,
+    model,
+    options,
+    tools,
+    read,
+  }: {
+    connectorId: string;
+    kind?: Kind;
+    api?: Api;
+    model: string;
+    options?: ModelOptions;
+    tools: unknown[];
+    read: (call: ToolCall) => Promise<string>;
+  },
+  question: string,
+  chatSoFar: string,
+  reply: ChatMessage[],
+  signal: AbortSignal,
+): Promise<AnswerVerdict> {
+  const started = Date.now();
+  const replyText = reply
+    .filter((m) => m.role === "assistant" && m.content.trim())
+    .map((m) => m.content)
+    .join("\n\n");
+  const looked = reviewEntries(reply);
+  const history: ChatMessage[] = [
+    { role: "system", content: ANSWER_CHECK_PROMPT },
+    {
+      role: "user",
+      content:
+        `The question:\n${clip(question, MAX_CHAT_CHARS) || "(empty)"}\n\n` +
+        `The chat so far:\n${clip(chatSoFar, MAX_CHAT_CHARS) || "(nothing earlier)"}\n\n` +
+        `What the reply's tool calls read or printed:\n${looked || "(no tool calls)"}\n\n` +
+        `The reply:\n${clip(replyText, MAX_REPLY_CHARS) || "(empty)"}`,
+    },
+  ];
+  let answer = "";
+  let rounds = 0;
+  for (let round = 0; ; round++) {
+    answer = "";
+    rounds = round + 1;
+    const last = round >= MAX_ANSWER_CHECK_ROUNDS;
+    const { toolCalls } = await host.streamChat(
+      // The connection decides what the settings mean for a check's rounds.
+      { connectorId, kind, api, model, options, purpose: { kind: "answerCheck", round }, messages: history, tools: last ? undefined : tools },
+      (d) => (answer += d.content ?? ""),
+      signal,
+    );
+    if (last || toolCalls.length === 0) break;
+    history.push({ role: "assistant", content: answer, toolCalls });
+    for (const call of toolCalls) {
+      const result = CHECK_TOOLS.has(call.name) ? await read(call) : `Error: ${call.name} isn't available to the check`;
+      history.push({ role: "tool", toolCallId: call.id, content: result });
+    }
+  }
+  const ms = Date.now() - started;
+  const v = parseAnswerVerdict(answer);
+  if (!v) return { verdict: "unclear", rounds, ms };
+  return v.ok ? { verdict: "ok", rounds, ms } : { verdict: "fix", fix: v.fix, rounds, ms };
+}

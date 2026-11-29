@@ -103,6 +103,8 @@ import { toolCallTitle } from "../../lib/toolCallTitle";
 import { groupRounds } from "../../state/stepGroups";
 import { approvalWhy, canMakePlan, readOnlyLabel } from "../../state/approvalWhy";
 import CutOffNote from "./CutOffNote";
+import AnswerCheckLine from "./AnswerCheckLine";
+import { isCheckCorrection } from "../../state/checkCorrection";
 import { createMessageBox, type MessageBox, type PendingDocument, type PendingImage } from "../../state/messageBox";
 import { useVoiceRecorder } from "../../hooks/useVoiceRecorder";
 import { ChatLayout } from "./ChatLayout";
@@ -2674,7 +2676,8 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // told to send it again (see chatTurn). Like a first try it isn't a planning
   // turn, as before. Its images are sent again as the refs it already has.
   const retry = async () => {
-    const userMsg = [...messages].reverse().find((m) => m.role === "user" && !m.aside && !m.compaction);
+    // The check's correction is the app's, not the user's: Resend sends the user's question again.
+    const userMsg = [...messages].reverse().find((m) => m.role === "user" && !m.aside && !m.compaction && !isCheckCorrection(m));
     if (!userMsg || runActive || starting.current) return;
     if (!model || !connector) return;
     const index = messages.indexOf(userMsg);
@@ -2754,7 +2757,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   };
   // The last turn that's a user message (not a side question: it has no Resend);
   // only its reply can fail.
-  const lastUserTurn = turns.map((t) => t.parts[0].role === "user" && !t.parts[0].aside && !t.parts[0].compaction).lastIndexOf(true);
+  const lastUserTurn = turns.map((t) => t.parts[0].role === "user" && !t.parts[0].aside && !t.parts[0].compaction && !isCheckCorrection(t.parts[0])).lastIndexOf(true);
   // The turns that are streaming: the plan's reply is the last turn that isn't
   // a side question; a side question's, the last one that is (while one runs).
   const lastPlainTurn = turns.map((t) => !t.parts[0].aside).lastIndexOf(true);
@@ -2788,7 +2791,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
         connectorName={connector ? connector.name || connector.kind : undefined}
         onResend={i === lastFailedTurnIndex && allowed.has("resend") ? bubbleActions.retry : undefined}
         resendDisabled={i === lastFailedTurnIndex ? runActive : undefined}
-        onEdit={t.parts[0].role === "user" && !t.parts[0].aside && !t.parts[0].planStep && !t.parts[0].compaction ? bubbleActions.edit : undefined}
+        onEdit={t.parts[0].role === "user" && !t.parts[0].aside && !t.parts[0].planStep && !t.parts[0].compaction && !isCheckCorrection(t.parts[0]) ? bubbleActions.edit : undefined}
         box={box}
         sessionId={sessionId}
         // Only the note boxes' buttons use these.
@@ -3304,6 +3307,15 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
                       <>
                         {cardsBefore(t.start, true)}
                         <CompactionLine done={contextStart >= t.start} />
+                      </>
+                    ) : isCheckCorrection(t.parts[0]) ? (
+                      // The answer check's correction is one line between the
+                      // reply it checked and the corrected reply; the
+                      // instruction sent to the model is not drawn.
+                      <>
+                        {t.start === contextStart && contextStart > 0 && <ContextDivider summarized={false} />}
+                        {cardsBefore(t.start, true)}
+                        <AnswerCheckLine message={t.parts[0]} />
                       </>
                     ) : (
                       <>

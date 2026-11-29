@@ -1682,6 +1682,50 @@ output and in 17 the model had produced the measurement. The sizes are
 constants in `shared/harness/plan.ts` and nothing in them depends on the tool or the
 project.
 
+### The chat answer check
+
+Chat replies get a second look too, the way plan steps do. Most of the time
+(and money) goes into conversations, and a reply that answers the wrong
+question, or states something it never looked at, costs a whole extra round
+with the user.
+
+- **When it runs.** After a main-chat reply ends (a round with no tool calls),
+  with tools and planning on. Not for plan steps, side questions or
+  compaction, and not when the reply was stopped. Settings → Chat → **Check
+  chat answers** (`checkChatAnswers`, on by default; an older settings file
+  without it reads as on) turns it off. The server passes it to the turn loop
+  as `checkAnswers`.
+- **What it sees.** A separate conversation with the same connection and
+  model as the chat (its own chat id ends in `:answer-check`, like the step
+  check's `:check`), with the read-only tools of the step check, limited to
+  the chat's working folder and attachments, for at most 8 rounds of reads.
+  It gets the question, a short summary of the chat before it (the last few
+  user and assistant texts, without tool calls, side questions, plan steps or
+  compaction), one entry per tool call of the reply (the same entries the
+  step check gets), and the reply's text. A reply counts as answered when it
+  answers the question directly first, its claims rest on what was looked
+  at, the only unknowns left are ones a read-only look couldn't settle, and
+  an earlier wrong claim in the chat is corrected. Style and length aren't
+  judged.
+- **The verdict.** One line: `OK`, or `FIX: <short sentence>`. An answer that
+  is neither is "unclear" and asks for nothing, so noise never starts a
+  correction. A check that fails to run leaves the reply as it is.
+- **One correction.** On a FIX the reply stays where it streamed and the
+  model gets a user message saying what the check found and asking for the
+  corrected answer, saying plainly what changed; that message is drawn as a
+  short status line ("Check: …"), not as a message from you. The corrected
+  reply comes after it. At most one correction per turn: the corrected reply
+  isn't checked again.
+- **What's saved.** The checked reply carries `answerCheck` with the
+  `verdict` (`ok`, `fix` or `unclear`), the `fix` text, the check's `rounds`
+  and its time in `ms`; the correction message carries the same.
+
+The check's requests have their own purpose (`answerCheck`), which each
+connection treats as it treats the step check's. The code is in
+`shared/harness/answerCheck.ts`; the turn loop calls it through a callback the
+server provides. A different model for the check is a later layer: the
+callback is the place it attaches.
+
 ### Where plans show
 
 A plan card shows in the chat right after the turn that wrote it, and stays

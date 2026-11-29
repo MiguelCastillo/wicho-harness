@@ -127,6 +127,37 @@ describe("the keep-thinking-on preference", () => {
   });
 });
 
+describe("the check-chat-answers preference", () => {
+  const writeSettings = (preferences: object) => {
+    const dir = dataDir(home.dir);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ preferences }));
+  };
+
+  it("is on by default", async () => {
+    writeSettings({});
+    expect((await load()).preferences.checkChatAnswers).toBe(true);
+  });
+
+  it("is on for an old settings file without it, and saving another preference keeps it on", async () => {
+    writeSettings({ renderMarkdown: false, someFutureSwitch: 1 });
+    expect((await load()).preferences.checkChatAnswers).toBe(true);
+    expect((await invoke("PATCH", { renderMarkdown: true })).body.checkChatAnswers).toBe(true);
+    expect((await load()).preferences.checkChatAnswers).toBe(true);
+  });
+
+  it("reads false when turned off, and back on through the route", async () => {
+    writeSettings({});
+    expect((await invoke("PATCH", { checkChatAnswers: false })).body.checkChatAnswers).toBe(false);
+    expect((await load()).preferences.checkChatAnswers).toBe(false);
+    expect((await invoke("PATCH", { checkChatAnswers: true })).body.checkChatAnswers).toBe(true);
+  });
+
+  it("must be a boolean", async () => {
+    await expect(invoke("PATCH", { checkChatAnswers: "yes" })).rejects.toThrow(/Invalid preference/);
+  });
+});
+
 describe("the reasoning effort preference", () => {
   const writeSettings = (preferences: object) => {
     const dir = dataDir(home.dir);

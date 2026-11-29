@@ -64,6 +64,7 @@ export type Purpose =
   | { kind: "planning"; round: number } // a reply that writes a plan
   | { kind: "planStep"; round: number } // a reply that does one plan step
   | { kind: "stepCheck"; round: number } // the check of a finished step
+  | { kind: "answerCheck"; round: number } // the check of a finished chat reply
   | { kind: "aside"; round: number } // a side question while a plan runs
   | { kind: "background" }; // session naming, a thread's report: one-shot, no settings
 

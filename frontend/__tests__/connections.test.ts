@@ -23,6 +23,8 @@ const PURPOSES: Purpose[] = [
   { kind: "planStep", round: 1 },
   { kind: "stepCheck", round: 0 },
   { kind: "stepCheck", round: 1 },
+  { kind: "answerCheck", round: 0 },
+  { kind: "answerCheck", round: 1 },
   { kind: "aside", round: 0 },
   { kind: "aside", round: 1 },
   { kind: "background" },
@@ -295,6 +297,8 @@ describe("llama.cpp's request fields, as before", () => {
     [{ kind: "planStep", round: 3 }, false],
     [{ kind: "stepCheck", round: 0 }, true],
     [{ kind: "stepCheck", round: 1 }, false],
+    [{ kind: "answerCheck", round: 0 }, true],
+    [{ kind: "answerCheck", round: 1 }, false],
     [{ kind: "aside", round: 0 }, true],
     [{ kind: "aside", round: 1 }, false],
     [{ kind: "background" }, false],
@@ -311,6 +315,23 @@ describe("llama.cpp's request fields, as before", () => {
   });
   it("send only chat_template_kwargs", () => {
     expect(llama.fields({ think: true, effort: "high" }, PURPOSES[0])).toEqual({ chat_template_kwargs: { enable_thinking: true } });
+  });
+});
+
+describe("the chat answer check is a check like the step check", () => {
+  // No vendor has its own idea of the answer check: for every setting, model
+  // and preference it sends what the step check's same round would.
+  const optionSets = [undefined, {}, { think: true }, { think: false }, { think: true, effort: "high" as const }];
+  const capsSets = [undefined, haiku, sonnet, opus];
+  it("gets the same request fields from every vendor, round by round", () => {
+    for (const conn of [claude, llama])
+      for (const round of [0, 1, 5])
+        for (const options of optionSets)
+          for (const caps of capsSets)
+            for (const prefs of [undefined, { thinkAllSteps: true }])
+              expect(conn.fields(options, { kind: "answerCheck", round }, caps, 3, prefs)).toEqual(
+                conn.fields(options, { kind: "stepCheck", round }, caps, 3, prefs),
+              );
   });
 });
 

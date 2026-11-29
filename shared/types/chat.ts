@@ -91,6 +91,22 @@ export interface ChatMessage {
   // base64 data is read per request and passed to the model; never saved
   // into the session. Only meaningful on user messages.
   images?: ImageRef[];
+  // The chat answer check (shared/harness/answerCheck.ts). On a main-chat
+  // reply that ended: what the check said about it. On the user message the
+  // loop adds when the check asked for a fix: the same result, marking the
+  // message as the check's correction, not something the user wrote. The
+  // correction's text is sent to the model like any user message
+  // (conversation); this field itself never is.
+  answerCheck?: AnswerCheckResult;
+}
+
+// What one chat answer check found: `fix` is set when the verdict is "fix".
+// "unclear" is an answer the check couldn't parse; it asks for nothing.
+export interface AnswerCheckResult {
+  verdict: "ok" | "fix" | "unclear";
+  fix?: string;
+  rounds: number;
+  ms: number;
 }
 
 export interface StepStats {
