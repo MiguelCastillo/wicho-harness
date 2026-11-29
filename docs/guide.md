@@ -748,6 +748,13 @@ query to DuckDuckGo and returns titles, links and snippets. DuckDuckGo has no
 official API, so it reads the plain-HTML results page; if that page changes,
 `parseResults` is the place to fix.
 
+Searches are spaced out: they queue one at a time and at least `MIN_GAP_MS` (3 seconds)
+passes between one request and the next. If DuckDuckGo refuses a search (a 202 or 429
+answer), all searches pause for `COOL_DOWN_MS` (5 minutes). During the pause the tool
+refuses at once, without calling DuckDuckGo, says about how long remains, and does not
+extend the pause. The gap and the pause are shared by every chat and model on that
+server, and both constants are at the top of `backend/tools/web.ts` for tuning.
+
 It also has `fetch_url` (`backend/tools/fetch.ts`), which opens a page and returns its
 text, with HTML turned into plain text, 20,000 characters at a time. Pages are
 fetched from this machine, so the model can reach anything it can, including

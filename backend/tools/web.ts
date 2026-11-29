@@ -11,6 +11,87 @@ const DEFAULT_RESULTS = 8;
 const MAX_RESULTS = 20;
 const TIMEOUT_MS = 10_000;
 
+// The least time between the starts of two DuckDuckGo requests. Searches from
+// every chat and model on this server share it. Raise it if DuckDuckGo still
+// pushes back.
+export const MIN_GAP_MS = 3000;
+
+// Spaces searches out. Callers queue in a promise chain, so a burst of
+// concurrent searches leaves one at a time, at least MIN_GAP_MS apart. The
+// clock and the sleep can be swapped so tests don't really wait.
+export const searchLimiter = {
+  now: (): number => Date.now(),
+  sleep: (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms)),
+  lastStart: null as number | null,
+  queue: Promise.resolve() as Promise<void>,
+
+  // Resolves when it is this caller's turn to send a request.
+  waitTurn(): Promise<void> {
+    const turn = this.queue.then(async () => {
+      if (this.lastStart !== null) {
+        const wait = this.lastStart + MIN_GAP_MS - this.now();
+        if (wait > 0) await this.sleep(wait);
+      }
+      this.lastStart = this.now();
+    });
+    this.queue = turn.catch(() => {});
+    return turn;
+  },
+
+  // For tests: forget earlier requests and restore the real clock and sleep.
+  reset(): void {
+    this.now = () => Date.now();
+    this.sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    this.lastStart = null;
+    this.queue = Promise.resolve();
+  },
+};
+
+// How long all searches pause after DuckDuckGo refuses one. Shared by every
+// chat and model on this server. Raise it if DuckDuckGo keeps refusing.
+export const COOL_DOWN_MS = 5 * 60_000;
+
+// Remembers when DuckDuckGo last refused us. Kept apart from the limiter so
+// tests can fake the clock and reset it.
+export const coolDown = {
+  now: (): number => Date.now(),
+  blockedUntil: null as number | null,
+
+  // Milliseconds left in the pause, or 0 when searching is allowed.
+  remainingMs(): number {
+    if (this.blockedUntil === null) return 0;
+    const left = this.blockedUntil - this.now();
+    if (left <= 0) {
+      this.blockedUntil = null;
+      return 0;
+    }
+    return left;
+  },
+
+  // Starts a pause. Does nothing while one is already running, so it is never extended.
+  start(): void {
+    if (this.remainingMs() === 0) this.blockedUntil = this.now() + COOL_DOWN_MS;
+  },
+
+  // For tests: forget any pause and restore the real clock.
+  reset(): void {
+    this.now = () => Date.now();
+    this.blockedUntil = null;
+  },
+};
+
+function describeWait(ms: number): string {
+  if (ms < 60_000) return `${Math.max(1, Math.ceil(ms / 1000))} seconds`;
+  const minutes = Math.ceil(ms / 60_000);
+  return minutes === 1 ? "1 minute" : `${minutes} minutes`;
+}
+
+function coolDownError(ms: number): ToolError {
+  return new ToolError(
+    `DuckDuckGo limited this computer; web search is paused for about ${describeWait(ms)}. Carry on without web search, or use fetch_url on an address you already know.`,
+  );
+}
+
 interface Result {
   title: string;
   url: string;
@@ -84,6 +165,11 @@ const webSearch: ToolSpec = {
     if (!query) throw new ToolError("query is required");
     const count = Math.min(MAX_RESULTS, Math.max(1, Math.floor(Number(args.max_results) || DEFAULT_RESULTS)));
 
+    // Refuse before queueing, and again after the wait: a search ahead of this
+    // one may have been refused while this one waited.
+    if (coolDown.remainingMs() > 0) throw coolDownError(coolDown.remainingMs());
+    await searchLimiter.waitTurn();
+    if (coolDown.remainingMs() > 0) throw coolDownError(coolDown.remainingMs());
     let res: Response;
     try {
       res = await auditedFetch(
@@ -108,7 +194,10 @@ const webSearch: ToolSpec = {
     }
     // DuckDuckGo answers 202 with a challenge page when it thinks it's being scraped.
     if (res.status === 202 || res.status === 429) {
-      throw new ToolError("DuckDuckGo is limiting requests right now; wait a minute before searching again");
+      coolDown.start();
+      throw new ToolError(
+        `DuckDuckGo is limiting requests right now; web search is paused for about ${describeWait(COOL_DOWN_MS)}. Carry on without web search, or use fetch_url on an address you already know.`,
+      );
     }
     if (!res.ok) throw new ToolError(`DuckDuckGo answered ${res.status} ${res.statusText}`);
 
