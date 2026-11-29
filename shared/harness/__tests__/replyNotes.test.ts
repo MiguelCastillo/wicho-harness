@@ -74,6 +74,18 @@ describe("shownCalls", () => {
   });
 });
 
+describe("noteBoxes and plan steps", () => {
+  it("draws no box for a message tagged with a plan step, but does for an untagged one", () => {
+    const notes = [{ kind: "idea" as const, text: "Held" }];
+    const step: ChatMessage = { role: "assistant", content: "Step done.", notes, planStep: "s1" };
+    const plain: ChatMessage = { role: "assistant", content: "Done.", notes };
+    expect(noteBoxes([step])).toEqual([]);
+    expect(step.notes).toEqual(notes);
+    expect(noteBoxes([plain])).toHaveLength(1);
+    expect(noteBoxes([step, plain]).map((b) => [b.text, b.part])).toEqual([["Held", 1]]);
+  });
+});
+
 describe("noteBoxes", () => {
   it("groups by kind in the table's order, across the reply's messages", () => {
     const parts: ChatMessage[] = [
@@ -318,6 +330,28 @@ describe("todoAdded", () => {
     const added = [ideaTodo("Try X", "a", 1)];
     expect(todoAdded(added, "Try X")).toBe(true);
     expect(todoAdded(added.map((t) => ({ ...t, status: "done" as const })), "Try X")).toBe(false);
+  });
+});
+
+describe("note context", () => {
+  it("ideaTodo puts the context in the todo's context field", () => {
+    expect(ideaTodo("Try X. More.", "i", 1, "From step 2 of 3: Do Y. Files: a.ts").context).toBe("From step 2 of 3: Do Y. Files: a.ts");
+    expect(ideaTodo("Try X", "i", 1).context).toBe("");
+  });
+
+  it("a box carries its note's context, and none when the note has none", () => {
+    const m: ChatMessage = { role: "assistant", content: "ok", notes: [{ kind: "idea", text: "Try X", context: " From step 1 of 2 " }, { kind: "idea", text: "Try Y" }] };
+    const boxes = noteBoxes([m]);
+    expect(boxes[0].context).toBe("From step 1 of 2");
+    expect("context" in boxes[1]).toBe(false);
+  });
+
+  it("todoAdded still sees a todo made with context", () => {
+    expect(todoAdded([ideaTodo("Try X", "a", 1, "ctx")], "Try X")).toBe(true);
+  });
+
+  it("the plan message adds the context after the text", () => {
+    expect(planMessage("Try X", "From step 1")).toBe("Make a plan for this: Try X\n\nContext: From step 1");
   });
 });
 

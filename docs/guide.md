@@ -365,8 +365,14 @@ not the `notes` list, so on the next turn the model can still see what it
 showed and "yes, go ahead" has something to refer to. A round with one of these
 calls ends the turn, as a saved plan does, so the model doesn't add a second
 reply that repeats it; this holds whether or not the plan tool is offered, and
-the one exception is a step of a running plan, which always goes on to its own
-end. Other calls in the same round still run and their
+the one exception is a step of a running plan: a note never ends a step, the
+step must end with a written reply. In a step, notes (and any add_todo call,
+which is held as an idea instead of being saved) are kept on the step's
+message with context (step number and text, files changed so far), drawn
+nowhere mid-run, and reported together in one closing message after the whole
+plan run ends (ideas capped at 5), also passed to the thread's end report. If a
+step's round after a note comes back empty, it is retried once with a nudge to
+write the reply. Other calls in the same round still run and their
 results are saved, but the model only sees them on your next message, so it is
 told to call a note tool only once it has what it needs from other tools. The
 repeat guard doesn't count notes as repeats of other calls. Side questions don't get these tools (they only have read-only ones).
@@ -796,7 +802,7 @@ reprocess everything after it (measured: about a minute for a 40k-token chat).
   note kinds: an idea only when it's worth your time, at most two per reply; an
   action item only for something left for you, with `can_do` true if the model
   could do it with your approval; neither repeated in the reply text, since each
-  shows in its own box and the reply ends after the call; and a note tool only
+  shows in its own box and the reply ends after the call (except inside a plan step, where notes are kept until the plan ends); and a note tool only
   once it has what it needs from other tools, since it won't see the results of
   anything else called in the same round. After a call, the
   model sees it and its "Shown to the user." answer in later turns, so it knows

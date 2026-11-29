@@ -326,8 +326,8 @@ type BubbleActions = {
   retry: () => void;
   doIt: (parts: ChatMessage[], box: NoteBox) => void;
   noteDone: (parts: ChatMessage[], box: NoteBox, done: boolean) => void;
-  addTodo: (text: string) => void;
-  makePlan: (text: string) => void;
+  addTodo: (text: string, context?: string) => void;
+  makePlan: (text: string, context?: string) => void;
   reply: (text: string) => void;
 };
 const sameItems = <T,>(a: T[], b: T[]) => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -2032,8 +2032,8 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     retry: () => bubbleLatest.current.retry(),
     doIt: (parts, box) => bubbleLatest.current.doIt(parts, box),
     noteDone: (parts, box, done) => bubbleLatest.current.noteDone(parts, box, done),
-    addTodo: (text) => bubbleLatest.current.addTodo(text),
-    makePlan: (text) => bubbleLatest.current.makePlan(text),
+    addTodo: (text, context) => bubbleLatest.current.addTodo(text, context),
+    makePlan: (text, context) => bubbleLatest.current.makePlan(text, context),
     reply: (text) => bubbleLatest.current.reply(text),
   }));
   // The Edit button on a message you sent, at `index` in the messages. The
@@ -2751,8 +2751,8 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
         const at = s.messages.indexOf(parts[box.part]);
         return { messages: setNoteDone(s.messages, at, box.note, done) };
       }),
-    addTodo: (text) => updateSession((s) => ({ todos: [...s.todos, ideaTodo(text, newId().slice(0, 8), Date.now())] })),
-    makePlan: (text) => void send(planMessage(text), undefined, () => {}),
+    addTodo: (text, context) => updateSession((s) => ({ todos: [...s.todos, ideaTodo(text, newId().slice(0, 8), Date.now(), context)] })),
+    makePlan: (text, context) => void send(planMessage(text, context), undefined, () => {}),
     reply: (text) => setReplyTarget({ id: sessionId, text, n: Date.now() }),
   };
   // The last turn that's a user message (not a side question: it has no Resend);
@@ -4243,8 +4243,8 @@ const MessageBubble = memo(function MessageBubble({
   // Both wait while a reply runs, since the server owns the session then and
   // would replace a todo added meanwhile.
   todos?: Todo[];
-  onAddTodo?: (text: string) => void;
-  onMakePlan?: (text: string) => void;
+  onAddTodo?: (text: string, context?: string) => void;
+  onMakePlan?: (text: string, context?: string) => void;
 }) {
   // This message's own choice of formatted or raw text; null follows
   // Settings → Chat.
@@ -4593,7 +4593,7 @@ const MessageBubble = memo(function MessageBubble({
                         label={added ? "Added" : "Add to todos"}
                         variant="contained"
                         color="primary"
-                        onClick={() => onAddTodo?.(box.text)}
+                        onClick={() => onAddTodo?.(box.text, box.context)}
                         disabled={added || doItDisabled(!!replyRunning)}
                       />
                     );
@@ -4602,7 +4602,7 @@ const MessageBubble = memo(function MessageBubble({
                   <PanelAction
                     label="Make plan"
                     variant="outlined"
-                    onClick={() => onMakePlan?.(box.text)}
+                    onClick={() => onMakePlan?.(box.text, box.context)}
                     disabled={doItDisabled(!!replyRunning)}
                   />
                 )}
@@ -4640,6 +4640,11 @@ const MessageBubble = memo(function MessageBubble({
             <Typography variant="body1" sx={{ overflowWrap: "anywhere", ...(box.done ? DONE_STYLE : NOTE_STYLES[box.kind]).text }}>
               {box.text}
             </Typography>
+            {box.context && (
+              <Typography variant="body2" sx={{ overflowWrap: "anywhere", mt: 0.5, opacity: 0.75 }}>
+                {box.context}
+              </Typography>
+            )}
           </Box>
         </Panel>
       ))}

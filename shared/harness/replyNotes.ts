@@ -15,7 +15,9 @@ export type Note = NonNullable<ChatMessage["notes"]>[number];
 
 // What a call says to show: one note, or nothing when the arguments are not
 // JSON or the text is blank.
-export function noteFromCall(call: ToolCall): Note | null {
+// `context` (optional) says where it came up, so it can become a todo later
+// (a plan step passes which step and the files changed so far).
+export function noteFromCall(call: ToolCall, context?: string): Note | null {
   const kind = kindOfTool(call.name);
   if (!kind) return null;
   let args: any;
@@ -26,7 +28,7 @@ export function noteFromCall(call: ToolCall): Note | null {
   }
   const text = typeof args?.text === "string" ? args.text.trim().replace(/\s+/g, " ") : "";
   if (!text) return null;
-  return { kind: kind.id, text, ...(canDoOf(kind) && args.can_do === true ? { canDo: true } : {}) };
+  return { kind: kind.id, text, ...(canDoOf(kind) && args.can_do === true ? { canDo: true } : {}), ...(context ? { context } : {}) };
 }
 
 // Only a kind with a can_do argument can offer the button.
@@ -44,8 +46,8 @@ export function notesOf(m: ChatMessage): Note[] {
 
 // The reply with the call's note added; the same message when the call holds
 // none or it is one note too many for its kind.
-export function addNote(reply: ChatMessage, call: ToolCall): ChatMessage {
-  const note = noteFromCall(call);
+export function addNote(reply: ChatMessage, call: ToolCall, context?: string): ChatMessage {
+  const note = noteFromCall(call, context);
   if (!note) return reply;
   const have = notesOf(reply);
   const max = kindById(note.kind)?.max;
@@ -64,8 +66,9 @@ export const shownCalls = (calls: ToolCall[] | undefined): ToolCall[] => (calls 
 // `done` is true when the user marked it done (only the kinds that have that
 // state; see hasDone below). `part` is the index of the message in the reply's
 // `parts`, `note` the index in that message's saved notes list: where to find
-// the note again to change it (see setNoteDone).
-export type NoteBox = { kind: NoteKindId; text: string; canDo: boolean; done: boolean; part: number; note: number };
+// the note again to change it (see setNoteDone). `context` (when the note has
+// one) says where it came up; it becomes the todo's context.
+export type NoteBox = { kind: NoteKindId; text: string; context?: string; canDo: boolean; done: boolean; part: number; note: number };
 
 // Whether a saved entry is a note (saved files can hold anything).
 const isNote = (n: any): n is Note => typeof n?.kind === "string" && typeof n?.text === "string";
@@ -112,17 +115,58 @@ export function noteBoxes(parts: ChatMessage[]): NoteBox[] {
     const ofKind: NoteBox[] = [];
     parts.forEach((m, part) => {
       if (m.role !== "assistant" || !Array.isArray(m.notes)) return;
+      // Notes from a plan step are held for the closing message, never drawn mid-run.
+      if (m.planStep !== undefined) return;
       m.notes.forEach((n, note) => {
         if (!isNote(n)) return;
         const text = n.text.trim();
         if (n.kind === kind.id && text) {
-          ofKind.push({ kind: kind.id, text, canDo: canDoOf(kind) && n.canDo === true, done: hasDone(kind.id) && n.done === true, part, note });
+          const context = typeof n.context === "string" && n.context.trim() ? n.context.trim() : undefined;
+          ofKind.push({ kind: kind.id, text, ...(context ? { context } : {}), canDo: canDoOf(kind) && n.canDo === true, done: hasDone(kind.id) && n.done === true, part, note });
         }
       });
     });
-    boxes.push(...(kind.max === undefined ? ofKind : ofKind.slice(0, kind.max)));
+    // The plan report's notes were capped for the whole run already.
+    const report = parts.some((m) => m.planNotes === true);
+    boxes.push(...(kind.max === undefined || report ? ofKind : ofKind.slice(0, kind.max)));
   }
   return boxes;
+}
+
+// ---- The closing message of a plan run ----
+
+// Notes from plan steps are kept on the steps' messages and reported together
+// once the run ends. The per-reply caps of the kinds don't fit a whole run, so
+// the report has its own: ideas at most 5, action items at most 10 (a kind not
+// listed here is not capped).
+export const PLAN_REPORT_MAX: Partial<Record<NoteKindId, number>> = { idea: 5, action: 10 };
+
+// The text of the closing message.
+export const PLAN_NOTES_TEXT = "Notes from the plan";
+
+// The notes of the plan-step messages in `messages`, in order, capped as above.
+// Each keeps its context. Blank or unknown ones are skipped.
+export function planReportNotes(messages: ChatMessage[]): Note[] {
+  const out: Note[] = [];
+  const count: Record<string, number> = {};
+  for (const m of messages) {
+    if (m.role !== "assistant" || m.planStep === undefined) continue;
+    for (const n of notesOf(m)) {
+      if (!kindById(n.kind) || !n.text.trim()) continue;
+      const max = PLAN_REPORT_MAX[n.kind as NoteKindId];
+      count[n.kind] = (count[n.kind] ?? 0) + 1;
+      if (max !== undefined && count[n.kind] > max) continue;
+      out.push(n);
+    }
+  }
+  return out;
+}
+
+// The one message that carries them, or null when there are none. It has no
+// plan step, so its notes are drawn as boxes like any reply's.
+export function planNotesMessage(messages: ChatMessage[]): ChatMessage | null {
+  const notes = planReportNotes(messages);
+  return notes.length ? { role: "assistant", content: PLAN_NOTES_TEXT, planNotes: true, notes } : null;
 }
 
 // The label on a box.
@@ -161,12 +205,13 @@ function firstSentence(text: string, max: number): string {
 }
 
 // The todo an idea becomes: its first sentence as the summary, the whole idea
-// as the description, no context. No model call is involved.
-export const ideaTodo = (text: string, id: string, now: number): Todo => ({
+// as the description, and the note's context (none when it has none).
+// No model call is involved.
+export const ideaTodo = (text: string, id: string, now: number, context?: string): Todo => ({
   id,
   summary: firstSentence(text, TODO_SUMMARY_MAX),
   description: text.trim(),
-  context: "",
+  context: context?.trim() ?? "",
   status: "open",
   createdAt: now,
 });
@@ -176,4 +221,6 @@ export const ideaTodo = (text: string, id: string, now: number): Todo => ({
 export const todoAdded = (todos: Todo[], text: string): boolean => todos.some((t) => t.status === "open" && t.description === text.trim());
 
 // What the "Make plan" button sends as the next message.
-export const planMessage = (text: string) => `Make a plan for this: ${text.trim()}`;
+// The note's context, when it has one, follows the text.
+export const planMessage = (text: string, context?: string) =>
+  `Make a plan for this: ${text.trim()}` + (context?.trim() ? `\n\nContext: ${context.trim()}` : "");

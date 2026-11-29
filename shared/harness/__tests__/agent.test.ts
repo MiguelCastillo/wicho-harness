@@ -309,6 +309,65 @@ describe("runPlan context", () => {
   });
 });
 
+describe("runPlan closing message with held notes", () => {
+  const steps = (): PlanStep[] => [{ id: "s1", text: "Step 1", status: "pending" }];
+  const stepReply = (notes?: ChatMessage["notes"], ok = false) =>
+    vi.fn(async (_t: string, before: ChatMessage[]) => ({
+      ok,
+      messages: [
+        ...before,
+        { role: "assistant", content: "did it", planStep: "s1", ...(notes ? { notes } : {}) } as ChatMessage,
+      ],
+    }));
+
+  it("reports the notes once, in one message with no plan step, with their context", async () => {
+    const addMessages = vi.fn();
+    const notes = [
+      { kind: "idea", text: "Cache it", context: "From step 1 of 1: Step 1. Files this step changed so far: a.ts" },
+      { kind: "action", text: "Run the migration", canDo: true, context: "From step 1 of 1: Step 1." },
+    ];
+    await runPlan(mockCallbacks({ planRef: { current: steps() }, reply: stepReply(notes), addMessages }));
+    expect(addMessages).toHaveBeenCalledTimes(1);
+    const [list] = addMessages.mock.calls[0];
+    expect(list).toHaveLength(1);
+    expect(list[0].role).toBe("assistant");
+    expect(list[0].planStep).toBeUndefined();
+    expect(list[0].content).toBe("Notes from the plan");
+    expect(list[0].notes).toEqual(notes);
+  });
+
+  it("sends nothing when no step left a note", async () => {
+    const addMessages = vi.fn();
+    await runPlan(mockCallbacks({ planRef: { current: steps() }, reply: stepReply(), addMessages }));
+    expect(addMessages).not.toHaveBeenCalled();
+  });
+
+  it("still sends it when the step failed", async () => {
+    const addMessages = vi.fn();
+    const cb = mockCallbacks({
+      planRef: { current: steps() },
+      reply: stepReply([{ kind: "idea", text: "Later" }], false),
+      addMessages,
+    });
+    await runPlan(cb);
+    expect(addMessages).toHaveBeenCalledTimes(1);
+  });
+
+  it("caps ideas for the whole run, not per reply", async () => {
+    const addMessages = vi.fn();
+    const many = Array.from({ length: 8 }, (_, i) => ({ kind: "idea", text: `Idea ${i}` }));
+    await runPlan(mockCallbacks({ planRef: { current: steps() }, reply: stepReply(many), addMessages }));
+    expect(addMessages.mock.calls[0][0][0].notes).toHaveLength(5);
+  });
+
+  it("leaves out notes from messages before this run started", async () => {
+    const addMessages = vi.fn();
+    const old: ChatMessage = { role: "assistant", content: "old", planStep: "s0", notes: [{ kind: "idea", text: "Old" }] };
+    await runPlan(mockCallbacks({ planRef: { current: steps() }, messages: [old], reply: stepReply(), addMessages }));
+    expect(addMessages).not.toHaveBeenCalled();
+  });
+});
+
 // ── checkStep early-return guard ────────────────────────────────────────────
 
 describe("checkStep", () => {

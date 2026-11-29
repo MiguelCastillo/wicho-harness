@@ -387,3 +387,45 @@ describe("the wait for the model", () => {
     expect(thread().report.text).toBe("The one step is done.");
   });
 });
+
+describe("notes held by the plan's steps", () => {
+  const stepMsg = (planStep: number, notes: object[]) => ({ role: "assistant", content: "done", planStep, notes });
+  const end = (messages: object[]) => {
+    const session = { ...makeSession("kid", 1), parentId: "p", messages: [request, ...messages] } as any;
+    session.plan = [{ id: "s1", text: "One", status: "done" }];
+    return { id: "kid", session, env, error: null, stopped: false };
+  };
+
+  it("lists them under the report, each with its context", async () => {
+    parentSession();
+    await reportToParent(
+      end([stepMsg(0, [{ kind: "idea", text: "Rename the helper", context: "From step 1 of 2: One. Files this step changed so far: a.ts" }])]),
+      model("It worked."),
+    );
+    expect(thread().report.text).toBe(
+      "It worked.\n\nKept for later:\n- idea: Rename the helper (From step 1 of 2: One. Files this step changed so far: a.ts)",
+    );
+  });
+
+  it("adds nothing when no step held a note", async () => {
+    parentSession();
+    await reportToParent(end([stepMsg(0, [])]), model("It worked."));
+    expect(thread().report.text).toBe("It worked.");
+  });
+
+  it("is bounded: few notes, clipped text, the rest counted", async () => {
+    parentSession();
+    const many = Array.from({ length: 8 }, (_, i) => ({ kind: "action", text: `Do ${i} ${"x".repeat(400)}`, context: "y".repeat(400) }));
+    await reportToParent(end([stepMsg(0, many)]), model("It worked."));
+    const text: string = thread().report.text;
+    expect(text.split("\n").filter((l) => l.startsWith("- action:"))).toHaveLength(5);
+    expect(text).toContain("- and 3 more in the thread");
+    expect(text.length).toBeLessThan(1700);
+  });
+
+  it("also goes under the plain sentence when the model can't be asked", async () => {
+    parentSession();
+    await reportToParent(end([stepMsg(0, [{ kind: "idea", text: "Look at x" }])]), model(null));
+    expect(thread().report.text).toBe("The one step is done.\n\nKept for later:\n- idea: Look at x");
+  });
+});

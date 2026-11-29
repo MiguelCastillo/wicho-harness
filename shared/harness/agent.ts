@@ -4,10 +4,11 @@ import type { Host } from "./host.ts";
 import type { AnswerCheckResult, Api, ModelOptions, Purpose, Kind, ChatMessage, ToolCall, Usage, Todo, AccessRequest, Approval, Attachment, AttachmentTarget, Picked, Connector, Model, PlanStep, ToolCallContext } from "../types/index.ts";
 import { closeOpenToolCalls } from "./closeOpenToolCalls.ts";
 import { COMPACT_REFUSAL } from "./compact.ts";
-import { callKey, shareTokens } from "./helpers.ts";
+import { callKey, shareTokens, isEmptyReply } from "./helpers.ts";
 import { ProgressWatch } from "./progress.ts";
 import { applyTodoCall, openTodos } from "./todos.ts";
-import { addNote, isNoteTool, noteFromCall } from "./replyNotes.ts";
+import { addNote, isNoteTool, noteFromCall, planNotesMessage } from "./replyNotes.ts";
+import { NOTE_KEPT_FOR_PLAN_ANSWER } from "./replyNoteKinds.ts";
 import { PLANNING_NOTE, planFromCall, extractContext, extractPlanSummary } from "./plan.ts";
 import { answerFixPrompt, chatSoFar } from "./answerCheck.ts";
 
@@ -240,6 +241,17 @@ export interface RunTurnResult {
 }
 
 // Why a request of a turn is made, for the connection's module.
+// What a plan step is told when its reply came back empty after a note.
+export const STEP_REPLY_NUDGE = "Write your step reply as text now: say what you did in this step.";
+
+// True when the last round of calls in the history included a note tool.
+function endsWithNoteRound(history: ChatMessage[]): boolean {
+  let i = history.length - 1;
+  while (i >= 0 && history[i].role === "tool") i--;
+  const round = history[i];
+  return i < history.length - 1 && round?.role === "assistant" && !!round.toolCalls?.some((c) => isNoteTool(c.name));
+}
+
 export function turnPurpose(round: number, how: { planning: boolean; planStep: boolean; aside: boolean }): Purpose {
   const kind = how.planning ? "planning" : how.planStep ? "planStep" : how.aside ? "aside" : "reply";
   return { kind, round };
@@ -311,6 +323,8 @@ export async function runTurn(
     let planned = false;
     // True when a call put a note on the reply this round.
     let noted = false;
+    // True once a plan step has been asked to write its reply after an empty one.
+    let nudged = false;
 
     for (let round = 0; ; round++) {
       const reply: ChatMessage = { role: "assistant", content: "", reasoning: "", model, ...tag };
@@ -321,7 +335,9 @@ export async function runTurn(
       const streamRate = { pieces: 0, first: 0 };
 
       show();
-      const { toolCalls: asked, usage: replyUsage, blocks } = await host.streamChat(
+      let streamed: Awaited<ReturnType<Host["streamChat"]>>;
+      try {
+      streamed = await host.streamChat(
         {
           connectorId,
           kind,
@@ -361,6 +377,18 @@ export async function runTurn(
         },
         controller.signal,
       );
+      } catch (e) {
+        // A plan step whose last round was only a note can come back empty:
+        // the model thinks the note ended its reply. Ask once for the text.
+        if (planStep && !nudged && !controller.signal.aborted && isEmptyReply(e) && endsWithNoteRound(history)) {
+          nudged = true;
+          history = [...history, { role: "user", content: STEP_REPLY_NUDGE, ...tag }];
+          setMessages([...forgotten, ...history]);
+          continue;
+        }
+        throw e;
+      }
+      const { toolCalls: asked, usage: replyUsage, blocks } = streamed;
 
       const toolCalls: ToolCall[] = asked;
       if (replyUsage) setUsage(replyUsage);
@@ -558,7 +586,33 @@ export async function runTurn(
 
         if (CHANGES_DISK.has(call.name) && !result.startsWith("Error:")) ran.clear();
 
-        if ((call.name === "add_todo" || call.name === "complete_todo") && !result.startsWith("Error:")) {
+        // Where a note came up, for a plan step: which step and the files it
+        // changed so far. Outside a plan step there is none.
+        const noteContext = (): string | undefined => {
+          if (!planStep) return undefined;
+          const steps = planRef.current ?? [];
+          const at = steps.findIndex((st: any) => st.id === planStep);
+          const files = filesChanged(history.filter((m) => m.planStep === planStep));
+          const where = at >= 0 ? `From step ${at + 1} of ${steps.length}: ${steps[at].text}` : "From a plan step";
+          return `${where}. Files this step changed so far: ${files.length ? files.join(", ") : "none"}.`;
+        };
+
+        // Inside a plan step a new todo is not saved: it is held as an idea
+        // until the plan ends, like any other note (the user decides then).
+        if (planStep && call.name === "add_todo" && !result.startsWith("Error:")) {
+          let a: any = {};
+          try {
+            a = JSON.parse(call.arguments || "{}");
+          } catch {}
+          const summary = typeof a?.summary === "string" ? a.summary.trim() : "";
+          const description = typeof a?.description === "string" ? a.description.trim() : "";
+          const held = [summary, description].filter(Boolean).join(": ");
+          const asIdea = { ...call, name: "add_idea", arguments: JSON.stringify({ text: held }) };
+          if (noteFromCall(asIdea)) {
+            history = history.map((m, i) => (i === replyAt ? addNote(m, asIdea, noteContext()) : m));
+            result = NOTE_KEPT_FOR_PLAN_ANSWER;
+          }
+        } else if ((call.name === "add_todo" || call.name === "complete_todo") && !result.startsWith("Error:")) {
           changeTodos(applyTodoCall(todosRef.current, call, host.newId().slice(0, 8), Date.now()));
         }
 
@@ -568,8 +622,9 @@ export async function runTurn(
         // went on would repeat it. The one exception is a plan step, which must
         // run on to its own end whatever the model notes along the way.
         if (isNoteTool(call.name) && !result.startsWith("Error:") && noteFromCall(call)) {
-          history = history.map((m, i) => (i === replyAt ? addNote(m, call) : m));
+          history = history.map((m, i) => (i === replyAt ? addNote(m, call, noteContext()) : m));
           if (!planStep) noted = true;
+          else result = NOTE_KEPT_FOR_PLAN_ANSWER;
         }
 
         if (call.name === "update_plan" && !result.startsWith("Error:")) {
@@ -782,6 +837,11 @@ export interface RunPlanCallbacks {
   // a fresh context they also go in its prompt, and in every later step's (see
   // stepPrompt). `number` is the step's place in the plan, counting from 1.
   userNotes?: (step: { id: string; number: number }) => ChatMessage[];
+  // Appends messages to the end of the chat. runPlan calls it once, when the
+  // run ends, with the closing message that reports the notes the steps held
+  // back (see planNotesMessage). Without it the notes stay on the steps'
+  // messages and nothing is reported.
+  addMessages?: (messages: ChatMessage[]) => void;
 }
 
 // Rounds a blocked step gets to fix itself after the dispute retry, before it
@@ -806,6 +866,9 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
   // shared/harness/asides.ts) is never in a step's history, prompt, files-changed list or
   // check. The runner that owns the session keeps them and puts them back.
   let msgs = withoutAsides(messages);
+  // Only this run's messages are reported at its end: a plan that is run again
+  // after a pause must not report the earlier run's notes a second time.
+  const runStart = msgs.length;
   // What the user said to the run so far, for the prompts of the steps after.
   const noted: string[] = [];
   try {
@@ -942,8 +1005,15 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
       if (!check.done) break;
     }
   } finally {
-    planRunningRef.current = false;
-    setPlanRunning(false);
+    // Whatever way the run ended (done, failed, stopped, paused, thrown), the
+    // notes the steps held back are reported together, once.
+    try {
+      const closing = planNotesMessage(msgs.slice(runStart));
+      if (closing) callbacks.addMessages?.([closing]);
+    } finally {
+      planRunningRef.current = false;
+      setPlanRunning(false);
+    }
   }
 }
 

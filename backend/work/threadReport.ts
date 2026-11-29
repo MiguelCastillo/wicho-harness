@@ -25,7 +25,7 @@
 // No key is involved: the request goes through the server's own /api, where the
 // proxy adds it (see setApiOrigin in shared/api.ts).
 
-import { type ReportInput, askForReport, fallbackReport } from "../../shared/harness/index.ts";
+import { type ReportInput, askForReport, fallbackReport, withHeldNotes } from "../../shared/harness/index.ts";
 import type { PlanThread, Session, ThreadOutcome } from "../../shared/types/index.ts";
 import { threadStatus } from "../../shared/harness/index.ts";
 import type { RunnerEnv } from "../../shared/harness/index.ts";
@@ -122,7 +122,7 @@ export async function reportToParent(end: RunEnd, ask: AskReport = askModel): Pr
       error: end.error,
       stopped: end.stopped,
     };
-    const said = await reportText(end, input, ask);
+    const said = withHeldNotes(await reportText(end, input, ask), end.session.messages);
     await writeNote(parentId, end.id, status, { text: said, at: Date.now() });
   } catch (e) {
     console.warn(`Couldn't report on thread ${end.id} to session ${parentId}: ${e}`);

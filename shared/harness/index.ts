@@ -21,7 +21,7 @@ export type { NoteBox } from "./replyNotes.ts";
 export { endKindOf, isEndKind, endButton } from "./runEnd.ts";
 export { makeReply, attachedPaths, modelLoaded } from "./runnerReply.ts";
 export type { RunnerEnv, RunnerHandle, Ask, Answer } from "./runnerTypes.ts";
-export { askForReport, fallbackReport } from "./threadReport.ts";
+export { askForReport, fallbackReport, heldNotesText, withHeldNotes } from "./threadReport.ts";
 export type { ReportInput } from "./threadReport.ts";
 export { readTodos } from "./todos.ts";
 export { toolResultStub, clearOldToolResults, clearedBy, requestCount, rereads, resultCount } from "./toolResults.ts";

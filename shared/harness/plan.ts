@@ -131,6 +131,10 @@ export const LAST_STEP_NOTE =
   'End with a line starting "Follow-up:" only if something must happen after ' +
   "(for example restart the server, commit, answer a question); otherwise leave it out.";
 
+// Added to every step: notes never end a step, and they wait for the plan's end.
+export const STEP_NOTES_NOTE =
+  "Ideas, action items and todos are kept until the plan ends. Always finish the step with a text reply saying what was done.";
+
 // The message that runs step i: just that step, with the plan for context.
 // Steps start with a fresh context (see runPlan), so the prompt carries what
 // a step needs from before it: the context (background the model should
@@ -167,6 +171,7 @@ export function stepPrompt(
   if (userNotes.length) {
     parts.push(`The user sent these messages while the plan was running:\n${userNotes.map((n) => `- ${n}`).join("\n")}`);
   }
+  parts.push(STEP_NOTES_NOTE);
   parts.push(`Do step ${i + 1} of ${steps.length}: ${steps[i].text}`);
   // The last step's reply is the plan's result: the card shows it under the
   // checkmarks. It ends with what is left to do, so nobody has to dig for it.

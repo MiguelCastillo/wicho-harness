@@ -79,3 +79,9 @@ export function failureLine(failed: string, who = "the llama server", endedBy?: 
   if (plain) return plain[1];
   return `${sentence} returned an error.`;
 }
+
+// The model sent nothing. The wording is the one the wires use (EMPTY_REPLY in
+// shared/connections/wires/messages.ts); the harness may not import it.
+export function isEmptyReply(e: unknown): boolean {
+  return /The model sent nothing/.test(String((e as any)?.message ?? e));
+}

@@ -845,6 +845,9 @@ async function launch(
     toolDefinitions: env.toolContext.definitions,
     // Messages the user sent join the chat, and the next step's prompt.
     userNotes: (step) => takeNotes(e, step),
+    // The closing message with the notes the steps held back. It goes through
+    // change(), so a side question's messages are woven back in.
+    addMessages: (messages) => change(e, (s) => ({ ...s, messages: [...s.messages, ...messages] })),
     // No step starts once the run was stopped (Pause on the card).
     gate: () => Promise.resolve(!e.stopRequested),
   };

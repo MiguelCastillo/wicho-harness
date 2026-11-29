@@ -10,6 +10,7 @@ import type { Host } from "./host.ts";
 import type { Api, ChatMessage, Kind, PlanStep, StreamDelta } from "../types/index.ts";
 import { threadResult } from "./planThread.ts";
 import { stepLine } from "./plan.ts";
+import { planReportNotes } from "./replyNotes.ts";
 
 export interface ReportInput {
   // The plan's one-sentence summary (or its first step).
@@ -96,6 +97,31 @@ export function parseReport(answer: string): string | null {
     .trim();
   if (!text) return null;
   return text.length > REPORT_MAX ? `${text.slice(0, REPORT_MAX).trimEnd()}…` : text;
+}
+
+// The notes (ideas, action items, todos) the plan's steps held back, as a short
+// list to put under the report, so the chat that started the thread sees them
+// without opening it. Bounded: at most HELD_MAX notes, each text and context
+// clipped. Empty string when there are none.
+export const HELD_MAX = 5;
+const HELD_TEXT_MAX = 120;
+const HELD_CONTEXT_MAX = 160;
+
+export function heldNotesText(messages: ChatMessage[]): string {
+  const notes = planReportNotes(messages);
+  if (notes.length === 0) return "";
+  const lines = notes.slice(0, HELD_MAX).map((n) => {
+    const context = n.context?.trim() ? ` (${clip(n.context, HELD_CONTEXT_MAX)})` : "";
+    return `- ${n.kind}: ${clip(n.text, HELD_TEXT_MAX)}${context}`;
+  });
+  const more = notes.length > HELD_MAX ? [`- and ${notes.length - HELD_MAX} more in the thread`] : [];
+  return `Kept for later:\n${[...lines, ...more].join("\n")}`;
+}
+
+// The report with the held notes under it.
+export function withHeldNotes(report: string, messages: ChatMessage[]): string {
+  const held = heldNotesText(messages);
+  return held ? `${report}\n\n${held}` : report;
 }
 
 // A plain sentence from the steps, for when the model can't write the report:

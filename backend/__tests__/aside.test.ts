@@ -218,6 +218,31 @@ describe("a side question during a plan", () => {
     expect(saved.slice(at + 1).map((m) => !!m.aside)).toEqual([true, true]);
   });
 
+  it("keeps a side question when the run's closing message (the held notes) is added", async () => {
+    putFile("a", { ...makeSession("a", 1), messages: earlier, revision: 1 });
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const run = await runners.startRunner("a", env, {
+      run: async (cb) => {
+        await gate;
+        cb.addMessages!([{ role: "assistant", content: "Notes from the plan", planNotes: true, notes: [{ kind: "idea", text: "Cache it", context: "From step 1 of 1: Step 1." }] }]);
+      },
+      reply: planReply,
+      save: (s) => hub.save(s.id, s),
+    });
+    await vi.waitFor(() => expect(handles.has("a")).toBe(true));
+    const { done } = await startAside("a", env, "Status?", { turn: fakeTurn });
+    finishReply();
+    await done;
+    release();
+    await run.done;
+    const saved = fileOf("a").messages as ChatMessage[];
+    expect(saved.filter((m) => m.aside).map((m) => m.content)).toEqual(["Status?", "It is on step 1."]);
+    const closing = saved.filter((m) => !m.aside).at(-1)!;
+    expect(closing).toMatchObject({ content: "Notes from the plan", notes: [{ kind: "idea", context: "From step 1 of 1: Step 1." }] });
+    expect(closing.planStep).toBeUndefined();
+  });
+
   it("takes one at a time: a second is refused with a plain reason, until the first is over", async () => {
     const run = await runPlan();
     await vi.waitFor(() => expect(handles.has("a")).toBe(true));

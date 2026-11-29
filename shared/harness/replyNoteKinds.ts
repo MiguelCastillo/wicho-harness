@@ -10,6 +10,11 @@ export const MAX_NOTE_CHARS = 400;
 // What the server answers the model after a valid call.
 export const NOTE_SHOWN_ANSWER = "Shown to the user.";
 
+// What the model is told instead, inside a plan step: the note is kept until
+// the whole plan finishes and does not end the step, which must end with text.
+export const NOTE_KEPT_FOR_PLAN_ANSWER =
+  "Kept until the whole plan finishes; the user sees it then. This does not end the step: carry on and finish the step with a written reply saying what was done.";
+
 export type NoteKindId = "idea" | "action";
 
 export type NoteKind = {

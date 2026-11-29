@@ -119,7 +119,143 @@ describe("ideas and action items in a turn", () => {
     t.config.planStep = "s1";
     const r = await runTurn(t.config, t.cb);
     expect(mockStream).toHaveBeenCalledTimes(2);
-    expect(assistants(r.messages)[0].notes).toEqual([{ kind: "idea", text: "x" }]);
+    expect(assistants(r.messages)[0].notes).toEqual([
+      { kind: "idea", text: "x", context: "From a plan step. Files this step changed so far: none." },
+    ]);
+  });
+
+  it("tells a plan step the note is kept and the step goes on, and a chat reply 'Shown to the user.'", async () => {
+    mockStream
+      .mockResolvedValueOnce({ toolCalls: [idea("i1", "x")], usage: undefined })
+      .mockResolvedValue({ toolCalls: [], usage: undefined });
+    const step = setup();
+    step.config.planStep = "s1";
+    const r = await runTurn(step.config, step.cb);
+    const answer = r.messages.find((m) => m.role === "tool")!.content;
+    expect(answer).toContain("Kept until the whole plan finishes");
+    expect(answer).toContain("does not end the step");
+    expect(answer).toContain("written reply");
+
+    mockStream.mockReset();
+    mockStream.mockResolvedValueOnce({ toolCalls: [idea("i2", "y")], usage: undefined });
+    const chat = setup();
+    const c = await runTurn(chat.config, chat.cb);
+    expect(c.messages.find((m) => m.role === "tool")!.content).toBe("Shown to the user.");
+  });
+
+  it("keeps the plain answer for a refused note inside a plan step", async () => {
+    mockStream
+      .mockResolvedValueOnce({ toolCalls: [idea("i1", "")], usage: undefined })
+      .mockResolvedValue({ toolCalls: [], usage: undefined });
+    const t = setup();
+    t.config.planStep = "s1";
+    mockRunTool.mockResolvedValue({ result: "Error: text is required" });
+    const r = await runTurn(t.config, t.cb);
+    expect(r.messages.find((m) => m.role === "tool")!.content).toBe("Error: text is required");
+  });
+
+  it("asks a plan step once for its text when the round after a note comes back empty", async () => {
+    mockStream
+      .mockResolvedValueOnce({ toolCalls: [idea("i1", "x")], usage: undefined })
+      .mockRejectedValueOnce(new Error("The model sent nothing (stop reason: end_turn)."))
+      .mockResolvedValueOnce({ toolCalls: [], usage: undefined });
+    mockStream.mockImplementation(async (req: any, onDelta: any) => {
+      onDelta({ content: "Did the work." });
+      return { toolCalls: [], usage: undefined };
+    });
+    const t = setup();
+    t.config.planStep = "s1";
+    const r = await runTurn(t.config, t.cb);
+    expect(mockStream).toHaveBeenCalledTimes(3);
+    expect(r.ok).toBe(true);
+    expect(r.error).toBeUndefined();
+    expect(r.messages.some((m) => m.role === "user" && /step reply as text/.test(m.content))).toBe(true);
+  });
+
+  it("fails the step when the reply is empty twice", async () => {
+    mockStream
+      .mockResolvedValueOnce({ toolCalls: [idea("i1", "x")], usage: undefined })
+      .mockRejectedValue(new Error("The model sent nothing."));
+    const t = setup();
+    t.config.planStep = "s1";
+    const r = await runTurn(t.config, t.cb);
+    expect(mockStream).toHaveBeenCalledTimes(3);
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain("The model sent nothing");
+  });
+
+  it("does not retry an empty reply that did not follow a note, or outside a plan step", async () => {
+    mockStream.mockRejectedValue(new Error("The model sent nothing."));
+    const a = setup();
+    a.config.planStep = "s1";
+    expect((await runTurn(a.config, a.cb)).ok).toBe(false);
+    expect(mockStream).toHaveBeenCalledTimes(1);
+    mockStream.mockReset();
+    mockStream
+      .mockResolvedValueOnce({ toolCalls: [idea("i1", "x")], usage: undefined })
+      .mockRejectedValue(new Error("The model sent nothing."));
+    const b = setup();
+    expect((await runTurn(b.config, b.cb)).ok).toBe(true);
+    expect(mockStream).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives a note from a plan step its step number, step text and the files changed so far", async () => {
+    mockStream
+      .mockResolvedValueOnce({
+        toolCalls: [{ id: "w1", name: "write_file", arguments: JSON.stringify({ path: "a.ts", content: "x" }) }, idea("i1", "Try X")],
+        usage: undefined,
+      })
+      .mockResolvedValue({ toolCalls: [], usage: undefined });
+    const t = setup();
+    t.config.planStep = "s2";
+    t.cb.planRef.current = [
+      { id: "s1", text: "First thing", status: "done" },
+      { id: "s2", text: "Second thing", status: "running" },
+      { id: "s3", text: "Third thing", status: "pending" },
+    ] as any;
+    mockRunTool.mockImplementation(async (call: any) => ({ result: call.name === "write_file" ? "Wrote a.ts" : "Shown to the user." }));
+    const r = await runTurn(t.config, t.cb);
+    const [reply] = assistants(r.messages);
+    expect(reply.notes).toEqual([
+      { kind: "idea", text: "Try X", context: "From step 2 of 3: Second thing. Files this step changed so far: a.ts." },
+    ]);
+  });
+
+  it("holds an add_todo from a plan step as an idea and leaves the todo list unchanged", async () => {
+    mockStream
+      .mockResolvedValueOnce({
+        toolCalls: [{ id: "t1", name: "add_todo", arguments: JSON.stringify({ summary: "Fix the thing", description: "It is slow" }) }],
+        usage: undefined,
+      })
+      .mockResolvedValue({ toolCalls: [], usage: undefined });
+    const t = setup();
+    const changeTodos = vi.fn();
+    t.cb.changeTodos = changeTodos;
+    t.config.planStep = "s1";
+    t.cb.planRef.current = [{ id: "s1", text: "Only step", status: "running" }] as any;
+    mockRunTool.mockResolvedValue({ result: "Added." });
+    const r = await runTurn(t.config, t.cb);
+    expect(changeTodos).not.toHaveBeenCalled();
+    expect(assistants(r.messages)[0].notes).toEqual([
+      { kind: "idea", text: "Fix the thing: It is slow", context: "From step 1 of 1: Only step. Files this step changed so far: none." },
+    ]);
+    expect(r.messages.find((m) => m.role === "tool")!.content).toContain("Kept until the whole plan finishes");
+  });
+
+  it("still applies an add_todo outside a plan step", async () => {
+    mockStream
+      .mockResolvedValueOnce({
+        toolCalls: [{ id: "t1", name: "add_todo", arguments: JSON.stringify({ summary: "Fix the thing" }) }],
+        usage: undefined,
+      })
+      .mockResolvedValue({ toolCalls: [], usage: undefined });
+    const t = setup();
+    const changeTodos = vi.fn();
+    t.cb.changeTodos = changeTodos;
+    mockRunTool.mockResolvedValue({ result: "Added." });
+    const r = await runTurn(t.config, t.cb);
+    expect(changeTodos).toHaveBeenCalledTimes(1);
+    expect(assistants(r.messages)[0].notes).toBeUndefined();
   });
 
   it("never counts them as repeats", async () => {

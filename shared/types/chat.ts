@@ -40,7 +40,13 @@ export interface ChatMessage {
   // `done` is set when the user marked the action done; never sent to the model.
   // Never sent to the model as such; the call and its result are what the
   // history keeps.
-  notes?: { kind: string; text: string; canDo?: boolean; done?: boolean }[];
+  // `context` says where a note came up (a plan step: which step and the files
+  // changed so far), so it can become a todo later.
+  notes?: { kind: string; text: string; canDo?: boolean; done?: boolean; context?: string }[];
+  // On the closing message of a plan run: it carries the notes the steps held
+  // back. Its notes were already capped for the whole run, so the per-reply
+  // caps don't apply to them.
+  planNotes?: boolean;
   // Set on tool messages: which call this is the result of.
   toolCallId?: string;
   // Set on the result of a file change the user approved: the diff they saw,

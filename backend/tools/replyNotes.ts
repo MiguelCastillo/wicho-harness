@@ -13,7 +13,8 @@ import { ToolError, type ToolSpec, fn } from "./toolkit.ts";
 export const replyNoteInstructions =
   NOTE_KINDS.map((k) => `${k.tool}: ${noteDescription(k)}`).join("\n") +
   "\nEach is shown to the user in its own box under your reply, so don't repeat it in your reply text, " +
-  "and your reply ends after the call. " +
+  "and your reply ends after the call, except inside a plan step, where notes are kept until the plan ends " +
+  "and the step still ends with a written reply. " +
   "Call a note tool only once you have what you need from other tools, because your reply ends after it " +
   "and you won't see the results of anything else called in the same round. " +
   'If one of them is turned off in Settings, write that one as a plain line at the end of your reply instead: ' +

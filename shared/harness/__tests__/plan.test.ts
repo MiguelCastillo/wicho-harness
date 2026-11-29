@@ -804,6 +804,20 @@ describe("weighDispute", () => {
   });
 });
 
+describe("stepPrompt note line", () => {
+  it("tells every step that notes wait for the plan's end and the step ends with text", () => {
+    const steps: PlanStep[] = [
+      { id: "a", text: "A", status: "pending" },
+      { id: "b", text: "B", status: "pending" },
+    ];
+    for (const i of [0, 1]) {
+      const prompt = stepPrompt(steps, i);
+      expect(prompt).toContain("Ideas, action items and todos are kept until the plan ends");
+      expect(prompt).toContain("Always finish the step with a text reply");
+    }
+  });
+});
+
 describe("stepPrompt for a fresh step", () => {
   it("lists the request and the files earlier steps changed", () => {
     const steps: PlanStep[] = [
