@@ -25,7 +25,7 @@
 // never had one.
 
 import { ApiError, errorText, getSession, sendCommand, sessionHeaders } from "../../shared/api";
-import type { AutoKind, Effort, ImageRef, ModelOptions, Picked, Session } from "../../shared/types/index";
+import type { AutoKind, ImageRef, ModelOptions, Picked, Session } from "../../shared/types/index";
 import { openAppEvents, resetAppEvents } from "./appEvents";
 import { applyPatch, type SessionPatch } from "../../shared/sessions/sessionPatch";
 import type { Answer, Ask } from "../../shared/harness/index";

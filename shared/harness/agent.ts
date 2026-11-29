@@ -1,7 +1,7 @@
 // Turn-loop helpers extracted from Chat.tsx.
 
 import type { Host } from "./host.ts";
-import type { Api, ModelOptions, Purpose, Kind, ChatMessage, ToolCall, Usage, Todo, ToolOutcome, AccessRequest, Approval, Attachment, AttachmentTarget, Picked, Connector, Model, PlanStep, ToolCallContext } from "../types/index.ts";
+import type { Api, ModelOptions, Purpose, Kind, ChatMessage, ToolCall, Usage, Todo, AccessRequest, Approval, Attachment, AttachmentTarget, Picked, Connector, Model, PlanStep, ToolCallContext } from "../types/index.ts";
 import { closeOpenToolCalls } from "./closeOpenToolCalls.ts";
 import { COMPACT_REFUSAL } from "./compact.ts";
 import { callKey, shareTokens } from "./helpers.ts";
@@ -280,7 +280,6 @@ export async function runTurn(
   setFailed(null);
 
   setAbort(controller);
-  const startedTime = performance.now();
   let pieces = 0;
   let streamedMs = 0;
   let serverTps: number | undefined;
@@ -652,7 +651,6 @@ import {
   parseQuestion,
   stepOutput,
   type WholeFile,
-  type Dispute,
 } from "./plan.ts";
 import { withoutAsides } from "./asides.ts";
 

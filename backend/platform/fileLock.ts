@@ -18,7 +18,6 @@
 // a crash and a collision together, and only ever means the old behavior.
 
 import { mkdir, open, readFile, rm, stat } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { dataDir } from "./dataDir.ts";
 import { randomBytes } from "node:crypto";

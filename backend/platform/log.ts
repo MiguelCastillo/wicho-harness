@@ -12,7 +12,6 @@
 // Logging must never break the server: every failure here is swallowed.
 
 import { appendFileSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { dataDir } from "./dataDir.ts";
 

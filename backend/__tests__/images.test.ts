@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { dataDir } from "../platform/dataDir.ts";
-import { readFile, readdir, rm } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
@@ -16,7 +16,7 @@ vi.mock("node:os", async (importOriginal) => {
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
-const { save, read, removeFolder, validateRefs, removeImage, imageRoutes } = await import("../tools/images.ts");
+const { save, read, removeFolder, validateRefs, imageRoutes } = await import("../tools/images.ts");
 
 const SESSION_ID = "abc12345-def0-1234-5678-abcdef123456";
 const IMAGES_DIR = path.join(dataDir(home.dir), "sessions", SESSION_ID, "images");
@@ -178,7 +178,7 @@ describe("imageRoutes", () => {
   });
 
   it("GET rejects a missing image id", async () => {
-    const { status, error } = await invokeRoute("GET", ["sessions", ROUTE_SESSION_ID, "images", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.png"]);
+    const { error } = await invokeRoute("GET", ["sessions", ROUTE_SESSION_ID, "images", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.png"]);
     expect(error).toBeDefined();
     expect((error as Error).message).toBe("Image not found");
   });
@@ -200,12 +200,11 @@ describe("imageRoutes", () => {
       method: "POST",
       headers: { "content-type": "image/bmp" },
     }) as unknown as IncomingMessage;
-    let text = "";
     let error: Error | undefined;
     const res = {
       statusCode: 200,
       setHeader() {},
-      end: (t: Buffer | string) => void (text = t.toString()),
+      end() {},
     } as unknown as ServerResponse;
     try {
       await imageRoutes({ req, res, parts: ["sessions", ROUTE_SESSION_ID, "images"], method: "POST", search: "" });
@@ -233,7 +232,7 @@ describe("imageRoutes", () => {
   });
 
   it("DELETE answers 404 for a missing image", async () => {
-    const { status, error } = await invokeRoute("DELETE", ["sessions", ROUTE_SESSION_ID, "images", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"]);
+    const { error } = await invokeRoute("DELETE", ["sessions", ROUTE_SESSION_ID, "images", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"]);
     expect(error).toBeDefined();
     expect((error as Error).message).toBe("Image not found");
   });

@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dataDir } from "../platform/dataDir.ts";
 import path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";

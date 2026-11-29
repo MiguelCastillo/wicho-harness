@@ -3,7 +3,7 @@ import { testHost } from "../../shared/__tests__/testHost.ts";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunnerEnv, RunnerHandle } from "../../shared/harness/index.ts";
-import { fakeRun, handles, makeSession, resetFakes } from "../../shared/__tests__/fakeRun.ts";
+import { handles, makeSession, resetFakes } from "../../shared/__tests__/fakeRun.ts";
 import { putFile } from "./memorySessions.ts";
 
 // Asks leave audit lines: raised, auto-approved by a session setting, dropped.

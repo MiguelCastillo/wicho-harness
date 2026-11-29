@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { mkdirSync, realpathSync, mkdtempSync, rmSync, existsSync, writeFileSync } from "node:fs";
+import { realpathSync, mkdtempSync, rmSync, existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";

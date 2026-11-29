@@ -6,7 +6,6 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile, realpath } from "node:fs/promises";
-import { homedir } from "node:os";
 import path from "node:path";
 import { dataDir } from "../platform/dataDir.ts";
 import { audit } from "../platform/audit.ts";

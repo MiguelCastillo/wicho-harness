@@ -3,8 +3,8 @@ import { dataDir } from "../platform/dataDir.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ChatMessage } from "../../shared/types/index.ts";
-import type { RunnerEnv, RunnerHandle } from "../../shared/harness/index.ts";
-import { fakeRun, finish, handles, makeSession, resetFakes } from "../../shared/__tests__/fakeRun.ts";
+import type { RunnerEnv } from "../../shared/harness/index.ts";
+import { makeSession, resetFakes } from "../../shared/__tests__/fakeRun.ts";
 import { fileOf, files, putFile } from "./memorySessions.ts";
 
 // The modules read the home folder when they load, so it's pointed at a temp

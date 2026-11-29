@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunnerEnv, RunnerHandle } from "../../shared/harness/index.ts";
 import { endKindOf, isEndKind } from "../../shared/harness/index.ts";
-import { fakeRun, handles, makeSession, resetFakes } from "../../shared/__tests__/fakeRun.ts";
+import { handles, makeSession, resetFakes } from "../../shared/__tests__/fakeRun.ts";
 import { fileOf, putFile } from "./memorySessions.ts";
 
 // Every cut-off of a run's request logs a run.abort line naming the kind, and

@@ -46,7 +46,6 @@ import {
   Typography,
   type SxProps,
   type Theme,
-  type TypographyProps,
   useMediaQuery,
   useTheme,
 } from "@mui/material";
@@ -80,7 +79,7 @@ import InsertDriveFileOutlinedIcon from "@mui/icons-material/InsertDriveFileOutl
 import ReplyOutlinedIcon from "@mui/icons-material/ReplyOutlined";
 import MicIcon from "@mui/icons-material/Mic";
 import { keyframes } from "@mui/material/styles";
-import { type Experiments, type ModelSettings, type Preferences, rememberFolder, setCheckCommand, getConnectors, getExperiments, getModelSettings, getPreferences, getToolContext, getPersonas, type PersonaList, listModels, loadModel, unloadModel, pickAttachments, getRecentFolders, deleteSession, deleteImage, getSession, getWorktreeStatuses, listSessions, renameSession, runTool, saveSession, createSession, changeEnvironment, noteRevision, setOpenSession, sessionHeaders, ApiError, fieldProblemsOf, MAX_REPLY_QUOTE } from "../../../shared/api";
+import { type Experiments, type ModelSettings, type Preferences, rememberFolder, setCheckCommand, getConnectors, getExperiments, getModelSettings, getPreferences, getToolContext, getPersonas, type PersonaList, listModels, loadModel, unloadModel, pickAttachments, getRecentFolders, deleteSession, deleteImage, getSession, getWorktreeStatuses, listSessions, renameSession, saveSession, createSession, changeEnvironment, noteRevision, setOpenSession, sessionHeaders, ApiError, fieldProblemsOf, MAX_REPLY_QUOTE } from "../../../shared/api";
 import { clearField, noFieldMarks, pickerMarks, recordRefusal, type FieldMarks } from "../../lib/fieldMarks";
 import UsageWarning from "./UsageWarning";
 import PersonaPicker, { PERSONA_PICKER_IN_CHAT } from "../settings/PersonaPicker";
@@ -146,11 +145,10 @@ import QueuedMessages from "./QueuedMessages";
 import { pausedReason } from "../../../shared/state/queue";
 import EmptyChatCreature from "../emptyChat/EmptyChatCreature";
 import EmptyChatSuggestions from "../emptyChat/EmptyChatSuggestions";
-import { settleStart, startAction, type Start, type StartAction } from "../../state/todos";
+import { settleStart, startAction, type Start } from "../../state/todos";
 import ViewSidebarOutlinedIcon from "@mui/icons-material/ViewSidebarOutlined";
 import MarkdownRenderer from "./MarkdownRenderer";
 import RecentFolders from "./RecentFolders";
-import { commandSummary, INTERRUPTED, failureLine } from "../../../shared/harness/index";
 import ReplyEndRow from "./ReplyEndRow";
 import { refusedPlan } from "../../state/planRefusal";
 import {
@@ -173,21 +171,7 @@ import type { NoteKindId } from "../../../shared/harness/index";
 import HeldElsewhereLine from "./HeldElsewhereLine";
 import { NoticeAlert } from "../shared/NoticeAlert";
 import { drawnActions, pastPlanActions, type Action } from "../../state/actions";
-import {
-  PlanView,
-  checkRoom,
-  commandFailedPrompt,
-  disputeHolds,
-  disputeNote,
-  disputePrompt,
-  reviewStep,
-} from "../plan/Plan";
-import {
-  filesChanged,
-  planFromCall,
-  stepPrompt,
-  weighDispute,
-} from "../../../shared/harness/index";
+import { PlanView } from "../plan/Plan";
 import { applyThreadEvent, noteAskKind, noteView, planResult, threadStatus, worktreeLines, type ThreadStatus } from "../../../shared/harness/index";
 import {
   allViews,
@@ -227,7 +211,7 @@ import {
 } from "../../state/chatErrors";
 import { withSessionDefaults } from "../../../shared/state/sessionDefaults";
 import { CONTEXT_FULL_AT, CONTEXT_WARN_AT, contextShare } from "../../../shared/harness/index";
-import { emptySessionState, fromSession, stateKey, toSession, type SessionState } from "../../state/sessionState";
+import { emptySessionState, fromSession, stateKey, toSession } from "../../state/sessionState";
 import { createSessionStore, type SessionChange } from "../../state/sessionStore";
 import { SESSION_KEY, sessionFromHash, setSessionAddress } from "../../../shared/state/sessionRoute";
 import { descendantIds, nestedHeldBy, nestedSessionFrom } from "../../../shared/state/sessionTree";
@@ -399,7 +383,6 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     usage,
     failed,
     endedBy,
-    modelName,
     plan,
     planProposal,
     planContext,
@@ -408,10 +391,8 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     planAnchor,
     pastPlans,
     todos,
-    parentId,
     threads,
     autoApprove,
-    titleHint,
     planMovedIn,
     queue,
     queuePaused,

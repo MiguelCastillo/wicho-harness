@@ -7,7 +7,6 @@
 
 import { readFile } from "node:fs/promises";
 import { mkdir, rename, writeAtomicBatched } from "../io/fs.ts";
-import os from "node:os";
 import path from "node:path";
 import { dataDir } from "../platform/dataDir.ts";
 import { openKeys, sealKeys } from "../platform/secrets.ts";

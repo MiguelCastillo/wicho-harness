@@ -19,7 +19,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import * as fsio from "../io/fs.ts";
-import os from "node:os";
 import path from "node:path";
 import { configDir, dataDir } from "./dataDir.ts";
 

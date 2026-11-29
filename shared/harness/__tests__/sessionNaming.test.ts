@@ -14,7 +14,6 @@ vi.mock("../../api", async (importOriginal) => {
   return { ...actual, streamChat: mockStreamChat };
 });
 
-import { streamChat } from "../../api";
 
 // ── namingPrompt ────────────────────────────────────────────────────────────
 

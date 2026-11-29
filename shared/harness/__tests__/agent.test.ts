@@ -10,7 +10,7 @@ import {
   checkStep,
   type RunPlanCallbacks,
 } from "../agent";
-import { filesChanged, ASIDE_TOOLS } from "../plan";
+import { ASIDE_TOOLS } from "../plan";
 
 // ── shouldBlockRepeat (repeat guard) ────────────────────────────────────────
 

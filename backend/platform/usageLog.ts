@@ -5,7 +5,6 @@
 
 import { readFile } from "node:fs/promises";
 import { appendBatched } from "../io/fs.ts";
-import os from "node:os";
 import path from "node:path";
 import { dataDir } from "./dataDir.ts";
 

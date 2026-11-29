@@ -31,7 +31,6 @@ function chat(replies: number[], { size = 20_000, open = false } = {}): M[] {
   return out;
 }
 const results = (ms: M[]) => ms.filter((m) => m.role === "tool").map((m) => m.content);
-const stubs = (ms: M[]) => results(ms).filter((r) => r.startsWith("[Removed")).length;
 const sent = (ms: M[], turn?: number) => clearOldToolResults(ms, requestCount(ms, turn));
 // Light results (about 1.5k tokens each), so no reply is heavy on its own.
 const LIGHT = { size: 6_000 };

@@ -11,7 +11,6 @@ import {
   DialogContentText,
   DialogTitle,
   IconButton,
-  LinearProgress,
   InputAdornment,
   List,
   ListItem,
@@ -25,7 +24,6 @@ import {
   useMediaQuery,
   Typography,
 } from "@mui/material";
-import SearchOutlinedIcon from "@mui/icons-material/SearchOutlined";
 import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
 import DownloadIcon from "@mui/icons-material/Download";
 import CheckIcon from "@mui/icons-material/Check";
@@ -42,7 +40,7 @@ import PsychologyOutlinedIcon from "@mui/icons-material/PsychologyOutlined";
 import LabelOutlinedIcon from "@mui/icons-material/LabelOutlined";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import { applyProgressEvent, elapsedText, type ProgressMap } from "../../../shared/lib/downloadProgress";
-import { appliedStopEvent, clearedDownload, isStoppedEvent, downloadFailure, failedDownload, finishedDownload, isDownloading, startedDownload, type DownloadStates } from "../../lib/downloadStates";
+import { appliedStopEvent, clearedDownload, isStoppedEvent, downloadFailure, failedDownload, finishedDownload, startedDownload, type DownloadStates } from "../../lib/downloadStates";
 import { contextSummary, detailLine, formatQuantizations, isDownloaded, mergeInstalledDetails, modelCapabilities, modelCreated, modelLicense, modelPageUrl } from "../../../shared/models/modelCapabilities";
 import type { ModelDetails, Connector, Effort, Model } from "../../../shared/types/index";
 import AnthropicModels from "./AnthropicModels";

@@ -8,7 +8,6 @@ import { CREATURE_HEIGHT, CREATURE_WIDTH } from "../../lib/creatureSize";
 // slowly along above "How can I help you?" on little feet, nose twitching, and turns
 // round at each end; hover it and it curls up into a spiky ball, then unrolls. Same
 // strip and placement as the others, so the message doesn't move.
-const RANGE = 140; // px each side of centre on a wide screen; the strip scales it down on a narrow one
 
 // A 24s cycle: walk right for about ten seconds, rest, turn, walk back, rest, turn.
 // WALKS are where the two walks start and end, in percent of the cycle.

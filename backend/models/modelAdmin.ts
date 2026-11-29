@@ -5,7 +5,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { HttpError, type Route, readJson, readBody, sendJson } from "../api/http.ts";
+import { HttpError, type Route, readBody, sendJson } from "../api/http.ts";
 import { auditedFetch } from "../io/fetch.ts";
 import { reduceResult, SEARCH_EXPAND } from "./modelDetails.ts";
 import { lookupModelDetails, MAX_LOOKUP_IDS } from "./modelLookup.ts";

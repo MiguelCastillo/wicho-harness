@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, Box, Button, CircularProgress, Divider, LinearProgress, Stack, TextField, Typography } from "@mui/material";
+import { Alert, Box, Button, Divider, LinearProgress, Stack, TextField, Typography } from "@mui/material";
 import SmartphoneOutlinedIcon from "@mui/icons-material/SmartphoneOutlined";
 import { createPendingPairing, pairingStatus, pairByCode } from "../../../shared/api";
 import QrCode from "./QrCode";

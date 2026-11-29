@@ -6,7 +6,6 @@
 import { readFile, readdir } from "node:fs/promises";
 import * as fsio from "../io/fs.ts";
 import path from "node:path";
-import { sessionsDir } from "./disk.ts";
 import { HttpError, type Route, readBody, sendJson } from "../api/http.ts";
 import { sessionFolder } from "../sessions/sessionFile.ts";
 import { newId } from "../../shared/lib/uuid.ts";

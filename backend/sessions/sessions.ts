@@ -7,7 +7,6 @@
 
 import { readdir, readFile } from "node:fs/promises";
 import * as fsio from "../io/fs.ts";
-import os from "node:os";
 import path from "node:path";
 import { dataDir } from "../platform/dataDir.ts";
 import { sessionsDir } from "../tools/disk.ts";

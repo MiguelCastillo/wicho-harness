@@ -70,7 +70,7 @@ export function validateDangerous(body: unknown, current: DangerousCommandsSetti
     for (const c of b.custom) {
       const problem = customEntryProblem(c);
       if (problem) throw new HttpError(400, problem);
-      const { id, label, pattern } = c as CustomEntry;
+      const { id } = c as CustomEntry;
       if (ids.has(id)) throw new HttpError(400, `Two custom entries share the id "${id}".`);
       ids.add(id);
     }

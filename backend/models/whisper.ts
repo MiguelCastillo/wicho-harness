@@ -7,7 +7,7 @@
 // sends each line of stdout as an SSE event so the client can update the box
 // progressively.
 
-import { readFile, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import * as fsio from "../io/fs.ts";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";

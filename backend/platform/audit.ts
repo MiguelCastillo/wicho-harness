@@ -17,7 +17,6 @@
 
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
-import os from "node:os";
 import path from "node:path";
 import { dataDir } from "./dataDir.ts";
 import { currentCause } from "./auditContext.ts";
