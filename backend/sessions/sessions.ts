@@ -172,7 +172,8 @@ export async function sessionRoutes({ req, res, parts, method }: Route): Promise
     const { session, revision } = await hub.replace(id, (old) => {
       if (old) throw new HttpError(409, "This chat already exists, so its environment was left as it is.");
       const now = Date.now();
-      return { id, title: "New session", messages: [], ...environment, modelName: null, userName: null, group: null, createdAt: now, updatedAt: now };
+      // Every field the Session type requires is written here, so a chat made by a script (no page save) is complete.
+      return { id, title: "New session", messages: [], attachments: [], contextStart: 0, usage: null, failed: null, plan: null, ...environment, modelName: null, userName: null, group: null, createdAt: now, updatedAt: now };
     });
     logEnvironment(id, "created", environmentChanges(undefined, session));
     sendJson(res, 200, answer(session, revision, true));
