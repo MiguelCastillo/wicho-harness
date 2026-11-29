@@ -109,3 +109,35 @@ export function compactions(records: UsageRecord[]): CompactionReport {
   }
   return { count, summaryTokens, cacheReuse: reuseAll > 0 ? reuseRead / reuseAll : null, lowReuse, byBand: rows };
 }
+
+export type AnswerCheckReport = {
+  // Turns whose record carries what its answer check used.
+  count: number;
+  // Of those, checks that asked the model for a correction.
+  fixes: number;
+  // What the checks' own requests used, summed. These tokens are already in
+  // the turns' totals; this says which part of them was checking.
+  tokens: Pick<UsageTotals, "input" | "output" | "cacheRead" | "cacheWrite">;
+};
+
+// What the chat answer checks (shared/harness/answerCheck.ts) cost, from the
+// `answerCheck` part of each turn's record. A record without it (no check ran,
+// it failed or was stopped, the provider gave no counts, or it was written
+// before the field existed) is left out, and so is one whose part isn't an object.
+export function answerChecks(records: UsageRecord[]): AnswerCheckReport {
+  const tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  let count = 0;
+  let fixes = 0;
+  for (const r of records) {
+    const a = r.answerCheck;
+    if (!a || typeof a !== "object" || Array.isArray(a)) continue;
+    const c = a as Record<string, unknown>;
+    count += 1;
+    if (c.verdict === "fix") fixes += 1;
+    tokens.input += num(c.input);
+    tokens.output += num(c.output);
+    tokens.cacheRead += num(c.cacheRead);
+    tokens.cacheWrite += num(c.cacheWrite);
+  }
+  return { count, fixes, tokens };
+}

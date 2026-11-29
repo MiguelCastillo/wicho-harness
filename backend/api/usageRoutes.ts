@@ -4,7 +4,7 @@
 import { HttpError, type Route, readJson, sendJson } from "./http.ts";
 import { load, save } from "../sessions/store.ts";
 import { dayOf, emptyTotals, readUsage, sumAll, sumByDay, sumByProvider, type UsageRecord, type UsageTotals } from "../platform/usageLog.ts";
-import { type CompactionReport, type SizeRow, bySize, compactions } from "../platform/usageSizes.ts";
+import { type AnswerCheckReport, type CompactionReport, type SizeRow, answerChecks, bySize, compactions } from "../platform/usageSizes.ts";
 
 export const DAYS = 30;
 
@@ -22,6 +22,8 @@ export type UsageReport = {
   // request, and what compactions cost and how they went (see usageSizes.ts).
   bySize: SizeRow[];
   compactions: CompactionReport;
+  // What the chat answer checks cost, over everything in the log (see usageSizes.ts).
+  answerChecks: AnswerCheckReport;
 };
 
 // Pure, so it can be tested without files. `now` is when "today" is.
@@ -41,6 +43,7 @@ export function buildReport(records: UsageRecord[], dailyTokenLimit: number, ses
     dailyTokenLimit,
     bySize: bySize(records),
     compactions: compactions(records),
+    answerChecks: answerChecks(records),
   };
 }
 

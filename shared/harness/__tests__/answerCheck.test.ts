@@ -111,4 +111,38 @@ describe("checkAnswer", () => {
     expect(r).toMatchObject({ verdict: "ok", rounds: 9 });
     expect(streamChat.mock.calls.at(-1)![0].tools).toBeUndefined();
   });
+
+  it("sums the tokens each round reported", async () => {
+    const answers = [
+      {
+        text: "",
+        toolCalls: [{ id: "r1", name: "grep", arguments: "{}" }],
+        usage: { contextTokens: 0, inputTokens: 1200, outputTokens: 40, cacheReadTokens: 3000, cacheWriteTokens: 500 },
+      },
+      { text: "OK", toolCalls: [], usage: { contextTokens: 0, inputTokens: 300, outputTokens: 5, cacheReadTokens: 4200 } },
+    ];
+    const streamChat = vi.fn(async (_req: any, onDelta: (d: { content?: string }) => void) => {
+      const a = answers.shift()!;
+      onDelta({ content: a.text });
+      return { toolCalls: a.toolCalls, usage: a.usage };
+    });
+    const r = await checkAnswer({ streamChat } as any, cfg(async () => "x"), "q", "", reply, new AbortController().signal);
+    expect(r.verdict).toBe("ok");
+    expect(r.usage).toEqual({ input: 1500, output: 45, cacheRead: 7200, cacheWrite: 500 });
+  });
+
+  it("leaves usage out when the provider gave no counts", async () => {
+    const answers = [
+      { text: "", toolCalls: [{ id: "r1", name: "grep", arguments: "{}" }], usage: { contextTokens: 900 } },
+      { text: "FIX: answer first", toolCalls: [] },
+    ];
+    const streamChat = vi.fn(async (_req: any, onDelta: (d: { content?: string }) => void) => {
+      const a = answers.shift()!;
+      onDelta({ content: a.text });
+      return { toolCalls: a.toolCalls, usage: (a as any).usage };
+    });
+    const r = await checkAnswer({ streamChat } as any, cfg(async () => "x"), "q", "", reply, new AbortController().signal);
+    expect(r.verdict).toBe("fix");
+    expect("usage" in r).toBe(false);
+  });
 });

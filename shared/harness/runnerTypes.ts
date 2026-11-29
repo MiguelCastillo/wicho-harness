@@ -3,7 +3,7 @@
 // either importing the other. No React in this file.
 
 import type { Host } from "./host.ts";
-import type { AccessRequest, Approval, AttachmentTarget, Picked, Connector, Model, ModelOptions, PlanStep, Session, ToolContext } from "../types/index.ts";
+import type { AccessRequest, AnswerCheckResult, AnswerCheckUsage, Approval, AttachmentTarget, Picked, Connector, Model, ModelOptions, PlanStep, Session, ToolContext } from "../types/index.ts";
 
 // What a tool call can wait on the user for, and their answer: allow or deny,
 // or, for a path, the files or folders they picked in its place. "plan" is for a
@@ -102,4 +102,9 @@ export interface TurnUsage {
   // Tool calls the turn made that repeat one from before the chat's history
   // start: work a compaction's summary didn't carry forward (shared/harness/forgottenCalls.ts).
   forgottenRereads?: number;
+  // What the turn's chat answer check consumed (shared/harness/answerCheck.ts),
+  // and its verdict. These tokens are already in the totals above; this says
+  // which part of them was the check. Left out when no check ran, it failed or
+  // was stopped, the provider gave no counts, and on records written before it.
+  answerCheck?: AnswerCheckUsage & { verdict: AnswerCheckResult["verdict"] };
 }

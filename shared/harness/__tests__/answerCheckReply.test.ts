@@ -119,3 +119,88 @@ describe("the answer check a reply hands the turn loop", () => {
     expect(given[0].cb.checkAnswer).toBeUndefined();
   });
 });
+
+describe("the tokens the answer check used", () => {
+  // A turn whose reply used 100 in / 20 out / 5 cache read / 2 cache written,
+  // then ran the check (when it was handed one) with the signal given.
+  function turnWithCheck(signal: () => AbortSignal = () => new AbortController().signal) {
+    mockRunTurn.mockReset().mockImplementation(async (config: RunTurnConfig, cb: RunTurnCallbacks) => {
+      cb.setUsage({ contextTokens: 300, inputTokens: 100, outputTokens: 20, cacheReadTokens: 5, cacheWriteTokens: 2 } as any);
+      if (cb.checkAnswer) {
+        await cb.checkAnswer("the question", "", [{ role: "assistant", content: "Done." }], signal()).catch(() => null);
+      }
+      const messages: ChatMessage[] = [...config.history, { role: "user", content: config.text }, { role: "assistant", content: "Done." }];
+      return { ok: true, messages, attached: config.attached };
+    });
+  }
+  // Two check rounds: a read, then the verdict, each with its own counts.
+  function checkRounds(verdict = "OK") {
+    mockStream
+      .mockImplementationOnce(async () => ({
+        toolCalls: [{ id: "r1", name: "read_file", arguments: '{"path":"a.ts"}' }],
+        usage: { contextTokens: 0, inputTokens: 40, outputTokens: 6, cacheReadTokens: 10, cacheWriteTokens: 3 },
+      }))
+      .mockImplementationOnce(async (_req: unknown, onDelta: (d: { content?: string }) => void) => {
+        onDelta({ content: verdict });
+        return { toolCalls: [], usage: { contextTokens: 0, inputTokens: 50, outputTokens: 4, cacheReadTokens: 20, cacheWriteTokens: 0 } };
+      });
+    mockRunTool.mockResolvedValue({ result: "file text" });
+  }
+  const recorded = (h: RunnerHandle) => (h.recordUsage as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0]);
+
+  it("goes into the turn's totals and is recorded apart, with the verdict", async () => {
+    turnWithCheck();
+    checkRounds("FIX: Read the file first.");
+    const h = { ...handle(env(true)), recordUsage: vi.fn() };
+    await makeReply(h)("the question", []);
+    const [rec] = recorded(h);
+    expect(rec).toMatchObject({ input: 190, output: 30, cacheRead: 35, cacheWrite: 5 });
+    expect(rec.answerCheck).toEqual({ input: 90, output: 10, cacheRead: 30, cacheWrite: 3, verdict: "fix" });
+  });
+
+  it("counts the turn on the check alone when the reply gave no counts", async () => {
+    mockRunTurn.mockReset().mockImplementation(async (config: RunTurnConfig, cb: RunTurnCallbacks) => {
+      await cb.checkAnswer!("the question", "", [{ role: "assistant", content: "Done." }], new AbortController().signal);
+      return { ok: true, messages: [...config.history, { role: "assistant", content: "Done." }], attached: config.attached };
+    });
+    checkRounds();
+    const h = { ...handle(env(true)), recordUsage: vi.fn() };
+    await makeReply(h)("the question", []);
+    expect(recorded(h)).toEqual([expect.objectContaining({ input: 90, output: 10, answerCheck: expect.objectContaining({ verdict: "ok" }) })]);
+  });
+
+  it("a check that failed adds nothing", async () => {
+    turnWithCheck();
+    mockStream.mockRejectedValue(new Error("network"));
+    const h = { ...handle(env(true)), recordUsage: vi.fn() };
+    await makeReply(h)("the question", []);
+    const [rec] = recorded(h);
+    expect(rec).toMatchObject({ input: 100, output: 20, cacheRead: 5, cacheWrite: 2 });
+    expect(rec.answerCheck).toBeUndefined();
+  });
+
+  it("a check that was stopped adds nothing", async () => {
+    const stop = new AbortController();
+    turnWithCheck(() => stop.signal);
+    checkRounds();
+    mockRunTool.mockImplementation(async () => {
+      stop.abort();
+      return { result: "file text" };
+    });
+    const h = { ...handle(env(true)), recordUsage: vi.fn() };
+    await makeReply(h)("the question", []);
+    const [rec] = recorded(h);
+    expect(rec).toMatchObject({ input: 100, output: 20, cacheRead: 5, cacheWrite: 2 });
+    expect(rec.answerCheck).toBeUndefined();
+  });
+
+  it("with the setting off nothing changes", async () => {
+    turnWithCheck();
+    const h = { ...handle(env(false)), recordUsage: vi.fn() };
+    await makeReply(h)("the question", []);
+    expect(mockStream).not.toHaveBeenCalled();
+    const [rec] = recorded(h);
+    expect(rec).toMatchObject({ input: 100, output: 20, cacheRead: 5, cacheWrite: 2 });
+    expect(rec).not.toHaveProperty("answerCheck");
+  });
+});

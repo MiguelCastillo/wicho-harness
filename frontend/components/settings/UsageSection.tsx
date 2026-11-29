@@ -20,6 +20,25 @@ function Headline({ label, totals }: { label: string; totals: UsageTotals | unde
   );
 }
 
+// What the answer checks cost. Their tokens are already inside the totals
+// above; this says how much of them the checks took.
+export function AnswerChecksSummary({ checks }: { checks: UsageReport["answerChecks"] }) {
+  return (
+    <Box>
+      <Typography variant="h6">Answer checks</Typography>
+      {checks.count === 0 ? (
+        <Typography color="text.secondary">No answer checks yet.</Typography>
+      ) : (
+        <Typography color="text.secondary" variant="body2">
+          {n(checks.count)} answer {checks.count === 1 ? "check" : "checks"}, {n(checks.fixes)} asked for a correction. They used{" "}
+          {n(checks.tokens.input)} fresh input, {n(checks.tokens.output)} output, {n(checks.tokens.cacheRead)} read from cache and{" "}
+          {n(checks.tokens.cacheWrite)} written to cache.
+        </Typography>
+      )}
+    </Box>
+  );
+}
+
 // Settings → Usage: tokens used by the open chat and today, per provider, and
 // per day for the last 30 days. Numbers only; no cost and no blocking.
 export default function UsageSection() {
@@ -172,6 +191,8 @@ export default function UsageSection() {
               </>
             )}
           </Box>
+
+          {report.answerChecks && <AnswerChecksSummary checks={report.answerChecks} />}
 
           <Box>
             <Typography variant="h6">By day (last 30 days)</Typography>

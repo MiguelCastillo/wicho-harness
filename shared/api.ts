@@ -662,6 +662,14 @@ export interface UsageReport {
     lowReuse: number;
     byBand: { label: string; count: number; repliesAfter: number; forgottenRereads: number; soonAgain: number }[];
   };
+  // What the chat answer checks cost (backend/platform/usageSizes.ts): turns
+  // with a recorded check, how many asked for a correction, and the checks'
+  // own tokens (already inside the totals above).
+  answerChecks: {
+    count: number;
+    fixes: number;
+    tokens: { input: number; output: number; cacheRead: number; cacheWrite: number };
+  };
 }
 export const getUsage = (sessionId?: string) =>
   call<UsageReport>("GET", `/api/usage${sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : ""}`);

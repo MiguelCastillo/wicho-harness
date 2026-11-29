@@ -9,7 +9,7 @@
 // file only asks and reads the answer.
 
 import type { Host } from "./host.ts";
-import type { Api, ModelOptions, Kind, ChatMessage, ToolCall, AnswerCheckResult } from "../types/index.ts";
+import type { Api, ModelOptions, Kind, ChatMessage, ToolCall, AnswerCheckResult, AnswerCheckUsage, Usage } from "../types/index.ts";
 import { CHECK_TOOLS, reviewEntries } from "./plan.ts";
 
 // Reads the check makes before it must answer; it answers without tools then.
@@ -111,16 +111,19 @@ export async function checkAnswer(
   ];
   let answer = "";
   let rounds = 0;
+  // Summed over the rounds; stays undefined when no round reported counts.
+  let usage: AnswerCheckUsage | undefined;
   for (let round = 0; ; round++) {
     answer = "";
     rounds = round + 1;
     const last = round >= MAX_ANSWER_CHECK_ROUNDS;
-    const { toolCalls } = await host.streamChat(
+    const { toolCalls, usage: u } = await host.streamChat(
       // The connection decides what the settings mean for a check's rounds.
       { connectorId, kind, api, model, options, purpose: { kind: "answerCheck", round }, messages: history, tools: last ? undefined : tools },
       (d) => (answer += d.content ?? ""),
       signal,
     );
+    usage = addUsage(usage, u);
     if (last || toolCalls.length === 0) break;
     history.push({ role: "assistant", content: answer, toolCalls });
     for (const call of toolCalls) {
@@ -130,6 +133,22 @@ export async function checkAnswer(
   }
   const ms = Date.now() - started;
   const v = parseAnswerVerdict(answer);
-  if (!v) return { verdict: "unclear", rounds, ms };
-  return v.ok ? { verdict: "ok", rounds, ms } : { verdict: "fix", fix: v.fix, rounds, ms };
+  const counted = usage ? { usage } : {};
+  if (!v) return { verdict: "unclear", rounds, ms, ...counted };
+  return v.ok ? { verdict: "ok", rounds, ms, ...counted } : { verdict: "fix", fix: v.fix, rounds, ms, ...counted };
+}
+
+// Adds one round's reported counts to the running total. A round with no
+// counts at all leaves the total as it was (undefined stays undefined).
+export function addUsage(total: AnswerCheckUsage | undefined, u: Usage | undefined): AnswerCheckUsage | undefined {
+  if (!u) return total;
+  const { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens } = u;
+  if (inputTokens === undefined && outputTokens === undefined && cacheReadTokens === undefined && cacheWriteTokens === undefined) return total;
+  const t = total ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  return {
+    input: t.input + (inputTokens ?? 0),
+    output: t.output + (outputTokens ?? 0),
+    cacheRead: t.cacheRead + (cacheReadTokens ?? 0),
+    cacheWrite: t.cacheWrite + (cacheWriteTokens ?? 0),
+  };
 }

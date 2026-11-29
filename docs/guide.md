@@ -1718,7 +1718,23 @@ with the user.
   isn't checked again.
 - **What's saved.** The checked reply carries `answerCheck` with the
   `verdict` (`ok`, `fix` or `unclear`), the `fix` text, the check's `rounds`
-  and its time in `ms`; the correction message carries the same.
+  and its time in `ms`; the correction message carries the same. When the
+  provider reported token counts, it also carries `usage`: the check's
+  rounds summed (fresh input, output, read from cache, written to cache).
+  A provider that gives no counts leaves the field out.
+- **Where its tokens are counted.** The check is paid for like the reply it
+  checks: its tokens are added into the turn's usage record, so the daily
+  totals and the daily limit include them. The same record also keeps them
+  apart as `answerCheck` (the four counts and the verdict), so they can be
+  told from the reply's own. A check that failed or was stopped adds
+  nothing. Records written before this have no such field and are skipped.
+- **Where they're shown.** The usage report (`GET /api/usage`) has an
+  `answerChecks` summary: how many checks ran, how many asked for a
+  correction, and their summed tokens. Settings → Usage shows it as one
+  line next to the compactions line: "No answer checks yet.", or
+  "3 answer checks, 1 asked for a correction. They used … fresh input, …
+  output, … read from cache and … written to cache." Those tokens are
+  already inside the totals above it, not on top of them.
 
 The check's requests have their own purpose (`answerCheck`), which each
 connection treats as it treats the step check's. The code is in

@@ -107,6 +107,17 @@ export interface AnswerCheckResult {
   fix?: string;
   rounds: number;
   ms: number;
+  // What the check's own requests consumed, summed over its rounds (fresh
+  // input, output, cache reads and writes). Left out when the provider gave
+  // no counts, and on results saved before it was recorded.
+  usage?: AnswerCheckUsage;
+}
+
+export interface AnswerCheckUsage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
 }
 
 export interface StepStats {

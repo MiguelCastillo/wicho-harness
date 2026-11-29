@@ -14,7 +14,7 @@ import { summaryOf } from "./compact.ts";
 import { repeatedCalls } from "./forgottenCalls.ts";
 import { threadsUpdate } from "./planThread.ts";
 import { requestCount, turnCount } from "./toolResults.ts";
-import type { RunnerHandle } from "./runnerTypes.ts";
+import type { RunnerHandle, TurnUsage } from "./runnerTypes.ts";
 
 // The paths of the attachments, the extra files and folders the disk tools
 // may use. The working directory is not one of them: it travels as its own
@@ -131,9 +131,16 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
     // reply, and reads with the read-only tools, limited to the chat's working
     // directory and attachments, under a chat id of its own, the way the step
     // check uses `:check`.
+    const consumed = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, clearedResults: 0, clearedTokens: 0, rereads: 0 };
+    let counted = false;
+    // What the answer check consumed: added into `consumed` too, so the turn's
+    // record, the daily totals and the daily limit count it, and kept apart so
+    // the usage report can say which part was the check.
+    let checkUsed: TurnUsage["answerCheck"];
+
     const checkAnswers = h.env.checkAnswers === true && !planStep && !compact;
     const answerCheck: RunTurnCallbacks["checkAnswer"] = checkAnswers
-      ? (question, soFar, replyMessages, signal) => {
+      ? async (question, soFar, replyMessages, signal) => {
           const s = h.getSession();
           const read = async (call: ToolCall) => {
             const out = await h.env.host.runTool(
@@ -144,7 +151,7 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
             return "result" in out ? out.result : "Error: that isn't attached to this session";
           };
           const tools = toolContext.definitions.filter((d: any) => CHECK_TOOLS.has(d?.function?.name));
-          return checkAnswer(
+          const found = await checkAnswer(
             h.env.host,
             { connectorId: connector.id, kind: connector.kind, api: connector.api, model, options: modelOptions, tools, read },
             question,
@@ -152,11 +159,29 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
             replyMessages,
             signal,
           );
+          // A check that threw never gets here, and one stopped before its
+          // verdict is dropped by the turn loop: neither adds anything, so what
+          // is counted matches the check saved on the reply.
+          if (found.usage && !signal.aborted) {
+            const u = found.usage;
+            consumed.input += u.input;
+            consumed.output += u.output;
+            consumed.cacheRead += u.cacheRead;
+            consumed.cacheWrite += u.cacheWrite;
+            counted = true;
+            const was = checkUsed ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+            checkUsed = {
+              input: was.input + u.input,
+              output: was.output + u.output,
+              cacheRead: was.cacheRead + u.cacheRead,
+              cacheWrite: was.cacheWrite + u.cacheWrite,
+              verdict: found.verdict,
+            };
+          }
+          return found;
         }
       : undefined;
 
-    const consumed = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, clearedResults: 0, clearedTokens: 0, rereads: 0 };
-    let counted = false;
     // How full the conversation was at the turn's latest request.
     let contextTokens = 0;
 
@@ -330,6 +355,7 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
           ...consumed,
           ...(contextTokens > 0 ? { contextTokens } : {}),
           ...(compact ? { compaction: true } : {}),
+          ...(checkUsed ? { answerCheck: checkUsed } : {}),
           // Calls repeated from before the history start: a chat turn only, since a
           // plan step starts with a history of its own.
           ...(!planStep && start > 0 ? { forgottenRereads: repeatedCalls(result.messages.slice(before.length), result.messages.slice(0, start)) } : {}),
