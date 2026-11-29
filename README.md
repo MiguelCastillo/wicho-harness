@@ -91,6 +91,126 @@ curl -X PUT localhost:5173/api/usage/limit \
 A warning shows at 80% of the limit and a stronger notice at 100%. Sending is
 never blocked.
 
+## How a plan runs, and the words for its parts
+
+The guide's words ("Words used here" in [the guide](docs/guide.md)) nest like
+this:
+
+```
+PLAN ⊃ STEP ⊃ TURN(s) ⊃ REPLY ⊃ ROUND(s) ⊃ TOOL CALL(s)
+            + check command, check (both after a turn)
+```
+
+- **Tool call**: one action, such as reading a file, running a command or
+  editing a file.
+- **Round**: one trip to the model. It answers, or asks for tool calls and
+  gets their results.
+- **Reply**: the model's side of a turn, from its first round to its final
+  answer.
+- **Turn**: a message, the tool runs and the reply. A chat turn starts with
+  your message; a step's turn starts with the plan runner's message.
+- **Step**: one or more turns. It passes in one turn when the check agrees;
+  a fix after the check command, a retry and each recovery are more turns of
+  the same step.
+
+A plan from start to finish:
+
+```
+PLAN  (a card in the chat: a list of steps, plus an optional context)
+ │
+ │  you press Run
+ ▼
+THREAD  (a nested session: same working folder and model; it gets the request
+ │       that led to the plan, the plan context and the plan, not the rest of
+ │       the chat)
+ │
+ ├── STEP 1 ✓
+ ├── STEP 2  ◄── running now, zoomed in below
+ ├── STEP 3  pending
+ └── STEP 4  pending
+
+
+STEP 2, from start to finish
+═══════════════════════════════════════════════════════════════════════════
+
+┌─ TURN (the step's turn) ──────────────────────────────────────────────┐
+│                                                                       │
+│  MESSAGE from the plan runner: "Do step 2 of 4: …"                    │
+│  fresh context: the step, the plan, the request, files earlier steps  │
+│  changed (not earlier steps' turns)                                   │
+│                                                                       │
+│  ┌─ REPLY (model's side of the turn) ─────────────────────────────┐   │
+│  │                                                                │   │
+│  │  ROUND 1  (one trip to the model)                              │   │
+│  │    model writes some text, asks for tools                      │   │
+│  │      ├─ TOOL CALL  read_file  → result                         │   │
+│  │      └─ TOOL CALL  grep       → result                         │   │
+│  │                                                                │   │
+│  │  ROUND 2                                                       │   │
+│  │      └─ TOOL CALL  edit_file  → result (you approved the diff) │   │
+│  │                                                                │   │
+│  │  ROUND 3                                                       │   │
+│  │      └─ TOOL CALL  run_command → result                        │   │
+│  │                                                                │   │
+│  │  ROUND 4                                                       │   │
+│  │    model answers with no tool calls → the reply ends           │   │
+│  │                                                                │   │
+│  │  (stuck stop, watching every round: same output 4×,            │   │
+│  │   6 rounds with nothing new, or same call 3× → reply stopped,  │   │
+│  │   step goes back to pending)                                   │   │
+│  └────────────────────────────────────────────────────────────────┘   │
+└───────────────────────────────────────────────────────────────────────┘
+                                │
+                                ▼
+┌─ CHECK COMMAND (only if the plan changed files and the folder has one) ┐
+│  e.g. npx tsc --noEmit -p .   runs without asking; a fact               │
+│   fails → one more TURN to fix it from the output → runs again          │
+│           still fails → step ✗, plan stops                              │
+│   passes → on                                                           │
+└───────────────────────────────┬────────────────────────────────────────┘
+                                ▼
+┌─ CHECK (a separate conversation with the model, read-only tools) ──────┐
+│  sees: the step, the diffs, the reply, every file the plan wrote,      │
+│        what the step's tool calls printed (shortened)                  │
+│  up to 8 rounds of reads, then answers  DONE  or  MISSING: …           │
+└──────────────┬─────────────────────────────────┬───────────────────────┘
+               │ DONE                            │ MISSING
+               ▼                                 ▼
+          STEP 2 ✓              ┌─ RETRY: another TURN ─────────────────┐
+          on to step 3          │ message: "The check says step 2…"     │
+                                │ model reads, quotes lines, ends with  │
+                                │ STEP DONE or STEP NOT DONE            │
+                                └──┬───────────────┬───────────────┬────┘
+                                   │               │               │
+                    STEP NOT DONE  │  STEP DONE,   │  STEP DONE,   │
+                    (agrees)       │  quotes found │  no evidence  │
+                                   ▼  in its reads ▼               ▼
+                   it fixes; check    step  ?          step ✗
+                   command + check    plan stops       plan stops
+                   run again          for you (mark
+                        │             done or rerun)
+                        │ still MISSING
+                        ▼
+                ┌─ RECOVERY: up to 2 more TURNS ────────────────────┐
+                │ message gives the check's note + last ~3,000      │
+                │ chars of output; check command + check after each │
+                └──┬───────────────┬──────────────────┬─────────────┘
+                   │ fixed         │ QUESTION: …      │ used up
+                   ▼               ▼                  ▼
+              step ✓          step waiting        step ✗
+                              (you answer →       plan stops
+                               step reruns)
+
+Overrule: on any ✗ or ?, you can press "The check is wrong: mark it done".
+```
+
+A chat turn is only the inner TURN box: your message and one reply, with its
+rounds and tool calls. Nothing runs after it.
+
+Two places where older wording overlaps: the guide's "recovery rounds" are
+extra turns of the step, not rounds; and the check's "8 rounds of reads" are
+rounds of the check's own conversation, not of the step's reply.
+
 ## More
 
 - [The full guide](docs/guide.md): every feature, how plans work, and what the
