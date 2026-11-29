@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { Alert, Box, CircularProgress, Stack, Typography } from "@mui/material";
+import { Box, CircularProgress } from "@mui/material";
 import Chat from "./Chat";
 import Settings from "./Settings";
 import Welcome from "./Welcome";
 import { ApiError, getConnectors } from "./api";
 import Pair from "./Pair";
+import UnpairedPairing from "./UnpairedPairing";
 import { WELCOME_HASH, hasWelcomeMarker, settingsHash, welcomeHidden, welcomeRedirect } from "./welcomeState";
 import { openChatHash, routeSession } from "./sessionRoute";
 
@@ -56,16 +57,7 @@ export default function App() {
       });
   }, []);
   if (pairing) return <Pair token={pairing[1]} />;
-  if (unpaired) {
-    return (
-      <Stack sx={{ alignItems: "center", p: 3, mt: 8 }}>
-        <Alert severity="info" sx={{ maxWidth: "26rem" }}>
-          <Typography variant="body1">This device isn't paired.</Typography>
-          On the computer running Tapirino, open Settings → Phone, show the QR code and scan it with this device.
-        </Alert>
-      </Stack>
-    );
-  }
+  if (unpaired) return <UnpairedPairing />;
   if (!booted) return <CircularProgress sx={{ display: "block", mx: "auto", mt: 12 }} />;
 
   return (

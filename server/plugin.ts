@@ -17,7 +17,7 @@ import { skillRoutes } from "./skillRoutes.ts";
 import { ruleRoutes } from "./rules.ts";
 import { modelSettingRoutes } from "./models.ts";
 import { guardNetwork, loadOtherDevices } from "./lan.ts";
-import { isAllowed, isPairing, phoneRoutes, setListenAddress } from "./phones.ts";
+import { isAllowed, isPairing, pairedSessionRoutes, setListenAddress } from "./pairedSessions.ts";
 import { preferenceRoutes } from "./preferences.ts";
 import { dangerousCommandRoutes } from "./dangerousSetting.ts";
 import { experimentRoutes } from "./experiments.ts";
@@ -39,7 +39,7 @@ import { scrollTraceRoutes } from "./scrollTrace.ts";
 import { pageWatchRoutes } from "./pageWatch.ts";
 
 async function route(r: Route) {
-  if (await phoneRoutes(r)) return;
+  if (await pairedSessionRoutes(r)) return;
   if (await eventRoutes(r)) return;
   if (await connectorRoutes(r)) return;
   if (await modelAdminRoutes(r)) return;
@@ -180,8 +180,8 @@ function serve(req: Connect.IncomingMessage, res: Parameters<Connect.NextHandleF
     method: req.method ?? "GET",
     search: url.search,
   };
-  // This is the one gate for everything under /api: this computer, or a phone
-  // that was paired (see phones.ts). Every route module is behind it.
+  // This is the one gate for everything under /api: this computer, or a device
+  // that was paired (see pairedSessions.ts). Every route module is behind it.
   const allowed = isPairing(r.parts, r.method) ? Promise.resolve(true) : isAllowed(req);
   allowed
     .then((ok) => {

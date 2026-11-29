@@ -17,7 +17,7 @@ vi.mock("node:os", async (importOriginal) => {
 
 const { auditDir } = await import("../audit.ts");
 const { readLoginEnv } = await import("../terminal.ts");
-const { phoneRoutes } = await import("../phones.ts");
+const { pairedSessionRoutes } = await import("../pairedSessions.ts");
 const { sessionRoutes } = await import("../sessions.ts");
 
 const lines = async () => {
@@ -45,7 +45,7 @@ describe("lines with no chat behind them", () => {
     writeFileSync(file, JSON.stringify([{ id: "d1", name: "Phone", hash: "x", pairedAt: 1, lastSeen: 1 }]));
     const req = { headers: {}, socket: { remoteAddress: "127.0.0.1" } } as any;
     const res = Object.assign(new PassThrough(), { statusCode: 200, setHeader() {} }) as any;
-    expect(await phoneRoutes({ req, res, parts: ["phone", "devices", "d1"], method: "DELETE" } as any)).toBe(true);
+    expect(await pairedSessionRoutes({ req, res, parts: ["phone", "devices", "d1"], method: "DELETE" } as any)).toBe(true);
     const found = await withWhy("phones.save");
     expect(found.length).toBeGreaterThan(0);
     expect(found.every((l) => l.session === undefined)).toBe(true);

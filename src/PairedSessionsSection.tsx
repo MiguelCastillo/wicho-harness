@@ -1,20 +1,25 @@
 import { useEffect, useRef, useState } from "react";
 import { Alert, Box, Button, CircularProgress, FormControlLabel, IconButton, MenuItem, Paper, Stack, Switch, TextField, Tooltip, Typography } from "@mui/material";
+import CheckIcon from "@mui/icons-material/Check";
 import CloseIcon from "@mui/icons-material/Close";
+import ContentCopyOutlinedIcon from "@mui/icons-material/ContentCopyOutlined";
 import SmartphoneOutlinedIcon from "@mui/icons-material/SmartphoneOutlined";
 import { type PhoneInfo, createPairing, getPhone, removeDevice, setOtherDevices } from "./api";
+import { copyText } from "./clipboard";
 import QrCode from "./QrCode";
 
 const when = (t: number) => new Date(t).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 const minutes = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
 
-// Settings → Phone: a QR code that signs a phone in (see server/phones.ts), and
-// the phones that are signed in.
-export default function PhoneSection() {
+// Settings → Paired sessions: a code that signs a device in (see
+// server/pairedSessions.ts), and the devices that are signed in.
+export default function PairedSessionsSection() {
   const [info, setInfo] = useState<PhoneInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [address, setAddress] = useState("");
-  const [code, setCode] = useState<{ token: string; expiresAt: number } | null>(null);
+  const [code, setCode] = useState<{ token: string; code: string; expiresAt: number } | null>(null);
+  // Which copy button just worked, so it can say "Copied" for a moment.
+  const [copied, setCopied] = useState<"code" | "address" | null>(null);
   const [now, setNow] = useState(Date.now());
   const [paired, setPaired] = useState<string | null>(null);
   // How many devices there were when the code was made: one more means it was used.
@@ -52,9 +57,18 @@ export default function PhoneSection() {
     };
   }, [code]);
 
+  const copy = (what: "code" | "address", text: string) =>
+    void copyText(text).then((ok) => {
+      if (ok) {
+        setCopied(what);
+        setTimeout(() => setCopied((c) => (c === what ? null : c)), 2000);
+      }
+    });
+
   const show = () => {
     setError(null);
     setPaired(null);
+    setCopied(null);
     before.current = info?.devices.length ?? 0;
     createPairing()
       .then((c) => {
@@ -77,16 +91,50 @@ export default function PhoneSection() {
       .catch((e) => setError(e.message));
   };
 
+  // This page is on a paired phone, not the computer: the only thing it can
+  // do is sign this device out. The server drops the device from its list and
+  // expires the cookie; the page just goes back to the chat.
+  const signOut = () => {
+    setError(null);
+    fetch("/api/phone/sign-out", { method: "POST" })
+      .then((r) => {
+        if (!r.ok) throw new Error(`Sign out: ${r.status}`);
+        location.hash = "";
+      })
+      .catch((e) => setError(e.message));
+  };
+
   const left = code ? code.expiresAt - now : 0;
-  const url = code && info ? `${location.protocol}//${address}:${info.port}/#/pair/${code.token}` : "";
+  // The address the other device opens; the QR adds the token to it, and the
+  // typed code goes in the pairing page instead.
+  const base = info && address ? `${location.protocol}//${address}:${info.port}` : "";
+  const url = code && base ? `${base}/#/pair/${code.token}` : "";
+
+  if (info && !info.local)
+    return (
+      <Stack spacing={3}>
+        <Box>
+          <Typography variant="h5">Paired sessions</Typography>
+          <Typography color="text.secondary">This device is signed in to Tapirino</Typography>
+        </Box>
+        {error && (
+          <Alert severity="error" onClose={() => setError(null)}>
+            {error}
+          </Alert>
+        )}
+        <Button variant="contained" startIcon={<SmartphoneOutlinedIcon />} onClick={signOut}>
+          Sign out this device
+        </Button>
+      </Stack>
+    );
 
   return (
     <Stack spacing={3}>
       <Box>
-        <Typography variant="h5">Phone</Typography>
+        <Typography variant="h5">Paired sessions</Typography>
         <Typography color="text.secondary">
-          Open Tapirino on your phone by scanning a code. The phone must be on the same network as this computer. The code
-          works once, for five minutes.
+          Pair a device by scanning a code or typing a short code. The device must be on the same network as this
+          computer. The code works once, for five minutes.
         </Typography>
       </Box>
 
@@ -129,15 +177,47 @@ export default function PhoneSection() {
             </TextField>
           )}
           {code && left > 0 ? (
-            <>
-              <QrCode text={url} label="QR code that pairs a phone with Tapirino" />
+            <Stack spacing={2}>
+              <Stack direction="row" spacing={3} sx={{ alignItems: "flex-start" }}>
+                <Box>
+                  <QrCode text={url} label="QR code that pairs a phone with Tapirino" />
+                  <Typography variant="body2" color="text.secondary">
+                    Scan it with your phone's camera.
+                  </Typography>
+                </Box>
+                <Stack spacing={1.5} sx={{ pt: 1 }}>
+                  <Typography variant="body2" color="text.secondary">
+                    Or type this code in on the other device:
+                  </Typography>
+                  <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                    <Typography variant="h4" sx={{ fontFamily: "monospace", letterSpacing: "0.15em" }}>
+                      {code.code}
+                    </Typography>
+                    <Tooltip title={copied === "code" ? "Copied" : "Copy the code"}>
+                      <IconButton size="small" onClick={() => copy("code", code.code)} aria-label="Copy the code">
+                        {copied === "code" ? <CheckIcon fontSize="small" color="success" /> : <ContentCopyOutlinedIcon fontSize="small" />}
+                      </IconButton>
+                    </Tooltip>
+                  </Stack>
+                  <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                    <Typography variant="body2" sx={{ fontFamily: "monospace", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {base}
+                    </Typography>
+                    <Tooltip title={copied === "address" ? "Copied" : "Copy the address"}>
+                      <IconButton size="small" onClick={() => copy("address", base)} aria-label="Copy the address">
+                        {copied === "address" ? <CheckIcon fontSize="small" color="success" /> : <ContentCopyOutlinedIcon fontSize="small" />}
+                      </IconButton>
+                    </Tooltip>
+                  </Stack>
+                </Stack>
+              </Stack>
               <Typography variant="body2" color="text.secondary">
-                Scan it with your phone's camera. Expires in {minutes(left)}.
+                Expires in {minutes(left)}.
               </Typography>
               <Button size="small" onClick={show}>
                 New code
               </Button>
-            </>
+            </Stack>
           ) : (
             <>
               {code && <Alert severity="warning">That code expired.</Alert>}
@@ -152,7 +232,7 @@ export default function PhoneSection() {
       {info && info.devices.length > 0 && (
         <Box>
           <Typography variant="subtitle2" sx={{ mb: 1 }}>
-            Paired devices
+            Devices
           </Typography>
           <Stack spacing={1}>
             {info.devices.map((d) => (

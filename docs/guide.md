@@ -61,19 +61,34 @@ model's tools, commands included, on its own.
 **Using it from your phone.** By default only this computer can connect. The
 servers do listen on every network interface, but a connection from any other
 device is closed the moment it arrives (`server/lan.ts`) until you turn on
-**Let other devices connect** in **Settings → Phone**; the choice is saved, and
-turning it off closes the connections from other devices that are open (replies
-and runs that are going aren't touched). Nothing on the network is let in until
-it is paired: in **Settings → Phone**, **Show QR code** makes a code for one phone,
-good once, for five minutes. Scan it with the phone's camera; the phone opens
-Tapirino and is signed in with a cookie that lasts a year. Requests from this
-computer itself need nothing, as before; any other device's `/api` request is
-refused (401) without that cookie, and only this computer can make codes or
-manage devices (a paired phone can't pair more phones). Paired devices are
-listed in the same place with a button to sign each one out. Only a hash of
-each device's cookie is saved, in `~/.llama-mui/devices.json`; the code itself
-is kept in memory and goes after the `#` of the address, so it isn't sent to
-the server in a request line or logged. Things to know:
+**Let other devices connect** in **Settings → Paired sessions**; the choice is
+saved, and turning it off closes the connections from other devices that are
+open (replies and runs that are going aren't touched). Nothing on the network is
+let in until it is paired. The usual way starts on the new device: open
+Tapirino on it (over https), and since it isn't signed in it shows a pairing
+page with a QR code and the line "Scan this with a device already signed in to
+Tapirino". Scan it with the camera of a device that already has a session (the
+computer's browser, say): that device opens a confirm page, and the scan signs
+the new device in with a cookie that lasts a year. The page the new device
+shows waits for the scan and reloads into the app once it happens. The QR
+holds only the pending code's id, which is not a secret: what authorizes the
+scan is the scanning device's own cookie (or being this computer), and the
+code is good once, for five minutes — when it expires, the page offers a
+**New code** button. The same page also offers a short code to type instead:
+the computer's **Settings → Paired sessions → Show pairing** makes one and
+shows it there with a QR and the address to open, and the new device's page
+shows the typed-code field below its QR. Either way the new device is signed
+in with a cookie that lasts a year.
+Requests from this computer itself need nothing, as before; any other device's
+`/api` request is refused (401) without that cookie, and only this computer can
+make pairings or manage devices (a paired device can't pair more devices).
+Paired devices are listed in the same place with a button to sign each one out.
+Only a hash of each device's cookie is saved, in `~/.llama-mui/devices.json`;
+the QR's long token is kept in memory and goes after the `#` of the address, so
+it isn't sent to the server in a request line or logged. The pending code the
+new device shows in its QR is kept in memory the same way (only its hash is
+stored), and because it is not a secret, making one and checking its status are
+open routes that don't need a cookie. Things to know:
 
 - **Use https (port 5173, or 5175 in dev).** The certificate is self-signed, so
   the phone's browser warns once. Over plain `http` someone on the same network
@@ -82,10 +97,10 @@ the server in a request line or logged. Things to know:
   arrive through a proxy on this computer say who they were forwarded for and
   are treated as another device, not as this computer, so they need pairing
   too.
-- **Same network.** The QR code holds this computer's address on the network
+- **Same network.** The pairing holds this computer's address on the network
   (Settings asks which one if there are several). If the router gives it a new
-  address, make a new code; a phone paired under the old address pairs again.
-  Guest networks that stop devices reaching each other won't work.
+  address, make a new pairing; a device paired under the old address pairs
+  again. Guest networks that stop devices reaching each other won't work.
 - **The page works over `http`.** Browsers hide `crypto.randomUUID` and the
   clipboard from pages that aren't `https` or `localhost`, so ids come from
   `src/uuid.ts` and Copy from `src/clipboard.ts`, which have fallbacks.
@@ -3242,13 +3257,18 @@ Moved from `AGENTS.md` to keep it short. The rules still apply.
 ## Other devices and terminal commands: original wording (from AGENTS.md)
 
 The server has no login, and its tools run commands, so a device that isn't this
-computer must be paired first (`server/phones.ts`). The first gate is
+computer must be paired first (`server/pairedSessions.ts`). The first gate is
 `server/lan.ts`, which closes connections from other devices while they aren't allowed
-(Settings → Phone). The second is in
+(Settings → Paired sessions). The second is in
 `server/plugin.ts`: every request under `/api` is let in only from this
-computer (loopback, no proxy header) or with a paired device's cookie, and only
-`POST /api/pair` is open. A new route is behind it automatically; keep routes
-under `/api`, and don't add one that skips `isAllowed`. Page code must run over
+computer (loopback, no proxy header) or with a paired device's cookie. Open
+without a cookie: `POST /api/pair` (a code made on the computer), and the
+pending pairing's `POST /api/phone/pairing` and `GET /api/phone/pairing/status`
+(a code made by the new device itself — safe to leave open because the code is
+not a secret: the scan, `POST /api/phone/pairing/scan`, needs a paired
+device's cookie or this computer, and the code is good once, for five
+minutes). A new route is behind the gate automatically; keep routes under
+`/api`, and don't add one that skips `isAllowed`. Page code must run over
 plain `http` at a network address (a phone's case), so don't use features that
 need a secure context without a fallback: `crypto.randomUUID` (use `newId` in
 `src/uuid.ts`) and `navigator.clipboard` (use `copyText` in `src/clipboard.ts`).
@@ -3368,7 +3388,7 @@ and core sentence; this is the whole text as it was.
   - the block on `settings.json`, `.keys` and the key file (`isSettingsFile`);
   - the home-folder rule in `create_worktree`, and the approval `remove_worktree` asks for;
   - the connection check in `server/lan.ts`: servers listen on every interface and
-    close connections from other devices unless Settings → Phone allows it;
+    close connections from other devices unless Settings → Paired sessions allows it;
   - the host check in `inspect_page` (`server/inspect.ts`): localhost opens freely, any other host asks first;
   - the dangerous-commands list (`src/dangerousCommands.ts`, "Dangerous commands always ask" in the guide):
     a command matching an active entry always asks, whatever the approval setting, and only
@@ -3413,11 +3433,17 @@ a minute is a stuck process: tell Miguel, and don't delete it yourself.
 ### Other devices (full wording)
 
 The server has no login and its tools run commands, so another device must be
-paired first (`server/phones.ts`). Gate one: `server/lan.ts` closes connections
-from other devices unless Settings → Phone allows them. Gate two:
+paired first (`server/pairedSessions.ts`). Gate one: `server/lan.ts` closes
+connections from other devices unless Settings → Paired sessions allows them.
+Gate two:
 `server/plugin.ts` lets a request under `/api` in only from this computer
-(loopback, no proxy header) or with a paired device's cookie; only
-`POST /api/pair` is open. Keep routes under `/api` and never skip `isAllowed`.
+(loopback, no proxy header) or with a paired device's cookie. Open without a
+cookie: `POST /api/pair` (a code made on the computer) and the pending
+pairing's `POST /api/phone/pairing` and `GET /api/phone/pairing/status` (a
+code made by the new device itself; the scan, `POST /api/phone/pairing/scan`,
+is not open — it needs a paired device's cookie or this computer, and the
+pending code is not a secret, good once for five minutes). Keep routes under
+`/api` and never skip `isAllowed`.
 Page code runs over plain `http` at a network address, so use no secure-context
 feature without a fallback: `newId` (`src/uuid.ts`) not `crypto.randomUUID`,
 `copyText` (`src/clipboard.ts`) not `navigator.clipboard`.

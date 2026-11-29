@@ -4,7 +4,7 @@
 // this computer is closed the moment it arrives, before a byte is read, unless
 // the setting is on. Turning it off also closes the connections from other
 // devices that are open. Nothing is rebound, so replies and runs that are going
-// are not touched. Pairing (phones.ts) is what lets a device in once it is on.
+// are not touched. Pairing (pairedSessions.ts) is what lets a device in once it is on.
 
 import type { Http2SecureServer, ServerHttp2Session } from "node:http2";
 import type { Server, Socket } from "node:net";

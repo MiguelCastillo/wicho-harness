@@ -799,8 +799,8 @@ export async function modelWithholdsTools(connectorId: string, model: string, ki
   return conn.needsCapabilities && conn.withholdsTools(await getCapabilities(connectorId, model, kind));
 }
 
-// Using Tapirino from a phone (see server/phones.ts). Managing is for the
-// computer running it; a phone only ever calls pairDevice.
+// Paired sessions: devices other than this computer (see server/pairedSessions.ts).
+// Managing is for the computer running it; a device only ever calls pairDevice.
 export interface PairedDevice {
   id: string;
   name: string;
@@ -808,6 +808,8 @@ export interface PairedDevice {
   lastSeen: number;
 }
 export interface PhoneInfo {
+  // Whether this page's own connection is the computer running Tapirino (loopback, no proxy header).
+  local: boolean;
   // Whether other devices may connect (Settings → Phone), as saved.
   otherDevices: boolean;
   // Whether they can reach the server now: allowed, and it listens beyond this computer.
@@ -818,7 +820,7 @@ export interface PhoneInfo {
 }
 export const getPhone = () => call<PhoneInfo>("GET", "/api/phone");
 export const setOtherDevices = (on: boolean) => call<{ otherDevices: boolean }>("PUT", "/api/phone/other-devices", { on });
-export const createPairing = () => call<{ token: string; expiresAt: number }>("POST", "/api/phone/pairing");
+export const createPairing = () => call<{ token: string; code: string; expiresAt: number }>("POST", "/api/phone/pairing");
 export const removeDevice = (id: string) => call<{ id: string }>("DELETE", `/api/phone/devices/${id}`);
 // Token totals (server/usageRoutes.ts). dailyTokenLimit 0 means no limit.
 export interface UsageTotals {
@@ -851,6 +853,19 @@ export interface UsageReport {
 export const getUsage = (sessionId?: string) =>
   call<UsageReport>("GET", `/api/usage${sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : ""}`);
 export const pairDevice = (token: string) => call<{ ok: true; name: string }>("POST", "/api/pair", { token });
+// The short code a person types in on the other device names the same pairing as the token.
+export const pairByCode = (code: string) => call<{ ok: true; name: string }>("POST", "/api/pair", { code });
+
+// The pending pairing: a device that isn't signed in yet makes its own code
+// and shows it as a QR; a device already signed in scans it. The code is not
+// a secret (the scanner's cookie is what authorizes), so making one is open
+// to anyone and the status is readable without a cookie.
+export const createPendingPairing = () => call<{ id: string; expiresAt: number }>("POST", "/api/phone/pairing");
+export const pairingStatus = (id: string) =>
+  call<{ status: "pending" | "used" | "expired"; usedAt?: number }>("GET", `/api/phone/pairing/status?id=${encodeURIComponent(id)}`);
+// The scan: a device already signed in (its cookie) opens the QR. It signs
+// that device in and uses up the pending code.
+export const pairByScan = (id: string) => call<{ ok: true; name: string }>("POST", "/api/phone/pairing/scan", { id });
 
 // Something a tool wants to do that the user approves first: a change to a
 // file, a shell command, or a git worktree being removed (making one needs no

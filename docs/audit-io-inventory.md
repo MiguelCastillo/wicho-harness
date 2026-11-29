@@ -74,9 +74,9 @@ Wrapper operations planned: write, append, rename, remove, mkdir.
 | server/images.ts | 104 | delete a chat's image folder | `image.remove-all` | rare | migrated |
 | server/inspect.ts | 149 | temp folder for the headless Chrome profile (`mkdtemp`) | `inspect.profile` | per request | migrated |
 | server/inspect.ts | 201 | delete that temp folder | `inspect.profile` | per request | migrated |
-| server/phones.ts | 60 | make the phones folder | `phones.save` | rare | migrated |
-| server/phones.ts | 62 | write the phone list (temp file) | `phones.save` | rare | migrated |
-| server/phones.ts | 63 | rename temp file into place | `phones.save` | rare | migrated |
+| server/pairedSessions.ts | 63 | make the devices folder | `phones.save` | rare | migrated |
+| server/pairedSessions.ts | 65 | write the device list (temp file) | `phones.save` | rare | migrated |
+| server/pairedSessions.ts | 66 | rename temp file into place | `phones.save` | rare | migrated |
 | server/recentFolders.ts | 33 | make the folder | `recent-folders.save` | rare | migrated |
 | server/recentFolders.ts | 35 | write the list (temp file) | `recent-folders.save` | rare | migrated |
 | server/recentFolders.ts | 36 | rename temp file into place | `recent-folders.save` | rare | migrated |
