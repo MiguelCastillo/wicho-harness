@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Answer, Ask, RunnerEnv } from "../../shared/state/runnerTypes.ts";
+import { testHost } from "../../shared/__tests__/testHost.ts";
+import type { Answer, Ask, RunnerEnv } from "../../shared/harness/index.ts";
 import { askOn, askedAnswer, fakeRun, finish, handles, makeSession, resetFakes, started } from "../../shared/__tests__/fakeRun.ts";
 import { fileOf, files, putFile } from "./memorySessions.ts";
 
@@ -30,7 +31,7 @@ const env = {
   model: "m",
   models: [],
   toolContext: { definitions: [], checkCommands: {} } as any,
-  toolsOn: false,
+  host: testHost, toolsOn: false,
   modelOptions: {},
 } as RunnerEnv;
 

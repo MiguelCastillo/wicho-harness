@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import type { RunTurnCallbacks, RunTurnConfig } from "../agent/agent";
+import { testHost } from "./testHost.ts";
+import type { RunTurnCallbacks, RunTurnConfig } from "../harness/index";
 
 const { mockStream, mockRunTool } = vi.hoisted(() => ({ mockStream: vi.fn(), mockRunTool: vi.fn() }));
 
@@ -8,7 +9,7 @@ vi.mock("../api", async (importOriginal) => {
   return { ...actual, streamChat: mockStream, runTool: mockRunTool };
 });
 
-import { runTurn } from "../agent/agent";
+import { runTurn } from "../harness/index";
 
 // A main-chat turn (planning on) no longer refuses write_file: the call goes to
 // the tool server, and the approval it asks for reaches the user.
@@ -25,6 +26,7 @@ function setup(answer: boolean | "plan") {
   );
   const asks: unknown[] = [];
   const cb: Partial<RunTurnCallbacks> = {
+    host: testHost,
     setMessages: () => {},
     setError: () => {},
     setFailed: () => {},

@@ -1,7 +1,6 @@
 import { Typography } from "@mui/material";
 import { connection } from "../../../shared/connections/index";
-import type { Kind } from "../../../shared/api";
-import type { Capabilities } from "../../../shared/connections/types";
+import type { Kind, Capabilities } from "../../../shared/types/index";
 
 // What the message box says when the model's connector withholds tools
 // (withholdsTools in shared/connections). The page doesn't decide that: it asks

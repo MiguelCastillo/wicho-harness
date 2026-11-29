@@ -1,6 +1,6 @@
 import { Box, Button, Stack, Typography } from "@mui/material";
 import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
-import type { QueuedMessage } from "../../../shared/api";
+import type { QueuedMessage } from "../../../shared/types/index";
 import { splitMessage } from "../../lib/documents";
 import type { MessageBox } from "../../state/messageBox";
 import EditButton from "../shared/EditButton";

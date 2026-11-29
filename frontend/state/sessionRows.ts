@@ -2,8 +2,8 @@
 // that brings them. The list is newest first, as the server sends it.
 
 import { openAppEvents } from "./appEvents";
-import type { SessionSummary } from "../../shared/api";
-import type { ThreadEvent } from "../../shared/state/planThread";
+import type { SessionSummary } from "../../shared/types/index";
+import type { ThreadEvent } from "../../shared/harness/index";
 
 // Puts `row` in the list: replaces the row with its id, or adds it, and keeps
 // the server's order (newest first, ties by id). Another window's save or a

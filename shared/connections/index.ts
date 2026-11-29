@@ -1,7 +1,7 @@
-import type { Kind } from "../api.ts";
+import type { Kind, Capabilities, ModelOptions } from "../types/index.ts";
 import { anthropic } from "./anthropic.ts";
 import { llama } from "./llama.ts";
-import type { Capabilities, Connection, Experiments, ModelOptions, PreferenceRow, VendorPreferences } from "./types.ts";
+import type { Connection, Experiments, PreferenceRow, VendorPreferences } from "./types.ts";
 
 export * from "./types.ts";
 export { readCapabilities } from "./anthropic.ts";

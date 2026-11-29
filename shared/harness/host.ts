@@ -1,0 +1,45 @@
+// Everything the harness needs from the app around it, as one plain object.
+//
+// The harness (this folder) imports nothing from the page, the server or the
+// rest of shared/ except shared/types. What it must do that only the app can
+// do (ask the model, run a tool, make an id) is a member of Host, and the
+// app builds one and hands it in: the server's is backend/sessions/harnessHost.ts.
+// A different harness is swapped in by giving it the same Host.
+//
+// How the host reaches the harness:
+//   - runTurn and runPlan: `host` in their callbacks (RunTurnCallbacks, RunPlanCallbacks).
+//   - makeReply and modelLoaded: `host` in the runner's environment (RunnerEnv).
+//   - reviewStep, askForSessionName, askForReport, planFromCall, planToThread:
+//     the first argument; each asks only for the members it uses (a Pick).
+//
+// Saving and reading messages and reporting progress are not here: they are the
+// callbacks the runner already hands in (RunTurnCallbacks, RunPlanCallbacks,
+// RunnerHandle). Audit lines are written by the app around the tools, never by
+// the harness, so there is no audit member; add one here when a harness needs it.
+
+import type { ChatReply, ChatRequest, Model, Session, StreamDelta, ToolCall, ToolCallContext, ToolOutcome } from "../types/index.ts";
+
+export interface Host {
+  // Sends one request to the model and streams its reply; resolves with the
+  // whole reply once the stream ends.
+  streamChat(req: ChatRequest, onDelta: (d: StreamDelta) => void, signal: AbortSignal): Promise<ChatReply>;
+  // Runs one tool call, with the approvals and limits the app applies.
+  runTool(call: ToolCall, context: ToolCallContext, signal?: AbortSignal): Promise<ToolOutcome>;
+  // Runs the working directory's check command; `folder` must be `workingDir`.
+  runCheckCommand(
+    workingDir: string | null,
+    attachments: string[],
+    folder: string,
+  ): Promise<{ command: string; passed: boolean; output: string }>;
+  // The models a server lists, with their status.
+  listModels(connectorId: string): Promise<Model[]>;
+  // A new random id.
+  newId(): string;
+  // A new empty session nested under `parent`, with the parent's environment.
+  nestedSessionFrom(
+    parent: Pick<Session, "id" | "connectorId" | "attachments" | "workingDir" | "persona"> & { model?: string },
+    id: string,
+  ): Session;
+  // Records the persona a first reply was built for when none was chosen.
+  withFrozenPersona<T extends { persona?: string }>(session: T, name: string | undefined): T;
+}

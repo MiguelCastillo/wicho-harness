@@ -1,4 +1,5 @@
-import { MAX_QUEUE, type ImageRef, type QueuedMessage } from "../api.ts";
+import { MAX_QUEUE } from "../api.ts";
+import type { ImageRef, QueuedMessage } from "../types/index.ts";
 import { readModelOptions } from "../connections/index.ts";
 
 // What a saved queue is read as. A file written by hand, shared, or by another

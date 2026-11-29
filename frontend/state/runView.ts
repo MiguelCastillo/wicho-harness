@@ -2,8 +2,8 @@
 // it. The run itself is on the server (backend/sessions/runners.ts); frontend/state/runClient.ts
 // keeps these views current from its events. No React in this file.
 
-import type { AutoKind, Session } from "../../shared/api";
-import type { Answer, Ask } from "../../shared/state/runnerTypes";
+import type { AutoKind, Session } from "../../shared/types/index";
+import type { Answer, Ask } from "../../shared/harness/index";
 
 export type RunnerStatus = "running" | "waiting" | "stopped";
 

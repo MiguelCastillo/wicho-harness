@@ -28,7 +28,8 @@ import DriveFileMoveOutlinedIcon from "@mui/icons-material/DriveFileMoveOutlined
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
 import SubdirectoryArrowRightIcon from "@mui/icons-material/SubdirectoryArrowRight";
-import type { SessionSummary, WorkEntry } from "../../../shared/api";
+import type { WorkEntry } from "../../../shared/api";
+import type { SessionSummary } from "../../../shared/types/index";
 import { StatusIcon } from "../plan/StatusMark";
 import WorkPanel from "./WorkPanel";
 import { buildSessionTree, deleteLockedIds, groupNames, groupTree, type SessionNode } from "../../../shared/state/sessionTree";

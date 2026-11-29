@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import ThreadNote from "../components/work/ThreadNote";
-import type { NoteView } from "../../shared/state/planThread";
+import type { NoteView } from "../../shared/harness/index";
 
 const render = (view: NoteView) => renderToStaticMarkup(<ThreadNote summary="Fix it" view={view} onOpen={() => {}} />);
 

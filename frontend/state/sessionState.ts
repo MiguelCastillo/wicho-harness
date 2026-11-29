@@ -1,20 +1,6 @@
-import type {
-  Attachment,
-  AutoApprove,
-  ChatMessage,
-  PastPlan,
-  PlanStep,
-  PlanThread,
-  ProjectInstructionsFixed,
-  QueuedMessage,
-  Todo,
-  Usage,
-} from "../../shared/api.ts";
-import type { Session } from "../../shared/api.ts";
-import { shownFailure } from "../../shared/agent/helpers.ts";
+import type { Attachment, AutoApprove, ChatMessage, PastPlan, PlanStep, PlanThread, ProjectInstructionsFixed, QueuedMessage, Todo, Usage, Session, EndKind, CutState } from "../../shared/types/index.ts";
+import { shownFailure } from "../../shared/harness/index.ts";
 import { cleanPersona } from "../../shared/state/persona.ts";
-import type { EndKind } from "../../shared/state/runEnd.ts";
-import type { CutState } from "../../shared/state/toolResults.ts";
 import { withSessionDefaults } from "../../shared/state/sessionDefaults.ts";
 import { newId } from "../../shared/lib/uuid.ts";
 

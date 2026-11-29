@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Session } from "../../shared/api";
-import { INTERRUPTED } from "../../shared/agent/helpers";
+import type { Session } from "../../shared/types/index";
+import { INTERRUPTED } from "../../shared/harness/index";
 import { emptySessionState, fromSession, stateKey, toSession, type SessionState } from "../state/sessionState";
 
 const bare = { id: "x", title: "t", model: "m" } as Session;

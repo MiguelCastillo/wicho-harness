@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ChatMessage, ToolCall } from "../../shared/api";
+import type { ChatMessage, ToolCall } from "../../shared/types/index";
 import { refusedPlan } from "../state/planRefusal";
 
 const call = (id: string, name = "update_plan"): ToolCall => ({ id, name, arguments: "{}" });

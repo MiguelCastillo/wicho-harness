@@ -1,4 +1,4 @@
-import type { Capabilities } from "../../shared/connections/index.ts";
+import type { Capabilities } from "../../shared/types/index.ts";
 
 // What the model picker shows beside a model, from its capabilities: one small
 // icon for each thing it can do, only when its server says it can (a model

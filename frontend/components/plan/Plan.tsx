@@ -3,7 +3,7 @@
 // checks each step with reviewStep before ticking it off.
 //
 // Plan logic (planFromCall, stepPrompt, filesChanged, weighDispute, etc.) has
-// been moved to shared/agent/plan.ts. This file re-exports those and keeps the
+// been moved to shared/harness/plan.ts. This file re-exports those and keeps the
 // React UI components (PlanView, ProposalView).
 
 export {
@@ -18,7 +18,7 @@ export {
   disputePrompt,
   disputeHolds,
   disputeNote,
-} from "../../../shared/agent/plan";
-export type { WholeFile, Dispute } from "../../../shared/agent/plan";
+} from "../../../shared/harness/index";
+export type { WholeFile, Dispute } from "../../../shared/harness/index";
 
 export { PlanView } from "./PlanView";

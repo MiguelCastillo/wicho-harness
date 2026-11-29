@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, changeEnvironment, forgetRevisions, getSession, saveSession, type Session } from "../../shared/api";
+import { ApiError, changeEnvironment, forgetRevisions, getSession, saveSession } from "../../shared/api";
+import type { Session } from "../../shared/types/index";
 import { drawnActions } from "../state/actions";
 import { choiceFromSession } from "../models/modelChoice";
 

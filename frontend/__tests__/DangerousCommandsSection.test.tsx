@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import DangerousCommandsSection, { DangerousCommandsView, testResult } from "../components/settings/DangerousCommandsSection";
 import DangerousNote, { offersSessionWide } from "../components/settings/DangerousNote";
 import { BUILT_IN_ENTRIES } from "../../shared/lib/dangerousCommands";
-import type { Approval, DangerousSetting } from "../../shared/api";
+import type { DangerousSetting } from "../../shared/api";
+import type { Approval } from "../../shared/types/index";
 
 const on: DangerousSetting = { enabled: true, off: [], custom: [] };
 const render = (setting: DangerousSetting) => renderToStaticMarkup(<DangerousCommandsView setting={setting} onChange={() => {}} />);

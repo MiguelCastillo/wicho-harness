@@ -13,7 +13,7 @@
 // worktree entry to its .git.
 
 import { randomUUID } from "node:crypto";
-import type { ChatMessage, Session } from "../../shared/api.ts";
+import type { ChatMessage, Session } from "../../shared/types/index.ts";
 import { worktreeRecord } from "./createdWorktrees.ts";
 import { load } from "../sessions/store.ts";
 import { makeWorktree } from "./worktree.ts";

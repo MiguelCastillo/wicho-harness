@@ -24,10 +24,11 @@
 // Nothing here can hold an API key: the server never sends one, and the page
 // never had one.
 
-import { ApiError, errorText, type AutoKind, type Effort, type ImageRef, type ModelOptions, type Picked, type Session, getSession, sendCommand, sessionHeaders } from "../../shared/api";
+import { ApiError, errorText, getSession, sendCommand, sessionHeaders } from "../../shared/api";
+import type { AutoKind, Effort, ImageRef, ModelOptions, Picked, Session } from "../../shared/types/index";
 import { openAppEvents, resetAppEvents } from "./appEvents";
 import { applyPatch, type SessionPatch } from "../../shared/sessions/sessionPatch";
-import type { Answer, Ask } from "../../shared/state/runnerTypes";
+import type { Answer, Ask } from "../../shared/harness/index";
 import { type RunnerView, needsYou } from "./runView";
 
 export { isLive, needsYou, type RunnerStatus, type RunnerView } from "./runView";

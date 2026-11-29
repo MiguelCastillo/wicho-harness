@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { type Kind, getConnectors } from "../../shared/api";
+import { getConnectors } from "../../shared/api";
+import type { Kind } from "../../shared/types/index";
 
 // The kinds of connector the user has (null until the list arrives, or when
 // it can't be read: unknown, which shows nothing kind-specific).

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type ChatMessage, forgetCapabilities, streamChat } from "../api";
+import { forgetCapabilities, streamChat } from "../api";
+import type { ChatMessage } from "../types/index";
 
 // The request a llama.cpp chat sends: earlier assistant turns carry their
 // reasoning (reasoning_content) only when the model's /props says its

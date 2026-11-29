@@ -4,7 +4,8 @@
 // do, and turns a refusal into a 400.
 
 import { getCapabilities } from "../../shared/api.ts";
-import { InvalidOptions, type ModelOptions, connection, validateShape } from "../../shared/connections/index.ts";
+import { InvalidOptions, connection, validateShape } from "../../shared/connections/index.ts";
+import type { ModelOptions } from "../../shared/types/index.ts";
 import { HttpError } from "../api/http.ts";
 import { load } from "../sessions/store.ts";
 

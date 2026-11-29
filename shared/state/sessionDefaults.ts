@@ -1,8 +1,8 @@
-import type { Session } from "../api.ts";
-import { readTodos } from "../agent/todos.ts";
-import { closeOpenToolCalls } from "./closeOpenToolCalls.ts";
+import type { Session } from "../types/index.ts";
+import { readTodos } from "../harness/index.ts";
+import { closeOpenToolCalls } from "../harness/index.ts";
 import { readQueue } from "./queue.ts";
-import { isEndKind } from "./runEnd.ts";
+import { isEndKind } from "../harness/index.ts";
 
 // A session as chat opens it, with a default for every field it reads: shared
 // or imported session.json files may lack some, and chat showed a blank page.

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import type { RunTurnCallbacks, RunTurnConfig } from "../agent/agent";
+import { testHost } from "./testHost.ts";
+import type { RunTurnCallbacks, RunTurnConfig } from "../harness/index";
 
 const { mockStream, mockRunTool } = vi.hoisted(() => ({ mockStream: vi.fn(), mockRunTool: vi.fn() }));
 
@@ -8,7 +9,7 @@ vi.mock("../api", async (importOriginal) => {
   return { ...actual, streamChat: mockStream, runTool: mockRunTool };
 });
 
-import { runTurn } from "../agent/agent";
+import { runTurn } from "../harness/index";
 
 // The model calls locate_path, the user answers, the model calls run_command.
 // The model and the tool server are mocks; what's checked is what the turn does
@@ -33,6 +34,7 @@ function setup(workingDir: string | null, answer: unknown) {
   const attached: unknown[] = [];
   const dirs: string[] = [];
   const cb: Partial<RunTurnCallbacks> = {
+    host: testHost,
     setMessages: () => {},
     setError: () => {},
     setFailed: () => {},

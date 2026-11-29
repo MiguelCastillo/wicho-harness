@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Box, Button, Collapse, Paper, Stack, Typography } from "@mui/material";
-import { reportParts, threadStatusWord, type NoteView } from "../../../shared/state/planThread";
+import { reportParts, threadStatusWord, type NoteView } from "../../../shared/harness/index";
 import WorktreeLines from "./WorktreeLines";
 import MarkdownRenderer from "../chat/MarkdownRenderer";
 import { PanelAction } from "../shared/Panel";

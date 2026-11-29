@@ -3,7 +3,7 @@
 // written by a model: every assistant text, reasoning and tool call is a fixed
 // string, so a cache can only hold prompt tokens.
 import { buildWireMessages } from "./benchMessages.ts";
-import type { ChatMessage } from "../shared/api.ts";
+import type { ChatMessage } from "../shared/types/index.ts";
 
 export const SYSTEM = "You are a concise assistant. Answer in one or two short sentences.";
 

@@ -19,7 +19,7 @@
 // Every write goes through one queue per session, so a check of the revision and
 // the write that follows it can't be split by another request.
 
-import type { EndKind } from "../../shared/state/runEnd.ts";
+import type { EndKind } from "../../shared/types/index.ts";
 import { auditSessionDeleted } from "../platform/audit.ts";
 import { setChangedFileSink } from "../work/changedFiles.ts";
 import { HttpError } from "../api/http.ts";
@@ -80,7 +80,7 @@ export interface RunState {
   aside?: boolean;
   // What went wrong, in the run's plain words (never a key: the run doesn't have one).
   error?: string;
-  // Why the run was cut short (see shared/state/runEnd.ts), written when it is, so
+  // Why the run was cut short (see shared/harness/runEnd.ts), written when it is, so
   // another server that settles or takes over the run can show the same line.
   endedBy?: EndKind;
   // Paths of the files this run changed, oldest first, each once (see

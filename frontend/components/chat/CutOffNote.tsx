@@ -1,5 +1,5 @@
 import Typography from "@mui/material/Typography";
-import type { ChatMessage } from "../../../shared/api";
+import type { ChatMessage } from "../../../shared/types/index";
 
 // Under a reply the app stopped in the middle of: it is kept as it stood on
 // screen, and is not sent to the model again. Nothing for a complete answer.

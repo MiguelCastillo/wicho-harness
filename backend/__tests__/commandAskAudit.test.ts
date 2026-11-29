@@ -1,9 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { testHost } from "../../shared/__tests__/testHost.ts";
 import { readdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RunnerEnv } from "../../shared/state/runnerTypes.ts";
+import type { RunnerEnv } from "../../shared/harness/index.ts";
 import type { CommandDeps } from "../sessions/commands.ts";
 import { askOn, fakeRun, handles, makeSession, resetFakes } from "../../shared/__tests__/fakeRun.ts";
 import { files, putFile } from "./memorySessions.ts";
@@ -26,7 +27,7 @@ const hub = await import("../sessions/runHub.ts");
 const runners = await import("../sessions/runners.ts");
 const { auditDir, resetSeenSessions } = await import("../platform/audit.ts");
 
-const env = { connector: null, model: "m", models: [], toolContext: { definitions: [], checkCommands: {} }, toolsOn: false, modelOptions: {} } as unknown as RunnerEnv;
+const env = { connector: null, model: "m", models: [], toolContext: { definitions: [], checkCommands: {} }, host: testHost, toolsOn: false, modelOptions: {} } as unknown as RunnerEnv;
 const deps: CommandDeps = {
   start: async (id: string) => {
     await runners.startRunner(id, env, {

@@ -20,7 +20,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { planRequests } from "./planScenario.ts";
 import { effortLabel, settingOf, thinkFields, type ThinkMode } from "./thinkMode.ts";
 import { readProps } from "../shared/connections/index.ts";
-import type { Capabilities } from "../shared/connections/types.ts";
+import type { Capabilities } from "../shared/types/index.ts";
 
 const args = process.argv.slice(2);
 const take = (flag: string) => {

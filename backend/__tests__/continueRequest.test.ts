@@ -2,9 +2,10 @@
 // (settled) chat. No half reply, every call answered, and a call that never
 // started is asked for again, with the approval prompt again.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { RunTurnCallbacks, RunTurnConfig } from "../../shared/agent/agent";
-import type { ChatMessage } from "../../shared/api";
-import { NOT_STARTED_CALL } from "../../shared/state/closeOpenToolCalls";
+import { testHost } from "../../shared/__tests__/testHost.ts";
+import type { RunTurnCallbacks, RunTurnConfig } from "../../shared/harness/index";
+import type { ChatMessage } from "../../shared/types/index";
+import { NOT_STARTED_CALL } from "../../shared/harness/index";
 
 const { mockStream, mockRunTool } = vi.hoisted(() => ({ mockStream: vi.fn(), mockRunTool: vi.fn() }));
 
@@ -13,7 +14,7 @@ vi.mock("../../shared/api", async (importOriginal) => {
   return { ...actual, streamChat: mockStream, runTool: mockRunTool };
 });
 
-import { runTurn } from "../../shared/agent/agent";
+import { runTurn } from "../../shared/harness/index";
 import { markInterrupted } from "../platform/restart";
 
 const call = { id: "w1", name: "write_file", arguments: JSON.stringify({ path: "/work/a.ts" }) };
@@ -30,6 +31,7 @@ beforeEach(() => {
 
 function setup(history: ChatMessage[], askUser: any) {
   const cb = {
+    host: testHost,
     setMessages: () => {}, setError: () => {}, setFailed: () => {}, setUsage: () => {}, setAbort: () => {},
     refreshModels: () => {}, askUser,
     todosRef: { current: [] }, planRef: { current: null }, planRunningRef: { current: false },

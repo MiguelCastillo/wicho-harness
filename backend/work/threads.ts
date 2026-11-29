@@ -5,7 +5,7 @@
 //  - read_thread: the steps and the thread's own final message, whole. Nothing
 //    is asked of a model, so it costs only the size of that message.
 //  - summarize_thread: asks the thread for a summary. A thread is a nested session that ran a plan on its own (see
-// shared/state/planThread.ts); the chat that started it gets a note with a one-or-two-
+// shared/harness/planThread.ts); the chat that started it gets a note with a one-or-two-
 // sentence report, and when the model there needs more it calls this tool. The
 // tool gives the thread's model the whole record of the thread and asks it to
 // write a summary for the chat (with an optional focus the chat wants), so what
@@ -18,9 +18,10 @@
 // the chat's connector. If the request fails, the answer says so and gives the
 // steps and the short report instead.
 
-import { type ChatMessage, type PlanStep, type PlanThread, streamChat } from "../../shared/api.ts";
-import { filesChanged, stepOutput } from "../../shared/agent/plan.ts";
-import { type ThreadResultParts, threadResultParts, threadStatus, worktreeLines, worktreeTrouble } from "../../shared/state/planThread.ts";
+import { streamChat } from "../../shared/api.ts";
+import type { ChatMessage, PlanStep, PlanThread } from "../../shared/types/index.ts";
+import { filesChanged, stepOutput } from "../../shared/harness/index.ts";
+import { type ThreadResultParts, threadResultParts, threadStatus, worktreeLines, worktreeTrouble } from "../../shared/harness/index.ts";
 import { liveRun } from "../sessions/runHub.ts";
 import { readSession } from "../sessions/sessionFile.ts";
 import { ToolError, type ToolSpec, fn } from "../tools/toolkit.ts";

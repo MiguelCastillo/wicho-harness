@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ChatMessage } from "../../shared/api";
+import type { ChatMessage } from "../../shared/types/index";
 import { emptySessionState } from "../state/sessionState";
 import { createSessionStore } from "../state/sessionStore";
 

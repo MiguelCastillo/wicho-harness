@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, forgetRevisions, getSession, renameSession, saveSession, type Session, type SessionSummary } from "../../shared/api";
+import { ApiError, forgetRevisions, getSession, renameSession, saveSession } from "../../shared/api";
+import type { Session, SessionSummary } from "../../shared/types/index";
 import { removeRow, upsertRow, watchSessionList } from "../state/sessionRows";
 
 const session = (id: string): Session => ({ id, title: "T", model: "m", messages: [], contextStart: 0, attachments: [], usage: null, failed: null, plan: null });

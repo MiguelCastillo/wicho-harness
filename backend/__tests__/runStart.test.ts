@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { dataDir } from "../platform/dataDir.ts";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RunnerEnv } from "../../shared/state/runnerTypes.ts";
+import type { RunnerEnv } from "../../shared/harness/index.ts";
 import type { HubEvent } from "../sessions/runHub.ts";
 import { fakeRun, finish, handles, makeSession, resetFakes } from "../../shared/__tests__/fakeRun.ts";
 import { fileOf, files, putFile } from "./memorySessions.ts";

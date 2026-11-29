@@ -4,7 +4,7 @@
 // it, a system message, results grouped differently), so the pin keeps which
 // chat message of the user's it is (counting only those) and its text, and
 // finds the index again in whatever list is shown now. Pure, no DOM.
-import type { ChatMessage } from "../../shared/api";
+import type { ChatMessage } from "../../shared/types/index";
 
 export interface PinKey {
   // How many of the user's chat messages come before it.

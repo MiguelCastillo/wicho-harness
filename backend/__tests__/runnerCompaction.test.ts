@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatMessage } from "../../shared/api.ts";
-import { COMPACT_FAILED, MAX_COMPACT_TRIES } from "../../shared/state/compact.ts";
-import type { RunnerEnv, RunnerHandle } from "../../shared/state/runnerTypes.ts";
+import { testHost } from "../../shared/__tests__/testHost.ts";
+import type { ChatMessage } from "../../shared/types/index.ts";
+import { COMPACT_FAILED, MAX_COMPACT_TRIES } from "../../shared/harness/index.ts";
+import type { RunnerEnv, RunnerHandle } from "../../shared/harness/index.ts";
 import { handles, makeSession, resetFakes } from "../../shared/__tests__/fakeRun.ts";
 import { fileOf, files, putFile } from "./memorySessions.ts";
 
@@ -23,7 +24,7 @@ const runners = await import("../sessions/runners.ts");
 const reads = await import("../tools/reads.ts");
 const { compactInstruction } = await import("../prompt/compactInstruction.ts");
 
-// Compaction on the server (shared/state/compact.ts): after a reply that leaves the chat
+// Compaction on the server (shared/harness/compact.ts): after a reply that leaves the chat
 // past the threshold, or before a message when there is no room left, or when
 // the Compact session button asks, the model is asked for a summary as one more
 // reply in the same run. The replies are fakes (what makeReply would do), so no
@@ -34,7 +35,7 @@ const env = {
   model: "m",
   models: [{ id: "m", contextSize: 1000 }] as any,
   toolContext: { definitions: [], checkCommands: {} } as any,
-  toolsOn: false,
+  host: testHost, toolsOn: false,
   modelOptions: {},
 } as RunnerEnv;
 

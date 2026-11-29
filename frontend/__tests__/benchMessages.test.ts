@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ChatMessage } from "../../shared/api";
+import type { ChatMessage } from "../../shared/types/index";
 import { benchSendsThinking, buildWireMessages, capabilitiesFromProps } from "../../scripts/benchMessages";
 
 // The template bench must build its requests the way the app does. No model is

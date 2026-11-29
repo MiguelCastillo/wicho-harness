@@ -1,0 +1,111 @@
+// What a tool call carries and answers with, and what the user approves.
+// Types only: no code here.
+
+// A path the model asked for outside the chat's attachments. kind is null
+// when nothing exists there, so the user can point to the right one instead.
+export interface AccessRequest {
+  path: string;
+  kind: AttachmentTarget["kind"] | null;
+}
+
+export type Approval =
+  | {
+      type: "change";
+      path: string;
+      action: "create" | "overwrite" | "edit";
+      // Unified diff hunks.
+      diff: string;
+      // Why the model needs this, in its own words (may be missing).
+      reason?: string;
+    }
+  // readOnly: the model's own claim that the command only looks (absent when it said nothing).
+  // dangerous: set only by the server, never by a tool or the model. The entries of the
+  // dangerous-commands list this command matches; present means "always asks", and the
+  // session-wide approval is not offered. The page only draws it.
+  | { type: "command"; command: string; cwd: string; reason?: string; readOnly?: boolean; dangerous?: DangerousMatch[] }
+  | { type: "worktree"; action: "remove"; repo: string; branch: string; path: string; reason?: string }
+  // inspect_page on a host other than this computer.
+  | { type: "page"; url: string; host: string; reason?: string };
+
+// Something a tool wants to do that the user approves first: a change to a
+// file, a shell command, or a git worktree being removed (making one needs no
+// approval).
+// An entry of the dangerous-commands list that a command matched (see dangerousCommands.ts).
+export type DangerousMatch = { id: string; label: string; description: string };
+
+// Text for the model, a path outside the attachments that the user must allow
+// before the call can run, or something the user must approve.
+// needsLocation: the model asked (locate_path) for a file or folder the user
+// named without a path; the user picks it.
+export type ToolOutcome =
+  | { result: string }
+  | { needsAccess: AccessRequest }
+  | { needsLocation: { description: string; kind: AttachmentTarget["kind"]; canSetWorkingDir?: boolean } }
+  | { needsApproval: Approval };
+
+export interface ToolCallContext {
+  // The chat the call is for; the server tracks which files it has read.
+  chatId: string;
+  // The folder relative paths and commands start in; null is none.
+  workingDir: string | null;
+  // The extra files and folders; the working directory is not one of them.
+  attachments: string[];
+  // What the user allowed; the server goes ahead only if the call would
+  // still do exactly that.
+  approved?: Approval;
+  // The session's open todos, for list_todos and complete_todo (the server
+  // can't see the session; see backend/work/todos.ts).
+  todos?: { id: string; summary: string }[];
+  // The connector and model the reply runs on, for a tool that has to ask a model
+  // (summarize_thread; see backend/work/threads.ts).
+  connectorId?: string;
+  model?: string;
+}
+
+export interface ToolContext {
+  // Definitions of every tool, for the model, including ones that are off.
+  definitions: unknown[];
+  // Guidance for the tools, to send as the system message.
+  systemPrompt: string | null;
+  // The tools that are on.
+  offered: string[];
+  // The name of the persona the prompt was built for: the one asked for, or the
+  // default when none was. Missing from a server that predates personas.
+  persona?: string;
+  // The persona text the prompt was built with. The chat fixes it at its first reply.
+  personaText?: string;
+  // The project's instructions the prompt was built with (null: none). The
+  // chat fixes it at its first reply. Missing from an older server.
+  projectInstructions?: ProjectInstructionsFixed | null;
+  // What's attached and what's off, for a ChatMessage's `update`.
+  update: string;
+  // The working directory's check command, by folder; empty if it has none.
+  checkCommands: Record<string, string>;
+}
+
+// The definitions and system prompt are the same in every chat; see
+// toolsSystemPrompt in backend/tools/tools.ts.
+// The project's instructions file as the system prompt has it.
+export interface ProjectInstructionsFixed {
+  file: string;
+  text: string;
+}
+
+// A file or folder attached to one chat. Only the disk tools in that chat can
+// read it; the server re-checks every path on each call.
+export interface Attachment extends AttachmentTarget {
+  // "manual": attached with the paperclip. "request": the model asked for it
+  // and the user allowed it.
+  source: "manual" | "request";
+}
+
+// A file or folder that can be attached to a chat, as the server resolved it.
+export interface AttachmentTarget {
+  path: string;
+  kind: "file" | "folder";
+}
+
+// A folder or file the user chose to answer a prompt. `asWorkingDir`: the user
+// ticked "Make it the working directory", so a folder is set as the chat's
+// working directory instead of being attached.
+export type Picked = AttachmentTarget & { asWorkingDir?: boolean };

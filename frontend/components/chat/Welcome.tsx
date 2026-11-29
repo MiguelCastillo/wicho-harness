@@ -1,15 +1,8 @@
 import { useEffect, useState } from "react";
 import { Alert, Box, Button, Chip, CircularProgress, IconButton, Link, Stack, Tooltip, Typography } from "@mui/material";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import {
-  type Connector,
-  type Model,
-  getConnectors,
-  listModels,
-  loadModel,
-  setDefaultModel,
-  testConnector,
-} from "../../../shared/api";
+import { getConnectors, listModels, loadModel, setDefaultModel, testConnector } from "../../../shared/api";
+import type { Connector, Model } from "../../../shared/types/index";
 import { modelReady, setWelcomeHidden, settingsHash, welcomeDone, welcomeSteps } from "../../state/welcomeState";
 import { openChatHash } from "../../../shared/state/sessionRoute";
 import { StatusIcon } from "../plan/StatusMark";

@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dataDir } from "../platform/dataDir.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { ChatMessage } from "../../shared/api.ts";
-import type { RunnerEnv, RunnerHandle } from "../../shared/state/runnerTypes.ts";
+import type { ChatMessage } from "../../shared/types/index.ts";
+import type { RunnerEnv, RunnerHandle } from "../../shared/harness/index.ts";
 import { fakeRun, finish, handles, makeSession, resetFakes } from "../../shared/__tests__/fakeRun.ts";
 import { fileOf, files, putFile } from "./memorySessions.ts";
 
@@ -33,6 +33,7 @@ vi.mock("../../shared/api.ts", async (importOriginal) => {
 
 const hub = await import("../sessions/runHub.ts");
 const runners = await import("../sessions/runners.ts");
+const { testHost } = await import("../../shared/__tests__/testHost.ts");
 
 const SECRET = "sk-secret-key";
 const env = {
@@ -40,7 +41,7 @@ const env = {
   model: "m",
   models: [],
   toolContext: { definitions: [], checkCommands: {} } as any,
-  toolsOn: false,
+  host: testHost, toolsOn: false,
   modelOptions: {},
 } as RunnerEnv;
 
@@ -88,7 +89,7 @@ describe("image base64 collection in makeReply", () => {
     putFile("b", { ...makeSession("b", 0), plan: null, messages: [prevMsg], revision: 4 });
 
     // Use the real makeReply so image collection runs.
-    const { makeReply: realMakeReply } = await import("../../shared/state/runnerReply.ts");
+    const { makeReply: realMakeReply } = await import("../../shared/harness/index.ts");
 
     const started = await runners.startTurn("b", env, { text: "now", planning: false }, { reply: realMakeReply, save: (s) => hub.save(s.id, s) });
     await vi.waitFor(() => expect(streamChatSpy).toHaveBeenCalled());
@@ -134,7 +135,7 @@ describe("image base64 collection in makeReply", () => {
     };
     putFile("c", { ...makeSession("c", 0), plan: null, messages: [msg1, msg2], revision: 4 });
 
-    const { makeReply: realMakeReply } = await import("../../shared/state/runnerReply.ts");
+    const { makeReply: realMakeReply } = await import("../../shared/harness/index.ts");
 
     const started = await runners.startTurn("c", env, { text: "now", planning: false }, { reply: realMakeReply, save: (s) => hub.save(s.id, s) });
     await vi.waitFor(() => expect(streamChatSpy).toHaveBeenCalled());
@@ -155,7 +156,7 @@ describe("image base64 collection in makeReply", () => {
 
     putFile("e", { ...makeSession("e", 0), plan: null, messages: [], revision: 4 });
 
-    const { makeReply: realMakeReply } = await import("../../shared/state/runnerReply.ts");
+    const { makeReply: realMakeReply } = await import("../../shared/harness/index.ts");
 
     const started = await runners.startTurn(
       "e",
@@ -181,7 +182,7 @@ describe("image base64 collection in makeReply", () => {
     const missingId = "aaaaaaaa-bbbb-cccc-dddd-555555555555";
     putFile("f", { ...makeSession("f", 0), plan: null, messages: [], revision: 4 });
 
-    const { makeReply: realMakeReply } = await import("../../shared/state/runnerReply.ts");
+    const { makeReply: realMakeReply } = await import("../../shared/harness/index.ts");
 
     const started = await runners.startTurn(
       "f",
@@ -209,7 +210,7 @@ describe("image base64 collection in makeReply", () => {
     };
     putFile("d", { ...makeSession("d", 0), plan: null, messages: [prevMsg], revision: 4 });
 
-    const { makeReply: realMakeReply } = await import("../../shared/state/runnerReply.ts");
+    const { makeReply: realMakeReply } = await import("../../shared/harness/index.ts");
 
     const started = await runners.startTurn("d", env, { text: "now", planning: false }, { reply: realMakeReply, save: (s) => hub.save(s.id, s) });
     await vi.waitFor(() => expect(streamChatSpy).toHaveBeenCalled());

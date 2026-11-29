@@ -16,7 +16,8 @@ import CloseIcon from "@mui/icons-material/Close";
 import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
 import InsertDriveFileOutlinedIcon from "@mui/icons-material/InsertDriveFileOutlined";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import { type Attachment, getRecentFolders, pickAttachments } from "../../../shared/api";
+import { getRecentFolders, pickAttachments } from "../../../shared/api";
+import type { Attachment } from "../../../shared/types/index";
 import RecentFolders from "./RecentFolders";
 import { ATTACHMENTS_LOCKED_NOTE, folderName } from "../../state/sessionFolder";
 

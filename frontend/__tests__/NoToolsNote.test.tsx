@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { NoToolsNote } from "../components/settings/toolsRule";
-import type { Capabilities } from "../../shared/connections/types";
+import type { Capabilities } from "../../shared/types/index";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

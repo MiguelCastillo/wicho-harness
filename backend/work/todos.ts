@@ -1,7 +1,7 @@
 // Todos: things the user wants to come back to, saved in the session (see
 // Todo in shared/api.ts). Like update_plan, the server only checks the call and
 // answers the model; chat applies it to the session, which it saves (see
-// shared/agent/todos.ts). The server can't write session.json itself: chat's next
+// shared/harness/todos.ts). The server can't write session.json itself: chat's next
 // save would overwrite it. Chat sends the session's open todos with each call
 // (ToolContext.todos), so list_todos and complete_todo answer from them.
 

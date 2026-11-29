@@ -6,7 +6,8 @@
 // is a draft: it lives in this browser only and is never saved. A draft
 // becomes a chat only through the server's one create step, at Send (or Run,
 // or Compact), with the connection, model, folders and persona chosen on it.
-import { createSession, notOnServer, saveSession, type CreateEnvironment, type Session, type SessionSummary } from "../../shared/api";
+import { createSession, notOnServer, saveSession, type CreateEnvironment } from "../../shared/api";
+import type { Session, SessionSummary } from "../../shared/types/index";
 
 type Row = SessionSummary & { revision: number };
 

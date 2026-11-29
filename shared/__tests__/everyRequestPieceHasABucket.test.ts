@@ -3,8 +3,9 @@
 // If a new kind of text is added to the request (a new message role, a new
 // bucket) without being assigned, this fails.
 import { describe, expect, it } from "vitest";
-import { breakdownRows, countBuckets, scaleBuckets, SKILL_TOOL, type Buckets } from "../state/contextBuckets";
-import { countRequest, type ChatMessage } from "../api";
+import { breakdownRows, countBuckets, scaleBuckets, SKILL_TOOL } from "../harness/index";
+import type { Buckets, ChatMessage } from "../types/index";
+import { countRequest } from "../api";
 import { connection } from "../connections/index";
 
 const BUCKETS = ["system", "tools", "skills", "conversation"] as const;

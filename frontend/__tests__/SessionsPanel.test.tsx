@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { SessionSummary, WorkEntry } from "../../shared/api";
+import type { WorkEntry } from "../../shared/api";
+import type { SessionSummary } from "../../shared/types/index";
 import SessionsPanel from "../components/work/SessionsPanel";
 
 const session = (over: Partial<SessionSummary> = {}): SessionSummary => ({

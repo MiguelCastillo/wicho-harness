@@ -1,8 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { testHost } from "../../shared/__tests__/testHost.ts";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_REPLY_QUOTE } from "../../shared/api.ts";
-import type { RunnerEnv } from "../../shared/state/runnerTypes.ts";
+import type { RunnerEnv } from "../../shared/harness/index.ts";
 import type { CommandDeps } from "../sessions/commands.ts";
 import { askOn, askedAnswer, fakeRun, finish, handles, makeSession, resetFakes, started } from "../../shared/__tests__/fakeRun.ts";
 import { fileOf, files, putFile } from "./memorySessions.ts";
@@ -26,7 +27,7 @@ const hub = await import("../sessions/runHub.ts");
 const runners = await import("../sessions/runners.ts");
 
 // No model: a run starts from a fake, the way the real `run` command will start one from a real run.
-const env = { connector: null, model: "m", models: [], toolContext: { definitions: [], checkCommands: {} }, toolsOn: false, modelOptions: {} } as unknown as RunnerEnv;
+const env = { connector: null, model: "m", models: [], toolContext: { definitions: [], checkCommands: {} }, host: testHost, toolsOn: false, modelOptions: {} } as unknown as RunnerEnv;
 const deps: CommandDeps = {
   start: async (id: string) => {
     await runners.startRunner(id, env, {

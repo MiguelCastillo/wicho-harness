@@ -1,5 +1,5 @@
 // What the usage log says about conversation size and compaction (see
-// usageLog.ts and shared/state/compact.ts): token use by how big the conversation was
+// usageLog.ts and shared/harness/compact.ts): token use by how big the conversation was
 // when a turn ended, and what the compactions cost and how well they worked. It
 // is for judging the size at which a chat is compacted: use by size shows where
 // the tokens go, and repeated calls after a compaction show whether compacting

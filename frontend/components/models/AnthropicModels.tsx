@@ -11,7 +11,8 @@ import {
   Typography,
 } from "@mui/material";
 import DefaultButton from "../shared/DefaultButton";
-import { type Connector, type Effort, type Model, type ModelSettings, listModels } from "../../../shared/api";
+import { type ModelSettings, listModels } from "../../../shared/api";
+import type { Connector, Effort, Model } from "../../../shared/types/index";
 import ExperimentalSection from "../settings/ExperimentalSection";
 import ModelKnobs from "./ModelKnobs";
 import ModelHeader from "./ModelHeader";

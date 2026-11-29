@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { IconButton, ListItem, ListItemText, Popover, Switch, Tooltip, Typography } from "@mui/material";
 import TaskAltOutlinedIcon from "@mui/icons-material/TaskAltOutlined";
-import type { AutoApprove, AutoKind } from "../../../shared/api";
+import type { AutoApprove, AutoKind } from "../../../shared/types/index";
 
 // What can be approved for the rest of the session (see autoApprove.ts).
 const APPROVALS: { kind: AutoKind; label: string; text: string }[] = [

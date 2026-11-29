@@ -8,7 +8,7 @@ import path from "node:path";
 import { sessionsDir } from "../tools/disk.ts";
 import { withFileLock } from "../platform/fileLock.ts";
 import { HttpError } from "../api/http.ts";
-import type { QueuedMessage } from "../../shared/api.ts";
+import type { QueuedMessage } from "../../shared/types/index.ts";
 import { readQueue } from "../../shared/state/queue.ts";
 
 // Ids come from the browser and become folder names, so only plain ones pass.

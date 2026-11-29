@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { PlanView } from "../components/plan/PlanView";
-import type { PlanStep } from "../../shared/api";
+import type { PlanStep } from "../../shared/types/index";
 import type { Action } from "../state/actions";
 
 // The step rows use a browser-only hook; these tests are about the card's size.

@@ -11,7 +11,8 @@ import os from "node:os";
 import path from "node:path";
 import { dataDir } from "../platform/dataDir.ts";
 import { openKeys, sealKeys } from "../platform/secrets.ts";
-import type { Effort, Experiments } from "../../shared/api.ts";
+import type { Experiments } from "../../shared/api.ts";
+import type { Effort } from "../../shared/types/index.ts";
 
 export interface Connector {
   id: string;
@@ -41,7 +42,7 @@ export interface Preferences {
   // Formatting in messages; off shows the raw text.
   renderMarkdown: boolean;
   // Each plan step starts with a fresh context (see runPlan in
-  // shared/agent/agent.ts). A switch while it's tested; meant to go away.
+  // shared/harness/agent.ts). A switch while it's tested; meant to go away.
   freshPlanSteps: boolean;
   // The model's name in the line under a finished reply.
   showModelName: boolean;

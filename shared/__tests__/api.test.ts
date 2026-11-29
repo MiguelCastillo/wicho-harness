@@ -1,8 +1,9 @@
 import { NARRATION_SIGNATURE, THINKING_SIGNATURE } from "./realSignatures";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { modelAnswer } from "./capabilityFixtures";
-import { MAY_HAVE_RUN_CALL } from "../state/closeOpenToolCalls";
-import { type Effort, readUsage, streamChat, toMessages, type ChatMessage, type ImageRef, type StreamDelta, type ToolCall } from "../api";
+import { MAY_HAVE_RUN_CALL } from "../harness/index";
+import { readUsage, streamChat, toMessages } from "../api";
+import type { Effort, ChatMessage, ImageRef, StreamDelta, ToolCall } from "../types/index";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 

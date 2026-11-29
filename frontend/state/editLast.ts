@@ -1,7 +1,7 @@
 // Which message the up arrow can take back to edit. Pure, no React.
 
-import type { ChatMessage, ImageRef } from "../../shared/api.ts";
-import { isAside } from "../../shared/state/asides.ts";
+import type { ChatMessage, ImageRef } from "../../shared/types/index.ts";
+import { isAside } from "../../shared/harness/index.ts";
 
 export interface EditableMessage {
   // Position in the messages array.

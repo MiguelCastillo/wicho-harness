@@ -2,7 +2,8 @@
 import { messagesWire } from "./wires.ts";
 import { messagesCountPlan } from "./wires/messages.ts";
 import { signatureLabel } from "./anthropicSignature.ts";
-import { EFFORTS, type Capabilities, type Connection, type Effort, InvalidOptions, type ModelOptions, isEffort, plainChars, readErrorMessage } from "./types.ts";
+import { EFFORTS, type Connection, InvalidOptions, isEffort, plainChars, readErrorMessage } from "./types.ts";
+import type { Capabilities, Effort, ModelOptions } from "../types/index.ts";
 
 // Anthropic's API. What a model takes comes from its own capabilities (the
 // Models API: GET /v1/models/<id>), so a model only gets the settings it

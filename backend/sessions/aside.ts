@@ -1,7 +1,7 @@
 // A side question: one reply, asked while a plan runs in the session, answered
 // beside the plan instead of waiting for it. The question and the answer go
 // into the session as messages with `aside: true`, so the chat shows them, but
-// no plan step sees them (shared/state/asides.ts); a chat turn after the plan does.
+// no plan step sees them (shared/harness/asides.ts); a chat turn after the plan does.
 //
 //  - It is a reply of its own (shared/agent's runTurn, the same loop a chat reply
 //    runs) on a request of its own. The plan's request is not touched.
@@ -21,13 +21,13 @@
 // A local model server may serve one request at a time, so the answer can wait
 // behind the plan's own request.
 
-import { type RunTurnCallbacks, runTurn } from "../../shared/agent/agent.ts";
-import { failureLine } from "../../shared/agent/helpers.ts";
-import { ASIDE_TOOLS } from "../../shared/agent/plan.ts";
-import type { ChatMessage } from "../../shared/api.ts";
-import { asideNote, isAside } from "../../shared/state/asides.ts";
-import { attachedPaths } from "../../shared/state/runnerReply.ts";
-import type { RunnerEnv } from "../../shared/state/runnerTypes.ts";
+import { type RunTurnCallbacks, runTurn } from "../../shared/harness/index.ts";
+import { failureLine } from "../../shared/harness/index.ts";
+import { ASIDE_TOOLS } from "../../shared/harness/index.ts";
+import type { ChatMessage } from "../../shared/types/index.ts";
+import { asideNote, isAside } from "../../shared/harness/index.ts";
+import { attachedPaths } from "../../shared/harness/index.ts";
+import type { RunnerEnv } from "../../shared/harness/index.ts";
 import { HttpError } from "../api/http.ts";
 import { abortAside, openAside } from "./runners.ts";
 
@@ -82,6 +82,7 @@ export async function startAside(
     let said: string | null = null;
     const noop = () => {};
     const callbacks: RunTurnCallbacks = {
+      host: env.host,
       // Everything the reply writes has `aside` on it; the rest is the history.
       setMessages: (messages) => {
         mine = messages.filter(isAside);

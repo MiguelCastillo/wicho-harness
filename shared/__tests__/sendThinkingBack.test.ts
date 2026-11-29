@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ChatMessage } from "../api";
+import type { ChatMessage } from "../types/index";
 import { sendsThinkingBack } from "../connections/llama";
 import { toWire } from "../connections/wires/completions";
 

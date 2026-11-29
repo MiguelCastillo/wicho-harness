@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RunTurnCallbacks, RunTurnConfig } from "../../shared/agent/agent.ts";
-import { ASIDE_TOOLS } from "../../shared/agent/plan.ts";
-import type { ChatMessage } from "../../shared/api.ts";
-import type { RunnerEnv, RunnerHandle } from "../../shared/state/runnerTypes.ts";
+import { testHost } from "../../shared/__tests__/testHost.ts";
+import type { RunTurnCallbacks, RunTurnConfig } from "../../shared/harness/index.ts";
+import { ASIDE_TOOLS } from "../../shared/harness/index.ts";
+import type { ChatMessage } from "../../shared/types/index.ts";
+import type { RunnerEnv, RunnerHandle } from "../../shared/harness/index.ts";
 import { fakeRun, finish, handles, makeSession, resetFakes } from "../../shared/__tests__/fakeRun.ts";
 import { fileOf, files, putFile } from "./memorySessions.ts";
 
@@ -36,7 +37,7 @@ const env = {
     update: "",
     checkCommands: {},
   } as any,
-  toolsOn: true,
+  host: testHost, toolsOn: true,
   modelOptions: {},
 } as RunnerEnv;
 

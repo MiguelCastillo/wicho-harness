@@ -2,7 +2,8 @@
 // serves. Builds the request and reads the stream into text, reasoning, tool
 // calls and usage. Same placeholder key as the Messages wire.
 import OpenAI from "openai";
-import { type ChatMessage, type ChatReply, type ChatRequest, type StreamDelta, type ToolCall, type Usage, getCapabilities, originOf, requestParts, sessionHeaders } from "../../api.ts";
+import { getCapabilities, originOf, requestParts, sessionHeaders } from "../../api.ts";
+import type { ChatMessage, ChatReply, ChatRequest, StreamDelta, ToolCall, Usage } from "../../types/index.ts";
 import { connection } from "../index.ts";
 import { completionsTap } from "../tap.ts";
 import { type Wire, vendorPreferences } from "../types.ts";

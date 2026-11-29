@@ -20,11 +20,11 @@
 // background when the scale factor jumps, to show an uncounted piece.
 
 import { createHash } from "node:crypto";
-import { attachedPaths } from "../../shared/state/runnerReply.ts";
+import { attachedPaths } from "../../shared/harness/index.ts";
 import { connection } from "../../shared/connections/index.ts";
 import { modelWithholdsTools } from "../../shared/api.ts";
 import { cleanPersona } from "../../shared/state/persona.ts";
-import { exactBuckets } from "../../shared/state/contextBuckets.ts";
+import { exactBuckets } from "../../shared/harness/index.ts";
 import { apiOf, callConnector, kindOf } from "./connectors.ts";
 import { HttpError, type Route, sendJson } from "../api/http.ts";
 import { readSession, sessionFolder } from "../sessions/sessionFile.ts";

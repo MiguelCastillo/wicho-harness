@@ -4,8 +4,8 @@
 // count. The reply's total time shows in the footer, not here. While a reply
 // runs, the one live line at its bottom says what it is doing (see liveLine.ts).
 
-import type { ChatMessage } from "../../shared/api.ts";
-import { shownCalls } from "../../shared/agent/replyNotes.ts";
+import type { ChatMessage } from "../../shared/types/index.ts";
+import { shownCalls } from "../../shared/harness/index.ts";
 
 export interface StepSummary {
   // Thinking blocks plus shown tool calls of all the rounds in the row.

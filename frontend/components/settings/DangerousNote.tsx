@@ -1,5 +1,5 @@
 import { Typography } from "@mui/material";
-import type { Approval } from "../../../shared/api";
+import type { Approval } from "../../../shared/types/index";
 
 // Whether the prompt offers "Approve all commands in this session". The server
 // says a command is in the dangerous-commands list by sending `dangerous`; the

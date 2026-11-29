@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ChatMessage, ToolCall } from "../../shared/api";
+import type { ChatMessage, ToolCall } from "../../shared/types/index";
 import { liveLine } from "../state/liveLine";
 
 const call = (id: string, name = "read_file", args = "{}"): ToolCall => ({ id, name, arguments: args });

@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
-import type { RunPlanCallbacks } from "../../shared/agent/agent.ts";
-import type { Ask, RunnerEnv, RunnerHandle } from "../../shared/state/runnerTypes.ts";
+import { testHost } from "../../shared/__tests__/testHost.ts";
+import type { RunPlanCallbacks } from "../../shared/harness/index.ts";
+import type { Ask, RunnerEnv, RunnerHandle } from "../../shared/harness/index.ts";
 
 // Reproduction: the dev server and the prod server share the data folder, and
 // each keeps its runs in its own memory. Two copies of the server modules
@@ -30,7 +31,7 @@ const env = {
   model: "m",
   models: [],
   toolContext: { definitions: [], checkCommands: {} } as any,
-  toolsOn: false,
+  host: testHost, toolsOn: false,
   modelOptions: {},
 } as RunnerEnv;
 

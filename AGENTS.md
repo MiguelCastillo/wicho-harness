@@ -2,7 +2,7 @@
 
 A web UI for chatting with llama.cpp servers (and Anthropic's API) where the
 model can use tools. `backend/` is a Vite plugin that serves `/api`; `frontend/` is the
-React client; `shared/` is what both import, and it imports neither (a test enforces it); `shared/agent/` is the turn loop and plan runner, with no React in it.
+React client; `shared/` is what both import, and it imports neither (a test enforces it); `shared/harness/` is the turn loop and plan runner, with no React in it, and `shared/types/` holds the types the app and the harness share.
 The README is the short front page, `docs/guide.md` has the details of how it
 works, and this file says how to change it.
 
@@ -92,6 +92,17 @@ directory has an `AGENTS.md`, its text goes into the model's system prompt whole
 (`docs/guide.md`, "What the model is told"). Keep it short (under 20,000
 characters), most important principles first. Loading is not enforcement, so
 each principle also needs a test that fails when it is broken.
+
+## The harness
+
+`shared/harness/` is the turn loop, plan runner and reply builder, as one
+swappable folder. **Reach it only through `shared/harness/index.ts`**; never
+import a deeper file from outside. It imports nothing from `frontend/`,
+`backend/` or the rest of `shared/` except `shared/types/`. What only the app can
+do (ask the model, run a tool, make an id) comes in as one plain object, the
+`Host` in `shared/harness/host.ts`; the server builds it in
+`backend/sessions/harnessHost.ts`. Enforced by `shared/__tests__/harnessBoundary.test.ts`.
+Details: docs/guide.md, "The harness".
 
 ## What's on screen stays
 

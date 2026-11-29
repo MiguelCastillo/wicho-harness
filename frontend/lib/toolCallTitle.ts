@@ -2,7 +2,7 @@
 // example `read_file frontend/components/chat/Chat.tsx`. It is the title of the call's row in the
 // steps, and what the live line says while that call runs.
 
-import type { ToolCall } from "../../shared/api.ts";
+import type { ToolCall } from "../../shared/types/index.ts";
 
 export function toolCallTitle(call: ToolCall): string {
   let args: any = {};

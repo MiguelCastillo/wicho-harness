@@ -6,7 +6,7 @@
 // in the half second of the send glide (seen with the frame tracker), which
 // cost the glide most of its frames. Pure, so it can be tested.
 
-import type { ChatMessage } from "../../shared/api";
+import type { ChatMessage } from "../../shared/types/index";
 
 // An object or array made of plain data, as JSON parsing makes. A Map, a Set, a
 // Date or a class instance isn't compared by content: it counts as different

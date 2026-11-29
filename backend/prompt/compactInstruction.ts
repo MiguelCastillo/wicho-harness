@@ -1,4 +1,4 @@
-// The message that asks the model for a compaction summary (see shared/state/compact.ts):
+// The message that asks the model for a compaction summary (see shared/harness/compact.ts):
 // the whole text of `content/prompts/compaction-instructions.md`, a file of its own so
 // the wording can be read and changed without touching code. It sits at the
 // project's `content/` folder next to `backend/`, with `content/personas/`, and ships with the app.

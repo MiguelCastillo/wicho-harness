@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 // A chat's history start (contextStart) is where what the model sees begins.
 // Nothing may move it as a side effect of another action (starting a todo,
 // opening a chat, restarting): to begin fresh, make a new chat. Only the
-// compaction summary the user turns on moves it (shared/state/runnerReply.ts, shared/state/compact.ts).
+// compaction summary the user turns on moves it (shared/harness/runnerReply.ts, shared/harness/compact.ts).
 // Every other place that writes the field is listed here with the one value it
 // may write: a new chat's 0, or a copy of the stored value.
 

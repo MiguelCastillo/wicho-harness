@@ -96,7 +96,8 @@ import { takeOverSession } from "../platform/restart.ts";
 import { audit, noteSession, whoOf } from "../platform/audit.ts";
 import { validateRefs } from "../tools/images.ts";
 import { randomUUID } from "node:crypto";
-import { type ImageRef, MAX_QUEUE, MAX_REPLY_QUOTE, type ModelOptions, type QueuedMessage } from "../../shared/api.ts";
+import { MAX_QUEUE, MAX_REPLY_QUOTE } from "../../shared/api.ts";
+import type { ImageRef, ModelOptions, QueuedMessage } from "../../shared/types/index.ts";
 import { checkOptions } from "../models/modelOptions.ts";
 
 export interface RunOptions {
@@ -343,7 +344,7 @@ export async function commandRoutes({ req, res, parts, method }: Route, given: C
         // waits in the session's queue (see queueMessage).
         if (body.planning !== undefined && typeof body.planning !== "boolean") throw new HttpError(400, "planning must be true or false");
         if (body.compact !== undefined && typeof body.compact !== "boolean") throw new HttpError(400, "compact must be true or false");
-        // The Compact session button: the model is asked for a summary (shared/state/compact.ts).
+        // The Compact session button: the model is asked for a summary (shared/harness/compact.ts).
         // It waits for a reply that is streaming; it is never put in the queue.
         if (body.compact === true && replyRunning) {
           throw new HttpError(409, "A reply is still running. Wait for it to finish, then compact.", { reason: "reply running" });

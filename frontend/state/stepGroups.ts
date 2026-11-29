@@ -7,8 +7,8 @@
 // under a note. Whether the model meant a new round or more steps of the same
 // one is not visible, on purpose.
 
-import type { ChatMessage } from "../../shared/api.ts";
-import { shownCalls } from "../../shared/agent/replyNotes.ts";
+import type { ChatMessage } from "../../shared/types/index.ts";
+import { shownCalls } from "../../shared/harness/index.ts";
 
 export interface RoundGroup {
   // The round: one assistant message of the reply.

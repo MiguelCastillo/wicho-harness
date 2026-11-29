@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Box, Stack } from "@mui/material";
-import type { Capabilities } from "../../../shared/api";
+import type { Capabilities } from "../../../shared/types/index";
 import ModelBadgeIcons from "./ModelBadgeIcons";
 
 // The first row of a model's card on the Models pages: the name (and whatever

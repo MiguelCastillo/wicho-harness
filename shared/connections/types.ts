@@ -4,28 +4,12 @@
 // holds all of it; the rest of the app asks (see index.ts) and never checks
 // the kind itself. No React, no I/O: pure, so the page and the server share it.
 
-import type { Api, ChatMessage, ChatReply, ChatRequest, StreamDelta, Usage } from "../api.ts";
-import type { Buckets, ToolResultSize } from "../state/contextBuckets.ts";
+import type { Api, ChatMessage, ChatReply, ChatRequest, StreamDelta, Usage, Buckets, ToolResultSize, ModelOptions, Purpose, Capabilities, Effort } from "../types/index.ts";
 import type { Tap } from "./tap.ts";
 
 // How much effort Claude puts into a reply (the API's output_config.effort).
-export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
-export type Effort = (typeof EFFORTS)[number];
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const satisfies readonly Effort[];
 export const isEffort = (v: unknown): v is Effort => typeof v === "string" && (EFFORTS as readonly string[]).includes(v);
-
-// The settings a message carries for its model (Settings → Models). One
-// object, so a new setting is added here and in a connection module, nowhere
-// else. think is llama.cpp's; effort is Claude's. Left out, the model's own
-// default applies.
-export interface ModelOptions {
-  think?: boolean;
-  effort?: Effort;
-  // Claude's: the "progress notes" experiment is on for this message (see
-  // Experiments below and withExperiments). Not a saved per-model setting: the
-  // page adds it to each message from the experiments, so a queued message
-  // keeps the value it was sent with.
-  progressNotes?: boolean;
-}
 
 // Switches for features still being tried (Settings → Models, "Experimental"),
 // each off until the user turns it on. Saved on the server (backend/sessions/store.ts).
@@ -39,80 +23,6 @@ export interface Experiments {
   // branch, instead of the project folder. No connection reads it.
   planWorktrees: boolean;
 }
-
-// What a model can do, as its connection says (a fact about the model, not a
-// setting). Fetched once per model and kept (see getCapabilities in api.ts).
-// Each connection fills what its server reports. An optional fact left out is
-// unknown, which is not the same as false: unknown means the server said
-// nothing, so the app offers the thing as if it were allowed (images, Think);
-// only an explicit false takes it away.
-export interface Capabilities {
-  // Claude's: adaptive thinking is supported (Haiku 4.5 and Sonnet 4.5 can't).
-  adaptiveThinking: boolean;
-  // Claude's: the effort levels it takes; none when it takes no effort at all.
-  efforts: Effort[];
-  // Common facts, filled where the connection knows them.
-  images?: boolean; // reads images
-  video?: boolean; // reads video (llama.cpp's list says so; set only when true)
-  pdf?: boolean; // reads PDFs
-  thinking?: boolean; // thinks (Claude: any thinking; llama.cpp: its template has a thinking switch)
-  contextSize?: number; // tokens of context it can take
-  // Claude's: the most it writes in one reply, and the end of its life.
-  maxOutput?: number;
-  deprecated?: boolean; // Anthropic has marked it deprecated
-  retiresAt?: string; // when it stops answering, as the API gives it
-  // Claude's: Anthropic can clear old tool results on its side (context
-  // editing's clear_tool_uses), so the request asks it to (see toolResults.ts).
-  clearsToolResults?: boolean;
-  // Claude's: the model writes progress notes between tool calls, so thinking
-  // display "updates" (a beta) shows them apart from reasoning.
-  progressUpdates?: boolean;
-  // llama.cpp's: the reasoning_effort values its template renders distinctly,
-  // lowest first. Not used for anything yet; empty for Qwen.
-  reasoningEffortLevels?: string[];
-  // llama.cpp's: what the model's chat template can do (see TemplateProfile).
-  // Left out when the server did not answer; the llama connector fills it.
-  template?: TemplateProfile;
-}
-
-// What a model's chat template does, as the server reports it. Every field is
-// optional: a field left out is unknown, never false. Only an explicit answer
-// from the server sets one. Later layers (sending thinking back, finish
-// reason, effort control, image and video options) read their facts from here
-// and add fields here; shared code asks the connector, it never reads the
-// server's raw fields itself.
-export interface TemplateProfile {
-  // The template renders an assistant turn's reasoning_content, so sending the
-  // thinking back lets the server reuse its cache
-  // (chat_template_caps.supports_preserve_reasoning).
-  keepsThinking?: boolean;
-  // The reasoning_effort values the template renders distinctly, lowest first.
-  effortLevels?: string[];
-  // The template takes tool definitions (supports_tools).
-  takesTools?: boolean;
-  // The template can render several tool calls in one assistant turn
-  // (supports_parallel_tool_calls).
-  parallelToolCalls?: boolean;
-  // The template has a system role (supports_system_role).
-  systemRole?: boolean;
-  // The server says the model reads video (modalities.video).
-  video?: boolean;
-  // The template numbers images itself (its text mentions add_vision_id).
-  numberedImages?: boolean;
-  // Keys of chat_template_caps the reader did not know, so a new server
-  // feature can be seen without a code change.
-  raw?: string[];
-}
-
-// Why a request is made. The same settings turn into different fields by it.
-// `round` counts the requests of one reply (or one check), from 0.
-export type Purpose =
-  | { kind: "reply"; round: number } // a chat reply: round 0 is its first request, later ones follow tool calls
-  | { kind: "planning"; round: number } // a reply that writes a plan
-  | { kind: "planStep"; round: number } // a reply that does one plan step
-  | { kind: "stepCheck"; round: number } // the check of a finished step
-  | { kind: "aside"; round: number } // a side question while a plan runs
-  | { kind: "background" }; // session naming, a thread's report: one-shot, no settings
 
 // Preferences a reply carries for its connector (left out: all off).
 export interface VendorPreferences {

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, forgetRevisions, type Session } from "../../shared/api";
+import { ApiError, forgetRevisions } from "../../shared/api";
+import type { Session } from "../../shared/types/index";
 import {
   START_WAIT_MS,
   allViews,

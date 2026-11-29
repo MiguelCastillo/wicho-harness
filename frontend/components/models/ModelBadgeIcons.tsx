@@ -3,7 +3,7 @@ import VideocamOutlinedIcon from "@mui/icons-material/VideocamOutlined";
 import PictureAsPdfOutlinedIcon from "@mui/icons-material/PictureAsPdfOutlined";
 import PsychologyOutlinedIcon from "@mui/icons-material/PsychologyOutlined";
 import { Tooltip } from "@mui/material";
-import type { Capabilities } from "../../../shared/api";
+import type { Capabilities } from "../../../shared/types/index";
 import { BADGE_TITLES, badgesOf } from "../../models/modelBadges";
 
 // The small quiet icons for what a model can do (see modelBadges.ts), shared

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, fieldProblemsOf, forgetRevisions, type Session } from "../../shared/api";
+import { ApiError, fieldProblemsOf, forgetRevisions } from "../../shared/api";
+import type { Session } from "../../shared/types/index";
 import { createEnvironmentOf, holdForSend, saveIfHeld } from "../state/chatOnServer";
 
 const session = (id: string, extra: Partial<Session> = {}): Session => ({

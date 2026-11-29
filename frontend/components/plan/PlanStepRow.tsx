@@ -14,8 +14,8 @@ import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import MarkDoneIcon from "@mui/icons-material/Done";
 import { StatusIcon } from "./StatusMark";
-import { type PlanStep } from "../../../shared/api";
-import { canMarkDone, stepLine } from "../../../shared/agent/plan";
+import type { PlanStep } from "../../../shared/types/index";
+import { canMarkDone, stepLine } from "../../../shared/harness/index";
 
 export type StepEdit = { i: number; text: string; summary: string };
 

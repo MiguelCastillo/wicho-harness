@@ -1,0 +1,213 @@
+// Messages, tool calls, usage and the request/reply of one model call: what the
+// chat loop and the app share. Types only: no code here.
+
+import type Anthropic from "@anthropic-ai/sdk";
+import type { ModelOptions, Purpose } from "./model.ts";
+
+// How a run ended without finishing (see runEnd in the harness): the user stopped it,
+// the server restarted, or another server took it over.
+export type EndKind = "stopped" | "restart" | "taken-over";
+
+export interface ToolCall {
+  id: string;
+  name: string;
+  // JSON text, exactly as the model produced it.
+  arguments: string;
+  // Set to true, and saved, once the call was approved and is about to run.
+  // After a crash it tells a call that began from one that never did. Never
+  // sent to the model. Calls saved before this was recorded have none.
+  started?: boolean;
+}
+
+export interface ChatMessage {
+  role: "system" | "user" | "assistant" | "tool";
+  content: string;
+  // On an assistant message: the id of the model that wrote it, for display.
+  // Never sent to the model. Replies saved before this was recorded have none.
+  model?: string;
+  // Thinking tokens that Qwen-style models stream separately from the answer.
+  reasoning?: string;
+  // On a reply with signed thinking (Claude's): its content exactly as the
+  // Messages API returned it, which is sent back instead of rebuilding the
+  // turn. Claude only takes back thinking unchanged, block by block.
+  blocks?: Anthropic.ContentBlockParam[];
+  // Set on assistant messages that asked to run tools.
+  toolCalls?: ToolCall[];
+  // On an assistant message: what the model's note tools put under the reply
+  // (an idea, something left for the user), shown in their own boxes. `kind` is
+  // an id from NOTE_KINDS (replyNoteKinds.ts); `canDo` is set when the model
+  // could do it itself with the user's approval (they get a button to say yes).
+  // `done` is set when the user marked the action done; never sent to the model.
+  // Never sent to the model as such; the call and its result are what the
+  // history keeps.
+  notes?: { kind: string; text: string; canDo?: boolean; done?: boolean }[];
+  // Set on tool messages: which call this is the result of.
+  toolCallId?: string;
+  // Set on the result of a file change the user approved: the diff they saw,
+  // with a few lines around each change. Never sent to the model.
+  diff?: string;
+  // Set on the messages of a plan step's turn: that step's id. They're sent to
+  // the model like any other, but show under the step instead of in the chat.
+  planStep?: string;
+  // How long a step took and roughly how many tokens it used, for display.
+  // On assistant messages it covers the thinking; on tool messages, the run.
+  stats?: StepStats;
+  // On the last message of a finished reply: how long the whole reply took,
+  // from sending, and two speeds. `clientTps` is what reached the browser:
+  // pieces streamed (about one token each) over the time they took to arrive,
+  // across all rounds, leaving out waits for tools and first tokens.
+  // `serverTps` is llama.cpp's own generation speed, for the last round. A big
+  // gap means the server was slow to deliver, not the model to generate.
+  took?: { ms: number; clientTps?: number; serverTps?: number };
+  // Instructions sent to the model after this message's text, shown only on request:
+  // the planning note on a message that gets a planning turn. It's saved with
+  // the message, so every later request sends the same text and llama.cpp's
+  // prompt cache keeps matching (see PLANNING_NOTE).
+  note?: string;
+  // On a user message: a chat update ("Chat update: …", see chatUpdate in
+  // backend/tools/tools.ts), sent before `note` when it changed since the last one.
+  // Saved for the same reason as `note`; shown only on request.
+  update?: string;
+  // On a user message sent while a plan ran: the step that saw it (counting
+  // from 1), or notSeen if the plan ended before another step started. Shown
+  // under the message; never sent to the model.
+  seenByStep?: number;
+  notSeen?: boolean;
+  // On an assistant reply that was being written when the app stopped: kept on
+  // screen as it stood, with a label, and never sent to the model.
+  cutOff?: boolean;
+  // On the messages of a side question: one asked while a plan ran, answered
+  // apart from it (backend/sessions/aside.ts). They are in the chat, but no plan step
+  // sees them; a chat turn after the plan does.
+  aside?: boolean;
+  // On the message that asks the model for a compaction summary, and on its
+  // reply (see shared/harness/compact.ts). The chat's history start points at the request.
+  compaction?: boolean;
+  // On a user message: the response it replies to (its text). Shown in the
+  // chat, so the history keeps what was answered; never sent to the model,
+  // which only gets the message's own text.
+  replyTo?: { text: string };
+  // On a user message: references to images uploaded to this session. The
+  // base64 data is read per request and passed to the model; never saved
+  // into the session. Only meaningful on user messages.
+  images?: ImageRef[];
+}
+
+export interface StepStats {
+  ms: number;
+  // Approximate: thinking counts streamed pieces (about one token each); a
+  // tool result gets its share of the tokens the next turn had to read.
+  tokens?: number;
+}
+
+// An image that was uploaded to a session: a reference to a file on disk.
+// The base64 data is never saved into the session; it is read per request and
+// passed to the model API, then discarded.
+export interface ImageRef {
+  id: string;
+  mediaType: string;
+}
+
+export interface Usage {
+  // Everything now in the model's context: prompt, tools, history and reply.
+  contextTokens: number;
+  // Generation speed, when the server reports it.
+  tokensPerSecond?: number;
+  // Tokens the server read fresh this turn (not from its cache): roughly what
+  // was added since the previous turn, e.g. tool results.
+  promptTokens?: number;
+  // What this one reply consumed, for usage tracking. Input is the fresh
+  // prompt tokens (cache hits are counted apart). Each is left out when the
+  // provider didn't report it.
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  // Old tool results left out of this request (shared/harness/toolResults.ts): how many,
+  // and the tokens that saved (Anthropic's own count on Claude, an estimate on
+  // llama.cpp). Left out when nothing was.
+  clearedResults?: number;
+  clearedTokens?: number;
+  // The reply's tool calls that asked again for a result that was left out.
+  rereads?: number;
+  // What this request was made of, in estimated tokens per bucket
+  // (contextBuckets.ts). Set by streamChat; the reply loop stores it.
+  buckets?: Buckets;
+  // How much the estimates were scaled so the rows add up to the real prompt
+  // (contextTokens minus outputTokens); left out when there was no basis.
+  scale?: number;
+  // Whether the request carried tool definitions. When it didn't, the tools
+  // row is an earlier figure, kept as it was.
+  toolsInRequest?: boolean;
+}
+
+export interface StreamDelta {
+  content?: string;
+  reasoning?: string;
+}
+
+export interface ChatRequest {
+  connectorId: string;
+  model: string;
+  messages: ChatMessage[];
+  // The model's settings the message carries, and why this request is made:
+  // the connection kind's module turns them into request fields (see
+  // shared/connections). A background call has no settings.
+  options?: ModelOptions;
+  purpose: Purpose;
+  tools?: unknown[];
+  // The connector's kind and API; "llama" and "anthropic" when left out.
+  kind?: Kind;
+  api?: Api;
+  // Image id → base64 data. Read per request from the server; never saved
+  // into the session. Only meaningful on user messages.
+  images?: Record<string, string>;
+  // How many of the oldest tool results this turn leaves out, decided once
+  // per turn from what the chat saved (turnCount in shared/harness/toolResults.ts). Left
+  // out, the request decides from its history alone.
+  clearCount?: number;
+  // Send earlier assistant turns' thinking back (Settings → Chat). Off when
+  // left out. Only a reply sets it, never a background call; the connector
+  // still has to say its template keeps thinking.
+  sendThinkingBack?: boolean;
+  // Keep thinking on in every request of a reply (Settings → Llama). Off when
+  // left out; only a reply sets it, and only the llama connector reads it.
+  thinkAllSteps?: boolean;
+  // The level the user saved (Settings → Llama). Left out means the user chose
+  // nothing, and the llama connector then applies its own default (medium
+  // where the model lists it); the page never fills the default in. Only a
+  // reply sets it, and only the llama connector reads it (and only a level its
+  // template lists).
+  reasoningEffort?: string;
+  // The tools figure (tokens) of the last request that carried tool
+  // definitions, kept when this one carries none.
+  toolsTokens?: number;
+}
+
+export interface ChatReply {
+  // Whole, with arguments as the JSON text the model wrote.
+  toolCalls: ToolCall[];
+  usage?: Usage;
+  // The reply's content as returned, when it has signed thinking, for the
+  // message to keep (see ChatMessage). Only Claude signs its thinking.
+  blocks?: Anthropic.ContentBlockParam[];
+}
+
+// What a connector is, and which API chat speaks to it (see Connector in
+// backend/sessions/store.ts).
+export type Kind = "llama" | "anthropic";
+
+export type Api = "anthropic" | "openai";
+
+export type Buckets = { system: number; tools: number; skills: number; conversation: number };
+
+// One tool result of a request, in the order it is sent: its estimated size and
+// whether it is an opened skill. A connection that clears old results on its
+// own side takes them off the buckets by these (see accountClearing).
+export type ToolResultSize = { tokens: number; skill: boolean };
+
+// What leaving them out did to one request, for the usage log: how many
+// results and roughly how many tokens were left out (estimated from their
+// length; Anthropic reports its own count), and the calls they came from,
+// so a later call that asks again can be counted as a re-read.
+export type Cleared = { results: number; tokens: number; calls: { name: string; arguments: string }[] };

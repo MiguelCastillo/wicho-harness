@@ -20,7 +20,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { scriptedRequests, TOOLS } from "./scriptedConversation.ts";
 import { effortLabel, isThinkMode, settingOf, thinkFields } from "./thinkMode.ts";
 import { readProps } from "../shared/connections/index.ts";
-import type { Capabilities } from "../shared/connections/types.ts";
+import type { Capabilities } from "../shared/types/index.ts";
 
 function codeVersion() {
   const git = (a: string) => {

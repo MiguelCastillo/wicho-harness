@@ -1,5 +1,5 @@
 // A thread reports back: when the run of a thread (a nested session that holds
-// a plan, see shared/state/planThread.ts) ends, the session that started it learns how
+// a plan, see shared/harness/planThread.ts) ends, the session that started it learns how
 // it went, without the thread's messages being copied there.
 //
 // The note in the parent (Session.threads) gets, in two writes:
@@ -9,7 +9,7 @@
 //     says how it ended, and an old report doesn't sit under a new status;
 //  2. a moment later: `report`, one or two sentences. They come from one more
 //     request to the model that ran the plan, with no tools, shown the plan,
-//     its steps and the model's last words (see shared/agent/threadReport.ts).
+//     its steps and the model's last words (see shared/harness/threadReport.ts).
 //     If the request fails, or the user stopped the run (they have had their
 //     say, and a model that is slow or unloaded should not hold things up), the
 //     report is a plain sentence made from the steps' statuses.
@@ -25,10 +25,10 @@
 // No key is involved: the request goes through the server's own /api, where the
 // proxy adds it (see setApiOrigin in shared/api.ts).
 
-import { type ReportInput, askForReport, fallbackReport } from "../../shared/agent/threadReport.ts";
-import type { PlanThread, Session, ThreadOutcome } from "../../shared/api.ts";
-import { threadStatus } from "../../shared/state/planThread.ts";
-import type { RunnerEnv } from "../../shared/state/runnerTypes.ts";
+import { type ReportInput, askForReport, fallbackReport } from "../../shared/harness/index.ts";
+import type { PlanThread, Session, ThreadOutcome } from "../../shared/types/index.ts";
+import { threadStatus } from "../../shared/harness/index.ts";
+import type { RunnerEnv } from "../../shared/harness/index.ts";
 import { HttpError } from "../api/http.ts";
 import * as hub from "../sessions/runHub.ts";
 
@@ -48,7 +48,7 @@ export type AskReport = (input: ReportInput, env: RunnerEnv, signal: AbortSignal
 
 export const askModel: AskReport = (input, env, signal) =>
   env.connector
-    ? askForReport(input, env.connector.id, env.model, signal, env.connector.api, env.connector.kind)
+    ? askForReport(env.host, input, env.connector.id, env.model, signal, env.connector.api, env.connector.kind)
     : Promise.resolve(null);
 
 // How long the model has to write the report before the plain sentence is used.

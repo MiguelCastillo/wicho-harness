@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NOTE_KINDS, NOTE_SHOWN_ANSWER, noteDescription } from "../../shared/state/replyNoteKinds.ts";
+import { NOTE_KINDS, NOTE_SHOWN_ANSWER, noteDescription } from "../../shared/harness/index.ts";
 import { REPLY_NOTE_TOOLS, checkNote, replyNoteInstructions } from "../tools/replyNotes.ts";
 import { ToolError, type ToolContext } from "../tools/toolkit.ts";
 

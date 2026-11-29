@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ChatMessage } from "../../shared/api";
+import type { ChatMessage } from "../../shared/types/index";
 import { findPinned, pinKeyFor } from "../scroll/pinTarget";
 
 const user = (content: string, extra: Partial<ChatMessage> = {}): ChatMessage => ({ role: "user", content, ...extra });

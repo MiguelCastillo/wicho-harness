@@ -2,9 +2,9 @@
 // runPlan does (gate, step running, step done) and waits for the test to finish
 // each step.
 
-import type { RunPlanCallbacks } from "../agent/agent.ts";
-import type { PlanStep, Session } from "../api.ts";
-import type { Answer, Ask, RunnerHandle } from "../state/runnerTypes.ts";
+import type { RunPlanCallbacks } from "../harness/index.ts";
+import type { PlanStep, Session } from "../types/index.ts";
+import type { Answer, Ask, RunnerHandle } from "../harness/index.ts";
 
 export type Patch = Omit<PlanStep, "id" | "text">;
 interface Deferred {

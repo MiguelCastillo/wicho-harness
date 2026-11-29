@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { modelAnswer } from "./capabilityFixtures";
-import { countRequest, streamChat, type ChatMessage } from "../api";
-import { countBuckets, scaleBuckets, toolResultSizes } from "../state/contextBuckets";
-import { toolResultStub } from "../state/toolResults";
+import { countRequest, streamChat } from "../api";
+import type { ChatMessage } from "../types/index";
+import { countBuckets, scaleBuckets, toolResultSizes } from "../harness/index";
+import { toolResultStub } from "../harness/index";
 import { connection } from "../connections";
 
 const llama = connection("llama");

@@ -5,7 +5,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { CountedContext } from "../../shared/api";
 import ContextBreakdown from "../components/chat/ContextBreakdown";
-import { breakdownRows } from "../../shared/state/contextBuckets";
+import { breakdownRows } from "../../shared/harness/index";
 
 const buckets = { system: 100, tools: 200, skills: 300, conversation: 400 };
 

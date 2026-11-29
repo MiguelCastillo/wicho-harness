@@ -1,6 +1,7 @@
 import { completionsWire, messagesWire } from "./wires.ts";
 import { messagesCountPlan } from "./wires/messages.ts";
-import { type Capabilities, type Connection, InvalidOptions, type ModelOptions, type Purpose, type TemplateProfile, type VendorPreferences, plainChars, readErrorMessage } from "./types.ts";
+import { type Connection, InvalidOptions, type VendorPreferences, plainChars, readErrorMessage } from "./types.ts";
+import type { Capabilities, ModelOptions, Purpose, TemplateProfile } from "../types/index.ts";
 
 // llama.cpp. Think asks the chat template for a reasoning phase before the
 // answer (llama.cpp ignores `thinking: {type: "disabled"}`; its template takes

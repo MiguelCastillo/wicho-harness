@@ -1,3 +1,4 @@
+import type { ModelDetails } from "../types/index.ts";
 // Best-effort labels for a model search result, read from the uploader's tags.
 // Tags are supplied by whoever uploaded the model, so a missing tag proves
 // nothing. Each rule is one entry in CAPABILITY_RULES; later layers (GGUF
@@ -10,19 +11,6 @@ export interface Capability {
 }
 
 /** The compact details the server builds for a search result (see backend/models/modelDetails.ts). */
-export interface ModelDetails {
-  sidecars?: string[]
-  architecture?: string
-  contextLength?: number
-  parameters?: string
-  quantizations?: string[]
-  tools?: boolean
-  thinking?: boolean
-  /** Input kinds a downloaded model's server entry lists ("text", "image", "video"). */
-  inputs?: string[]
-  /** Size on disk in bytes, for a downloaded model. */
-  sizeBytes?: number
-}
 
 export interface CapabilityRule extends Capability {
   /** Lowercase tags that trigger this rule. */

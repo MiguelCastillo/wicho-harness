@@ -1,7 +1,8 @@
 import { Box, Stack, Typography } from "@mui/material";
 import { useEffect, useState } from "react";
 import { countContext, type CountedContext } from "../../../shared/api";
-import { breakdownRows, type Buckets } from "../../../shared/state/contextBuckets";
+import { breakdownRows } from "../../../shared/harness/index";
+import type { Buckets } from "../../../shared/types/index";
 
 const COLORS: Record<string, string> = {
   system: "primary.main",

@@ -28,10 +28,9 @@
 // page), or with a record whose owner is alive, is changed in no way.
 
 import { readdir } from "node:fs/promises";
-import { INTERRUPTED } from "../../shared/agent/helpers.ts";
-import type { EndKind } from "../../shared/state/runEnd.ts";
-import type { ChatMessage, PlanStep } from "../../shared/api.ts";
-import { callsWaitingForAnswer, closeOpenToolCalls } from "../../shared/state/closeOpenToolCalls.ts";
+import { INTERRUPTED } from "../../shared/harness/index.ts";
+import type { EndKind, ChatMessage, PlanStep } from "../../shared/types/index.ts";
+import { callsWaitingForAnswer, closeOpenToolCalls } from "../../shared/harness/index.ts";
 import { sessionsDir } from "../tools/disk.ts";
 import * as hub from "../sessions/runHub.ts";
 import { effectOfCall } from "../tools/tools.ts";

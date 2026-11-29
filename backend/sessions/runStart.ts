@@ -14,14 +14,16 @@
 //    the page asks for them (see setApiOrigin in shared/api.ts).
 //
 // Then it starts the runner (backend/sessions/runners.ts), which runs shared/agent's
-// runPlan with shared/state/runnerReply's makeReply unless a test passes fakes.
+// runPlan with shared/harness/runnerReply's makeReply unless a test passes fakes.
 
 import { randomUUID } from "node:crypto";
-import { type Connector, type Model, type Session, type ToolContext, getConnectors, getToolContext, listModels, modelWithholdsTools } from "../../shared/api.ts";
+import { serverHost } from "./harnessHost.ts";
+import { getConnectors, getToolContext, listModels, modelWithholdsTools } from "../../shared/api.ts";
+import type { Connector, Model, Session, ToolContext } from "../../shared/types/index.ts";
 import { cleanPersona } from "../../shared/state/persona.ts";
-import { isFreshPlan, planToThread } from "../../shared/state/planThread.ts";
-import { attachedPaths } from "../../shared/state/runnerReply.ts";
-import type { RunnerEnv } from "../../shared/state/runnerTypes.ts";
+import { isFreshPlan, planToThread } from "../../shared/harness/index.ts";
+import { attachedPaths } from "../../shared/harness/index.ts";
+import type { RunnerEnv } from "../../shared/harness/index.ts";
 import { type AsideDeps, startAside } from "./aside.ts";
 import { chooseThread } from "../work/chooseThread.ts";
 import type { RunOptions } from "./commands.ts";
@@ -96,6 +98,7 @@ export async function buildEnv(session: any, options: RunOptions): Promise<Runne
     connector,
     model: stored.model,
     models,
+    host: serverHost,
     toolContext,
     toolsOn: options.toolsOn,
     modelOptions: options.modelOptions,
@@ -265,7 +268,7 @@ export async function startFromOptions(id: string, options: RunOptions, deps: St
     const choice = chooseThread(session, session.plan);
     switch (choice.kind) {
       case "new": {
-        const moved = planToThread(session, (deps.newId ?? randomUUID)());
+        const moved = planToThread(serverHost, session, (deps.newId ?? randomUUID)());
         if (moved) return { sessionId: await startInThread(id, disk, moved, options, deps) };
       }
     }

@@ -1,8 +1,9 @@
 import { readdir, readFile, rm } from "node:fs/promises";
+import { testHost } from "../../shared/__tests__/testHost.ts";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RunnerEnv, RunnerHandle } from "../../shared/state/runnerTypes.ts";
-import { endKindOf, isEndKind } from "../../shared/state/runEnd.ts";
+import type { RunnerEnv, RunnerHandle } from "../../shared/harness/index.ts";
+import { endKindOf, isEndKind } from "../../shared/harness/index.ts";
 import { fakeRun, handles, makeSession, resetFakes } from "../../shared/__tests__/fakeRun.ts";
 import { fileOf, putFile } from "./memorySessions.ts";
 
@@ -41,7 +42,7 @@ const env = {
   model: "m",
   models: [],
   toolContext: { definitions: [], checkCommands: {} } as any,
-  toolsOn: false,
+  host: testHost, toolsOn: false,
   modelOptions: {},
 } as RunnerEnv;
 

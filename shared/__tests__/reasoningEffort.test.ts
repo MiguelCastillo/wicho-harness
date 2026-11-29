@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QWEN_PROPS } from "./capabilityFixtures";
-import { type Purpose, connection, readProps } from "../connections/index";
+import { connection, readProps } from "../connections/index";
+import type { Purpose } from "../types/index";
 import { vendorPreferences } from "../connections/types";
 import { forgetCapabilities, streamChat } from "../api";
 

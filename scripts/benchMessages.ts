@@ -6,8 +6,7 @@
 import { toWire } from "../shared/connections/wires/completions.ts";
 import { connection } from "../shared/connections/index.ts";
 import { readProps } from "../shared/connections/llama.ts";
-import type { ChatMessage } from "../shared/api.ts";
-import type { Capabilities } from "../shared/connections/types.ts";
+import type { ChatMessage, Capabilities } from "../shared/types/index.ts";
 
 // The capabilities the app would hold, from the model's /props answer; undefined
 // when the answer could not be read.

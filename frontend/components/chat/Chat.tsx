@@ -3,7 +3,8 @@ import ChatUsageButton from "./ChatUsageButton";
 import ContextBreakdown from "./ContextBreakdown";
 import ProjectInstructionsLine from "../settings/ProjectInstructionsLine";
 import { projectLineTurnStart } from "../../state/projectLineTurn";
-import type { ProjectInstructionsFixed, WorkEntry } from "../../../shared/api";
+import type { WorkEntry } from "../../../shared/api";
+import type { ProjectInstructionsFixed, ChatMessage, StepStats, ToolCall, Attachment, AccessRequest, AttachmentTarget, Picked, Approval, ToolContext, PlanStep, AutoKind, Todo, ImageRef, QueuedMessage, Session, SessionSummary, Usage, Connector, Model, FolderProblem, EndKind } from "../../../shared/types/index";
 import { StopButton } from "./StopButton";
 import AttachFileIcon from "@mui/icons-material/AttachFile";
 import { isImageFile, prepareImage, revokePreview } from "../../lib/images";
@@ -79,61 +80,7 @@ import InsertDriveFileOutlinedIcon from "@mui/icons-material/InsertDriveFileOutl
 import ReplyOutlinedIcon from "@mui/icons-material/ReplyOutlined";
 import MicIcon from "@mui/icons-material/Mic";
 import { keyframes } from "@mui/material/styles";
-import {
-  type ChatMessage,
-  type StepStats,
-  type ToolCall,
-  type Experiments,
-  type ModelSettings,
-  type Preferences,
-  type Attachment,
-  type AccessRequest,
-  type AttachmentTarget,
-  type Picked,
-  type Approval,
-  type ToolContext,
-  type PlanStep,
-  type AutoKind,
-  type Todo,
-  type ImageRef,
-  type QueuedMessage,
-  rememberFolder,
-  setCheckCommand,
-  type Session,
-  type SessionSummary,
-  type Usage,
-  type Connector,
-  type Model,
-  getConnectors,
-  getExperiments,
-  getModelSettings,
-  getPreferences,
-  getToolContext,
-  getPersonas,
-  type PersonaList,
-  listModels,
-  loadModel,
-  unloadModel,
-  pickAttachments,
-  getRecentFolders,
-  deleteSession,
-  deleteImage,
-  getSession,
-  getWorktreeStatuses,
-  listSessions,
-  renameSession,
-  runTool,
-  saveSession,
-  createSession,
-  changeEnvironment,
-  type FolderProblem,
-  noteRevision,
-  setOpenSession,
-  sessionHeaders,
-  ApiError,
-  fieldProblemsOf,
-  MAX_REPLY_QUOTE,
-} from "../../../shared/api";
+import { type Experiments, type ModelSettings, type Preferences, rememberFolder, setCheckCommand, getConnectors, getExperiments, getModelSettings, getPreferences, getToolContext, getPersonas, type PersonaList, listModels, loadModel, unloadModel, pickAttachments, getRecentFolders, deleteSession, deleteImage, getSession, getWorktreeStatuses, listSessions, renameSession, runTool, saveSession, createSession, changeEnvironment, noteRevision, setOpenSession, sessionHeaders, ApiError, fieldProblemsOf, MAX_REPLY_QUOTE } from "../../../shared/api";
 import { clearField, noFieldMarks, pickerMarks, recordRefusal, type FieldMarks } from "../../lib/fieldMarks";
 import UsageWarning from "./UsageWarning";
 import PersonaPicker, { PERSONA_PICKER_IN_CHAT } from "../settings/PersonaPicker";
@@ -203,8 +150,7 @@ import { settleStart, startAction, type Start, type StartAction } from "../../st
 import ViewSidebarOutlinedIcon from "@mui/icons-material/ViewSidebarOutlined";
 import MarkdownRenderer from "./MarkdownRenderer";
 import RecentFolders from "./RecentFolders";
-import { commandSummary, INTERRUPTED, failureLine } from "../../../shared/agent/helpers";
-import type { EndKind } from "../../../shared/state/runEnd";
+import { commandSummary, INTERRUPTED, failureLine } from "../../../shared/harness/index";
 import ReplyEndRow from "./ReplyEndRow";
 import { refusedPlan } from "../../state/planRefusal";
 import {
@@ -222,8 +168,8 @@ import {
   shownCalls,
   todoAdded,
   type NoteBox,
-} from "../../../shared/agent/replyNotes";
-import type { NoteKindId } from "../../../shared/state/replyNoteKinds";
+} from "../../../shared/harness/index";
+import type { NoteKindId } from "../../../shared/harness/index";
 import HeldElsewhereLine from "./HeldElsewhereLine";
 import { NoticeAlert } from "../shared/NoticeAlert";
 import { drawnActions, pastPlanActions, type Action } from "../../state/actions";
@@ -241,8 +187,8 @@ import {
   planFromCall,
   stepPrompt,
   weighDispute,
-} from "../../../shared/agent/plan";
-import { applyThreadEvent, noteAskKind, noteView, planResult, threadStatus, worktreeLines, type ThreadStatus } from "../../../shared/state/planThread";
+} from "../../../shared/harness/index";
+import { applyThreadEvent, noteAskKind, noteView, planResult, threadStatus, worktreeLines, type ThreadStatus } from "../../../shared/harness/index";
 import {
   allViews,
   askAside,
@@ -280,7 +226,7 @@ import {
   type ChatErrors,
 } from "../../state/chatErrors";
 import { withSessionDefaults } from "../../../shared/state/sessionDefaults";
-import { CONTEXT_FULL_AT, CONTEXT_WARN_AT, contextShare } from "../../../shared/state/contextShare";
+import { CONTEXT_FULL_AT, CONTEXT_WARN_AT, contextShare } from "../../../shared/harness/index";
 import { emptySessionState, fromSession, stateKey, toSession, type SessionState } from "../../state/sessionState";
 import { createSessionStore, type SessionChange } from "../../state/sessionStore";
 import { SESSION_KEY, sessionFromHash, setSessionAddress } from "../../../shared/state/sessionRoute";
@@ -539,7 +485,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     }));
     toBottom();
   };
-  // A change the model suggested to a plan that's under way; see makeReply in shared/state/runnerReply.ts.
+  // A change the model suggested to a plan that's under way; see makeReply in shared/harness/runnerReply.ts.
   const answerProposal = (accept: boolean) => {
     // Matched again by text: the user may have changed the plan since. A step
     // kept from an older plan, with no summary, takes the proposal's. The plan's
@@ -2496,7 +2442,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     }
   };
   // The Compact session button: asks the server to have the model summarize the
-  // chat (shared/state/compact.ts). The chat is saved first, like a message, so the server
+  // chat (shared/harness/compact.ts). The chat is saved first, like a message, so the server
   // reads what is shown. Nothing is deleted. A refusal shows as the error.
   const compactNow = async () => {
     const options = runOptions();
@@ -2523,7 +2469,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   };
   // Saves `session`, then asks the server to run its plan: from the first step
   // that's pending, in order, one turn each, checking every step before ticking
-  // it off (see runPlan in shared/agent/agent.ts). From then on the server owns the
+  // it off (see runPlan in shared/harness/agent.ts). From then on the server owns the
   // session; Chat shows what it reports (mirrorView). The plan and todos come
   // from their refs: a change made a moment ago (an answer to a waiting step,
   // see PlanView) is in the refs before the state has caught up with it.
@@ -5366,7 +5312,7 @@ const contextColor = (share: number) =>
 
 // Small "% left" ring under Send. Clicking it opens the full meter, with the
 // Compact session button for emergencies (a chat is compacted by itself when it
-// fills up: see shared/state/compact.ts). It takes the warning colors so a filling
+// fills up: see shared/harness/compact.ts). It takes the warning colors so a filling
 // context is noticeable without opening it.
 function ContextIndicator({
   sessionId,

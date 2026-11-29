@@ -2,7 +2,7 @@
 // hash marker that says the user came from it, and what's remembered in
 // localStorage. Nothing here touches React, so tests can fake the app's state.
 
-import type { Connector, Model } from "../../shared/api";
+import type { Connector, Model } from "../../shared/types/index";
 
 export interface WelcomeInput {
   // null: no server is set up. Anthropic connectors have nothing to load.

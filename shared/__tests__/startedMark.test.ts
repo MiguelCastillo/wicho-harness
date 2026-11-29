@@ -1,8 +1,9 @@
 // A call that changes something is marked started and saved (flush) before its
 // tool runs, and saved again after its result; a read triggers no flush.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { RunTurnCallbacks, RunTurnConfig } from "../agent/agent";
-import type { ChatMessage } from "../api";
+import { testHost } from "./testHost.ts";
+import type { RunTurnCallbacks, RunTurnConfig } from "../harness/index";
+import type { ChatMessage } from "../types/index";
 
 const { mockStream, mockRunTool } = vi.hoisted(() => ({ mockStream: vi.fn(), mockRunTool: vi.fn() }));
 
@@ -11,7 +12,7 @@ vi.mock("../api", async (importOriginal) => {
   return { ...actual, streamChat: mockStream, runTool: mockRunTool };
 });
 
-import { runTurn } from "../agent/agent";
+import { runTurn } from "../harness/index";
 
 const call = (id: string, name: string) => ({ id, name, arguments: "{}" });
 
@@ -20,6 +21,7 @@ let latest: ChatMessage[] = [];
 
 function setup(flush?: () => Promise<void>) {
   const cb: Partial<RunTurnCallbacks> = {
+    host: testHost,
     setMessages: (m) => void (latest = m), setError: () => {}, setFailed: () => {}, setUsage: () => {}, setAbort: () => {},
     refreshModels: () => {}, askUser: async () => true,
     todosRef: { current: [] }, planRef: { current: null }, planRunningRef: { current: false },

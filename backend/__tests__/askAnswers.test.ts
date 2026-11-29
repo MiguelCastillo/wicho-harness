@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
-import type { RunPlanCallbacks } from "../../shared/agent/agent.ts";
-import type { Ask, RunnerEnv, RunnerHandle } from "../../shared/state/runnerTypes.ts";
+import { testHost } from "../../shared/__tests__/testHost.ts";
+import type { RunPlanCallbacks } from "../../shared/harness/index.ts";
+import type { Ask, RunnerEnv, RunnerHandle } from "../../shared/harness/index.ts";
 
 // Approval answers live in the run record: a page on either server writes the
 // answer there, the first one wins, and the owning server picks it up. Two
@@ -35,7 +36,7 @@ const env = {
   model: "m",
   models: [],
   toolContext: { definitions: [], checkCommands: {} } as any,
-  toolsOn: false,
+  host: testHost, toolsOn: false,
   modelOptions: {},
 } as RunnerEnv;
 const approval = { needsApproval: { name: "write_file", type: "change" } } as unknown as Ask;

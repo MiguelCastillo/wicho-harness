@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { PlanStep, Session } from "../../shared/api.ts";
+import type { PlanStep, Session } from "../../shared/types/index.ts";
 import { chooseThread } from "../work/chooseThread.ts";
 
 const plan: PlanStep[] = [{ id: "s1", text: "One", status: "pending" }];

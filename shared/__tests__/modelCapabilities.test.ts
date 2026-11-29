@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type ChatMessage, forgetCapabilities, getCapabilities, listModels, listModelsAdmin, requestParts, streamChat, withoutImages } from "../api";
+import { forgetCapabilities, getCapabilities, listModels, listModelsAdmin, requestParts, streamChat, withoutImages } from "../api";
+import type { ChatMessage } from "../types/index";
 import { LIST_ENTRY, MODELS, PLAIN_PROPS, QWEN_PROPS, modelAnswer } from "./capabilityFixtures";
 
 // What each model server says about its models reaches the app: the list's

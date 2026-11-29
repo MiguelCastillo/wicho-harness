@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ChatMessage } from '../../shared/api'
+import type { ChatMessage } from '../../shared/types/index';
 import { reuseMessages, sameValue } from '../state/reuseMessages'
 
 // What the server's copy looks like after parsing: the same words, new objects.

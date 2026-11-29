@@ -1,6 +1,7 @@
 import { Button, Stack, Tooltip, Typography } from "@mui/material";
-import { failureLine, INTERRUPTED } from "../../../shared/agent/helpers";
-import { endButton, type EndKind } from "../../../shared/state/runEnd";
+import { failureLine, INTERRUPTED } from "../../../shared/harness/index";
+import { endButton } from "../../../shared/harness/index";
+import type { EndKind } from "../../../shared/types/index";
 import { StatusIcon } from "../plan/StatusMark";
 
 // The line under a reply that failed or was cut short, with its button.

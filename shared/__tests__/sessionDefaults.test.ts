@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Session } from "../api";
-import { MAY_HAVE_RUN_CALL } from "../state/closeOpenToolCalls";
+import type { Session } from "../types/index";
+import { MAY_HAVE_RUN_CALL } from "../harness/index";
 import { withSessionDefaults } from "../state/sessionDefaults";
 
 describe("withSessionDefaults", () => {

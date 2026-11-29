@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatMessage } from "../../shared/api.ts";
-import type { RunnerEnv } from "../../shared/state/runnerTypes.ts";
+import type { ChatMessage } from "../../shared/types/index.ts";
+import type { RunnerEnv } from "../../shared/harness/index.ts";
 import { makeSession, resetFakes } from "../../shared/__tests__/fakeRun.ts";
 import { fileOf, files, putFile } from "./memorySessions.ts";
 
@@ -27,15 +27,16 @@ vi.mock("../../shared/api.ts", async (importOriginal) => {
 
 const hub = await import("../sessions/runHub.ts");
 const runners = await import("../sessions/runners.ts");
+const { testHost } = await import("../../shared/__tests__/testHost.ts");
 const { toMessages } = await import("../../shared/api.ts");
-const { makeReply } = await import("../../shared/state/runnerReply.ts");
+const { makeReply } = await import("../../shared/harness/index.ts");
 
 const env = {
   connector: { id: "c", name: "C", url: "http://x", hasKey: false } as any,
   model: "m",
   models: [],
   toolContext: { definitions: [], checkCommands: {} } as any,
-  toolsOn: false,
+  host: testHost, toolsOn: false,
   modelOptions: {},
 } as RunnerEnv;
 

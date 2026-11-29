@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { PlanStep } from "../../shared/api.ts";
+import type { PlanStep } from "../../shared/types/index.ts";
 import { allowedActions, holderKind, planState, sessionActions, type Holder, type PlanState } from "../sessions/allowedActions.ts";
 
 const step = (status: PlanStep["status"], note?: string): PlanStep => ({ id: status + (note ?? ""), text: "t", status, ...(note ? { note } : {}) }) as PlanStep;

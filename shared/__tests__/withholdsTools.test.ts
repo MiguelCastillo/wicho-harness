@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { forgetCapabilities, streamChat, type ChatMessage } from "../api";
+import { forgetCapabilities, streamChat } from "../api";
+import type { ChatMessage } from "../types/index";
 import { connection } from "../connections";
 
 // A model whose template says it can't take tools is sent none. Only a plain

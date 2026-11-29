@@ -17,7 +17,7 @@ vi.mock("node:os", async (importOriginal) => {
 
 const hub = await import("../sessions/runHub.ts");
 const { INTERRUPTED_NOTE, markInterrupted, recoverInterruptedRuns } = await import("../platform/restart.ts");
-const { NOT_STARTED_CALL, MAY_HAVE_RUN_CALL, SAFE_TO_REPEAT_CALL, UNFINISHED_CALL } = await import("../../shared/state/closeOpenToolCalls.ts");
+const { NOT_STARTED_CALL, MAY_HAVE_RUN_CALL, SAFE_TO_REPEAT_CALL, UNFINISHED_CALL } = await import("../../shared/harness/index.ts");
 
 const file = (id: string) => path.join(dataDir(home.dir), "sessions", id, "session.json");
 const put = async (id: string, session: object) => {

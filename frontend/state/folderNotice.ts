@@ -2,7 +2,7 @@
 // be read. The server finds the problems (see backend/sessions/folderProblems.ts); the
 // page only says them. It names each stored path exactly, says nothing was sent
 // or run and nothing was changed, and waits for the user.
-import type { FolderProblem } from "../../shared/api";
+import type { FolderProblem } from "../../shared/types/index";
 
 const label = (p: FolderProblem) => (p.item === "workingDir" ? "working folder" : "attached folder");
 

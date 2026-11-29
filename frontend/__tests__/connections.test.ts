@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { LIST_ENTRY, MODELS, PLAIN_PROPS, QWEN_PROPS } from "../../shared/__tests__/capabilityFixtures";
 import { badgesOf } from "../models/modelBadges";
-import { InvalidOptions, type Purpose, capabilitiesFromList, connection, optionsFor, readCapabilities, readList, readModelOptions, readProps, validateShape } from "../../shared/connections/index";
+import { InvalidOptions, capabilitiesFromList, connection, optionsFor, readCapabilities, readList, readModelOptions, readProps, validateShape } from "../../shared/connections/index";
+import type { Purpose } from "../../shared/types/index";
 
 // Each connection kind's module: the settings a model has, whether a settings
 // object is valid, and the request fields it turns into, by purpose. The

@@ -6,7 +6,7 @@
 // So a reply whose last update_plan call was refused says so under itself.
 // Pure: no React, no I/O.
 
-import type { ChatMessage } from "../../shared/api.ts";
+import type { ChatMessage } from "../../shared/types/index.ts";
 
 // The tool's own message for the reply's last update_plan call when that call
 // was refused, else null. A later call that worked makes it null: the plan was

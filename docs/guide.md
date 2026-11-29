@@ -44,9 +44,9 @@ Page code (`frontend/`):
 
 Code both sides use (`shared/`):
 
-- `shared/agent/` (the turn loop and plan runner, no React) and
+- `shared/harness/` (the turn loop and plan runner, no React) and
   `shared/connections/` (one module per vendor).
-- `shared/api.ts` (the page's shared client), `shared/state/` (pure rules such as
+- `shared/types/` (the types the app and the harness share), `shared/api.ts` (the page's shared client), `shared/state/` (pure rules such as
   auto-approve, run end and the context buckets), `shared/lib/`, `shared/models/`,
   `shared/scroll/`, `shared/prompt/` and `shared/sessions/`.
 
@@ -59,6 +59,33 @@ Other top-level folders:
 - `tmp/`: every other generated file, such as bench runs
   (`tmp/bench-results/`) and the TypeScript build cache. Generated, not
   committed.
+
+## The harness
+
+The harness is the part that runs a conversation: the turn loop, the plan
+runner, the reply builder and the rules that belong to them (compaction, clearing
+old tool results, context buckets, reply notes, run end, plan threads). It lives
+in `shared/harness/` and has no React.
+
+- **One door.** Everything outside imports from `shared/harness/index.ts` only.
+  The index lists what the app uses; a deeper file is private.
+- **Nothing in, except a host.** The harness imports nothing from `frontend/`,
+  `backend/` or the rest of `shared/`, apart from the shared types in
+  `shared/types/`. What it needs from the app is the `Host` object
+  (`shared/harness/host.ts`): ask the model, run a tool, run the check command,
+  list models, make an id, build a nested session, freeze the persona. Saving
+  messages and reporting progress are callbacks the runner is handed. The
+  server's host is made in `backend/sessions/harnessHost.ts` and passed in by
+  `backend/sessions/runners.ts`, `backend/sessions/aside.ts`,
+  `backend/sessions/runStart.ts`, `backend/work/threads.ts` and
+  `backend/models/contextCount.ts`.
+- **Checked by a test.** `shared/__tests__/harnessBoundary.test.ts` fails if a
+  harness file imports outside the folder and `shared/types/`, or if a file outside
+  imports a harness file other than the index.
+- **Swapping one in.** A second harness is a folder with the same index shape that
+  takes the same `Host`; the app would import it in place of this one. Choosing
+  between harnesses (a registry and a per-chat setting) and running one in its own
+  process are later layers and don't exist yet.
 
 ## Names kept from before the rename
 
@@ -226,8 +253,8 @@ template drops earlier thinking anyway).
 
 `streamChat` in `shared/api.ts` picks the API by the connector, and the options
 by its provider; `toMessages` and `toWire` turn the chat into each API's
-shape, so everything that calls `streamChat` (`shared/agent/agent.ts`,
-`shared/agent/plan.ts`, `shared/agent/sessionNaming.ts`) works the same with any.
+shape, so everything that calls `streamChat` (`shared/harness/agent.ts`,
+`shared/harness/plan.ts`, `shared/harness/sessionNaming.ts`) works the same with any.
 
 Connectors are configuration only: **Settings → Connectors** adds, edits and
 deletes them, and nothing there is "selected" or "active". Adding or editing
@@ -319,7 +346,7 @@ are unchanged: it can add, list and complete todos, but not remove them.
 
 The **Ideas and action items** group (`backend/tools/replyNotes.ts`) lets the model
 hand over short notes instead of writing them at the end of its reply text.
-The kinds of note live in one small table (`shared/state/replyNoteKinds.ts`, plain
+The kinds of note live in one small table (`shared/harness/replyNoteKinds.ts`, plain
 data that the server and chat both read). Each row has an id, the tool name,
 a one-sentence description of when to use it, any extra argument, the label on
 its box and a limit per reply. There are two rows today. `add_idea` is a
@@ -860,7 +887,7 @@ reprocess everything after it (measured: about a minute for a 40k-token chat).
   prompt for pointing it to the right file. Any call that works starts that
   count over (`runTool` in `backend/tools/tools.ts`).
 - **Chat updates** (`chatUpdate` in `backend/tools/tools.ts`) and **notes**
-  (`PLANNING_NOTE` in `shared/agent/plan.ts`) both go after your message's text and
+  (`PLANNING_NOTE` in `shared/harness/plan.ts`) both go after your message's text and
   aren't shown, and both are saved with the message, so later requests send
   the same text and keep matching the cache. They differ in meaning: a chat
   update is a fact the next one replaces ("Also attached: a, b", later "Also
@@ -1006,9 +1033,9 @@ You write them; the app only reads them.
 Small models often say they're done when they aren't. A plan makes the work
 visible and checked: the model writes the steps, chat runs them one at a time,
 and a step only gets its checkmark when a separate check agrees it's done. The
-code is in `shared/agent/` (`plan.ts` for the prompts and the check, `agent.ts`
+code is in `shared/harness/` (`plan.ts` for the prompts and the check, `agent.ts`
 for `runPlan` and the turn loop), the plan card in `frontend/components/plan/PlanView.tsx` (each
-step's row is `frontend/components/plan/PlanStepRow.tsx`), and `backend/tools/plan.ts`. The logic in `shared/agent/` has no React and is tested with
+step's row is `frontend/components/plan/PlanStepRow.tsx`), and `backend/tools/plan.ts`. The logic in `shared/harness/` has no React and is tested with
 vitest (`npm test`).
 
 ### When a plan is made
@@ -1064,7 +1091,7 @@ vitest (`npm test`).
   being a write. Commands and file changes reach the normal approval prompt,
   so nothing runs or changes without you. A **side question** asked while a plan runs
   is different: it can't ask for approval, so it only gets the read-only
-  tools (`ASIDE_TOOLS` in `shared/agent/plan.ts`: the read tools, the web tools
+  tools (`ASIDE_TOOLS` in `shared/harness/plan.ts`: the read tools, the web tools
   and the thread tools) and never `run_command`.
 - **Command prompts in the main chat** are labelled. `run_command` has an
   optional `read_only` argument the model sets to true only when the command
@@ -1258,7 +1285,7 @@ vitest (`npm test`).
   retry asks it to read the files with `read_file`, quote the lines that
   settle it in a code block, and end with `STEP NOT DONE` (the check is
   right) or `STEP DONE` (the check is wrong) before changing anything
-  (`disputePrompt` in `shared/agent/plan.ts`). The answer is about the step, since
+  (`disputePrompt` in `shared/harness/plan.ts`). The answer is about the step, since
   asked for "CHECK RIGHT" or "CHECK WRONG", the model showed the step was done
   and then wrote "CHECK RIGHT".
   - **Check right** (or no answer): it fixes the step, and the step is
@@ -1278,7 +1305,7 @@ vitest (`npm test`).
 - **Recovery rounds**: a step that's still not done after the retry may be
   blocked by something outside it (a merge stopped by an uncommitted edit, a
   wrong branch), so the model gets up to 2 more rounds (`MAX_RECOVERY_ROUNDS`;
-  `recoveryPrompt` in `shared/agent/plan.ts`). The prompt says what the check
+  `recoveryPrompt` in `shared/harness/plan.ts`). The prompt says what the check
   found missing and gives the last ~3,000 characters of what the step's
   commands printed, and asks it to work out why from that and fix it with safe,
   reversible actions (stash, switch branch, rerun). After each round the
@@ -1320,7 +1347,7 @@ A plan runs in the server, not in the page (`backend/sessions/runners.ts`, no Re
 one run per session. Closing the tab, reloading it, or switching to another
 session doesn't stop it: open the session again and it shows the run as it is.
 The run uses the same code the page used to (`runPlan` and the reply in
-`shared/agent/` and `shared/state/runnerReply.ts`), and holds the session as plain saved
+`shared/harness/` and `shared/harness/runnerReply.ts`), and holds the session as plain saved
 data. It saves it (debounced, through the server's owner of the session: see
 [Saved sessions](#features)) as it goes, and while it runs the page doesn't
 save that session at all. The server stopping or restarting (`npm run dev`
@@ -1481,7 +1508,7 @@ a small switch, **Ask** (the default) and **Tell the plan**.
 A model that is stuck keeps calling tools without getting anywhere, which costs
 time on your llama server (or money on a paid one). A count of rounds can't tell
 that from a long job that is getting somewhere, so a reply is stopped for what
-its calls did (`shared/agent/progress.ts`), in plain words in the error:
+its calls did (`shared/harness/progress.ts`), in plain words in the error:
 
 - **The same output again and again.** Commands gave the same output 4 times in
   a row, whatever the commands were and whatever the model edited in between
@@ -1645,7 +1672,7 @@ characters of all the output together, when it is longer than that. Before
 this the check saw only those last 3,000 characters, and in a review of 26
 failures where the check said a measurement was missing, 25 had longer
 output and in 17 the model had produced the measurement. The sizes are
-constants in `shared/agent/plan.ts` and nothing in them depends on the tool or the
+constants in `shared/harness/plan.ts` and nothing in them depends on the tool or the
 project.
 
 ### Where plans show
@@ -2506,7 +2533,7 @@ the place of each:
 
 The note says which tool and how long the result was, so the model reads it
 again instead of guessing. The chat you see and the saved chat keep
-everything; only the requests change. The code is `shared/state/toolResults.ts`; the
+everything; only the requests change. The code is `shared/harness/toolResults.ts`; the
 numbers below are its constants.
 
 **Which results.** Only once the chat's history is past about 30,000 tokens
@@ -2832,7 +2859,7 @@ of the list the model is sent: from `contextStart` on.
   as a failed try. The request itself isn't shown in the chat: the divider says
   "Session compacted", and the model's summary is the reply under it.
 - **When.** After a reply ends and the chat is at 60% of the model's window or
-  more (`COMPACT_AT`, in `shared/state/contextShare.ts`; the meter turns orange later, at
+  more (`COMPACT_AT`, in `shared/harness/contextShare.ts`; the meter turns orange later, at
   80%), the server asks for the
   summary right then, while it still has the conversation in memory, which is
   when it costs least. A chat that was left (a computer asleep, a lost
@@ -2880,7 +2907,7 @@ of the list the model is sent: from `contextStart` on.
   of it, since the request starts exactly like the one before) and how many read
   less than half (`LOW_REUSE`, a guess), which is the sign that the summary
   request stopped starting like the one before it. Tokens only, no cost. The
-  test `shared/__tests__/compactCache.test.ts` guards the same thing offline: it
+  test `shared/harness/__tests__/compactCache.test.ts` guards the same thing offline: it
   checks that the summary request has the same system prompt, tools, settings and
   messages as the request before it, and then only the reply and the request for
   the summary.
@@ -2951,7 +2978,7 @@ the `tail -f` command that follows it, when it starts. Each line has `t` (time),
   (`~/.wicho/audit`). It has the `session`, the `kind` (`stopped`, `restart` or
   `taken-over`), what was `open` (`request` or `aside`), the `request` kind and the
   `step`. The kind is also saved on the chat (and the run record) so the chat says
-  "You stopped this reply" and so on; the kinds are in `shared/state/runEnd.ts`.
+  "You stopped this reply" and so on; the kinds are in `shared/harness/runEnd.ts`.
 - `upstream.start` (only for requests that aren't GETs) and `upstream.end`: every
   request wicho forwards to a model server. `upstream.end` says how it ended in
   `outcome`: `done`; `client-closed` (whoever asked hung up: Stop, a closed tab, a
@@ -3356,7 +3383,7 @@ need a secure context without a fallback: `crypto.randomUUID` (use `newId` in
 - Read the section of `docs/guide.md` for the area first, and search the code
   by the problem ("what already shrinks what is sent?"), not only by the words
   in the request: the code may name the same thing differently (what the UI
-  calls compacting, `shared/state/toolResults.ts` calls clearing and the cut).
+  calls compacting, `shared/harness/toolResults.ts` calls clearing and the cut).
 - Before writing or planning, name which vendors the change touches and which
   module each piece goes in. If a plan step edits shared code to handle one
   vendor's quirk, stop and fix the plan first (see the vendor principle above).
@@ -3637,7 +3664,7 @@ HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`) and stop it when done.
 - Read the section of `docs/guide.md` for the area first, and search the code
   by the problem ("what already shrinks what is sent?"), not only by the words
   in the request: the code may name the same thing differently (what the UI
-  calls compacting, `shared/state/toolResults.ts` calls clearing and the cut).
+  calls compacting, `shared/harness/toolResults.ts` calls clearing and the cut).
 - Before writing or planning, name which vendors the change touches and which
   module each piece goes in. If a plan step edits shared code to handle one
   vendor's quirk, stop and fix the plan first (see the vendor principle above).

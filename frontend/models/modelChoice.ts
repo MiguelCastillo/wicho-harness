@@ -1,4 +1,4 @@
-import type { Kind, Model } from "../../shared/api";
+import type { Kind, Model } from "../../shared/types/index";
 import { connection } from "../../shared/connections";
 import { pickModelsConnector } from "./modelsConnector";
 

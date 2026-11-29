@@ -1,5 +1,6 @@
 import { FormControlLabel, MenuItem, Switch, TextField, Tooltip } from "@mui/material";
-import { type Capabilities, type Effort, type Kind, type ModelSettings } from "../../../shared/api";
+import { type ModelSettings } from "../../../shared/api";
+import type { Capabilities, Effort, Kind } from "../../../shared/types/index";
 import { connection } from "../../../shared/connections/index";
 
 // The settings one model row shows, whatever the connection: the knobs its

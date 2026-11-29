@@ -6,7 +6,7 @@
 // the user's preference and the connector decides whether to send it, including
 // which level applies when none is given (the app's default).
 import { connection } from "../shared/connections/index.ts";
-import type { Capabilities, Purpose } from "../shared/connections/types.ts";
+import type { Capabilities, Purpose } from "../shared/types/index.ts";
 
 export type ThinkMode = "app" | "on" | "off";
 

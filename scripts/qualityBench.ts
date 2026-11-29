@@ -21,8 +21,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { buildWireMessages } from "./benchMessages.ts";
 import { effortLabel, isThinkMode, thinkFields } from "./thinkMode.ts";
 import { readProps } from "../shared/connections/index.ts";
-import type { Capabilities } from "../shared/connections/types.ts";
-import type { ChatMessage } from "../shared/api.ts";
+import type { Capabilities, ChatMessage } from "../shared/types/index.ts";
 import {
   CHAIN_PROMPT,
   CHAIN_TOOLS,

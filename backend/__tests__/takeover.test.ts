@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
-import type { RunPlanCallbacks } from "../../shared/agent/agent.ts";
-import type { Ask, RunnerEnv, RunnerHandle } from "../../shared/state/runnerTypes.ts";
+import { testHost } from "../../shared/__tests__/testHost.ts";
+import type { RunPlanCallbacks } from "../../shared/harness/index.ts";
+import type { Ask, RunnerEnv, RunnerHandle } from "../../shared/harness/index.ts";
 
 // Taking over another server's live run: settled as interrupted at once, the
 // record removed, and the old holder stops at its next check-in. Two copies of
@@ -32,7 +33,7 @@ const env = {
   model: "m",
   models: [],
   toolContext: { definitions: [], checkCommands: {} } as any,
-  toolsOn: false,
+  host: testHost, toolsOn: false,
   modelOptions: {},
 } as RunnerEnv;
 

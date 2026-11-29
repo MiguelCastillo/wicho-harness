@@ -16,8 +16,8 @@
 // they ask (the paths a chat may reach, settings.json and the keys being off
 // limits) is unchanged: this only skips the question.
 
-import type { Approval, AutoApprove, AutoKind } from "../api.ts";
 import { DATA_NAME_PATTERN } from "../lib/dataNames.ts";
+import type { Approval, AutoApprove, AutoKind } from "../types/index.ts";
 
 // The standing rules file, in the data folder under its new or its old name.
 const RULES_FILE_PATH = new RegExp(String.raw`[\\/]${DATA_NAME_PATTERN}[\\/]rules\.md$`);

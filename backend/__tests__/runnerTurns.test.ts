@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { testHost } from "../../shared/__tests__/testHost.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { ChatMessage } from "../../shared/api.ts";
-import type { RunnerEnv, RunnerHandle } from "../../shared/state/runnerTypes.ts";
+import type { ChatMessage } from "../../shared/types/index.ts";
+import type { RunnerEnv, RunnerHandle } from "../../shared/harness/index.ts";
 import { fakeRun, finish, handles, makeSession, resetFakes } from "../../shared/__tests__/fakeRun.ts";
 import { fileOf, files, putFile } from "./memorySessions.ts";
 
@@ -32,7 +33,7 @@ const env = {
   model: "m",
   models: [],
   toolContext: { definitions: [], checkCommands: {} } as any,
-  toolsOn: false,
+  host: testHost, toolsOn: false,
   modelOptions: {},
 } as RunnerEnv;
 
@@ -429,7 +430,7 @@ describe("a chat reply with images", () => {
     // Use the real makeReply (not fakeReply) so image collection runs.
     // makeReply reads images from disk, builds the base64 map, and passes it
     // to runTurn. The base64 should NOT end up in the saved session.
-    const { makeReply: realMakeReply } = await import("../../shared/state/runnerReply.ts");
+    const { makeReply: realMakeReply } = await import("../../shared/harness/index.ts");
     const runners2 = await import("../sessions/runners.ts");
     const hub2 = await import("../sessions/runHub.ts");
 

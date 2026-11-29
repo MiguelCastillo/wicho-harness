@@ -11,8 +11,8 @@
 // yet (the calls arrive when its stream ends, so it may still be the text
 // before them); the caller uses it to show the streaming speed.
 
-import type { ChatMessage } from "../../shared/api.ts";
-import { shownCalls } from "../../shared/agent/replyNotes.ts";
+import type { ChatMessage } from "../../shared/types/index.ts";
+import { shownCalls } from "../../shared/harness/index.ts";
 import { toolCallTitle } from "../lib/toolCallTitle.ts";
 
 export const THINKING_TEXT = "Thinking…";

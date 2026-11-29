@@ -15,7 +15,7 @@
 // only thing offered is Take over: this server must not touch what that one
 // writes.
 
-import type { PlanStep } from "../../shared/api.ts";
+import type { PlanStep } from "../../shared/types/index.ts";
 import { holderOf, ownerOf, serverId, type RunRecord } from "./runRecord.ts";
 
 export type Action =

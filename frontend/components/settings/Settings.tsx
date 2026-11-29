@@ -44,18 +44,8 @@ import PetsOutlinedIcon from "@mui/icons-material/PetsOutlined";
 import ChatOutlinedIcon from "@mui/icons-material/ChatOutlined";
 import SmartphoneOutlinedIcon from "@mui/icons-material/SmartphoneOutlined";
 import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
-import {
-  type Api,
-  type Kind,
-  type Connector,
-  type ConnectorList,
-  type TestResult,
-  createConnector,
-  deleteConnector,
-  getConnectors,
-  testConnector,
-  updateConnector,
-} from "../../../shared/api";
+import { type ConnectorList, type TestResult, createConnector, deleteConnector, getConnectors, testConnector, updateConnector } from "../../../shared/api";
+import type { Api, Kind, Connector } from "../../../shared/types/index";
 import AgentSection from "./AgentSection";
 import SkillsSection from "./SkillsSection";
 import ChatSection from "./ChatSection";

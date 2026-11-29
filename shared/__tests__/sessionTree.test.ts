@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Attachment, SessionSummary } from "../api";
+import type { Attachment, SessionSummary } from "../types/index";
 import {
   buildSessionTree,
   countNested,

@@ -42,8 +42,7 @@ import type { Readable } from "node:stream";
 import { Transform } from "node:stream";
 import { connection } from "../../shared/connections/index.ts";
 import { messagesTap, tapForPath } from "../../shared/connections/tap.ts";
-import type { Kind } from "../../shared/api.ts";
-import { type EndKind } from "../../shared/state/runEnd.ts";
+import type { Kind, EndKind } from "../../shared/types/index.ts";
 import { errorFields, log } from "./log.ts";
 
 interface Open {

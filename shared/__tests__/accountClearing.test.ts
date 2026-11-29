@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { connection } from "../connections/index";
 import { CLEARED_PLACEHOLDER_TOKENS } from "../connections/anthropic";
-import { toolResultSizes } from "../state/contextBuckets";
+import { toolResultSizes } from "../harness/index";
 
 // How each vendor's own clearing of old tool results comes off the context
 // buckets. Shared code only asks the connection, handing it the request's tool

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RunTurnCallbacks, RunTurnConfig } from "../agent/agent";
-import { type Effort, type Kind, type ModelOptions, forgetCapabilities } from "../api";
+import { testHost } from "./testHost.ts";
+import type { RunTurnCallbacks, RunTurnConfig } from "../harness/index";
+import { forgetCapabilities } from "../api";
+import type { Effort, Kind, ModelOptions } from "../types/index";
 import { modelAnswer } from "./capabilityFixtures";
 
 // A Claude model that supports adaptive thinking thinks on every request of a
@@ -19,8 +21,8 @@ vi.mock("../api", async (importOriginal) => {
 });
 
 import { streamChat } from "../api";
-import { runTurn } from "../agent/agent";
-import { reviewStep } from "../agent/plan";
+import { runTurn } from "../harness/index";
+import { reviewStep } from "../harness/index";
 
 const start = (id: string) => ({
   type: "message_start",
@@ -76,6 +78,7 @@ async function turn(
     setFailed: () => {},
     setUsage: () => {},
     setAbort: () => {},
+    host: testHost,
     refreshModels: () => {},
     askUser: async () => true,
     todosRef: { current: [] },
@@ -98,6 +101,7 @@ async function turn(
 async function check(kind: Kind, options: ModelOptions, model = "claude-sonnet-5-5") {
   const bodies = serve([toolReply, endReply('{"done": true}')]);
   await reviewStep(
+    testHost,
     { connectorId: "c", kind, api: "anthropic", model, options, room: 100000, tools: [readFile], read: async () => "text" },
     "Do it",
     [],

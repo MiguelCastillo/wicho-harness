@@ -11,7 +11,7 @@ import { execSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { benchSendsThinking, buildWireMessages, capabilitiesFromProps } from "./benchMessages.ts";
 import { connection } from "../shared/connections/index.ts";
-import type { ChatMessage } from "../shared/api.ts";
+import type { ChatMessage } from "../shared/types/index.ts";
 
 // Which code the run measured: the commit and branch of the checkout the
 // script runs from (it builds the messages), and whether it had uncommitted

@@ -3,7 +3,8 @@
 // calls and usage. The SDK's key is a placeholder: the dev server's proxy
 // replaces it with the connector's, which is why it's safe in a browser.
 import Anthropic from "@anthropic-ai/sdk";
-import { type ChatReply, type ChatRequest, type StreamDelta, type ToolCall, originOf, requestParts, sessionHeaders, toMessages } from "../../api.ts";
+import { originOf, requestParts, sessionHeaders, toMessages } from "../../api.ts";
+import type { ChatReply, ChatRequest, StreamDelta, ToolCall } from "../../types/index.ts";
 import { connection } from "../index.ts";
 import { messagesTap } from "../tap.ts";
 import { type CountPlan, type CountRequest, type Wire, vendorPreferences } from "../types.ts";
@@ -12,7 +13,7 @@ import { type CountPlan, type CountRequest, type Wire, vendorPreferences } from 
 // file; llama.cpp stops sooner when the context fills.
 export const MAX_TOKENS = 32768;
 
-// Wording that failureLine (shared/agent/helpers.ts) recognises.
+// Wording that failureLine (shared/harness/helpers.ts) recognises.
 export const STREAM_ERROR = "Stream error";
 export const EMPTY_REPLY = "The model sent nothing";
 

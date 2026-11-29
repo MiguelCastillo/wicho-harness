@@ -16,7 +16,7 @@
 //    stays here, in memory; a command carrying the ask's id resolves it. Events
 //    reach pages through the hub: `status` and `ask` (hub.updateRun), `step` (a
 //    step changed), `session` (patches of the session, hub.announce), `saved`.
-//  - It runs shared/agent's runPlan and shared/state/runnerReply's makeReply, the same code
+//  - It runs shared/agent's runPlan and shared/harness/runnerReply's makeReply, the same code
 //    the page used to run, with no React. Those call the server's own /api over
 //    http (see setApiOrigin in shared/api.ts), so the proxy adds the API key and
 //    nothing here ever holds one.
@@ -29,7 +29,7 @@
 // it, or refused.
 // A side question (backend/sessions/aside.ts, through openAside) is answered beside the
 // plan, on its own request, and its messages are kept apart from the plan's own
-// list (shared/state/asides.ts) so a step's reply, which writes back the list it has,
+// list (shared/harness/asides.ts) so a step's reply, which writes back the list it has,
 // can't drop them. The plan never sees them.
 // A message sent while a reply streams waits in the session's queue (the
 // `message` command puts it there). When the reply ends normally the first
@@ -45,18 +45,17 @@
 // and throws an HttpError (409, with a `reason`) for what can't be done.
 
 import { randomUUID } from "node:crypto";
-import { type RunPlanCallbacks, runPlan } from "../../shared/agent/agent.ts";
-import type { ChatMessage, PlanStep, QueuedMessage, Session } from "../../shared/api.ts";
-import { type AsideGroup, plainCount, splitAsides, weaveAsides, withoutAsides } from "../../shared/state/asides.ts";
-import { COMPACT_FAILED, MAX_COMPACT_TRIES, mustCompactFirst, needsCompaction, summaryOf } from "../../shared/state/compact.ts";
-import { planRequestFor } from "../../shared/state/planThread.ts";
-import { attachedPaths, makeReply, modelLoaded } from "../../shared/state/runnerReply.ts";
-import type { Answer, Ask, RunnerEnv, RunnerHandle } from "../../shared/state/runnerTypes.ts";
+import { type RunPlanCallbacks, runPlan } from "../../shared/harness/index.ts";
+import type { ChatMessage, PlanStep, QueuedMessage, Session, EndKind } from "../../shared/types/index.ts";
+import { type AsideGroup, plainCount, splitAsides, weaveAsides, withoutAsides } from "../../shared/harness/index.ts";
+import { COMPACT_FAILED, MAX_COMPACT_TRIES, mustCompactFirst, needsCompaction, summaryOf } from "../../shared/harness/index.ts";
+import { planRequestFor } from "../../shared/harness/index.ts";
+import { attachedPaths, makeReply, modelLoaded } from "../../shared/harness/index.ts";
+import type { Answer, Ask, RunnerEnv, RunnerHandle } from "../../shared/harness/index.ts";
 import { autoApproves } from "../../shared/state/autoApprove.ts";
 import { matchDangerous } from "../../shared/lib/dangerousCommands.ts";
 import { readForDecision } from "../tools/dangerousSetting.ts";
 import { planState } from "./allowedActions.ts";
-import { type EndKind } from "../../shared/state/runEnd.ts";
 import { noteAbort } from "../platform/upstreamLog.ts";
 import { audit, noteSession } from "../platform/audit.ts";
 import { runWithCause } from "../platform/auditContext.ts";
@@ -77,9 +76,9 @@ export interface RunnerDeps {
   // test passes a fake. The final save is the hub's, when the run ends.
   save?: (session: Session, opts?: { sync?: boolean }) => Promise<unknown>;
   // Builds the function that runs one reply (see RunPlanCallbacks.reply);
-  // makeReply in shared/state/runnerReply.ts unless a test passes a fake.
+  // makeReply in shared/harness/runnerReply.ts unless a test passes a fake.
   reply?: (handle: RunnerHandle) => RunPlanCallbacks["reply"];
-  // Whether the model is loaded; modelLoaded in shared/state/runnerReply.ts by default.
+  // Whether the model is loaded; modelLoaded in shared/harness/runnerReply.ts by default.
   modelLoaded?: (handle: RunnerHandle) => Promise<boolean>;
   // Asks the model for the report a thread sends its parent when its run ends
   // (see threadReport.ts); one request to the run's own model by default.
@@ -124,7 +123,7 @@ interface Entry {
   // part of the run record, so a page that connects later shows them.
   notes: hub.RunNote[];
   // The side questions asked during a plan run, apart from the plan's own
-  // messages (see shared/state/asides.ts, and change below). Those already in the
+  // messages (see shared/harness/asides.ts, and change below). Those already in the
   // session when the run began are here too.
   asides: AsideGroup[];
   // The side question being answered, if any (see openAside); one at a time.
@@ -755,7 +754,7 @@ async function launch(
 
   if (turn) {
     // One more reply in this run, asking the model for a compaction summary (see
-    // shared/state/compact.ts). Without a usable summary the chat is put back as it was,
+    // shared/harness/compact.ts). Without a usable summary the chat is put back as it was,
     // so a failed try leaves nothing behind; it is tried again after the next
     // reply, MAX_COMPACT_TRIES times in a row. The run itself doesn't fail over
     // it: the reply the user waited for went through.
@@ -815,6 +814,7 @@ async function launch(
   const callbacks: RunPlanCallbacks = {
     connector: env.connector,
     model: env.model,
+    host: env.host,
     abort: null,
     planRunningRef: planRunning,
     // The status is derived from the run, so there is nothing to set.

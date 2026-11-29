@@ -12,7 +12,7 @@ export interface StreamFacts {
   cacheWrite?: number;
   output?: number;
   // What Anthropic's context editing left out of this request (old tool
-  // results, see shared/state/toolResults.ts), when it did.
+  // results, see shared/harness/toolResults.ts), when it did.
   clearedToolUses?: number;
   clearedTokens?: number;
   // An error event inside the stream: the provider's error type and message.

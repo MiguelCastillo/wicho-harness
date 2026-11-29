@@ -17,8 +17,8 @@ import {
 } from "@mui/material";
 import WorktreeLines from "../work/WorktreeLines";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import { type PlanStep } from "../../../shared/api";
-import { stepLine } from "../../../shared/agent/plan";
+import type { PlanStep } from "../../../shared/types/index";
+import { stepLine } from "../../../shared/harness/index";
 import MarkdownRenderer from "../chat/MarkdownRenderer";
 import { PanelAction } from "../shared/Panel";
 import { PlanStepRow, type StepEdit } from "./PlanStepRow";

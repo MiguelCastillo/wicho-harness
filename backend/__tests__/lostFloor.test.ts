@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
-import type { RunPlanCallbacks } from "../../shared/agent/agent.ts";
-import type { Ask, RunnerEnv, RunnerHandle } from "../../shared/state/runnerTypes.ts";
+import { testHost } from "../../shared/__tests__/testHost.ts";
+import type { RunPlanCallbacks } from "../../shared/harness/index.ts";
+import type { Ask, RunnerEnv, RunnerHandle } from "../../shared/harness/index.ts";
 
 // A run whose record was taken over by another server stops at its next
 // check-in and writes nothing more. Two copies of the server modules stand in
@@ -30,7 +31,7 @@ const env = {
   model: "m",
   models: [],
   toolContext: { definitions: [], checkCommands: {} } as any,
-  toolsOn: false,
+  host: testHost, toolsOn: false,
   modelOptions: {},
 } as RunnerEnv;
 
