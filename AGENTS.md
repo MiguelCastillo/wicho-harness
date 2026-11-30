@@ -254,8 +254,10 @@ Details: docs/guide.md, "Before designing a change (full wording)".
 - Check with `npx tsc --noEmit -p . && npx vitest run`.
 - **The open chat's data lives only in the session store** (`frontend/state/sessionStore.ts`);
   don't keep a second copy in a ref (`frontend/__tests__/noSessionRefs.test.ts`).
-- Tests never touch the real `~/.wicho`: they point `os.homedir` at a temp
-  folder before importing anything (see `backend/__tests__/worktree.test.ts`).
+- Tests never touch the real `~/.wicho`: the test runner starts every run in a
+  temporary home (`backend/__tests__/support/globalSetup.ts`) and fails the run
+  if the real settings or keys files change. A new test needs no special setup
+  but must not be written to bypass it (see `backend/__tests__/worktree.test.ts`).
 - Don't open `~/.wicho/.keys` or `~/.config/wicho/secret.key`; leave
   `settings.json` alone too.
 - Git commands that write (`commit`, `branch`, `reset`) are the user's to run in

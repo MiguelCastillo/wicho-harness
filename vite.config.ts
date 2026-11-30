@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import { logging } from "./backend/platform/lifecycle.ts";
 import { api } from "./backend/api/plugin.ts";
@@ -8,6 +8,9 @@ export default defineConfig({
   plugins: [react(), api(), logging()],
   // The built page goes in genfiles/, where the production server reads it.
   build: { outDir: "genfiles/dist", emptyOutDir: true },
+  // Every test run starts in a temporary home folder and fails if the real
+  // settings or keys files change (backend/__tests__/support/globalSetup.ts).
+  test: { globalSetup: ["./backend/__tests__/support/globalSetup.ts"] },
   server: {
     // Dev is https on every interface at HTTPS_PORT (default 5175; the
     // microphone and phones need it; other devices are let in only when

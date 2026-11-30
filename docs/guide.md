@@ -3756,8 +3756,15 @@ HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`) and stop it when done.
   draw from its subscription, read `store.get()` in code that runs across waits,
   change it with `store.update`. Don't keep a second copy in a ref
   (`frontend/__tests__/noSessionRefs.test.ts`; `docs/guide.md`, "How the page holds the open chat").
-- Tests never touch the real `~/.wicho`: they point `os.homedir` at a temp
-  folder before importing anything (see `backend/__tests__/worktree.test.ts`).
+- Tests never touch the real `~/.wicho`: the test runner starts every run in a
+  temporary home (`backend/__tests__/support/globalSetup.ts` sets `HOME` and
+  `USERPROFILE` to a temp folder, which every worker inherits). Before and after
+  the run it compares size, modified time and inode of the real
+  `~/.wicho/settings.json`, `~/.wicho/.keys` and `~/.config/wicho/secret.key`
+  (stat only, never reading them) and fails the run, naming the file, if one was
+  created, changed or deleted. A new test needs no special setup but must not be
+  written to bypass it (see `backend/__tests__/worktree.test.ts` for the older
+  per-test way, which still works).
 - Don't open `~/.wicho/.keys` or `~/.config/wicho/secret.key`; they hold the API keys.
   Leave `settings.json` alone too: older versions kept the keys in it.
 - Where data lives: `~/.wicho/settings.json` (and `.keys`), and for each session
