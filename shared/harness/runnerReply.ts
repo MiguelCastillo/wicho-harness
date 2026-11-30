@@ -151,7 +151,7 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
             return "result" in out ? out.result : "Error: that isn't attached to this session";
           };
           const tools = toolContext.definitions.filter((d: any) => CHECK_TOOLS.has(d?.function?.name));
-          const found = await checkAnswer(
+          const checked = await checkAnswer(
             h.env.host,
             { connectorId: connector.id, kind: connector.kind, api: connector.api, model, options: modelOptions, tools, read },
             question,
@@ -159,6 +159,10 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
             replyMessages,
             signal,
           );
+          // The chosen validation kind, stamped as is (the harness doesn't
+          // interpret it), so the saved result says which kind ran.
+          const checkKind = h.env.answerCheckKind;
+          const found = checkKind ? { ...checked, kind: checkKind } : checked;
           // A check that threw never gets here, and one stopped before its
           // verdict is dropped by the turn loop: neither adds anything, so what
           // is counted matches the check saved on the reply.
@@ -176,6 +180,7 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
               cacheRead: was.cacheRead + u.cacheRead,
               cacheWrite: was.cacheWrite + u.cacheWrite,
               verdict: found.verdict,
+              ...(checkKind ? { kind: checkKind } : {}),
             };
           }
           return found;

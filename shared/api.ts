@@ -491,15 +491,28 @@ export interface Preferences {
   showModelName: boolean;
   sendThinkingBack: boolean;
   thinkAllSteps: boolean;
-  // A second look checks each chat reply (Settings → Chat). On by default.
-  checkChatAnswers: boolean;
+  // How the agent checks its own chat replies (Settings → Agent, "Validation loop"):
+  // the id of one of the server's validationKinds. "off" means no check.
+  answerValidation: string;
   // Absent means the user chose nothing; the llama connector then uses its
   // default (medium where the model lists it) when it builds a request. The
   // default is not saved here. Send "" to go back to that.
   reasoningEffort?: string;
 }
-export const getPreferences = () => call<Preferences>("GET", "/api/preferences");
-export const updatePreferences = (changes: Partial<Preferences>) => call<Preferences>("PATCH", "/api/preferences", changes);
+// One kind of answer validation the server offers. The server owns the list;
+// the page only draws it.
+export interface ValidationKind {
+  id: string;
+  label: string;
+  description: string;
+}
+// What the preferences routes answer: the saved preferences, plus the server's
+// list of validation kinds to draw (never saved, never sent back).
+export interface PreferencesAnswer extends Preferences {
+  validationKinds: ValidationKind[];
+}
+export const getPreferences = () => call<PreferencesAnswer>("GET", "/api/preferences");
+export const updatePreferences = (changes: Partial<Preferences>) => call<PreferencesAnswer>("PATCH", "/api/preferences", changes);
 
 // Switches for features still being tried (Settings → Models, "Experimental"),
 // each off until turned on (the type is in shared/connections/types.ts). A key

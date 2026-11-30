@@ -418,8 +418,19 @@ export async function runTurn(
       if (!toolCalls.length) {
         if (checks && !checked && !stopReason && reply.content.trim() && !controller.signal.aborted) {
           checked = true;
+          // While the check runs the reply is marked, so the live line can
+          // say so; the mark comes off whatever the check ends with.
+          const replied = history.slice(questionAt + 1);
+          history = history.map((m, i) => (i === replyAt ? { ...m, answerChecking: true as const } : m));
+          setMessages([...forgotten, ...history]);
           // A check that fails to run leaves the reply as it is.
-          const found = await callbacks.checkAnswer!(text, chatSoFar(baseHistory), history.slice(questionAt + 1), controller.signal).catch(() => null);
+          const found = await callbacks.checkAnswer!(text, chatSoFar(baseHistory), replied, controller.signal).catch(() => null);
+          history = history.map((m, i) => {
+            if (i !== replyAt) return m;
+            const { answerChecking: _drop, ...rest } = m;
+            return rest;
+          });
+          setMessages([...forgotten, ...history]);
           if (found && !controller.signal.aborted) {
             history = history.map((m, i) => (i === replyAt ? { ...m, answerCheck: found } : m));
             // One correction at most: the reply stays where it streamed, and

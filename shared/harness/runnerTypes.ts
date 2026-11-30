@@ -43,6 +43,10 @@ export interface RunnerEnv {
   // unless true. A different model for the check would be one more named
   // member here (not built yet).
   checkAnswers?: boolean;
+  // Which kind of validation the user chose (Settings → Agent, "Validation loop"),
+  // as an id from the server's list. The harness doesn't interpret it: it is
+  // stamped as `kind` on the check's result and on the turn's usage record.
+  answerCheckKind?: string;
 }
 
 // What a reply needs from its runner: the live session, a way to change it,
@@ -106,5 +110,6 @@ export interface TurnUsage {
   // and its verdict. These tokens are already in the totals above; this says
   // which part of them was the check. Left out when no check ran, it failed or
   // was stopped, the provider gave no counts, and on records written before it.
-  answerCheck?: AnswerCheckUsage & { verdict: AnswerCheckResult["verdict"] };
+  // `kind` is the validation kind that ran; missing on older records.
+  answerCheck?: AnswerCheckUsage & { verdict: AnswerCheckResult["verdict"]; kind?: string };
 }

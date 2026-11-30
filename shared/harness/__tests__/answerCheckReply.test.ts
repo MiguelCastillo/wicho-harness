@@ -34,8 +34,9 @@ const definitions = [
   { type: "function", function: { name: "grep" } },
 ];
 
-function env(checkAnswers: boolean | undefined): RunnerEnv {
+function env(checkAnswers: boolean | undefined, answerCheckKind?: string): RunnerEnv {
   return {
+    ...(answerCheckKind === undefined ? {} : { answerCheckKind }),
     connector: { id: "c", kind: "anthropic", api: "anthropic-messages" } as any,
     model: "m",
     models: [],
@@ -156,6 +157,33 @@ describe("the tokens the answer check used", () => {
     const [rec] = recorded(h);
     expect(rec).toMatchObject({ input: 190, output: 30, cacheRead: 35, cacheWrite: 5 });
     expect(rec.answerCheck).toEqual({ input: 90, output: 10, cacheRead: 30, cacheWrite: 3, verdict: "fix" });
+  });
+
+  it("names the validation kind on the result and the record when the run has one", async () => {
+    let found: any;
+    mockRunTurn.mockReset().mockImplementation(async (config: RunTurnConfig, cb: RunTurnCallbacks) => {
+      cb.setUsage({ contextTokens: 300, inputTokens: 100, outputTokens: 20, cacheReadTokens: 5, cacheWriteTokens: 2 } as any);
+      found = await cb.checkAnswer!("the question", "", [{ role: "assistant", content: "Done." }], new AbortController().signal);
+      return { ok: true, messages: [...config.history, { role: "assistant", content: "Done." }], attached: config.attached };
+    });
+    checkRounds();
+    const h = { ...handle(env(true, "singleCheck")), recordUsage: vi.fn() };
+    await makeReply(h)("the question", []);
+    expect(found).toMatchObject({ verdict: "ok", kind: "singleCheck" });
+    expect(recorded(h)[0].answerCheck).toEqual({ input: 90, output: 10, cacheRead: 30, cacheWrite: 3, verdict: "ok", kind: "singleCheck" });
+  });
+
+  it("leaves the kind out when the run names none, the shape older records have", async () => {
+    let found: any;
+    mockRunTurn.mockReset().mockImplementation(async (config: RunTurnConfig, cb: RunTurnCallbacks) => {
+      found = await cb.checkAnswer!("the question", "", [{ role: "assistant", content: "Done." }], new AbortController().signal);
+      return { ok: true, messages: [...config.history, { role: "assistant", content: "Done." }], attached: config.attached };
+    });
+    checkRounds();
+    const h = { ...handle(env(true)), recordUsage: vi.fn() };
+    await makeReply(h)("the question", []);
+    expect(found).not.toHaveProperty("kind");
+    expect(recorded(h)[0].answerCheck).not.toHaveProperty("kind");
   });
 
   it("counts the turn on the check alone when the reply gave no counts", async () => {

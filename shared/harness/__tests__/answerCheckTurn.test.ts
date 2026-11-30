@@ -119,6 +119,60 @@ describe("the chat answer check in a turn", () => {
     expect(r.messages.some((m) => m.answerCheck)).toBe(false);
   });
 
+  describe("marks the reply while it is checked", () => {
+    // What the page was shown last before the check started, and after.
+    function watch(t: ReturnType<typeof setup>) {
+      const shown: ChatMessage[][] = [];
+      t.cb.setMessages = (msgs) => shown.push(msgs);
+      let during: ChatMessage[] | undefined;
+      const inner = t.checkAnswer.getMockImplementation()!;
+      t.checkAnswer.mockImplementation(async (...args) => {
+        during = shown.at(-1);
+        return inner(...args);
+      });
+      return { shown, during: () => during };
+    }
+
+    it.each([["ok", ok], ["unclear", unclear], ["fix", fix]] as const)("%s: on during the check, off after", async (_n, v) => {
+      answers("the answer", "corrected answer");
+      const t = setup([v]);
+      const w = watch(t);
+      const r = await runTurn(t.config, t.cb);
+      expect(w.during()!.at(-1)).toMatchObject({ role: "assistant", content: "the answer", answerChecking: true });
+      // What the check itself is handed carries no mark.
+      expect(t.asked[0].reply.some((m) => "answerChecking" in m)).toBe(false);
+      expect(r.messages.some((m) => "answerChecking" in m)).toBe(false);
+      expect(w.shown.at(-1)!.some((m) => "answerChecking" in m)).toBe(false);
+    });
+
+    it("off after a check that throws", async () => {
+      answers("the answer");
+      const t = setup([]);
+      const w = watch(t);
+      t.checkAnswer.mockImplementationOnce(async () => {
+        expect(w.shown.at(-1)!.at(-1)!.answerChecking).toBe(true);
+        throw new Error("down");
+      });
+      const r = await runTurn(t.config, t.cb);
+      expect(t.checkAnswer).toHaveBeenCalledTimes(1);
+      expect(r.messages.some((m) => "answerChecking" in m)).toBe(false);
+      expect(w.shown.at(-1)!.some((m) => "answerChecking" in m)).toBe(false);
+    });
+
+    it("off after a stop during the check", async () => {
+      answers("the answer");
+      const t = setup([]);
+      const w = watch(t);
+      t.checkAnswer.mockImplementationOnce(async () => {
+        t.config.controller.abort();
+        return ok;
+      });
+      const r = await runTurn(t.config, t.cb);
+      expect(r.messages.some((m) => "answerChecking" in m)).toBe(false);
+      expect(w.shown.at(-1)!.some((m) => "answerChecking" in m)).toBe(false);
+    });
+  });
+
   it("a check that fails to run leaves the reply as it is", async () => {
     answers("the answer");
     const t = setup([]);

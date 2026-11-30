@@ -7,7 +7,7 @@ import ChatSection from "../components/settings/ChatSection";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const LABEL = "Send the model's thinking back";
-const saved = { showContextMeter: true, renderMarkdown: true, freshPlanSteps: true, showModelName: false, sendThinkingBack: false, checkChatAnswers: true };
+const saved = { showContextMeter: true, renderMarkdown: true, freshPlanSteps: true, showModelName: false, sendThinkingBack: false, answerValidation: "singleCheck" };
 
 let root: Root | undefined;
 let host: HTMLElement | undefined;
@@ -38,13 +38,9 @@ describe("the Chat section", () => {
     expect(document.querySelector(`input[aria-label="${LABEL}"]`)).toBeNull();
   });
 
-  it("shows the Check chat answers switch on, and saves it off when turned off", async () => {
-    const calls: unknown[][] = [];
-    await mount(calls);
-    const input = document.querySelector<HTMLInputElement>('input[aria-label="Check chat answers"]');
-    expect(input?.checked).toBe(true);
-    await act(async () => input!.click());
-    const patch = calls.find((c) => c[0] === "PATCH");
-    expect(JSON.parse(String(patch?.[2]))).toEqual({ checkChatAnswers: false });
+  it("no longer holds the Check chat answers switch (it moved to Settings → Agent)", async () => {
+    await mount([]);
+    expect(document.querySelector('input[aria-label="Show context meter"]')).toBeTruthy();
+    expect(document.querySelector('input[aria-label="Check chat answers"]')).toBeNull();
   });
 });

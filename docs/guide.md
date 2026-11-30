@@ -1697,10 +1697,26 @@ with the user.
 
 - **When it runs.** After a main-chat reply ends (a round with no tool calls),
   with tools and planning on. Not for plan steps, side questions or
-  compaction, and not when the reply was stopped. Settings → Chat → **Check
-  chat answers** (`checkChatAnswers`, on by default; an older settings file
-  without it reads as on) turns it off. The server passes it to the turn loop
-  as `checkAnswers`.
+  compaction, and not when the reply was stopped.
+- **The setting.** Settings → Agent → **Validation loop**: check the reply,
+  feed what's wrong back to the model, let it correct. A kind is dynamic
+  (a model reviews the reply) or, later, static (checks such as tests or a
+  build). The preference `answerValidation` stores the id of a validation
+  kind from the server's list (`backend/sessions/validationKinds.ts`): today
+  `off` and `singleCheck` ("Single check", dynamic: the one read-only second
+  look and at most one correction described here, a loop capped at one
+  round). The server sends the list with the
+  preferences answer as `validationKinds` (id, label, description) and
+  accepts only ids in it; the page draws it, as one **Check chat answers**
+  switch while the list has one kind besides `off`, and as a picker once it
+  has more. A new settings file starts at `singleCheck`. An older file
+  carries over: with no `answerValidation`, `checkChatAnswers: false` reads
+  as `off` and anything else as `singleCheck`; `checkChatAnswers` is no
+  longer written. A saved id the server doesn't know reads as
+  `singleCheck`. Where a run starts, the server turns the kind into the
+  turn loop's `checkAnswers` and the kind id, which is saved with the
+  check's result as `kind`. To add a kind, add an entry to the list and
+  handle its id there.
 - **What it sees.** A separate conversation with the same connection and
   model as the chat (its own chat id ends in `:answer-check`, like the step
   check's `:check`), with the read-only tools of the step check, limited to
@@ -1713,6 +1729,13 @@ with the user.
   at, the only unknowns left are ones a read-only look couldn't settle, and
   an earlier wrong claim in the chat is corrected. Style and length aren't
   judged.
+- **While it runs.** The turn loop marks the checked reply with
+  `answerChecking: true` just before the check starts and removes the mark
+  when it ends (any verdict, a failure or a stop), so no saved reply carries
+  it and it is never sent to the model. The page's live line reads that mark
+  from the server's messages and says "Checking response…" (without the
+  streaming speed) while it is there; the page never guesses that a check is
+  running.
 - **The verdict.** One line: `OK`, or `FIX: <short sentence>`. An answer that
   is neither is "unclear" and asks for nothing, so noise never starts a
   correction. A check that fails to run leaves the reply as it is.
@@ -1723,8 +1746,9 @@ with the user.
   reply comes after it. At most one correction per turn: the corrected reply
   isn't checked again.
 - **What's saved.** The checked reply carries `answerCheck` with the
-  `verdict` (`ok`, `fix` or `unclear`), the `fix` text, the check's `rounds`
-  and its time in `ms`; the correction message carries the same. When the
+  `verdict` (`ok`, `fix` or `unclear`), the `fix` text, the check's `rounds`,
+  its time in `ms` and the validation `kind` (left out in records written
+  before it existed); the correction message carries the same. When the
   provider reported token counts, it also carries `usage`: the check's
   rounds summed (fresh input, output, read from cache, written to cache).
   A provider that gives no counts leaves the field out.
@@ -2124,7 +2148,8 @@ step that was running when the page closed comes back as pending.
   it's long; hover for all of it), and the time since the task started. While a
   tool call runs it says "Running" and the call's title, as its row shows it
   (with Show steps off, "Working…", since a call is a step); while text streams,
-  "Writing…"; otherwise "Thinking…", or on a Claude connection, once its thinking
+  "Model is replying…"; while the chat answer check looks at the finished
+  reply, "Checking response…"; otherwise "Thinking…", or on a Claude connection, once its thinking
   summary has started, the summary's last line. It never repeats text already in
   the chat. It holds no history, and no large content that a person could spend
   30 seconds reading and that would vanish when the reply moves into the chat:

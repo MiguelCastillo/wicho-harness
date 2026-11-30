@@ -149,16 +149,23 @@ describe("the run command's starter", () => {
     }
   });
 
-  it("checks chat answers by default, and not when the saved preference is off", async () => {
+  it("runs the single check by default and names its kind, and no check when the saved validation kind is off", async () => {
     saved("ac1");
     await start("ac1");
     expect(envs[0]!.checkAnswers).toBe(true);
+    expect(envs[0]!.answerCheckKind).toBe("singleCheck");
     const settings = await load();
-    await save({ ...settings, preferences: { ...settings.preferences, checkChatAnswers: false } });
+    await save({ ...settings, preferences: { ...settings.preferences, answerValidation: "off" } });
     try {
       saved("ac2");
       await start("ac2");
       expect(envs[1]!.checkAnswers).toBe(false);
+      expect(envs[1]!).not.toHaveProperty("answerCheckKind");
+      await save({ ...settings, preferences: { ...settings.preferences, answerValidation: "singleCheck" } });
+      saved("ac3");
+      await start("ac3");
+      expect(envs[2]!.checkAnswers).toBe(true);
+      expect(envs[2]!.answerCheckKind).toBe("singleCheck");
     } finally {
       await save({ ...settings });
     }

@@ -104,6 +104,10 @@ export interface ChatMessage {
   // correction's text is sent to the model like any user message
   // (conversation); this field itself never is.
   answerCheck?: AnswerCheckResult;
+  // On a main-chat reply: present only while the answer check runs on it,
+  // so the page's live line can say so; taken off when the check ends
+  // (any verdict, a failure or a stop). Never sent to the model.
+  answerChecking?: true;
 }
 
 // What one chat answer check found: `fix` is set when the verdict is "fix".
@@ -117,6 +121,10 @@ export interface AnswerCheckResult {
   // input, output, cache reads and writes). Left out when the provider gave
   // no counts, and on results saved before it was recorded.
   usage?: AnswerCheckUsage;
+  // Which kind of validation ran (an id from the server's list,
+  // backend/sessions/validationKinds.ts, such as "singleCheck"). Left out on
+  // results saved before it was recorded.
+  kind?: string;
 }
 
 export interface AnswerCheckUsage {
