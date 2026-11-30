@@ -36,6 +36,16 @@ export interface Connector {
 export type Kind = "llama" | "anthropic";
 export type Api = "anthropic" | "openai";
 
+// Which search provider web_search uses first. "brave", Brave's web-search API,
+// with DuckDuckGo as the fallback when Brave fails; "duckduckgo", DuckDuckGo
+// only. The key for Brave is not here: it is encrypted in <data folder>/.keys
+// under BRAVE_KEY_ID, like the connectors' keys.
+export type SearchProvider = "duckduckgo" | "brave";
+
+// The fixed id the Brave key has in the encrypted keys file. It is not a
+// connector: it has no name or address, only a key.
+export const BRAVE_KEY_ID = "brave-search";
+
 export interface Preferences {
   showContextMeter: boolean;
   // Formatting in messages; off shows the raw text.
@@ -114,6 +124,12 @@ export interface Store {
   // saved, unknown fields included; only a boolean false in `enabled` turns the
   // check off.
   dangerousCommands: Record<string, unknown>;
+  // Which search provider web_search uses first (Settings → Tools, under the
+  // web group). "duckduckgo" until the user picks Brave.
+  searchProvider: SearchProvider;
+  // Brave's subscription key, in memory only: filled in by load() from
+  // <data folder>/.keys and sealed back by save(). Never in settings.json.
+  braveApiKey: string;
 }
 
 // Exported so the file tools can refuse to read it: it holds API keys.
@@ -147,6 +163,8 @@ const empty = (): Store => ({
   dailyTokenLimit: 0,
   otherDevices: false,
   dangerousCommands: { enabled: true, off: [], custom: [] },
+  searchProvider: "duckduckgo",
+  braveApiKey: "",
 });
 
 // Ids of connectors whose saved key wouldn't open when a store was loaded, by
@@ -167,8 +185,12 @@ async function readSettings(): Promise<any> {
 }
 
 async function writeSettings(store: Store): Promise<void> {
-  // The keys stay out of the file.
-  const bare = { ...store, connectors: store.connectors.map(({ apiKey: _key, ...c }) => c) };
+  // The keys stay out of the file: the connectors' and Brave's.
+  const bare = {
+    ...store,
+    connectors: store.connectors.map(({ apiKey: _key, ...c }) => c),
+    braveApiKey: "",
+  };
   await writeAtomicBatched(SETTINGS_FILE, JSON.stringify(bare, null, 2) + "\n", { mode: 0o600, dirMode: 0o700 }, { why: "settings.save" });
 }
 
@@ -216,12 +238,28 @@ async function loadNow(): Promise<Store> {
     Object.assign(keys, merged);
     await writeSettings({ ...base, ...raw, connectors, preferences, experiments });
   }
+  // The search provider is a plain setting; anything but the known values
+  // reads as the default.
+  const searchProvider: SearchProvider = raw.searchProvider === "brave" ? "brave" : "duckduckgo";
+  // A key an older version left in the file: sealed into .keys, read back to
+  // check, and only then taken out of the file (writeSettings blanks it).
+  const legacyBrave = typeof raw.braveApiKey === "string" && raw.braveApiKey;
+  if (legacyBrave) {
+    const merged = { ...keys, [BRAVE_KEY_ID]: legacyBrave };
+    await sealKeys(merged, lockedIds);
+    const back = (await openKeys()).keys;
+    if (back[BRAVE_KEY_ID] !== legacyBrave) throw new Error("Couldn't check the Brave key after encrypting it; settings.json was left as it was.");
+    keys[BRAVE_KEY_ID] = legacyBrave;
+    await writeSettings({ ...base, ...raw, connectors, preferences, experiments });
+  }
   const store: Store = {
     ...base,
     ...raw,
     connectors: connectors.map((c) => ({ ...c, apiKey: keys[c.id] ?? "" })),
     preferences,
     experiments,
+    searchProvider,
+    braveApiKey: keys[BRAVE_KEY_ID] ?? "",
   };
   locked.set(store, lockedIds);
   return store;
@@ -234,6 +272,7 @@ export const save = (store: Store): Promise<void> => exclusive(() => saveNow(sto
 async function saveNow(store: Store): Promise<void> {
   const keys = Object.fromEntries(store.connectors.filter((c) => c.apiKey).map((c) => [c.id, c.apiKey]));
   const ids = new Set(store.connectors.map((c) => c.id));
-  await sealKeys(keys, (locked.get(store) ?? []).filter((id) => ids.has(id)));
+  if (store.braveApiKey) keys[BRAVE_KEY_ID] = store.braveApiKey;
+  await sealKeys(keys, (locked.get(store) ?? []).filter((id) => ids.has(id) || id === BRAVE_KEY_ID));
   await writeSettings(store);
 }

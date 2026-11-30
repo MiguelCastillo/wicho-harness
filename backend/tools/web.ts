@@ -11,6 +11,12 @@ const DEFAULT_RESULTS = 8;
 const MAX_RESULTS = 20;
 const TIMEOUT_MS = 10_000;
 
+// Brave's web-search API, tried first when the provider is "brave" and a key
+// is saved (see backend/api/search.ts, which stores the key). A failure here
+// falls back to DuckDuckGo; the key goes only in the outgoing header, and
+// auditedFetch keeps headers out of the audit log.
+const BRAVE_SEARCH_URL = "https://api.search.brave.com/res/v1/web/search";
+
 // The least time between the starts of two DuckDuckGo requests. Searches from
 // every chat and model on this server share it. Raise it if DuckDuckGo still
 // pushes back.
@@ -141,6 +147,31 @@ function parseResults(html: string): Result[] {
   return results;
 }
 
+// One Brave web-search. Resolves to its results, or throws a ToolError naming
+// what went wrong, so the caller can fall back to DuckDuckGo with the reason.
+// The key is only in the outgoing header; the query goes in the URL's query
+// string, which auditedFetch keeps out of the audit line.
+async function braveSearch(query: string, count: number, apiKey: string): Promise<Result[]> {
+  const url = `${BRAVE_SEARCH_URL}?q=${encodeURIComponent(query)}&count=${count}`;
+  let res: Response;
+  try {
+    res = await auditedFetch(url, { headers: { "X-Subscription-Token": apiKey }, signal: AbortSignal.timeout(TIMEOUT_MS) }, { why: "web.search.brave" });
+  } catch (e: any) {
+    throw new ToolError(e.name === "TimeoutError" ? "no answer in time" : `couldn't reach Brave (${e.cause?.code ?? e.message})`);
+  }
+  if (res.status === 401 || res.status === 403) throw new ToolError("Brave rejected the API key");
+  if (!res.ok) throw new ToolError(`Brave answered ${res.status} ${res.statusText}`);
+  const body = (await res.json().catch(() => null)) as any;
+  const web = Array.isArray(body?.web?.results) ? body.web.results : [];
+  return web
+    .filter((r: any) => typeof r?.url === "string" && r.url)
+    .map((r: any) => ({
+      title: typeof r.title === "string" ? r.title : "",
+      url: r.url,
+      snippet: typeof r.description === "string" ? r.description : "",
+    }));
+}
+
 const webSearch: ToolSpec = {
   name: "web_search",
   group: "web",
@@ -160,51 +191,70 @@ const webSearch: ToolSpec = {
     },
   ),
   audit: (args) => ({ query: textFact(args.query, 200) }),
-  async run(_ctx, args) {
+  async run(ctx, args) {
     const query = String(args.query ?? "").trim();
     if (!query) throw new ToolError("query is required");
     const count = Math.min(MAX_RESULTS, Math.max(1, Math.floor(Number(args.max_results) || DEFAULT_RESULTS)));
 
-    // Refuse before queueing, and again after the wait: a search ahead of this
-    // one may have been refused while this one waited.
-    if (coolDown.remainingMs() > 0) throw coolDownError(coolDown.remainingMs());
-    await searchLimiter.waitTurn();
-    if (coolDown.remainingMs() > 0) throw coolDownError(coolDown.remainingMs());
-    let res: Response;
-    try {
-      res = await auditedFetch(
-        SEARCH_URL,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/x-www-form-urlencoded",
-            // The HTML endpoint turns away requests that don't look like a browser.
-            "User-Agent":
-              "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
-          },
-          body: new URLSearchParams({ q: query }),
-          signal: AbortSignal.timeout(TIMEOUT_MS),
-        },
-        { why: "web.search" },
-      );
-    } catch (e: any) {
-      throw new ToolError(
-        e.name === "TimeoutError" ? "DuckDuckGo didn't answer in time" : `couldn't reach DuckDuckGo (${e.cause?.code ?? e.message})`,
-      );
+    // When the provider is Brave and a key is saved, try it first. Any failure
+    // falls back to DuckDuckGo with one line saying so; the tool's name,
+    // description and arguments are unchanged.
+    if (ctx.store?.searchProvider === "brave" && ctx.store.braveApiKey) {
+      try {
+        const results = (await braveSearch(query, count, ctx.store.braveApiKey)).slice(0, count);
+        if (results.length > 0)
+          return results.map((r, i) => `${i + 1}. ${r.title}\n   ${r.url}${r.snippet ? `\n   ${r.snippet}` : ""}`).join("\n\n");
+        return `Brave search is unavailable (no results); used DuckDuckGo.\n\n${await duckDuckGo(query, count)}`;
+      } catch (e: any) {
+        return `Brave search is unavailable (${e instanceof ToolError ? e.message : "it failed"}); used DuckDuckGo.\n\n${await duckDuckGo(query, count)}`;
+      }
     }
-    // DuckDuckGo answers 202 with a challenge page when it thinks it's being scraped.
-    if (res.status === 202 || res.status === 429) {
-      coolDown.start();
-      throw new ToolError(
-        `DuckDuckGo is limiting requests right now; web search is paused for about ${describeWait(COOL_DOWN_MS)}. Carry on without web search, or use fetch_url on an address you already know.`,
-      );
-    }
-    if (!res.ok) throw new ToolError(`DuckDuckGo answered ${res.status} ${res.statusText}`);
-
-    const results = parseResults(await res.text()).slice(0, count);
-    if (results.length === 0) return `No results for "${query}".`;
-    return results.map((r, i) => `${i + 1}. ${r.title}\n   ${r.url}${r.snippet ? `\n   ${r.snippet}` : ""}`).join("\n\n");
+    return duckDuckGo(query, count);
   },
 };
+
+// The DuckDuckGo path, unchanged: shared by every chat and model on this
+// server, with its own throttle and cool-down.
+async function duckDuckGo(query: string, count: number): Promise<string> {
+  // Refuse before queueing, and again after the wait: a search ahead of this
+  // one may have been refused while this one waited.
+  if (coolDown.remainingMs() > 0) throw coolDownError(coolDown.remainingMs());
+  await searchLimiter.waitTurn();
+  if (coolDown.remainingMs() > 0) throw coolDownError(coolDown.remainingMs());
+  let res: Response;
+  try {
+    res = await auditedFetch(
+      SEARCH_URL,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          // The HTML endpoint turns away requests that don't look like a browser.
+          "User-Agent":
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+        },
+        body: new URLSearchParams({ q: query }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      },
+      { why: "web.search" },
+    );
+  } catch (e: any) {
+    throw new ToolError(
+      e.name === "TimeoutError" ? "DuckDuckGo didn't answer in time" : `couldn't reach DuckDuckGo (${e.cause?.code ?? e.message})`,
+    );
+  }
+  // DuckDuckGo answers 202 with a challenge page when it thinks it's being scraped.
+  if (res.status === 202 || res.status === 429) {
+    coolDown.start();
+    throw new ToolError(
+      `DuckDuckGo is limiting requests right now; web search is paused for about ${describeWait(COOL_DOWN_MS)}. Carry on without web search, or use fetch_url on an address you already know.`,
+    );
+  }
+  if (!res.ok) throw new ToolError(`DuckDuckGo answered ${res.status} ${res.statusText}`);
+
+  const results = parseResults(await res.text()).slice(0, count);
+  if (results.length === 0) return `No results for "${query}".`;
+  return results.map((r, i) => `${i + 1}. ${r.title}\n   ${r.url}${r.snippet ? `\n   ${r.snippet}` : ""}`).join("\n\n");
+}
 
 export const WEB_TOOLS = [webSearch];

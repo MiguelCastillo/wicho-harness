@@ -10,6 +10,7 @@ import { SESSION_HEADER, setApiOrigin, setSessionLabel } from "../../shared/api.
 import { prepareLoginEnv } from "../tools/terminal.ts";
 import { commandRoutes } from "../sessions/commands.ts";
 import { connectorRoutes } from "../models/connectors.ts";
+import { searchRoutes } from "./search.ts";
 import { attachmentRoutes } from "../tools/disk.ts";
 import { eventRoutes } from "./events.ts";
 import { HttpError, type Route, sendJson } from "./http.ts";
@@ -44,6 +45,7 @@ async function route(r: Route) {
   if (await pairedSessionRoutes(r)) return;
   if (await eventRoutes(r)) return;
   if (await connectorRoutes(r)) return;
+  if (await searchRoutes(r)) return;
   if (await modelAdminRoutes(r)) return;
   if (await toolRoutes(r)) return;
   if (await attachmentRoutes(r)) return;

@@ -242,6 +242,18 @@ export const deleteConnector = (id: string) => call<{ ok: true }>("DELETE", `/ap
 export const testConnector = (input: { id?: string; url?: string; apiKey?: string; clearKey?: boolean; kind?: Kind }) =>
   call<TestResult>("POST", "/api/connectors/test", input);
 
+// The web_search provider: which one the tool tries first, and whether Brave's
+// key is set. Like the connectors, the browser sees hasKey, never the key.
+export interface SearchSettings {
+  provider: "duckduckgo" | "brave";
+  hasKey: boolean;
+}
+export const getSearchSettings = () => call<SearchSettings>("GET", "/api/search-settings");
+export const saveSearchSettings = (input: { provider: "duckduckgo" | "brave"; apiKey?: string; clearKey?: boolean }) =>
+  call<SearchSettings>("PUT", "/api/search-settings", input);
+// Checks a typed key, or the saved one when none is typed.
+export const testSearchKey = (apiKey?: string) => call<TestResult>("POST", "/api/search-settings/test", { apiKey });
+
 // What the server answers when asked for the exact size of the last request's
 // pieces (see backend/models/contextCount.ts). The page draws it and decides nothing.
 export type CountedContext =

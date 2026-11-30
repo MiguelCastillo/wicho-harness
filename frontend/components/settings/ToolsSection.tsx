@@ -2,11 +2,14 @@ import { type ReactNode, useEffect, useState } from "react";
 import {
   Alert,
   Box,
+  Button,
   CircularProgress,
   Divider,
+  MenuItem,
   Paper,
   Stack,
   Switch,
+  TextField,
   Typography,
 } from "@mui/material";
 import BuildOutlinedIcon from "@mui/icons-material/BuildOutlined";
@@ -15,7 +18,18 @@ import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import TerminalOutlinedIcon from "@mui/icons-material/TerminalOutlined";
 import PublicOutlinedIcon from "@mui/icons-material/PublicOutlined";
 import ChecklistOutlinedIcon from "@mui/icons-material/ChecklistOutlined";
-import { type ToolGroup, getTools, setToolEnabled, setToolsEnabled } from "../../../shared/api";
+import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutlined";
+import {
+  type SearchSettings,
+  type TestResult,
+  type ToolGroup,
+  getSearchSettings,
+  getTools,
+  saveSearchSettings,
+  setToolEnabled,
+  setToolsEnabled,
+  testSearchKey,
+} from "../../../shared/api";
 import SettingsOption from "../shared/SettingsOption";
 import { usePreferences } from "../../hooks/usePreferences";
 import DangerousCommandsSection from "./DangerousCommandsSection";
@@ -156,6 +170,13 @@ export default function ToolsSection() {
                     }
                   />
                 ))}
+                {/* Where web_search looks first, with Brave's key: a setting of
+                    the tool, so it sits under the web group, in a panel of its own. */}
+                {g.id === "web" && (
+                  <Box sx={{ pt: 0, pb: 2 }}>
+                    <SearchSettingsPanel toolsOn={state.enabled} onToolsError={setError} />
+                  </Box>
+                )}
                 {/* Plan behaviour, not a tool, so it sits under the plan's tool, in a
                     panel of its own that says whose option it is. */}
                 {g.id === "plan" && prefs && (
@@ -189,5 +210,154 @@ export default function ToolsSection() {
       )}
       <DangerousCommandsSection />
     </Stack>
+  );
+}
+
+type SearchStatus = "checking" | TestResult;
+
+// The web_search provider: which one the tool tries first, and Brave's key.
+// The browser sees whether a key is set, never the key itself: typing replaces
+// it, leaving the field empty keeps it, and "Remove saved key" drops it.
+function SearchSettingsPanel({
+  toolsOn,
+  onToolsError,
+}: {
+  toolsOn: boolean;
+  onToolsError: (message: string) => void;
+}) {
+  const [settings, setSettings] = useState<SearchSettings | null>(null);
+  const [apiKey, setApiKey] = useState("");
+  const [clearKey, setClearKey] = useState(false);
+  const [test, setTest] = useState<SearchStatus | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    getSearchSettings()
+      .then(setSettings)
+      .catch((e) => onToolsError(e.message));
+  }, []);
+
+  const changeProvider = (provider: "duckduckgo" | "brave") => {
+    setSettings((s) => s && { ...s, provider });
+    setTest(null);
+    saveSearchSettings({ provider })
+      .then(setSettings)
+      .catch((e) => onToolsError(e.message));
+  };
+
+  const saveKey = (input: { apiKey?: string; clearKey?: boolean }) => {
+    setSaving(true);
+    saveSearchSettings({ provider: settings?.provider ?? "duckduckgo", ...input })
+      .then((s) => {
+        setSettings(s);
+        setApiKey("");
+        setClearKey(false);
+      })
+      .catch((e) => onToolsError(e.message))
+      .finally(() => setSaving(false));
+  };
+
+  const runTest = () => {
+    setTest("checking");
+    testSearchKey(apiKey.trim() || undefined)
+      .catch((e): TestResult => ({ ok: false, error: e.message }))
+      .then(setTest);
+  };
+
+  const hasKey = !!settings?.hasKey;
+
+  return (
+    <Box sx={{ border: 1, borderColor: "divider", borderRadius: 1, bgcolor: "action.hover", p: 1.5 }}>
+      <Typography
+        variant="caption"
+        color="text.secondary"
+        sx={{ display: "block", mb: 0.5, letterSpacing: "0.04em" }}
+      >
+        OPTION FOR WEB SEARCH
+      </Typography>
+      <Stack spacing={1.5} sx={{ opacity: toolsOn ? 1 : 0.6 }}>
+        <TextField
+          select
+          label="Search provider"
+          value={settings?.provider ?? "duckduckgo"}
+          disabled={!toolsOn}
+          onChange={(e) => changeProvider(e.target.value as "duckduckgo" | "brave")}
+          helperText={
+            settings?.provider === "brave"
+              ? "web_search tries Brave first and, if it fails, falls back to DuckDuckGo and says so."
+              : "web_search uses DuckDuckGo. Pick Brave to try it first."
+          }
+        >
+          <MenuItem value="duckduckgo">DuckDuckGo</MenuItem>
+          <MenuItem value="brave">Brave (falls back to DuckDuckGo)</MenuItem>
+        </TextField>
+        {settings?.provider === "brave" && (
+          <Stack spacing={1}>
+            <TextField
+              fullWidth
+              label="Brave API key"
+              type="password"
+              autoComplete="off"
+              disabled={!toolsOn || clearKey}
+              placeholder={hasKey ? "Saved key kept. Type to replace it" : undefined}
+              helperText={
+                clearKey
+                  ? "The saved key will be removed when you save."
+                  : "From api-dashboard.search.brave.com. Stored only on this machine, never sent to the browser."
+              }
+              value={apiKey}
+              onChange={(e) => {
+                setApiKey(e.target.value);
+                setTest(null);
+              }}
+            />
+            {hasKey && (
+              <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                <Typography variant="caption" color="text.secondary" sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+                  <CheckCircleOutlineIcon sx={{ fontSize: "1rem" }} />
+                  A key is saved
+                </Typography>
+                <Button
+                  size="small"
+                  color={clearKey ? "primary" : "error"}
+                  disabled={!toolsOn}
+                  onClick={() => {
+                    setClearKey(!clearKey);
+                    setApiKey("");
+                    setTest(null);
+                  }}
+                  sx={{ flexShrink: 0 }}
+                >
+                  {clearKey ? "Undo" : "Remove saved key"}
+                </Button>
+              </Box>
+            )}
+          </Stack>
+        )}
+        {settings?.provider === "brave" && (
+          <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap" }}>
+            <Button
+              variant="outlined"
+              onClick={runTest}
+              disabled={!toolsOn || test === "checking" || (clearKey && !apiKey.trim())}
+            >
+              {test === "checking" ? "Testing…" : "Test"}
+            </Button>
+            {(hasKey || apiKey.trim()) && (
+              <Button
+                variant="contained"
+                disabled={!toolsOn || saving || !apiKey.trim()}
+                onClick={() => saveKey({ apiKey: apiKey.trim() || undefined, clearKey })}
+              >
+                Save key
+              </Button>
+            )}
+          </Stack>
+        )}
+        {test && test !== "checking" && (
+          <Alert severity={test.ok ? "success" : "error"}>{test.ok ? "The key works." : test.error}</Alert>
+        )}
+      </Stack>
+    </Box>
   );
 }
