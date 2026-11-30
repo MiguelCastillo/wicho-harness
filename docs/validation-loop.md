@@ -87,8 +87,13 @@ result or mark:
 
 The test "the answer check's correction message is conversation, and nothing
 else" in `shared/__tests__/everyRequestPieceHasABucket.test.ts` holds the
-correction message to the conversation bucket. A change that starts sending
-`answerCheck` or `answerChecking` to the model must update this page.
+correction message to the conversation bucket. The test in
+`shared/__tests__/checkResultNeverSent.test.ts` builds both kinds of request
+from a chat whose replies carry a check result and the "checking now" mark,
+and fails if either, or any of their values, shows up in what is sent; it
+also checks that the reply text and the correction message still go out. A
+change that starts sending `answerCheck` or `answerChecking` to the model
+will fail that test first, and must then update this page too.
 
 ## What it costs, and where that shows
 
