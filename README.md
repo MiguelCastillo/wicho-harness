@@ -218,6 +218,9 @@ rounds of the check's own conversation, not of the step's reply.
 
 - [The full guide](docs/guide.md): every feature, how plans work, and what the
   model is told.
+- [The validation loop](docs/validation-loop.md): how each chat reply is
+  checked and corrected, what it costs, and exactly what reaches the model's
+  context.
 - Changing the code? Read [AGENTS.md](AGENTS.md) first.
 
 MIT licensed.

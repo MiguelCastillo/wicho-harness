@@ -1690,6 +1690,9 @@ project.
 
 ### The chat answer check
 
+The short explanation, and exactly what reaches the model's context, is in
+[The validation loop](validation-loop.md).
+
 Chat replies get a second look too, the way plan steps do. Most of the time
 (and money) goes into conversations, and a reply that answers the wrong
 question, or states something it never looked at, costs a whole extra round
