@@ -559,7 +559,7 @@ export const disputeHolds = (d: Dispute) => d.read && d.quotes > 0 && d.unmatche
 // The note on a step whose check the model disputed.
 export function disputeNote(missing: string, d: Dispute): string {
   const said = `The check said: ${missing}`;
-  if (disputeHolds(d)) return `${said}. Llama says the check is wrong: ${clip(d.reason, 300)}`;
+  if (disputeHolds(d)) return `Check disputed. Needs your input. ${said}. Llama says the check is wrong: ${clip(d.reason, 300)}`;
   const why = !d.read
     ? "without reading the files"
     : d.quotes === 0

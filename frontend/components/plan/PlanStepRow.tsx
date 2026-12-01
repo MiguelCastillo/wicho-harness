@@ -31,6 +31,13 @@ const STATUS_ICON: Record<PlanStep["status"], ReactNode> = {
   waiting: <StatusIcon kind="needsYou" fontSize="small" />,
 };
 
+// What a finished step shows under its title: how it passed. A step with no
+// outcome (an old plan, or one the user marked done) shows nothing.
+const OUTCOME_LABEL: Record<NonNullable<PlanStep["outcome"]>, string> = {
+  passed: "Checks passed",
+  addressed: "Addressed feedback. Checks passed",
+};
+
 // A step put back to pending, keeping its id and its summary (the summary key
 // is left out when there is none, so old plans stay as they were).
 export const pending = (s: PlanStep, patch: Partial<PlanStep> = {}): PlanStep => ({
@@ -184,6 +191,11 @@ export function PlanStepRow({
                 )}
               </Typography>
             </>
+          )}
+          {s.status === "done" && s.outcome && (
+            <Typography variant="caption" color="success.main" component="div">
+              {OUTCOME_LABEL[s.outcome]}
+            </Typography>
           )}
           {s.status === "failed" && s.note && (
             <Typography variant="caption" color="error.main" component="div">

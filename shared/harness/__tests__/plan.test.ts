@@ -15,6 +15,7 @@ import {
   stepPrompt,
   filesChanged,
   weighDispute,
+  disputeNote,
   extractContext,
   extractPlanSummary,
   stepLine,
@@ -801,6 +802,23 @@ describe("weighDispute", () => {
     expect(result.quotes).toBe(0);
     expect(result.changed).toBe(false);
     expect(result.reason).toBe("");
+  });
+});
+
+describe("disputeNote", () => {
+  const base = { verdict: "wrong" as const, changed: false, reason: "The limit is already 300." };
+
+  it("starts an evidence-backed dispute with the plain label", () => {
+    const note = disputeNote("the limit isn't 300", { ...base, read: true, quotes: 1, unmatched: [] });
+    expect(note).toBe(
+      "Check disputed. Needs your input. The check said: the limit isn't 300. Llama says the check is wrong: The limit is already 300.",
+    );
+  });
+
+  it("leaves the no-evidence wording as it was", () => {
+    const note = disputeNote("the limit isn't 300", { ...base, read: false, quotes: 0, unmatched: [] });
+    expect(note).toBe("The check said: the limit isn't 300. Llama says the check is wrong, but without reading the files.");
+    expect(note).not.toContain("Check disputed");
   });
 });
 

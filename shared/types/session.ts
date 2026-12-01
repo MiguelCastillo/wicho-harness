@@ -248,6 +248,10 @@ export interface PlanStep {
   // Why a check failed or the step stopped, shown under the step. While
   // waiting, it is the question.
   note?: string;
+  // How a done step passed: "passed" the first time, or "addressed" after the
+  // model fixed what a check found. Absent on old plans and on steps the user
+  // marked done.
+  outcome?: "passed" | "addressed";
   // The user's answer to a waiting step's question, and the question it
   // answers. stepPrompt passes both on when the step reruns.
   answer?: string;

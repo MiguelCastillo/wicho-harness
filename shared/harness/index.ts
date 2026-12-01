@@ -12,7 +12,7 @@ export { INTERRUPTED, failureLine, commandSummary, shownFailure } from "./helper
 export type { Host } from "./host.ts";
 export { ASIDE_TOOLS, filesChanged, stepOutput, planFromCall, stepPrompt, weighDispute, PLANNING_NOTE, CHECK_TOOLS, checkRoom, reviewStep, commandFailedPrompt, disputePrompt, disputeHolds, disputeNote, canMarkDone, stepLine } from "./plan.ts";
 export type { WholeFile, Dispute } from "./plan.ts";
-export { isFreshPlan, planToThread, planRequestFor, threadStatus, threadResultParts, worktreeLines, worktreeTrouble, applyThreadEvent, noteAskKind, noteView, planResult, reportParts, threadStatusWord } from "./planThread.ts";
+export { isFreshPlan, planToThread, planRequestFor, threadStatus, threadResultParts, worktreeLines, worktreeTrouble, applyThreadEvent, noteAskKind, noteView, planResult, reportParts, threadStatusWord, withoutVerdictLines, shownText, onlyVerdict } from "./planThread.ts";
 export type { ThreadResultParts, NoteView, ThreadStatus, ThreadEvent } from "./planThread.ts";
 export { NOTE_KINDS, NOTE_SHOWN_ANSWER, noteDescription, MAX_NOTE_CHARS } from "./replyNoteKinds.ts";
 export type { NoteKind, NoteKindId } from "./replyNoteKinds.ts";

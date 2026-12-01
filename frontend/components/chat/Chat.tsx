@@ -174,7 +174,7 @@ import HeldElsewhereLine from "./HeldElsewhereLine";
 import { NoticeAlert } from "../shared/NoticeAlert";
 import { drawnActions, pastPlanActions, type Action } from "../../state/actions";
 import { PlanView } from "../plan/Plan";
-import { applyThreadEvent, noteAskKind, noteView, planResult, threadStatus, worktreeLines, type ThreadStatus } from "../../../shared/harness/index";
+import { applyThreadEvent, noteAskKind, noteView, onlyVerdict, planResult, shownText, threadStatus, worktreeLines, type ThreadStatus } from "../../../shared/harness/index";
 import {
   allViews,
   askAside,
@@ -2827,7 +2827,8 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
       return s.before === start && !!s.cleared === cleared;
     }).map((c) => c.card);
   const stepTurns = (id: string) => {
-    const own = turns.flatMap((t, i) => (t.parts[0].planStep === id ? [bubble(t, i)] : []));
+    // A reply that was only a verdict line (STEP DONE / STEP NOT DONE) draws no bubble.
+    const own = turns.flatMap((t, i) => (t.parts[0].planStep === id && !onlyVerdict(t.parts) ? [bubble(t, i)] : []));
     return own.length ? own : null;
   };
   const canClone = (!plan || plan.every((st) => st.status === "done")) && !runActive;
@@ -4366,7 +4367,7 @@ const MessageBubble = memo(function MessageBubble({
   // With steps hidden, a finished reply that was only steps (say, stopped in
   // the middle of a tool call) would be an empty box.
   const onlyStepsHidden =
-    !showSteps && !isUser && !streaming && !notes.length && !parts.some((m) => m.content) && parts.some((m) => m.reasoning || shownCalls(m.toolCalls).length > 0);
+    !showSteps && !isUser && !streaming && !notes.length && !parts.some((m) => shownText(m)) && parts.some((m) => m.reasoning || shownCalls(m.toolCalls).length > 0);
   // A plan the tool refused, when the model didn't fix it: said under the
   // reply, so the chat doesn't just look stopped (see planRefusal.ts).
   const planRefusal = !isUser && !streaming ? refusedPlan(parts, (id) => toolResults.get(id)?.content) : null;
@@ -4425,11 +4426,11 @@ const MessageBubble = memo(function MessageBubble({
   // The small buttons on the top edge of the model's reply (shown on hover):
   // Copy for now. None while it streams or when it has no text.
   const replyText = parts
-    .map((m) => m.content)
+    .map((m) => (isUser ? m.content : shownText(m)))
     .filter(Boolean)
     .join("\n\n");
   const replyTools =
-    !isUser && !streaming && parts.some((m) => m.content) ? (
+    !isUser && !streaming && replyText ? (
       <>
         <PanelButton label="Copy" icon={<ContentCopyOutlinedIcon />} onClick={() => void copyText(replyText)} />
         {/* Reply: the whole response becomes the quote of the next message. Not for a side question's answer. */}
@@ -4488,7 +4489,7 @@ const MessageBubble = memo(function MessageBubble({
             (() => {
               // Files inlined in your message show as chips with their names,
               // not as their whole text; the model still gets the text.
-              const { words, files } = m.role === "user" ? splitMessage(m.content) : { words: m.content, files: [] };
+              const { words, files } = m.role === "user" ? splitMessage(m.content) : { words: shownText(m), files: [] };
               const chips = files.length > 0 && (
                 <Stack direction="row" sx={{ flexWrap: "wrap", gap: 0.5, mb: words ? 0.5 : 0 }}>
                   {files.map((f, n) => (

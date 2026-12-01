@@ -925,8 +925,12 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
       // Without fresh steps the model has the messages in its history already.
       let r = await reply(stepPrompt(steps, i, request, changed, ctx, fresh ? noted : []), msgs, { planStep: id, from });
       msgs = r.messages;
+      // Whether the step needed any retry before it passed (a failed command
+      // fixed, the dispute retry, a recovery round). Only labels the result.
+      let retried = false;
       let failed = r.ok ? await failedCommand(host, msgs.filter((m) => m.planStep), checkCommands, workingDir, attachments, attachedPaths, setError) : null;
       if (failed) {
+        retried = true;
         r = await reply(commandFailedPrompt(i, failed.command, failed.output), msgs, { planStep: id, from });
         msgs = r.messages;
         failed = r.ok ? await failedCommand(host, msgs.filter((m) => m.planStep), checkCommands, workingDir, attachments, attachedPaths, setError) : null;
@@ -942,6 +946,7 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
       if (check && !check.done) {
         const missing = check.missing ?? "";
         const retryStart = msgs.length;
+        retried = true;
         r = await reply(disputePrompt(i, missing), msgs, { planStep: id, from });
         msgs = r.messages;
         const d = r.ok ? weighDispute(msgs.slice(retryStart), msgs.slice(start)) : null;
@@ -964,6 +969,7 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
       let asking = false;
       for (let round = 0; check && !check.done && round < MAX_RECOVERY_ROUNDS; round++) {
         const roundStart = msgs.length;
+        retried = true;
         r = await reply(recoveryPrompt(i, check.missing ?? "", stepOutput(msgs.slice(start))), msgs, { planStep: id, from });
         msgs = r.messages;
         if (!r.ok) {
@@ -1011,7 +1017,7 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
         break;
       }
       setStep(id, check.done
-        ? { status: "done", ms: took() }
+        ? { status: "done", outcome: retried ? "addressed" : "passed", ms: took() }
         : { status: "failed", note: check.missing ?? "", ms: took() });
       if (!check.done) break;
     }

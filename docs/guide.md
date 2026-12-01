@@ -1315,13 +1315,26 @@ vitest (`npm test`).
     step's turn or the retry), quoted lines,
     and every quoted line is in what it read (`weighDispute`; inline code
     under 12 characters doesn't count, since any name is found somewhere).
-    The step gets **?** with both sides under it, and the plan stops for you:
-    hover the step and mark it done, or rerun it.
+    The step gets **?** with both sides under it, and its note starts with
+    "Check disputed. Needs your input." (then "The check said: … Llama says
+    the check is wrong: …"). The plan stops for you: hover the step and mark
+    it done, or rerun it.
   - **Check wrong**, without evidence (no read, no quotes, or quotes that
     aren't in the files): the step gets ✗, with a note saying what was
     missing. It's the model's word against the check's, so it doesn't count.
   - **Check wrong**, but it changed files anyway: the step is checked again,
     as if it had agreed.
+  - **What the step says when it's done**: a small line under a done step's
+    title. "Checks passed" if the first check passed; "Addressed feedback.
+    Checks passed" if the check found a problem (or a check command failed),
+    the model fixed it (in the retry or a recovery round) and the check ran
+    again and passed. The words come from what the re-check returned, never
+    from what the model says about itself. A step you marked done yourself, and
+    a plan saved before this existed, show no line.
+  - **The verdict line isn't shown**: the model's `STEP DONE` / `STEP NOT DONE`
+    line is hidden in the step's details, and a reply that was only that line
+    shows no empty bubble. It stays in the stored messages, since the plan
+    runner reads the verdict from them.
 - **Recovery rounds**: a step that's still not done after the retry may be
   blocked by something outside it (a merge stopped by an uncommitted edit, a
   wrong branch), so the model gets up to 2 more rounds (`MAX_RECOVERY_ROUNDS`;

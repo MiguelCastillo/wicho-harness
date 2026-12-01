@@ -33,8 +33,9 @@ function scriptChecks(answers: string[]) {
 interface Turn {
   text: string;
   // A command the turn ran, and what it printed. With tool "read_file", `run`
-  // is the path and `printed` the file.
-  command?: { run: string; printed: string; tool?: "run_command" | "read_file" };
+  // is the path and `printed` the file; with "write_file", `run` is the path
+  // and `printed` the content written (the tool's result is the same text).
+  command?: { run: string; printed: string; tool?: "run_command" | "read_file" | "write_file" };
   ok?: boolean;
   error?: string;
 }
@@ -56,7 +57,9 @@ function scriptReplies(turns: Turn[]) {
         toolCalls: [
           turn.command.tool === "read_file"
             ? { id, name: "read_file", arguments: JSON.stringify({ path: turn.command.run }) }
-            : { id, name: "run_command", arguments: JSON.stringify({ command: turn.command.run }) },
+            : turn.command.tool === "write_file"
+              ? { id, name: "write_file", arguments: JSON.stringify({ path: turn.command.run, content: turn.command.printed }) }
+              : { id, name: "run_command", arguments: JSON.stringify({ command: turn.command.run }) },
         ],
         planStep,
       });
@@ -286,6 +289,7 @@ describe("runPlan dispute path (unchanged by recovery)", () => {
 
     expect(statuses(planRef)).toEqual(["disputed", "pending"]);
     expect(planRef.current![0].note).toContain("Llama says the check is wrong: ");
+    expect(planRef.current![0].note).toMatch(/^Check disputed\. Needs your input\. The check said: /);
     expect(reply).toHaveBeenCalledTimes(2);
     // Only the first check ran: no re-check, no round.
     expect(mockStreamChat).toHaveBeenCalledTimes(1);
@@ -318,6 +322,113 @@ describe("runPlan dispute path (unchanged by recovery)", () => {
     expect(statuses(planRef)).toEqual(["done", "done"]);
     expect(reply).toHaveBeenCalledTimes(3);
     expect(reply.mock.calls.some(([p]) => p.includes("is blocked"))).toBe(false);
+  });
+});
+
+describe("runPlan sets how a done step passed", () => {
+  const file = { run: "src/limit.ts", printed: "export const limit = 300;", tool: "read_file" as const };
+  const one = (): PlanStep[] => [{ id: "s1", text: "Set the limit", status: "pending" }];
+
+  it("sets \"passed\" when the first check passes", async () => {
+    const reply = scriptReplies([{ text: "Set the limit." }]);
+    scriptChecks(["DONE"]);
+    const { cb, planRef } = setup(one(), reply);
+    await runPlan(cb);
+    expect(planRef.current![0]).toMatchObject({ status: "done", outcome: "passed" });
+  });
+
+  it("sets \"addressed\" when the check found a problem, the model fixed it and the re-check passed", async () => {
+    const reply = scriptReplies([
+      { text: "Set the limit." },
+      { text: "The check is right. STEP NOT DONE", command: { run: "sed -i s/30/300/ src/limit.ts", printed: "" } },
+    ]);
+    scriptChecks(["MISSING: the limit isn't 300", "DONE"]);
+    const { cb, planRef } = setup(one(), reply);
+    await runPlan(cb);
+    expect(planRef.current![0]).toMatchObject({ status: "done", outcome: "addressed" });
+  });
+
+  it("sets \"addressed\" when a recovery round fixed it", async () => {
+    const reply = scriptReplies([
+      { text: "Merged.", command: blocked },
+      { text: "I think it is fine." },
+      { text: "I stashed your edit and merged.", command: { run: "git stash && git merge --ff-only llama/x", printed: "Fast-forward" } },
+    ]);
+    scriptChecks(["MISSING: main wasn't updated", "MISSING: main wasn't updated", "DONE"]);
+    const { cb, planRef } = setup(one(), reply);
+    await runPlan(cb);
+    expect(planRef.current![0]).toMatchObject({ status: "done", outcome: "addressed" });
+  });
+
+  it("sets \"addressed\" when a failed check command was fixed", async () => {
+    const reply = scriptReplies([
+      { text: "Wrote it.", command: { run: "src/limit.ts", printed: "export const limit = 30;", tool: "write_file" } },
+      { text: "Fixed the test.", command: { run: "src/limit.ts", printed: "export const limit = 300;", tool: "write_file" } },
+    ]);
+    scriptChecks(["DONE"]);
+    // The check command fails once, then passes.
+    const runCheckCommand = vi
+      .fn()
+      .mockResolvedValueOnce({ command: "npm test", output: "1 failed", passed: false })
+      .mockResolvedValueOnce({ command: "npm test", output: "ok", passed: true });
+    const { cb, planRef } = setup(one(), reply, {
+      host: { ...testHost, runCheckCommand },
+      workingDir: "/work",
+      checkCommands: { "/work": "npm test" },
+    });
+    await runPlan(cb);
+    expect(reply).toHaveBeenCalledTimes(2);
+    expect(planRef.current![0]).toMatchObject({ status: "done", outcome: "addressed" });
+  });
+
+  it("gives a step whose check command still fails no outcome", async () => {
+    const reply = scriptReplies([
+      { text: "Wrote it.", command: { run: "src/limit.ts", printed: "export const limit = 30;", tool: "write_file" } },
+      { text: "Tried.", command: { run: "src/limit.ts", printed: "export const limit = 31;", tool: "write_file" } },
+    ]);
+    scriptChecks([]);
+    const runCheckCommand = vi.fn().mockResolvedValue({ command: "npm test", output: "1 failed", passed: false });
+    const { cb, planRef } = setup(one(), reply, {
+      host: { ...testHost, runCheckCommand },
+      workingDir: "/work",
+      checkCommands: { "/work": "npm test" },
+    });
+    await runPlan(cb);
+    expect(planRef.current![0].status).toBe("failed");
+    expect(planRef.current![0].outcome).toBeUndefined();
+  });
+
+  it("gives a failed step no outcome", async () => {
+    const reply = scriptReplies([{ text: "Set the limit." }, { text: "The check is wrong. STEP DONE" }]);
+    scriptChecks(["MISSING: the limit isn't 300"]);
+    const { cb, planRef } = setup(one(), reply);
+    await runPlan(cb);
+    expect(planRef.current![0].status).toBe("failed");
+    expect(planRef.current![0].outcome).toBeUndefined();
+  });
+
+  it("gives a disputed step no outcome", async () => {
+    const reply = scriptReplies([
+      { text: "Set the limit.", command: file },
+      { text: "The check is wrong.\n```\nexport const limit = 300;\n```\nSTEP DONE" },
+    ]);
+    scriptChecks(["MISSING: the limit isn't 300"]);
+    const { cb, planRef } = setup(one(), reply);
+    await runPlan(cb);
+    expect(planRef.current![0].status).toBe("disputed");
+    expect(planRef.current![0].outcome).toBeUndefined();
+  });
+
+  it("clears the outcome when the step runs again", async () => {
+    const steps: PlanStep[] = [{ id: "s1", text: "Set the limit", status: "pending", outcome: "addressed" }];
+    const reply = scriptReplies([{ text: "Set the limit." }]);
+    scriptChecks(["DONE"]);
+    const { cb, planRef, setStep } = setup(steps, reply);
+    await runPlan(cb);
+    // The running patch replaces everything but id and text, so the old
+    // outcome is gone while it runs; the new run sets its own.
+    expect(setStep.mock.calls[0][1]).not.toHaveProperty("outcome");
+    expect(planRef.current![0].outcome).toBe("passed");
   });
 });
 

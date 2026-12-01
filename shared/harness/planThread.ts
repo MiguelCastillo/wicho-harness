@@ -201,6 +201,25 @@ export function withoutVerdictLines(text: string): string {
     .trim();
 }
 
+// The text of a message as the chat shows it. A model's reply inside a plan
+// step ends with a verdict line for the plan runner; the runner reads it from
+// the stored message, so the stored text is never changed, and only what is
+// drawn leaves the line out. Any other message shows as stored.
+export function shownText(m: Pick<ChatMessage, "role" | "content" | "planStep">): string {
+  return m.role === "assistant" && m.planStep ? withoutVerdictLines(m.content) : m.content;
+}
+
+// True for a plan step's reply that has nothing to draw once its verdict line is
+// left out: it had text, and that text was only verdict lines, with no thinking
+// and no tool calls. The chat skips such a bubble instead of drawing it empty.
+export function onlyVerdict(parts: Pick<ChatMessage, "role" | "content" | "planStep" | "reasoning" | "toolCalls">[]): boolean {
+  return (
+    parts.length > 0 &&
+    parts.some((m) => m.content) &&
+    parts.every((m) => m.role === "assistant" && !!m.planStep && !m.reasoning && !m.toolCalls?.length && !shownText(m))
+  );
+}
+
 // The thread's own last words: the last assistant message that has any text
 // besides a verdict line (withoutVerdictLines), whole and without that line;
 // "" when there is none. A message that is only a verdict is skipped, so the
