@@ -24,12 +24,14 @@ import { ATTACHMENTS_LOCKED_NOTE, folderName } from "../../state/sessionFolder";
 export const AttachmentIcon = ({ kind }: { kind: Attachment["kind"] }) =>
   kind === "folder" ? <FolderOutlinedIcon fontSize="small" /> : <InsertDriveFileOutlinedIcon fontSize="small" />;
 
-// The chat's folder, as a chip in the message box's bottom row. Before the
-// chat's first reply it is a picker: recent folders, Pick a folder…, Clear.
-// After that (`frozen`) it is a label for the folder the model was told about,
-// and its menu only has the extra folders the model may read ("Also allowed")
-// and the one way to add one by hand. Otherwise the model asks when it needs
-// access, and you answer in the chat.
+// The chat's folder, as a chip in the message box's bottom row. It is a
+// picker in both states: recent folders, Pick a folder…, Clear. Before the
+// chat's first reply the folder goes into the system prompt; after that
+// (`frozen`) a change goes in as a chat update and applies from the next
+// reply. Only the lock (a plan or reply running) disables it. The menu also
+// has the extra folders the model may read ("Also allowed") and the one way
+// to add one by hand. Otherwise the model asks when it needs access, and you
+// answer in the chat.
 export default function FolderChip({
   workingDir,
   frozen,
@@ -42,6 +44,9 @@ export default function FolderChip({
   onSetCheckCommand,
 }: {
   workingDir: string | null;
+  // The chat has started: a change goes in as a chat update, not the system
+  // prompt, so it applies from the next reply. Not read-only: the picker is
+  // drawn in both states, and only `locked` disables it.
   frozen: boolean;
   // The extra allowed files and folders (not the working directory).
   attachments: Attachment[];
@@ -63,7 +68,7 @@ export default function FolderChip({
   const [recent, setRecent] = useState<string[]>([]);
   const open = !!anchor;
   useEffect(() => {
-    if (!open || frozen) return;
+    if (!open) return;
     let current = true;
     getRecentFolders()
       .then((r) => current && setRecent(r.folders))
@@ -71,7 +76,7 @@ export default function FolderChip({
     return () => {
       current = false;
     };
-  }, [open, frozen, workingDir]);
+  }, [open, workingDir]);
 
   const close = () => {
     setAnchor(null);
@@ -96,7 +101,7 @@ export default function FolderChip({
       <Tooltip
         title={
           workingDir
-            ? `${workingDir}${frozen ? " (fixed for this chat)" : ""}`
+            ? `${workingDir}${frozen ? " (changes apply from the next reply)" : ""}`
             : "No working directory: the model uses absolute paths"
         }
       >
@@ -133,33 +138,22 @@ export default function FolderChip({
       >
         <Stack spacing={1.5}>
           {locked && <Alert severity="info">{ATTACHMENTS_LOCKED_NOTE}</Alert>}
-          {frozen ? (
-            <Box>
-              <Typography variant="caption" color="text.secondary">
-                Working directory
-              </Typography>
-              <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
-                {workingDir ?? "None: the model uses absolute paths."}
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                Fixed once the chat has started. Start a new chat to choose another.
-              </Typography>
-            </Box>
-          ) : (
-            <>
-              <RecentFolders folders={recent.filter((f) => f !== workingDir)} disabled={busy} onChoose={onSetWorkingDir} />
-              <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-                <Button size="small" variant="outlined" startIcon={<FolderOutlinedIcon />} disabled={busy} onClick={() => pick("workingDir")}>
-                  Pick a folder…
-                </Button>
-                {workingDir && (
-                  <Button size="small" disabled={busy} onClick={() => onSetWorkingDir(null)}>
-                    Clear
-                  </Button>
-                )}
-                {picking && <CircularProgress size="1.125rem" />}
-              </Stack>
-            </>
+          <RecentFolders folders={recent.filter((f) => f !== workingDir)} disabled={busy} onChoose={onSetWorkingDir} />
+          <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+            <Button size="small" variant="outlined" startIcon={<FolderOutlinedIcon />} disabled={busy} onClick={() => pick("workingDir")}>
+              Pick a folder…
+            </Button>
+            {workingDir && (
+              <Button size="small" disabled={busy} onClick={() => onSetWorkingDir(null)}>
+                Clear
+              </Button>
+            )}
+            {picking && <CircularProgress size="1.125rem" />}
+          </Stack>
+          {frozen && (
+            <Typography variant="caption" color="text.secondary">
+              Applies from the next reply.
+            </Typography>
           )}
           {workingDir && (
             <CheckCommandField

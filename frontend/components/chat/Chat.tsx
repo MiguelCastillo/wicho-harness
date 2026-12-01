@@ -3484,7 +3484,10 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
             folder={
               <FolderChip
                 workingDir={workingDir}
-                frozen={folderIsFrozen(fixedPromptDir) || !envOpen}
+                // The chat has started: a change goes in as a chat update, not the
+                // system prompt. Not read-only: `locked` (a run, or the server not
+                // offering the change) is the only thing that disables the picker.
+                frozen={folderIsFrozen(fixedPromptDir)}
                 attachments={attachments}
                 locked={attachmentsLocked}
                 onSetWorkingDir={changeWorkingDir}

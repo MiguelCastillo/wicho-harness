@@ -9,10 +9,11 @@ export const ATTACHMENTS_LOCKED_NOTE =
 // The last part of a path, which is what the chip shows ("/a/b/app" -> "app").
 export const folderName = (path: string) => path.split("/").filter(Boolean).at(-1) ?? path;
 
-// The chip is a picker until the chat's first reply fixes the folder the system
-// prompt names (Session.promptDir; see makeReply), and again after Clear context
-// puts it back to undefined. In between the working directory can't change
-// without the prompt going stale, so the chip is only a label.
+// The chat has started once the first reply has fixed the folder the system
+// prompt names (Session.promptDir; see makeReply), and it is back to not
+// started after Clear context puts it to undefined. The chip is a picker in
+// both states; frozen only says a change goes in as a chat update (applies
+// from the next reply) instead of into the system prompt.
 export const folderIsFrozen = (promptDir: string | null | undefined) => promptDir !== undefined;
 
 // A new chat starts in the folder of the chat that was open (a stopgap until
