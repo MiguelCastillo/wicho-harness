@@ -36,7 +36,10 @@ type Scope = Pick<ToolContext, "workingDir" | "attachments">;
 
 const MAX_LIST_ENTRIES = 300;
 const MAX_READ_FILE_BYTES = 5 * 1024 * 1024;
-const DEFAULT_READ_LINES = 400;
+// The most lines one read_file call returns, and how many it returns when the
+// model gives no max_lines. A larger max_lines is cut to this (the result then
+// says how to continue). The tool's text quotes this number to the model.
+export const READ_LINE_LIMIT = 2000;
 const MAX_OUTPUT_CHARS = 100_000;
 const MAX_RESULTS = 50;
 const MAX_WALK_FILES = 5000;
@@ -247,16 +250,16 @@ const readTextFile: ToolSpec = {
   group: "disk",
   effect: "none",
   label: "Read files",
-  summary: `Read text files, ${DEFAULT_READ_LINES} lines at a time. Binary files and files over ${formatSize(MAX_READ_FILE_BYTES)} are refused.`,
+  summary: `Read text files, up to ${READ_LINE_LIMIT} lines at a time. Binary files and files over ${formatSize(MAX_READ_FILE_BYTES)} are refused.`,
   definition: fn(
     "read_file",
-    `Read a text file. Returns up to ${DEFAULT_READ_LINES} lines at a time; use start_line to read further.`,
+    `Read a text file. Returns up to ${READ_LINE_LIMIT} lines at a time; use start_line to read further. If you already know which part of the file you need, read only that part with start_line and max_lines instead of the whole file.`,
     {
       type: "object",
       properties: {
         path: { type: "string", description: "Path of the file, absolute or relative to the working directory." },
         start_line: { type: "integer", description: "First line to return, starting at 1." },
-        max_lines: { type: "integer", description: `How many lines to return (default ${DEFAULT_READ_LINES}).` },
+        max_lines: { type: "integer", description: `How many lines to return (default and most: ${READ_LINE_LIMIT}).` },
       },
       required: ["path"],
     },
@@ -274,7 +277,7 @@ const readTextFile: ToolSpec = {
     markRead(chatId, file, text);
     const lines = text.split("\n");
     const start = Math.max(1, Math.floor(Number(args.start_line) || 1));
-    const count = Math.max(1, Math.floor(Number(args.max_lines) || DEFAULT_READ_LINES));
+    const count = Math.min(READ_LINE_LIMIT, Math.max(1, Math.floor(Number(args.max_lines) || READ_LINE_LIMIT)));
     const end = Math.min(lines.length, start + count - 1);
     if (start > lines.length) throw new ToolError(`${file} has only ${lines.length} lines`);
     const rest = end < lines.length ? `\n… (${lines.length - end} more lines; continue with start_line=${end + 1})` : "";
