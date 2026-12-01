@@ -1,7 +1,7 @@
 export { runTurn, runPlan } from "./agent.ts";
 export type { RunTurnCallbacks, RunTurnConfig, RunPlanCallbacks } from "./agent.ts";
-export { ANSWER_CHECK_PROMPT, MAX_ANSWER_CHECK_ROUNDS, answerFixPrompt, chatSoFar, checkAnswer, parseAnswerVerdict } from "./answerCheck.ts";
-export type { AnswerVerdict } from "./answerCheck.ts";
+export { VERIFICATION_PROMPT, MAX_VERIFICATION_ROUNDS, verificationCorrectionPrompt, chatSoFar, verifyAnswer, parseVerificationVerdict } from "./verification.ts";
+export type { VerificationVerdict } from "./verification.ts";
 export { asideNote, isAside, plainCount, splitAsides, weaveAsides, withoutAsides } from "./asides.ts";
 export type { AsideGroup } from "./asides.ts";
 export { NOT_STARTED_CALL, MAY_HAVE_RUN_CALL, SAFE_TO_REPEAT_CALL, UNFINISHED_CALL, callsWaitingForAnswer, closeOpenToolCalls } from "./closeOpenToolCalls.ts";

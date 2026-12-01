@@ -1,7 +1,7 @@
-// The chat answer check: a second look at a finished chat reply, the way
+// Verification (the verification loop): one run on a finished chat reply, the way
 // reviewStep looks at a finished plan step. Most of the time is spent in
 // conversations, and a reply that answers the wrong question, or states what
-// it never looked at, costs a whole extra round with the user. The check reads
+// it never looked at, costs a whole extra round with the user. Verification reads
 // with the same read-only tools as the step check and answers with one line:
 // OK, or `FIX: <what>`. An answer it can't parse is "unclear" and asks for
 // nothing, so noise never starts a correction.
@@ -9,17 +9,17 @@
 // file only asks and reads the answer.
 
 import type { Host } from "./host.ts";
-import type { Api, ModelOptions, Kind, ChatMessage, ToolCall, AnswerCheckResult, AnswerCheckUsage, Usage } from "../types/index.ts";
+import type { Api, ModelOptions, Kind, ChatMessage, ToolCall, VerificationResult, VerificationUsage, Usage } from "../types/index.ts";
 import { CHECK_TOOLS, reviewEntries } from "./plan.ts";
 
-// Reads the check makes before it must answer; it answers without tools then.
-export const MAX_ANSWER_CHECK_ROUNDS = 8;
+// Reads verification makes before it must answer; it answers without tools then.
+export const MAX_VERIFICATION_ROUNDS = 8;
 const MAX_REPLY_CHARS = 12000;
 const MAX_CHAT_CHARS = 8000;
 const MAX_FIX_CHARS = 300;
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}\n… (cut)` : s);
 
-export const ANSWER_CHECK_PROMPT =
+export const VERIFICATION_PROMPT =
   "You check whether one chat reply really answers the user's question. You get the question, a short " +
   "summary of the chat so far, what the reply's tool calls read or printed, and the reply. Read what you " +
   "need with the tools (read_file takes start_line and max_lines) before you judge. The reply is answered " +
@@ -30,16 +30,22 @@ export const ANSWER_CHECK_PROMPT =
   "exactly one line: OK, or `FIX: <one short plain sentence saying what to fix, no more than about 25 " +
   "words>`. Keep it short: the line is shown as you write it.";
 
-export type AnswerVerdict = AnswerCheckResult;
+// Sent as a user message before verification's last round, which has no tools.
+export const VERIFICATION_ANSWER_NOW =
+  "You have used all your reads and have no tools now. Do not write tool calls. Answer now with exactly " +
+  "one line: OK, or `FIX: <what to fix, in about 25 words or fewer>`.";
 
-// What the turn loop tells the model when the check asks for a fix. Sent as a
-// user message (conversation bucket) after the first reply, which stays.
-export const answerFixPrompt = (fix: string) =>
-  `A second look at your reply found this: ${fix} Read what you need and give the corrected answer, saying plainly what changed.`;
+export type VerificationVerdict = VerificationResult;
 
-// A short summary of the chat before the question, for the check: the last
+// The verification correction: what the turn loop tells the model when
+// verification asks for a fix. Sent as a user message (conversation bucket)
+// after the first reply, which stays.
+export const verificationCorrectionPrompt = (fix: string) =>
+  `Verification of your reply found this: ${fix} Read what you need and give the corrected answer, saying plainly what changed.`;
+
+// A short summary of the chat before the question, for verification: the last
 // few user and assistant texts, each cut short. Tool calls and results are
-// left out (the check gets this reply's own reads apart), and so are side
+// left out (verification gets this reply's own reads apart), and so are side
 // questions, plan steps and compaction turns.
 export function chatSoFar(history: ChatMessage[], max = 6, each = 600): string {
   return history
@@ -49,11 +55,11 @@ export function chatSoFar(history: ChatMessage[], max = 6, each = 600): string {
     .join("\n\n");
 }
 
-// The check's answer: `FIX: <what>` anywhere wins, or else a line that is OK
+// Verification's answer: `FIX: <what>` anywhere wins, or else a line that is OK
 // (the last such line wins). "NOT OK" or an OK inside a sentence is no
 // verdict. Markup a model wraps the word in (`**OK**`) is ignored. null means
 // no clear answer.
-export function parseAnswerVerdict(answer: string): { ok: boolean; fix?: string } | null {
+export function parseVerificationVerdict(answer: string): { ok: boolean; fix?: string } | null {
   const fix = answer.match(/FIX:\s*(.+)/i);
   if (fix) {
     const what = fix[1].replace(/[*_`]/g, "").trim();
@@ -68,7 +74,7 @@ export function parseAnswerVerdict(answer: string): { ok: boolean; fix?: string 
 // and tool results, from after the question on) answers `question`.
 // `chatSoFar` is a short summary of the earlier chat, made by the caller.
 // `tools` are the read-only tools' definitions; `read` runs one of their calls.
-export async function checkAnswer(
+export async function verifyAnswer(
   host: Pick<Host, "streamChat">,
   {
     connectorId,
@@ -91,7 +97,7 @@ export async function checkAnswer(
   chatSoFar: string,
   reply: ChatMessage[],
   signal: AbortSignal,
-): Promise<AnswerVerdict> {
+): Promise<VerificationVerdict> {
   const started = Date.now();
   const replyText = reply
     .filter((m) => m.role === "assistant" && m.content.trim())
@@ -99,7 +105,7 @@ export async function checkAnswer(
     .join("\n\n");
   const looked = reviewEntries(reply);
   const history: ChatMessage[] = [
-    { role: "system", content: ANSWER_CHECK_PROMPT },
+    { role: "system", content: VERIFICATION_PROMPT },
     {
       role: "user",
       content:
@@ -112,14 +118,16 @@ export async function checkAnswer(
   let answer = "";
   let rounds = 0;
   // Summed over the rounds; stays undefined when no round reported counts.
-  let usage: AnswerCheckUsage | undefined;
+  let usage: VerificationUsage | undefined;
   for (let round = 0; ; round++) {
     answer = "";
     rounds = round + 1;
-    const last = round >= MAX_ANSWER_CHECK_ROUNDS;
+    const last = round >= MAX_VERIFICATION_ROUNDS;
+    // The last round has no tools; say so, or the model writes a tool call as text.
+    if (last) history.push({ role: "user", content: VERIFICATION_ANSWER_NOW });
     const { toolCalls, usage: u } = await host.streamChat(
-      // The connection decides what the settings mean for a check's rounds.
-      { connectorId, kind, api, model, options, purpose: { kind: "answerCheck", round }, messages: history, tools: last ? undefined : tools },
+      // The connection decides what the settings mean for verification's rounds.
+      { connectorId, kind, api, model, options, purpose: { kind: "verification", round }, messages: history, tools: last ? undefined : tools },
       (d) => (answer += d.content ?? ""),
       signal,
     );
@@ -132,7 +140,7 @@ export async function checkAnswer(
     }
   }
   const ms = Date.now() - started;
-  const v = parseAnswerVerdict(answer);
+  const v = parseVerificationVerdict(answer);
   const counted = usage ? { usage } : {};
   if (!v) return { verdict: "unclear", rounds, ms, ...counted };
   return v.ok ? { verdict: "ok", rounds, ms, ...counted } : { verdict: "fix", fix: v.fix, rounds, ms, ...counted };
@@ -140,7 +148,7 @@ export async function checkAnswer(
 
 // Adds one round's reported counts to the running total. A round with no
 // counts at all leaves the total as it was (undefined stays undefined).
-export function addUsage(total: AnswerCheckUsage | undefined, u: Usage | undefined): AnswerCheckUsage | undefined {
+export function addUsage(total: VerificationUsage | undefined, u: Usage | undefined): VerificationUsage | undefined {
   if (!u) return total;
   const { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens } = u;
   if (inputTokens === undefined && outputTokens === undefined && cacheReadTokens === undefined && cacheWriteTokens === undefined) return total;

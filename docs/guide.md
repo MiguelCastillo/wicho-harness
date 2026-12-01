@@ -1688,12 +1688,12 @@ output and in 17 the model had produced the measurement. The sizes are
 constants in `shared/harness/plan.ts` and nothing in them depends on the tool or the
 project.
 
-### The chat answer check
+### The verification loop
 
 The short explanation, and exactly what reaches the model's context, is in
-[The validation loop](validation-loop.md).
+[The verification loop](verification-loop.md).
 
-Chat replies get a second look too, the way plan steps do. Most of the time
+Chat replies get a verification too, the way plan steps get a step check. Most of the time
 (and money) goes into conversations, and a reply that answers the wrong
 question, or states something it never looked at, costs a whole extra round
 with the user.
@@ -1701,27 +1701,30 @@ with the user.
 - **When it runs.** After a main-chat reply ends (a round with no tool calls),
   with tools and planning on. Not for plan steps, side questions or
   compaction, and not when the reply was stopped.
-- **The setting.** Settings → Agent → **Validation loop**: check the reply,
-  feed what's wrong back to the model, let it correct. A kind is dynamic
-  (a model reviews the reply) or, later, static (checks such as tests or a
-  build). The preference `answerValidation` stores the id of a validation
-  kind from the server's list (`backend/sessions/validationKinds.ts`): today
-  `off` and `singleCheck` ("Single check", dynamic: the one read-only second
-  look and at most one correction described here, a loop capped at one
-  round). The server sends the list with the
-  preferences answer as `validationKinds` (id, label, description) and
-  accepts only ids in it; the page draws it, as one **Check chat answers**
+- **The setting.** Settings → Agent → **Verification loop**: verify the reply,
+  feed what's wrong back to the model, let it correct. A verification kind is
+  dynamic (a model reviews the reply) or, later, static (checks such as tests
+  or a build). The preference `answerVerification` stores the id of a
+  verification kind from the server's list
+  (`backend/sessions/verificationKinds.ts`): today `off` and `singleCheck`
+  ("Single check", dynamic: the one read-only verification and at most one
+  verification correction described here, a loop capped at one round). The
+  server sends the list with the
+  preferences answer as `verificationKinds` (id, label, description) and
+  accepts only ids in it; the page draws it, as one **Verify chat answers**
   switch while the list has one kind besides `off`, and as a picker once it
   has more. A new settings file starts at `singleCheck`. An older file
-  carries over: with no `answerValidation`, `checkChatAnswers: false` reads
-  as `off` and anything else as `singleCheck`; `checkChatAnswers` is no
-  longer written. A saved id the server doesn't know reads as
+  carries over: a saved `answerValidation` (the preference's earlier name)
+  is read as `answerVerification` when that is absent; with neither,
+  `checkChatAnswers: false` reads as `off` and anything else as
+  `singleCheck`. Neither old key is written again, and the preferences
+  route refuses both. A saved id the server doesn't know reads as
   `singleCheck`. Where a run starts, the server turns the kind into the
-  turn loop's `checkAnswers` and the kind id, which is saved with the
-  check's result as `kind`. To add a kind, add an entry to the list and
+  turn loop's `verifyAnswers` and the kind id, which is saved with the
+  verification result as `kind`. To add a kind, add an entry to the list and
   handle its id there.
-- **What it sees.** A separate conversation with the same connection and
-  model as the chat (its own chat id ends in `:answer-check`, like the step
+- **What it sees.** A verification is a separate conversation with the same connection and
+  model as the chat (its own chat id ends in `:verification`, like the step
   check's `:check`), with the read-only tools of the step check, limited to
   the chat's working folder and attachments, for at most 8 rounds of reads.
   It gets the question, a short summary of the chat before it (the last few
@@ -1732,47 +1735,50 @@ with the user.
   at, the only unknowns left are ones a read-only look couldn't settle, and
   an earlier wrong claim in the chat is corrected. Style and length aren't
   judged.
-- **While it runs.** The turn loop marks the checked reply with
-  `answerChecking: true` just before the check starts and removes the mark
-  when it ends (any verdict, a failure or a stop), so no saved reply carries
-  it and it is never sent to the model. The page's live line reads that mark
-  from the server's messages and says "Checking response…" (without the
-  streaming speed) while it is there; the page never guesses that a check is
-  running.
+- **While it runs.** The turn loop puts the "verifying" mark on the reply,
+  `answerChecking: true`, just before the verification starts and removes
+  the mark when it ends (any verdict, a failure or a stop), so no saved reply
+  carries it and it is never sent to the model. The page's live line reads
+  that mark from the server's messages and says "Verifying response…"
+  (without the streaming speed) while it is there; the page never guesses
+  that a verification is running.
 - **The verdict.** One line: `OK`, or `FIX: <short sentence>`. An answer that
   is neither is "unclear" and asks for nothing, so noise never starts a
-  correction. A check that fails to run leaves the reply as it is.
+  correction. A verification that fails to run leaves the reply as it is.
 - **One correction.** On a FIX the reply stays where it streamed and the
-  model gets a user message saying what the check found and asking for the
-  corrected answer, saying plainly what changed; that message is drawn as a
-  short status line ("Check: …"), not as a message from you. The corrected
-  reply comes after it. At most one correction per turn: the corrected reply
-  isn't checked again.
-- **What's saved.** The checked reply carries `answerCheck` with the
-  `verdict` (`ok`, `fix` or `unclear`), the `fix` text, the check's `rounds`,
-  its time in `ms` and the validation `kind` (left out in records written
-  before it existed); the correction message carries the same. When the
-  provider reported token counts, it also carries `usage`: the check's
-  rounds summed (fresh input, output, read from cache, written to cache).
-  A provider that gives no counts leaves the field out.
-- **Where its tokens are counted.** The check is paid for like the reply it
-  checks: its tokens are added into the turn's usage record, so the daily
-  totals and the daily limit include them. The same record also keeps them
-  apart as `answerCheck` (the four counts and the verdict), so they can be
-  told from the reply's own. A check that failed or was stopped adds
-  nothing. Records written before this have no such field and are skipped.
+  model gets the verification correction: a user message saying what the
+  verification found and asking for the corrected answer, saying plainly
+  what changed; that message is drawn as a short status line
+  ("Verification: …"), not as a message from you. The corrected reply comes
+  after it. At most one correction per turn: the corrected reply isn't
+  verified again.
+- **What's saved.** The verified reply carries the verification result as
+  `answerCheck`, with the `verdict` (`ok`, `fix` or `unclear`), the `fix`
+  text, the verification's `rounds`, its time in `ms` and the verification
+  kind as `kind` (left out in records written before it existed); the
+  verification correction carries the same. When the provider reported
+  token counts, it also carries `usage`: the verification's rounds summed
+  (fresh input, output, read from cache, written to cache). A provider that
+  gives no counts leaves the field out.
+- **Where its tokens are counted.** A verification is paid for like the
+  reply it verifies: its tokens are added into the turn's usage record, so
+  the daily totals and the daily limit include them. The same record also
+  keeps them apart as `answerCheck` (the four counts and the verdict), so
+  they can be told from the reply's own. A verification that failed or was
+  stopped adds nothing. Records written before this have no such field and
+  are skipped.
 - **Where they're shown.** The usage report (`GET /api/usage`) has an
-  `answerChecks` summary: how many checks ran, how many asked for a
+  `verifications` summary: how many verifications ran, how many asked for a
   correction, and their summed tokens. Settings → Usage shows it as one
-  line next to the compactions line: "No answer checks yet.", or
-  "3 answer checks, 1 asked for a correction. They used … fresh input, …
+  line next to the compactions line: "No verifications yet.", or
+  "3 verifications, 1 asked for a correction. They used … fresh input, …
   output, … read from cache and … written to cache." Those tokens are
   already inside the totals above it, not on top of them.
 
-The check's requests have their own purpose (`answerCheck`), which each
+A verification's requests have their own purpose (`verification`), which each
 connection treats as it treats the step check's. The code is in
-`shared/harness/answerCheck.ts`; the turn loop calls it through a callback the
-server provides. A different model for the check is a later layer: the
+`shared/harness/verification.ts`; the turn loop calls it through a callback the
+server provides. A different model for verification is a later layer: the
 callback is the place it attaches.
 
 ### Where plans show
@@ -2151,8 +2157,8 @@ step that was running when the page closed comes back as pending.
   it's long; hover for all of it), and the time since the task started. While a
   tool call runs it says "Running" and the call's title, as its row shows it
   (with Show steps off, "Working…", since a call is a step); while text streams,
-  "Model is replying…"; while the chat answer check looks at the finished
-  reply, "Checking response…"; otherwise "Thinking…", or on a Claude connection, once its thinking
+  "Model is replying…"; while a verification looks at the finished
+  reply, "Verifying response…"; otherwise "Thinking…", or on a Claude connection, once its thinking
   summary has started, the summary's last line. It never repeats text already in
   the chat. It holds no history, and no large content that a person could spend
   30 seconds reading and that would vanish when the reply moves into the chat:

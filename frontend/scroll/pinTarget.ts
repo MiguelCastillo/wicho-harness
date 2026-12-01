@@ -14,7 +14,7 @@ export interface PinKey {
 }
 
 // A message the user wrote in the chat itself: not a side question, a plan
-// step's message, a compaction request or the answer check's correction, which
+// step's message, a compaction request or a verification correction, which
 // are drawn elsewhere or not pinned.
 const isChatUser = (m: ChatMessage) => m.role === "user" && !m.aside && !m.planStep && !m.compaction && !m.answerCheck;
 

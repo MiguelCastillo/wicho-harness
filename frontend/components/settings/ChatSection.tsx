@@ -21,7 +21,7 @@ import { setScrollMode, useScrollMode, type ScrollMode } from "../../scroll/scro
 
 // Display options for the chat screen. Add a row to OPTIONS for each new
 // boolean preference.
-const OPTIONS: { key: Exclude<keyof Preferences, "reasoningEffort" | "answerValidation">; label: string; summary: string }[] = [
+const OPTIONS: { key: Exclude<keyof Preferences, "reasoningEffort" | "answerVerification">; label: string; summary: string }[] = [
   {
     key: "showContextMeter",
     label: "Show context meter",

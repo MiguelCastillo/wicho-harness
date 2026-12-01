@@ -7,7 +7,7 @@ import ChatSection from "../components/settings/ChatSection";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const LABEL = "Send the model's thinking back";
-const saved = { showContextMeter: true, renderMarkdown: true, freshPlanSteps: true, showModelName: false, sendThinkingBack: false, answerValidation: "singleCheck" };
+const saved = { showContextMeter: true, renderMarkdown: true, freshPlanSteps: true, showModelName: false, sendThinkingBack: false, answerVerification: "singleCheck" };
 
 let root: Root | undefined;
 let host: HTMLElement | undefined;
@@ -38,9 +38,9 @@ describe("the Chat section", () => {
     expect(document.querySelector(`input[aria-label="${LABEL}"]`)).toBeNull();
   });
 
-  it("no longer holds the Check chat answers switch (it moved to Settings → Agent)", async () => {
+  it("no longer holds the Verify chat answers switch (it moved to Settings → Agent)", async () => {
     await mount([]);
     expect(document.querySelector('input[aria-label="Show context meter"]')).toBeTruthy();
-    expect(document.querySelector('input[aria-label="Check chat answers"]')).toBeNull();
+    expect(document.querySelector('input[aria-label="Verify chat answers"]')).toBeNull();
   });
 });

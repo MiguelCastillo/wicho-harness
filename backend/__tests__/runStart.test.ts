@@ -149,23 +149,23 @@ describe("the run command's starter", () => {
     }
   });
 
-  it("runs the single check by default and names its kind, and no check when the saved validation kind is off", async () => {
+  it("runs the single check by default and names its kind, and no verification when the saved verification kind is off", async () => {
     saved("ac1");
     await start("ac1");
-    expect(envs[0]!.checkAnswers).toBe(true);
-    expect(envs[0]!.answerCheckKind).toBe("singleCheck");
+    expect(envs[0]!.verifyAnswers).toBe(true);
+    expect(envs[0]!.verificationKind).toBe("singleCheck");
     const settings = await load();
-    await save({ ...settings, preferences: { ...settings.preferences, answerValidation: "off" } });
+    await save({ ...settings, preferences: { ...settings.preferences, answerVerification: "off" } });
     try {
       saved("ac2");
       await start("ac2");
-      expect(envs[1]!.checkAnswers).toBe(false);
-      expect(envs[1]!).not.toHaveProperty("answerCheckKind");
-      await save({ ...settings, preferences: { ...settings.preferences, answerValidation: "singleCheck" } });
+      expect(envs[1]!.verifyAnswers).toBe(false);
+      expect(envs[1]!).not.toHaveProperty("verificationKind");
+      await save({ ...settings, preferences: { ...settings.preferences, answerVerification: "singleCheck" } });
       saved("ac3");
       await start("ac3");
-      expect(envs[2]!.checkAnswers).toBe(true);
-      expect(envs[2]!.answerCheckKind).toBe("singleCheck");
+      expect(envs[2]!.verifyAnswers).toBe(true);
+      expect(envs[2]!.verificationKind).toBe("singleCheck");
     } finally {
       await save({ ...settings });
     }

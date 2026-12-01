@@ -18,9 +18,9 @@ through it step by step, so you review instead of doing it yourself.
   before it touches anything. You review it, adjust any step, and set it
   running. It works through the steps one at a time and checks each, so you step
   in to review and redirect, not to do the work. Rerun any step.
-- **Checked answers.** A second look checks each chat reply against your
+- **Verified answers.** A verification checks each chat reply against your
   question and what was read, and asks the model for one correction when it
-  finds a problem (Settings → Agent → Validation loop).
+  finds a problem (Settings → Agent → Verification loop).
 - **Skills.** Drop a folder with a `SKILL.md` into `~/.wicho/skills` and the model
   opens it when a task matches.
 - **Work on a branch, not your checkout.** Ask for a git worktree and the model
@@ -218,8 +218,8 @@ rounds of the check's own conversation, not of the step's reply.
 
 - [The full guide](docs/guide.md): every feature, how plans work, and what the
   model is told.
-- [The validation loop](docs/validation-loop.md): how each chat reply is
-  checked and corrected, what it costs, and exactly what reaches the model's
+- [The verification loop](docs/verification-loop.md): how each chat reply is
+  verified and corrected, what it costs, and exactly what reaches the model's
   context.
 - Changing the code? Read [AGENTS.md](AGENTS.md) first.
 

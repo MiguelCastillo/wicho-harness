@@ -12,7 +12,7 @@ import { dataDir } from "../platform/dataDir.ts";
 import { openKeys, sealKeys } from "../platform/secrets.ts";
 import type { Experiments } from "../../shared/api.ts";
 import type { Effort } from "../../shared/types/index.ts";
-import { DEFAULT_VALIDATION, resolveValidation } from "./validationKinds.ts";
+import { DEFAULT_VERIFICATION, resolveVerification } from "./verificationKinds.ts";
 
 export interface Connector {
   id: string;
@@ -60,12 +60,14 @@ export interface Preferences {
   // model's template keeps it). Off by default.
   sendThinkingBack: boolean;
   thinkAllSteps: boolean;
-  // How the agent checks its own main-chat replies (Settings → Agent,
-  // "Validation loop"): the id of a kind in backend/sessions/validationKinds.ts.
-  // "singleCheck" (one second look, at most one correction; see
-  // shared/harness/answerCheck.ts) by default. An older file's boolean
-  // `checkChatAnswers` is read once to choose it, then no longer written.
-  answerValidation: string;
+  // How the agent verifies its own main-chat replies (Settings → Agent,
+  // "Verification loop"): the id of a verification kind in
+  // backend/sessions/verificationKinds.ts. "singleCheck" (one verification, at
+  // most one verification correction; see
+  // shared/harness/verification.ts) by default. An older file's
+  // `answerValidation` (this key's earlier name) or boolean `checkChatAnswers`
+  // is read once to choose it, then no longer written.
+  answerVerification: string;
   // The reasoning effort to ask for (Settings → Llama). Absent means the user
   // chose nothing: the llama connector then uses its own default (medium where
   // the model lists it) when it builds a request. That default is never saved
@@ -157,7 +159,7 @@ const empty = (): Store => ({
   connectors: [],
   toolsEnabled: true,
   disabledTools: [],
-  preferences: { showContextMeter: true, renderMarkdown: true, freshPlanSteps: true, showModelName: false, sendThinkingBack: false, thinkAllSteps: false, answerValidation: DEFAULT_VALIDATION },
+  preferences: { showContextMeter: true, renderMarkdown: true, freshPlanSteps: true, showModelName: false, sendThinkingBack: false, thinkAllSteps: false, answerVerification: DEFAULT_VERIFICATION },
   experiments: { ...EXPERIMENT_DEFAULTS },
   models: {},
   checkCommands: {},
@@ -220,9 +222,11 @@ async function loadNow(): Promise<Store> {
   // steps" was a preference once; an old file may still hold it, so it's dropped.
   const preferences: Preferences = { ...base.preferences, ...raw.preferences };
   delete (preferences as any).showSteps;
-  // The validation kind: a saved id, or chosen from an older file's
-  // checkChatAnswers switch, which is then dropped so it is never written again.
-  preferences.answerValidation = resolveValidation(raw.preferences);
+  // The verification kind: a saved id (under its earlier name answerValidation
+  // in an older file), or chosen from an even older file's checkChatAnswers
+  // switch. The old keys are then dropped so they are never written again.
+  preferences.answerVerification = resolveVerification(raw.preferences);
+  delete (preferences as any).answerValidation;
   delete (preferences as any).checkChatAnswers;
   // Effort is a non-empty string or absent; anything else in the file reads as unset.
   if (typeof preferences.reasoningEffort !== "string" || preferences.reasoningEffort === "") delete preferences.reasoningEffort;

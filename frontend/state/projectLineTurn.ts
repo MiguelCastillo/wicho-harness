@@ -1,5 +1,5 @@
 // Which turn draws the project-instructions line: the first user message (not a
-// side question, not a plan step, not the answer check's correction) at or
+// side question, not a plan step, not a verification correction) at or
 // after the context start, so a context clear shows it again. Returns that
 // turn's `start`, or undefined.
 export function projectLineTurnStart(

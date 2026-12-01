@@ -5,7 +5,7 @@
 
 import type { Attachment, Session, ToolCall } from "../types/index.ts";
 import { type RunPlanCallbacks, type RunTurnCallbacks, runTurn } from "./agent.ts";
-import { checkAnswer } from "./answerCheck.ts";
+import { verifyAnswer } from "./verification.ts";
 import { CHECK_TOOLS } from "./plan.ts";
 import { INTERRUPTED } from "./helpers.ts";
 import { askForSessionName } from "./sessionNaming.ts";
@@ -125,7 +125,7 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
         return s.failed === f && !stale ? s : { ...s, failed: f, ...(stale ? { endedBy: null } : {}) };
       });
 
-    // The chat answer check (answerCheck.ts): only for a main-chat reply, never
+    // Verification (verification.ts): only for a main-chat reply, never
     // a plan step or a compaction (runTurn skips side questions and the rest
     // too). It asks the session's stored connection and model, the same as the
     // reply, and reads with the read-only tools, limited to the chat's working
@@ -133,25 +133,25 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
     // check uses `:check`.
     const consumed = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, clearedResults: 0, clearedTokens: 0, rereads: 0 };
     let counted = false;
-    // What the answer check consumed: added into `consumed` too, so the turn's
+    // What verification consumed: added into `consumed` too, so the turn's
     // record, the daily totals and the daily limit count it, and kept apart so
-    // the usage report can say which part was the check.
+    // the usage report can say which part was verification.
     let checkUsed: TurnUsage["answerCheck"];
 
-    const checkAnswers = h.env.checkAnswers === true && !planStep && !compact;
-    const answerCheck: RunTurnCallbacks["checkAnswer"] = checkAnswers
+    const verifyAnswers = h.env.verifyAnswers === true && !planStep && !compact;
+    const verify: RunTurnCallbacks["verifyAnswer"] = verifyAnswers
       ? async (question, soFar, replyMessages, signal) => {
           const s = h.getSession();
           const read = async (call: ToolCall) => {
             const out = await h.env.host.runTool(
               call,
-              { chatId: `${h.sessionId}:answer-check`, workingDir: s.workingDir ?? null, attachments: attachedPaths(s.attachments) },
+              { chatId: `${h.sessionId}:verification`, workingDir: s.workingDir ?? null, attachments: attachedPaths(s.attachments) },
               signal,
             );
             return "result" in out ? out.result : "Error: that isn't attached to this session";
           };
           const tools = toolContext.definitions.filter((d: any) => CHECK_TOOLS.has(d?.function?.name));
-          const checked = await checkAnswer(
+          const checked = await verifyAnswer(
             h.env.host,
             { connectorId: connector.id, kind: connector.kind, api: connector.api, model, options: modelOptions, tools, read },
             question,
@@ -159,9 +159,9 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
             replyMessages,
             signal,
           );
-          // The chosen validation kind, stamped as is (the harness doesn't
+          // The chosen verification kind, stamped as is (the harness doesn't
           // interpret it), so the saved result says which kind ran.
-          const checkKind = h.env.answerCheckKind;
+          const checkKind = h.env.verificationKind;
           const found = checkKind ? { ...checked, kind: checkKind } : checked;
           // A check that threw never gets here, and one stopped before its
           // verdict is dropped by the turn loop: neither adds anything, so what
@@ -260,7 +260,7 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
       planContext: now.planContext ?? null,
       planSummary: now.planSummary ?? null,
       planId: now.planId ?? null,
-      ...(answerCheck ? { checkAnswer: answerCheck } : {}),
+      ...(verify ? { verifyAnswer: verify } : {}),
     };
 
     // A turn that throws before its own error handling (building the request,
@@ -307,7 +307,7 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
         images,
         replyTo,
         ...(compact ? { compact: true } : {}),
-        ...(checkAnswers ? { checkAnswers: true } : {}),
+        ...(verifyAnswers ? { verifyAnswers: true } : {}),
         imagesBase64: Object.keys(imageMap).length > 0 ? imageMap : undefined,
         ...(clearCount !== undefined ? { clearCount } : {}),
       },

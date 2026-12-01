@@ -3,9 +3,9 @@
 //   - a tool call is running: "Running" and that call's title (see
 //     toolCallTitle.ts), or "Working…" when Show steps is off, since a call is
 //     a step;
-//   - the server marks the newest round as being checked by the validation
-//     loop (`answerChecking`, set by the harness only while the check runs):
-//     "Checking response…", with `writingAnswer` false so the speed is hidden;
+//   - the server puts the "verifying" mark on the newest round (`answerChecking`,
+//     set by the harness only while verification runs):
+//     "Verifying response…", with `writingAnswer` false so the speed is hidden;
 //   - the newest round is writing text: "Model is replying…";
 //   - otherwise: "Thinking…", or on a connection whose reasoning is a summary
 //     (Claude), the last line of the newest round's thinking summary. Raw
@@ -21,7 +21,7 @@ import { toolCallTitle } from "../lib/toolCallTitle.ts";
 export const THINKING_TEXT = "Thinking…";
 export const WRITING_TEXT = "Model is replying…";
 export const WORKING_TEXT = "Working…";
-export const CHECKING_TEXT = "Checking response…";
+export const CHECKING_TEXT = "Verifying response…";
 
 export interface LiveLine {
   text: string;

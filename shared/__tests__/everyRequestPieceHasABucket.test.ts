@@ -3,7 +3,7 @@
 // If a new kind of text is added to the request (a new message role, a new
 // bucket) without being assigned, this fails.
 import { describe, expect, it } from "vitest";
-import { ANSWER_CHECK_PROMPT, answerFixPrompt, breakdownRows, checkAnswer, countBuckets, scaleBuckets, SKILL_TOOL } from "../harness/index";
+import { VERIFICATION_PROMPT, verificationCorrectionPrompt, breakdownRows, verifyAnswer, countBuckets, scaleBuckets, SKILL_TOOL } from "../harness/index";
 import type { Buckets, ChatMessage } from "../types/index";
 import { countRequest } from "../api";
 import { connection } from "../connections/index";
@@ -52,7 +52,7 @@ describe("every request piece has a bucket", () => {
     expect(BUCKETS.filter((k) => b[k] > 0)).toEqual(["conversation"]);
   });
 
-  it("the chat answer check's request: its prompt is system, its question and reads are conversation", async () => {
+  it("the verification request: its prompt is system, its question and reads are conversation", async () => {
     const sent: { messages: ChatMessage[]; tools?: unknown[] }[] = [];
     const answers = [
       { text: "", toolCalls: [{ id: "r1", name: "read_file", arguments: '{"path":"a.ts"}' }] },
@@ -66,11 +66,11 @@ describe("every request piece has a bucket", () => {
     };
     const reply: ChatMessage[] = [{ role: "assistant", content: "x".repeat(400) }];
     const tools = [{ name: "read_file", description: "d".repeat(200) }];
-    await checkAnswer({ streamChat } as any, { connectorId: "c", model: "m", tools, read: async () => "y".repeat(400) }, "q".repeat(400), "", reply, new AbortController().signal);
+    await verifyAnswer({ streamChat } as any, { connectorId: "c", model: "m", tools, read: async () => "y".repeat(400) }, "q".repeat(400), "", reply, new AbortController().signal);
     expect(sent).toHaveLength(2);
     for (const conn of [connection("llama"), connection("anthropic")]) {
       const first = countRequest(sent[0].messages, sent[0].tools, undefined, conn);
-      expect(first.system).toBeGreaterThanOrEqual(Math.floor(ANSWER_CHECK_PROMPT.length / 4));
+      expect(first.system).toBeGreaterThanOrEqual(Math.floor(VERIFICATION_PROMPT.length / 4));
       expect(first.conversation).toBeGreaterThan(200);
       expect(first.tools).toBeGreaterThan(0);
       expect(first.skills).toBe(0);
@@ -80,10 +80,10 @@ describe("every request piece has a bucket", () => {
     }
   });
 
-  it("the answer check's correction message is conversation, and nothing else", () => {
+  it("the verification correction is conversation, and nothing else", () => {
     const before = countBuckets("", undefined, []);
     const fix = { verdict: "fix" as const, fix: "f".repeat(200), rounds: 1, ms: 1 };
-    const msg: ChatMessage = { role: "user", content: answerFixPrompt(fix.fix), answerCheck: fix };
+    const msg: ChatMessage = { role: "user", content: verificationCorrectionPrompt(fix.fix), answerCheck: fix };
     const after = countBuckets("", undefined, [msg]);
     expect(BUCKETS.filter((k) => after[k] > before[k])).toEqual(["conversation"]);
   });

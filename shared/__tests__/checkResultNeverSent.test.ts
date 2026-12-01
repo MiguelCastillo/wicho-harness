@@ -1,11 +1,11 @@
-// Guard: the chat answer check's result (answerCheck) and its running mark
+// Guard: the verification result (answerCheck) and the "verifying" mark
 // (answerChecking) are kept on the chat's messages for the page, and never
-// sent to the model. The correction message's text is sent (it is a user
+// sent to the model. The verification correction's text is sent (it is a user
 // message like any other); the result object riding on it is not. Builds both
 // kinds of request (llama / OpenAI style, and Anthropic Messages) from a chat
 // carrying both fields and fails if any part of them shows up in what is sent.
 import { describe, expect, it } from "vitest";
-import { answerFixPrompt } from "../harness/index";
+import { verificationCorrectionPrompt } from "../harness/index";
 import type { ChatMessage } from "../types/index";
 import { toMessages } from "../api";
 import { toWire } from "../connections/wires/completions";
@@ -26,7 +26,7 @@ const chat: ChatMessage[] = [
   },
   {
     role: "user",
-    content: answerFixPrompt("VISIBLE-FIX"),
+    content: verificationCorrectionPrompt("VISIBLE-FIX"),
     answerCheck: { verdict: "fix", fix: "SECRET-FIX-ON-NOTE", rounds: 7, ms: MS, kind: "singleCheck", usage: USAGE },
   },
   { role: "assistant", content: "CORRECTED-REPLY-TEXT" },
@@ -42,7 +42,7 @@ function expectNothingOfTheCheck(sent: string) {
   for (const n of Object.values(USAGE)) expect(sent).not.toContain(String(n));
 }
 
-describe("the answer check's result and running mark are never sent", () => {
+describe("the verification result and the verifying mark are never sent", () => {
   it.each([false, true])("llama / OpenAI-style request (sendThinking %s)", (sendThinking) => {
     const sent = JSON.stringify(chat.map((m) => toWire(m, undefined, sendThinking)));
     expectNothingOfTheCheck(sent);

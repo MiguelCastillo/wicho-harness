@@ -20,17 +20,17 @@ function Headline({ label, totals }: { label: string; totals: UsageTotals | unde
   );
 }
 
-// What the answer checks cost. Their tokens are already inside the totals
-// above; this says how much of them the checks took.
-export function AnswerChecksSummary({ checks }: { checks: UsageReport["answerChecks"] }) {
+// What verifications cost. Their tokens are already inside the totals
+// above; this says how much of them the verifications took.
+export function VerificationsSummary({ checks }: { checks: UsageReport["verifications"] }) {
   return (
     <Box>
-      <Typography variant="h6">Answer checks</Typography>
+      <Typography variant="h6">Verifications</Typography>
       {checks.count === 0 ? (
-        <Typography color="text.secondary">No answer checks yet.</Typography>
+        <Typography color="text.secondary">No verifications yet.</Typography>
       ) : (
         <Typography color="text.secondary" variant="body2">
-          {n(checks.count)} answer {checks.count === 1 ? "check" : "checks"}, {n(checks.fixes)} asked for a correction. They used{" "}
+          {n(checks.count)} {checks.count === 1 ? "verification" : "verifications"}, {n(checks.fixes)} asked for a correction. They used{" "}
           {n(checks.tokens.input)} fresh input, {n(checks.tokens.output)} output, {n(checks.tokens.cacheRead)} read from cache and{" "}
           {n(checks.tokens.cacheWrite)} written to cache.
         </Typography>
@@ -192,7 +192,7 @@ export default function UsageSection() {
             )}
           </Box>
 
-          {report.answerChecks && <AnswerChecksSummary checks={report.answerChecks} />}
+          {report.verifications && <VerificationsSummary checks={report.verifications} />}
 
           <Box>
             <Typography variant="h6">By day (last 30 days)</Typography>

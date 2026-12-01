@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildReport } from "../api/usageRoutes.ts";
-import { LOW_REUSE, SIZE_BANDS, SOON_AGAIN, answerChecks, bandOf, bySize, compactions } from "../platform/usageSizes.ts";
+import { LOW_REUSE, SIZE_BANDS, SOON_AGAIN, verifications, bandOf, bySize, compactions } from "../platform/usageSizes.ts";
 import type { UsageRecord } from "../platform/usageLog.ts";
 
 let clock = 0;
@@ -148,21 +148,21 @@ describe("cache reuse of the summary requests", () => {
   });
 });
 
-describe("answerChecks", () => {
+describe("verifications", () => {
   const checked = (sessionId: string, verdict: string, input: number, output: number, cacheRead = 0, cacheWrite = 0) =>
     turn(sessionId, { answerCheck: { input, output, cacheRead, cacheWrite, verdict } });
 
-  it("is empty with no checked turn", () => {
-    expect(answerChecks([turn("a"), turn("b")])).toEqual({ count: 0, fixes: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } });
+  it("is empty with no verified turn", () => {
+    expect(verifications([turn("a"), turn("b")])).toEqual({ count: 0, fixes: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } });
   });
 
-  it("counts the checks, the ones that asked for a fix, and sums their tokens", () => {
-    const c = answerChecks([checked("a", "ok", 100, 10, 1000, 50), checked("a", "fix", 200, 20, 2000, 0), checked("b", "unclear", 1, 2, 3, 4)]);
+  it("counts the verifications, the ones that asked for a fix, and sums their tokens", () => {
+    const c = verifications([checked("a", "ok", 100, 10, 1000, 50), checked("a", "fix", 200, 20, 2000, 0), checked("b", "unclear", 1, 2, 3, 4)]);
     expect(c).toEqual({ count: 3, fixes: 1, tokens: { input: 301, output: 32, cacheRead: 3003, cacheWrite: 54 } });
   });
 
   it("leaves out records without the field, or with one that isn't an object, and doesn't take the turn's own tokens", () => {
-    const c = answerChecks([
+    const c = verifications([
       turn("a", { input: 9_999 }),
       turn("a", { answerCheck: "big" }),
       turn("a", { answerCheck: null }),
@@ -176,9 +176,9 @@ describe("answerChecks", () => {
 });
 
 describe("buildReport", () => {
-  it("carries the answer checks", () => {
+  it("carries the verifications", () => {
     const report = buildReport([turn("a"), turn("a", { answerCheck: { input: 3, output: 4, cacheRead: 5, cacheWrite: 6, verdict: "fix" } })], 0, undefined, new Date(Date.UTC(2026, 10, 14, 12)));
-    expect(report.answerChecks).toEqual({ count: 1, fixes: 1, tokens: { input: 3, output: 4, cacheRead: 5, cacheWrite: 6 } });
+    expect(report.verifications).toEqual({ count: 1, fixes: 1, tokens: { input: 3, output: 4, cacheRead: 5, cacheWrite: 6 } });
   });
 
   it("carries the size table and the compactions", () => {

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { type Preferences, type PreferencesAnswer, getPreferences, updatePreferences } from "../../shared/api";
 
 // Loads the preferences and returns them (null until they arrive) with a
-// function to change some. They come with the server's list of validation
+// function to change some. They come with the server's list of verification
 // kinds, drawn as it is. Errors go to onError, so the caller decides where
 // to show them.
 export function usePreferences(onError: (message: string) => void) {

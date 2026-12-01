@@ -34,7 +34,7 @@ import { CREATE_ITEMS, environmentChanges, environmentForCreate, requiredProblem
 import { deleteSession, readSession, revisionOf } from "./sessionFile.ts";
 import { logEnvironment } from "./sessions.ts";
 import { load } from "./store.ts";
-import { answerValidationEnv } from "./validationKinds.ts";
+import { answerVerificationEnv } from "./verificationKinds.ts";
 import { type MakeWorktree, threadWorktree, withWorktreeRules } from "../work/threadWorktree.ts";
 
 // Runs one request to the server's own /api. A failure is a plain sentence
@@ -106,8 +106,8 @@ export async function buildEnv(session: any, options: RunOptions): Promise<Runne
     freshSteps: options.freshSteps,
     sendThinkingBack: preferences.sendThinkingBack === true,
     thinkAllSteps: preferences.thinkAllSteps === true,
-    // Settings → Agent, "Validation loop": the chosen kind, resolved by id.
-    ...answerValidationEnv(preferences),
+    // Settings → Agent, "Verification loop": the chosen verification kind, resolved by id.
+    ...answerVerificationEnv(preferences),
     ...(typeof preferences.reasoningEffort === "string" && preferences.reasoningEffort !== "" ? { reasoningEffort: preferences.reasoningEffort } : {}),
   };
 }

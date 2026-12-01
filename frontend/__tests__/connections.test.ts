@@ -23,8 +23,8 @@ const PURPOSES: Purpose[] = [
   { kind: "planStep", round: 1 },
   { kind: "stepCheck", round: 0 },
   { kind: "stepCheck", round: 1 },
-  { kind: "answerCheck", round: 0 },
-  { kind: "answerCheck", round: 1 },
+  { kind: "verification", round: 0 },
+  { kind: "verification", round: 1 },
   { kind: "aside", round: 0 },
   { kind: "aside", round: 1 },
   { kind: "background" },
@@ -297,8 +297,8 @@ describe("llama.cpp's request fields, as before", () => {
     [{ kind: "planStep", round: 3 }, false],
     [{ kind: "stepCheck", round: 0 }, true],
     [{ kind: "stepCheck", round: 1 }, false],
-    [{ kind: "answerCheck", round: 0 }, true],
-    [{ kind: "answerCheck", round: 1 }, false],
+    [{ kind: "verification", round: 0 }, true],
+    [{ kind: "verification", round: 1 }, false],
     [{ kind: "aside", round: 0 }, true],
     [{ kind: "aside", round: 1 }, false],
     [{ kind: "background" }, false],
@@ -318,8 +318,8 @@ describe("llama.cpp's request fields, as before", () => {
   });
 });
 
-describe("the chat answer check is a check like the step check", () => {
-  // No vendor has its own idea of the answer check: for every setting, model
+describe("verification is a check like the step check", () => {
+  // No vendor has its own idea of verification: for every setting, model
   // and preference it sends what the step check's same round would.
   const optionSets = [undefined, {}, { think: true }, { think: false }, { think: true, effort: "high" as const }];
   const capsSets = [undefined, haiku, sonnet, opus];
@@ -329,7 +329,7 @@ describe("the chat answer check is a check like the step check", () => {
         for (const options of optionSets)
           for (const caps of capsSets)
             for (const prefs of [undefined, { thinkAllSteps: true }])
-              expect(conn.fields(options, { kind: "answerCheck", round }, caps, 3, prefs)).toEqual(
+              expect(conn.fields(options, { kind: "verification", round }, caps, 3, prefs)).toEqual(
                 conn.fields(options, { kind: "stepCheck", round }, caps, 3, prefs),
               );
   });

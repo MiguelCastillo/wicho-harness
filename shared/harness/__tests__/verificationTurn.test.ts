@@ -1,11 +1,11 @@
-// The chat answer check inside the turn loop: when a main-chat reply ends it
-// is checked once; a FIX adds one correction message and one more reply, and
+// Verification inside the turn loop: when a main-chat reply ends it is
+// verified once; a FIX adds one verification correction and one more reply, and
 // OK or unclear add nothing. Plan steps, side questions and compaction are
-// never checked.
+// never verified.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { testHost } from "../../__tests__/testHost.ts";
 import type { RunTurnCallbacks, RunTurnConfig } from "../agent";
-import type { AnswerCheckResult, ChatMessage } from "../../types/index";
+import type { VerificationResult, ChatMessage } from "../../types/index";
 
 const { mockStream, mockRunTool } = vi.hoisted(() => ({ mockStream: vi.fn(), mockRunTool: vi.fn() }));
 
@@ -15,7 +15,7 @@ vi.mock("../../api", async (importOriginal) => {
 });
 
 import { runTurn } from "../agent";
-import { answerFixPrompt } from "../answerCheck";
+import { verificationCorrectionPrompt } from "../verification";
 
 // Each model call answers with the next text, and no tool calls.
 function answers(...texts: string[]) {
@@ -27,9 +27,9 @@ function answers(...texts: string[]) {
   }
 }
 
-function setup(verdicts: AnswerCheckResult[], patch: Partial<RunTurnConfig> = {}) {
+function setup(verdicts: VerificationResult[], patch: Partial<RunTurnConfig> = {}) {
   const asked: { question: string; chatSoFar: string; reply: ChatMessage[] }[] = [];
-  const checkAnswer = vi.fn(async (question: string, chatSoFar: string, reply: ChatMessage[]) => {
+  const verifyAnswer = vi.fn(async (question: string, chatSoFar: string, reply: ChatMessage[]) => {
     asked.push({ question, chatSoFar, reply });
     return verdicts.shift() ?? { verdict: "ok" as const, rounds: 1, ms: 1 };
   });
@@ -39,35 +39,35 @@ function setup(verdicts: AnswerCheckResult[], patch: Partial<RunTurnConfig> = {}
     refreshModels: () => {}, askUser: async () => true,
     todosRef: { current: [] }, planRef: { current: null }, planRunningRef: { current: false },
     planAnchor: null, planContext: null, planSummary: null,
-    checkAnswer,
+    verifyAnswer,
   };
   const config: RunTurnConfig = {
-    connectorId: "c", model: "m", toolsOn: true, modelOptions: {}, planning: true, checkAnswers: true,
+    connectorId: "c", model: "m", toolsOn: true, modelOptions: {}, planning: true, verifyAnswers: true,
     systemPrompt: "sys", toolDefinitions: [], toolContextUpdate: "", seenUpdate: "",
     history: [{ role: "user", content: "earlier question" }, { role: "assistant", content: "earlier answer" }],
     forgotten: [], workingDir: "/work", attached: [], chatId: "a",
     controller: new AbortController(), started: 0, text: "the question",
     ...patch,
   };
-  return { config, cb: cb as RunTurnCallbacks, checkAnswer, asked };
+  return { config, cb: cb as RunTurnCallbacks, verifyAnswer, asked };
 }
 
-const ok: AnswerCheckResult = { verdict: "ok", rounds: 2, ms: 10 };
-const unclear: AnswerCheckResult = { verdict: "unclear", rounds: 1, ms: 5 };
-const fix: AnswerCheckResult = { verdict: "fix", fix: "The reply never read the file it quotes.", rounds: 3, ms: 20 };
+const ok: VerificationResult = { verdict: "ok", rounds: 2, ms: 10 };
+const unclear: VerificationResult = { verdict: "unclear", rounds: 1, ms: 5 };
+const fix: VerificationResult = { verdict: "fix", fix: "The reply never read the file it quotes.", rounds: 3, ms: 20 };
 
 beforeEach(() => {
   mockStream.mockReset();
   mockRunTool.mockReset();
 });
 
-describe("the chat answer check in a turn", () => {
-  it("checks a main-chat reply once, with the question, the chat so far and the reply", async () => {
+describe("verification in a turn", () => {
+  it("verifies a main-chat reply once, with the question, the chat so far and the reply", async () => {
     answers("the answer");
     const t = setup([ok]);
     const r = await runTurn(t.config, t.cb);
     expect(r.ok).toBe(true);
-    expect(t.checkAnswer).toHaveBeenCalledTimes(1);
+    expect(t.verifyAnswer).toHaveBeenCalledTimes(1);
     expect(t.asked[0].question).toBe("the question");
     expect(t.asked[0].chatSoFar).toContain("earlier answer");
     expect(t.asked[0].reply.map((m) => m.content)).toEqual(["the answer"]);
@@ -88,12 +88,12 @@ describe("the chat answer check in a turn", () => {
     const r = await runTurn(t.config, t.cb);
     expect(r.ok).toBe(true);
     expect(mockStream).toHaveBeenCalledTimes(2);
-    expect(t.checkAnswer).toHaveBeenCalledTimes(1);
+    expect(t.verifyAnswer).toHaveBeenCalledTimes(1);
     const mine = r.messages.slice(2);
     expect(mine.map((m) => [m.role, m.content])).toEqual([
       ["user", "the question"],
       ["assistant", "wrong answer"],
-      ["user", answerFixPrompt(fix.fix!)],
+      ["user", verificationCorrectionPrompt(fix.fix!)],
       ["assistant", "corrected answer"],
     ]);
     expect(mine[1].answerCheck).toEqual(fix);
@@ -101,32 +101,32 @@ describe("the chat answer check in a turn", () => {
     expect(mine[3].answerCheck).toBeUndefined();
     // The correction is sent to the model as a user message.
     const sent = mockStream.mock.calls[1][0].messages as ChatMessage[];
-    expect(sent.at(-1)).toMatchObject({ role: "user", content: answerFixPrompt(fix.fix!) });
+    expect(sent.at(-1)).toMatchObject({ role: "user", content: verificationCorrectionPrompt(fix.fix!) });
   });
 
   it.each([
     ["a plan step", { planStep: "s1", planning: false }],
     ["a side question", { aside: true, planning: false }],
     ["a compaction", { compact: true }],
-    ["the setting off", { checkAnswers: false }],
+    ["the setting off", { verifyAnswers: false }],
     ["tools off", { toolsOn: false }],
   ] as const)("is skipped for %s", async (_n, patch) => {
     answers("the answer");
     const t = setup([fix], patch as Partial<RunTurnConfig>);
     const r = await runTurn(t.config, t.cb);
-    expect(t.checkAnswer).not.toHaveBeenCalled();
+    expect(t.verifyAnswer).not.toHaveBeenCalled();
     expect(mockStream).toHaveBeenCalledTimes(1);
     expect(r.messages.some((m) => m.answerCheck)).toBe(false);
   });
 
-  describe("marks the reply while it is checked", () => {
+  describe("puts the verifying mark on the reply while it is verified", () => {
     // What the page was shown last before the check started, and after.
     function watch(t: ReturnType<typeof setup>) {
       const shown: ChatMessage[][] = [];
       t.cb.setMessages = (msgs) => shown.push(msgs);
       let during: ChatMessage[] | undefined;
-      const inner = t.checkAnswer.getMockImplementation()!;
-      t.checkAnswer.mockImplementation(async (...args) => {
+      const inner = t.verifyAnswer.getMockImplementation()!;
+      t.verifyAnswer.mockImplementation(async (...args) => {
         during = shown.at(-1);
         return inner(...args);
       });
@@ -145,25 +145,25 @@ describe("the chat answer check in a turn", () => {
       expect(w.shown.at(-1)!.some((m) => "answerChecking" in m)).toBe(false);
     });
 
-    it("off after a check that throws", async () => {
+    it("off after a verification that throws", async () => {
       answers("the answer");
       const t = setup([]);
       const w = watch(t);
-      t.checkAnswer.mockImplementationOnce(async () => {
+      t.verifyAnswer.mockImplementationOnce(async () => {
         expect(w.shown.at(-1)!.at(-1)!.answerChecking).toBe(true);
         throw new Error("down");
       });
       const r = await runTurn(t.config, t.cb);
-      expect(t.checkAnswer).toHaveBeenCalledTimes(1);
+      expect(t.verifyAnswer).toHaveBeenCalledTimes(1);
       expect(r.messages.some((m) => "answerChecking" in m)).toBe(false);
       expect(w.shown.at(-1)!.some((m) => "answerChecking" in m)).toBe(false);
     });
 
-    it("off after a stop during the check", async () => {
+    it("off after a stop during verification", async () => {
       answers("the answer");
       const t = setup([]);
       const w = watch(t);
-      t.checkAnswer.mockImplementationOnce(async () => {
+      t.verifyAnswer.mockImplementationOnce(async () => {
         t.config.controller.abort();
         return ok;
       });
@@ -173,10 +173,10 @@ describe("the chat answer check in a turn", () => {
     });
   });
 
-  it("a check that fails to run leaves the reply as it is", async () => {
+  it("a verification that fails to run leaves the reply as it is", async () => {
     answers("the answer");
     const t = setup([]);
-    t.checkAnswer.mockRejectedValueOnce(new Error("down"));
+    t.verifyAnswer.mockRejectedValueOnce(new Error("down"));
     const r = await runTurn(t.config, t.cb);
     expect(r.ok).toBe(true);
     expect(mockStream).toHaveBeenCalledTimes(1);

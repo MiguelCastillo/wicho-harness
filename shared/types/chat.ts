@@ -97,37 +97,38 @@ export interface ChatMessage {
   // base64 data is read per request and passed to the model; never saved
   // into the session. Only meaningful on user messages.
   images?: ImageRef[];
-  // The chat answer check (shared/harness/answerCheck.ts). On a main-chat
-  // reply that ended: what the check said about it. On the user message the
-  // loop adds when the check asked for a fix: the same result, marking the
-  // message as the check's correction, not something the user wrote. The
+  // The verification result (shared/harness/verification.ts). On a main-chat
+  // reply that ended: what verification said about it. On the user message the
+  // loop adds when verification asked for a fix: the same result, marking the
+  // message as the verification correction, not something the user wrote. The
   // correction's text is sent to the model like any user message
   // (conversation); this field itself never is.
-  answerCheck?: AnswerCheckResult;
-  // On a main-chat reply: present only while the answer check runs on it,
-  // so the page's live line can say so; taken off when the check ends
+  answerCheck?: VerificationResult;
+  // The "verifying" mark. On a main-chat reply: present only while
+  // verification runs on it, so the page's live line can say so; taken off
+  // when verification ends
   // (any verdict, a failure or a stop). Never sent to the model.
   answerChecking?: true;
 }
 
-// What one chat answer check found: `fix` is set when the verdict is "fix".
-// "unclear" is an answer the check couldn't parse; it asks for nothing.
-export interface AnswerCheckResult {
+// A verification result: what one verification found. `fix` is set when the
+// verdict is "fix". "unclear" is an answer verification couldn't parse; it asks for nothing.
+export interface VerificationResult {
   verdict: "ok" | "fix" | "unclear";
   fix?: string;
   rounds: number;
   ms: number;
-  // What the check's own requests consumed, summed over its rounds (fresh
+  // What verification's own requests consumed, summed over its rounds (fresh
   // input, output, cache reads and writes). Left out when the provider gave
   // no counts, and on results saved before it was recorded.
-  usage?: AnswerCheckUsage;
-  // Which kind of validation ran (an id from the server's list,
-  // backend/sessions/validationKinds.ts, such as "singleCheck"). Left out on
+  usage?: VerificationUsage;
+  // Which verification kind ran (an id from the server's list,
+  // backend/sessions/verificationKinds.ts, such as "singleCheck"). Left out on
   // results saved before it was recorded.
   kind?: string;
 }
 
-export interface AnswerCheckUsage {
+export interface VerificationUsage {
   input: number;
   output: number;
   cacheRead: number;

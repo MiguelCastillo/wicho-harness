@@ -127,7 +127,7 @@ describe("the keep-thinking-on preference", () => {
   });
 });
 
-describe("the answer validation preference", () => {
+describe("the verification kind preference", () => {
   const settingsFile = () => path.join(dataDir(home.dir), "settings.json");
   const writeSettings = (preferences: object) => {
     mkdirSync(dataDir(home.dir), { recursive: true });
@@ -137,53 +137,73 @@ describe("the answer validation preference", () => {
 
   it("is the single check by default", async () => {
     writeSettings({});
-    expect((await load()).preferences.answerValidation).toBe("singleCheck");
-    expect((await invoke("GET")).body.answerValidation).toBe("singleCheck");
+    expect((await load()).preferences.answerVerification).toBe("singleCheck");
+    expect((await invoke("GET")).body.answerVerification).toBe("singleCheck");
   });
 
   it("reads an older file's check-chat-answers switch turned off as off, and stops writing the switch", async () => {
     writeSettings({ checkChatAnswers: false, renderMarkdown: false });
     const prefs = (await load()).preferences;
-    expect(prefs.answerValidation).toBe("off");
+    expect(prefs.answerVerification).toBe("off");
     expect(prefs).not.toHaveProperty("checkChatAnswers");
-    expect((await invoke("PATCH", { renderMarkdown: true })).body.answerValidation).toBe("off");
-    expect(savedPreferences().answerValidation).toBe("off");
+    expect((await invoke("PATCH", { renderMarkdown: true })).body.answerVerification).toBe("off");
+    expect(savedPreferences().answerVerification).toBe("off");
     expect(savedPreferences()).not.toHaveProperty("checkChatAnswers");
   });
 
   it("reads an older file's switch turned on, or a file without either, as the single check", async () => {
     writeSettings({ checkChatAnswers: true });
-    expect((await load()).preferences.answerValidation).toBe("singleCheck");
+    expect((await load()).preferences.answerVerification).toBe("singleCheck");
     writeSettings({ renderMarkdown: false });
-    expect((await load()).preferences.answerValidation).toBe("singleCheck");
+    expect((await load()).preferences.answerVerification).toBe("singleCheck");
     expect((await invoke("PATCH", { renderMarkdown: true })).body).not.toHaveProperty("checkChatAnswers");
   });
 
   it("lets a saved kind win over an older switch still in the file", async () => {
-    writeSettings({ answerValidation: "singleCheck", checkChatAnswers: false });
-    expect((await load()).preferences.answerValidation).toBe("singleCheck");
+    writeSettings({ answerVerification: "singleCheck", checkChatAnswers: false });
+    expect((await load()).preferences.answerVerification).toBe("singleCheck");
+  });
+
+  it("reads an older file's answerValidation (the earlier name) and stops writing it", async () => {
+    writeSettings({ answerValidation: "off", checkChatAnswers: true });
+    const prefs = (await load()).preferences;
+    expect(prefs.answerVerification).toBe("off");
+    expect(prefs).not.toHaveProperty("answerValidation");
+    expect((await invoke("GET")).body.answerVerification).toBe("off");
+    expect((await invoke("PATCH", { renderMarkdown: true })).body).not.toHaveProperty("answerValidation");
+    expect(savedPreferences().answerVerification).toBe("off");
+    expect(savedPreferences()).not.toHaveProperty("answerValidation");
+  });
+
+  it("lets answerVerification win over answerValidation in the same file", async () => {
+    writeSettings({ answerVerification: "singleCheck", answerValidation: "off" });
+    expect((await load()).preferences.answerVerification).toBe("singleCheck");
+    writeSettings({ answerVerification: "off", answerValidation: "singleCheck" });
+    expect((await load()).preferences.answerVerification).toBe("off");
   });
 
   it("reads a saved id the server doesn't know as the single check", async () => {
-    writeSettings({ answerValidation: "fromANewerVersion" });
-    expect((await load()).preferences.answerValidation).toBe("singleCheck");
-    writeSettings({ answerValidation: 7, checkChatAnswers: false });
-    expect((await load()).preferences.answerValidation).toBe("singleCheck");
+    writeSettings({ answerVerification: "fromANewerVersion" });
+    expect((await load()).preferences.answerVerification).toBe("singleCheck");
+    writeSettings({ answerVerification: 7, checkChatAnswers: false });
+    expect((await load()).preferences.answerVerification).toBe("singleCheck");
   });
 
   it("is saved through the route, off and back", async () => {
     writeSettings({});
-    expect((await invoke("PATCH", { answerValidation: "off" })).body.answerValidation).toBe("off");
-    expect((await load()).preferences.answerValidation).toBe("off");
-    expect((await invoke("PATCH", { answerValidation: "singleCheck" })).body.answerValidation).toBe("singleCheck");
+    expect((await invoke("PATCH", { answerVerification: "off" })).body.answerVerification).toBe("off");
+    expect((await load()).preferences.answerVerification).toBe("off");
+    expect((await invoke("PATCH", { answerVerification: "singleCheck" })).body.answerVerification).toBe("singleCheck");
   });
 
-  it("rejects an id that isn't in the server's list, and the old switch, and saves nothing", async () => {
-    writeSettings({ answerValidation: "off" });
-    await expect(invoke("PATCH", { answerValidation: "doubleCheck" })).rejects.toThrow(/Invalid preference: answerValidation/);
-    await expect(invoke("PATCH", { answerValidation: true })).rejects.toThrow(/Invalid preference/);
+  it("rejects an id that isn't in the server's list, and the old names, and saves nothing", async () => {
+    writeSettings({ answerVerification: "off" });
+    await expect(invoke("PATCH", { answerVerification: "doubleCheck" })).rejects.toThrow(/Invalid preference: answerVerification/);
+    await expect(invoke("PATCH", { answerVerification: true })).rejects.toThrow(/Invalid preference/);
     await expect(invoke("PATCH", { checkChatAnswers: true })).rejects.toThrow(/Invalid preference: checkChatAnswers/);
-    expect((await load()).preferences.answerValidation).toBe("off");
+    await expect(invoke("PATCH", { answerValidation: "singleCheck" })).rejects.toThrow(/Invalid preference: answerValidation/);
+    expect(savedPreferences()).not.toHaveProperty("answerValidation");
+    expect((await load()).preferences.answerVerification).toBe("off");
   });
 
   it("comes with the server's list of kinds on every answer, which is never saved", async () => {
@@ -192,11 +212,11 @@ describe("the answer validation preference", () => {
       { id: "off", label: "Off", description: expect.any(String) },
       { id: "singleCheck", label: "Single check", description: expect.any(String) },
     ];
-    expect((await invoke("GET")).body.validationKinds).toEqual(kinds);
-    expect((await invoke("PATCH", { renderMarkdown: false })).body.validationKinds).toEqual(kinds);
-    expect(savedPreferences()).not.toHaveProperty("validationKinds");
-    expect((await load()).preferences).not.toHaveProperty("validationKinds");
-    await expect(invoke("PATCH", { validationKinds: [] })).rejects.toThrow(/Invalid preference/);
+    expect((await invoke("GET")).body.verificationKinds).toEqual(kinds);
+    expect((await invoke("PATCH", { renderMarkdown: false })).body.verificationKinds).toEqual(kinds);
+    expect(savedPreferences()).not.toHaveProperty("verificationKinds");
+    expect((await load()).preferences).not.toHaveProperty("verificationKinds");
+    await expect(invoke("PATCH", { verificationKinds: [] })).rejects.toThrow(/Invalid preference/);
   });
 });
 

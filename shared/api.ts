@@ -491,25 +491,25 @@ export interface Preferences {
   showModelName: boolean;
   sendThinkingBack: boolean;
   thinkAllSteps: boolean;
-  // How the agent checks its own chat replies (Settings → Agent, "Validation loop"):
-  // the id of one of the server's validationKinds. "off" means no check.
-  answerValidation: string;
+  // How the agent verifies its own chat replies (Settings → Agent, "Verification loop"):
+  // the id of one of the server's verification kinds. "off" means no verification.
+  answerVerification: string;
   // Absent means the user chose nothing; the llama connector then uses its
   // default (medium where the model lists it) when it builds a request. The
   // default is not saved here. Send "" to go back to that.
   reasoningEffort?: string;
 }
-// One kind of answer validation the server offers. The server owns the list;
+// One verification kind the server offers. The server owns the list;
 // the page only draws it.
-export interface ValidationKind {
+export interface VerificationKind {
   id: string;
   label: string;
   description: string;
 }
 // What the preferences routes answer: the saved preferences, plus the server's
-// list of validation kinds to draw (never saved, never sent back).
+// list of verification kinds to draw (never saved, never sent back).
 export interface PreferencesAnswer extends Preferences {
-  validationKinds: ValidationKind[];
+  verificationKinds: VerificationKind[];
 }
 export const getPreferences = () => call<PreferencesAnswer>("GET", "/api/preferences");
 export const updatePreferences = (changes: Partial<Preferences>) => call<PreferencesAnswer>("PATCH", "/api/preferences", changes);
@@ -687,10 +687,10 @@ export interface UsageReport {
     lowReuse: number;
     byBand: { label: string; count: number; repliesAfter: number; forgottenRereads: number; soonAgain: number }[];
   };
-  // What the chat answer checks cost (backend/platform/usageSizes.ts): turns
-  // with a recorded check, how many asked for a correction, and the checks'
-  // own tokens (already inside the totals above).
-  answerChecks: {
+  // What verifications cost (backend/platform/usageSizes.ts): turns with a
+  // recorded verification result, how many asked for a correction, and the
+  // verifications' own tokens (already inside the totals above).
+  verifications: {
     count: number;
     fixes: number;
     tokens: { input: number; output: number; cacheRead: number; cacheWrite: number };

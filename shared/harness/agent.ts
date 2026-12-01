@@ -1,7 +1,7 @@
 // Turn-loop helpers extracted from Chat.tsx.
 
 import type { Host } from "./host.ts";
-import type { AnswerCheckResult, Api, ModelOptions, Purpose, Kind, ChatMessage, ToolCall, Usage, Todo, AccessRequest, Approval, Attachment, AttachmentTarget, Picked, Connector, Model, PlanStep, ToolCallContext } from "../types/index.ts";
+import type { VerificationResult, Api, ModelOptions, Purpose, Kind, ChatMessage, ToolCall, Usage, Todo, AccessRequest, Approval, Attachment, AttachmentTarget, Picked, Connector, Model, PlanStep, ToolCallContext } from "../types/index.ts";
 import { closeOpenToolCalls } from "./closeOpenToolCalls.ts";
 import { COMPACT_REFUSAL } from "./compact.ts";
 import { callKey, shareTokens, isEmptyReply } from "./helpers.ts";
@@ -10,7 +10,7 @@ import { applyTodoCall, openTodos } from "./todos.ts";
 import { addNote, isNoteTool, noteFromCall, planNotesMessage } from "./replyNotes.ts";
 import { NOTE_KEPT_FOR_PLAN_ANSWER } from "./replyNoteKinds.ts";
 import { PLANNING_NOTE, planFromCall, extractContext, extractPlanSummary } from "./plan.ts";
-import { answerFixPrompt, chatSoFar } from "./answerCheck.ts";
+import { verificationCorrectionPrompt, chatSoFar } from "./verification.ts";
 
 // After this many identical tool calls (same name + arguments) the repeat guard
 // hands the model an error result and the reply goes on. It does not stop the
@@ -159,12 +159,12 @@ export interface RunTurnCallbacks {
   // plan starts without one.
   planId?: string | null;
   setPlanId?: (id: string | null) => void;
-  // The chat answer check (answerCheck.ts), built by the app with the
+  // Verification (verification.ts), built by the app with the
   // session's stored connection and model and its read-only tools. Asked once
-  // a main-chat reply ends, when `checkAnswers` is on. Without it nothing is
+  // a main-chat reply ends, when `verifyAnswers` is on. Without it nothing is
   // checked. `chatSoFar` is a short summary of the chat before the question;
   // `reply` is this reply's messages after the question.
-  checkAnswer?: (question: string, chatSoFar: string, reply: ChatMessage[], signal: AbortSignal) => Promise<AnswerCheckResult>;
+  verifyAnswer?: (question: string, chatSoFar: string, reply: ChatMessage[], signal: AbortSignal) => Promise<VerificationResult>;
 }
 
 // Configuration needed for a single reply turn.
@@ -207,7 +207,7 @@ export interface RunTurnConfig {
   // Check a main-chat reply once it ends (Settings → Chat; the app decides).
   // Only a main-chat reply is checked: never a plan step, a side question or
   // a compaction. Off when left out.
-  checkAnswers?: boolean;
+  verifyAnswers?: boolean;
   systemPrompt: string | null;
   toolDefinitions: any[];
   toolContextUpdate: string;
@@ -299,10 +299,10 @@ export async function runTurn(
     ...closeOpenToolCalls(baseHistory),
     { role: "user", content: text, ...update, ...(noteText && { note: noteText }), ...(images ? { images } : {}), ...(replyTo ? { replyTo: { text: replyTo } } : {}), ...tag },
   ];
-  // Where the question is, for the answer check: the reply is what follows it.
+  // Where the question is, for verification: the reply is what follows it.
   const questionAt = history.length - 1;
   // A main-chat reply is checked once it ends, at most once per turn.
-  const checks = !!config.checkAnswers && !!callbacks.checkAnswer && planning && !planStep && !config.aside && !compact && toolsOn;
+  const checks = !!config.verifyAnswers && !!callbacks.verifyAnswer && planning && !planStep && !config.aside && !compact && toolsOn;
   let checked = false;
   setError(null);
   setFailed(null);
@@ -424,7 +424,7 @@ export async function runTurn(
           history = history.map((m, i) => (i === replyAt ? { ...m, answerChecking: true as const } : m));
           setMessages([...forgotten, ...history]);
           // A check that fails to run leaves the reply as it is.
-          const found = await callbacks.checkAnswer!(text, chatSoFar(baseHistory), replied, controller.signal).catch(() => null);
+          const found = await callbacks.verifyAnswer!(text, chatSoFar(baseHistory), replied, controller.signal).catch(() => null);
           history = history.map((m, i) => {
             if (i !== replyAt) return m;
             const { answerChecking: _drop, ...rest } = m;
@@ -436,7 +436,7 @@ export async function runTurn(
             // One correction at most: the reply stays where it streamed, and
             // the corrected answer comes after it. "unclear" asks for nothing.
             if (found.verdict === "fix" && found.fix) {
-              history = [...history, { role: "user", content: answerFixPrompt(found.fix), answerCheck: found, ...tag }];
+              history = [...history, { role: "user", content: verificationCorrectionPrompt(found.fix), answerCheck: found, ...tag }];
               setMessages([...forgotten, ...history]);
               continue;
             }

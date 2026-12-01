@@ -110,21 +110,21 @@ export function compactions(records: UsageRecord[]): CompactionReport {
   return { count, summaryTokens, cacheReuse: reuseAll > 0 ? reuseRead / reuseAll : null, lowReuse, byBand: rows };
 }
 
-export type AnswerCheckReport = {
-  // Turns whose record carries what its answer check used.
+export type VerificationReport = {
+  // Turns whose record carries what its verification used.
   count: number;
-  // Of those, checks that asked the model for a correction.
+  // Of those, verifications that asked the model for a correction.
   fixes: number;
-  // What the checks' own requests used, summed. These tokens are already in
-  // the turns' totals; this says which part of them was checking.
+  // What the verifications' own requests used, summed. These tokens are already
+  // in the turns' totals; this says which part of them was verification.
   tokens: Pick<UsageTotals, "input" | "output" | "cacheRead" | "cacheWrite">;
 };
 
-// What the chat answer checks (shared/harness/answerCheck.ts) cost, from the
-// `answerCheck` part of each turn's record. A record without it (no check ran,
+// What verifications (shared/harness/verification.ts) cost, from the
+// `answerCheck` part of each turn's record. A record without it (no verification ran,
 // it failed or was stopped, the provider gave no counts, or it was written
 // before the field existed) is left out, and so is one whose part isn't an object.
-export function answerChecks(records: UsageRecord[]): AnswerCheckReport {
+export function verifications(records: UsageRecord[]): VerificationReport {
   const tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   let count = 0;
   let fixes = 0;

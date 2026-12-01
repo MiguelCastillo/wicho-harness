@@ -1,30 +1,30 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import AnswerCheckLine from "../components/chat/AnswerCheckLine";
-import { isCheckCorrection } from "../state/checkCorrection";
+import VerificationLine from "../components/chat/VerificationLine";
+import { isVerificationCorrection } from "../state/verificationCorrection";
 import { lastEditable } from "../state/editLast";
 import { findPinned, pinKeyFor } from "../scroll/pinTarget";
 import { projectLineTurnStart } from "../state/projectLineTurn";
-import type { AnswerCheckResult, ChatMessage } from "../../shared/types/index";
+import type { VerificationResult, ChatMessage } from "../../shared/types/index";
 
-const found: AnswerCheckResult = { verdict: "fix", fix: "The reply names the wrong file.", rounds: 2, ms: 900 };
+const found: VerificationResult = { verdict: "fix", fix: "The reply names the wrong file.", rounds: 2, ms: 900 };
 const question: ChatMessage = { role: "user", content: "Which file holds it?" };
 const first: ChatMessage = { role: "assistant", content: "a.ts", answerCheck: found };
-const correction: ChatMessage = { role: "user", content: "An answer check of your reply found a problem: …", answerCheck: found };
+const correction: ChatMessage = { role: "user", content: "Verification of your reply found a problem: …", answerCheck: found };
 const second: ChatMessage = { role: "assistant", content: "b.ts, not a.ts." };
 const chat = [question, first, correction, second];
 
-describe("the answer check's correction in the chat", () => {
-  it("is drawn as one line saying what the check found, not the instruction sent to the model", () => {
-    const out = renderToStaticMarkup(<AnswerCheckLine message={correction} />);
-    expect(out).toContain("Check: The reply names the wrong file.");
-    expect(out).not.toContain("An answer check of your reply");
+describe("the verification correction in the chat", () => {
+  it("is drawn as one line saying what verification found, not the instruction sent to the model", () => {
+    const out = renderToStaticMarkup(<VerificationLine message={correction} />);
+    expect(out).toContain("Verification: The reply names the wrong file.");
+    expect(out).not.toContain("Verification of your reply");
   });
 
-  it("is the user message tagged by the check, never the checked reply or a plain message", () => {
-    expect(isCheckCorrection(correction)).toBe(true);
-    expect(isCheckCorrection(first)).toBe(false);
-    expect(isCheckCorrection(question)).toBe(false);
+  it("is the user message tagged by verification, never the verified reply or a plain message", () => {
+    expect(isVerificationCorrection(correction)).toBe(true);
+    expect(isVerificationCorrection(first)).toBe(false);
+    expect(isVerificationCorrection(question)).toBe(false);
   });
 
   it("is not what the up arrow takes back to edit", () => {

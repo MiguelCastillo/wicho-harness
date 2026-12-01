@@ -1,7 +1,7 @@
-// How a runner's reply hands the chat answer check to the turn loop: a chat
+// How a runner's reply hands verification to the turn loop: a chat
 // reply gets it, built with the session's stored connection and model and the
-// read-only tools under the chat's own `:answer-check` id; a plan step and a
-// compaction don't, and nor does a run with the check off.
+// read-only tools under the chat's own `:verification` id; a plan step and a
+// compaction don't, and nor does a run with verification off.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { testHost } from "../../__tests__/testHost.ts";
 import type { ChatMessage, Session } from "../../types/index";
@@ -34,9 +34,9 @@ const definitions = [
   { type: "function", function: { name: "grep" } },
 ];
 
-function env(checkAnswers: boolean | undefined, answerCheckKind?: string): RunnerEnv {
+function env(verifyAnswers: boolean | undefined, verificationKind?: string): RunnerEnv {
   return {
-    ...(answerCheckKind === undefined ? {} : { answerCheckKind }),
+    ...(verificationKind === undefined ? {} : { verificationKind }),
     connector: { id: "c", kind: "anthropic", api: "anthropic-messages" } as any,
     model: "m",
     models: [],
@@ -44,7 +44,7 @@ function env(checkAnswers: boolean | undefined, answerCheckKind?: string): Runne
     host: testHost,
     toolsOn: true,
     modelOptions: { think: true },
-    ...(checkAnswers === undefined ? {} : { checkAnswers }),
+    ...(verifyAnswers === undefined ? {} : { verifyAnswers }),
   };
 }
 
@@ -76,12 +76,12 @@ beforeEach(() => {
   mockName.mockReset().mockResolvedValue(null);
 });
 
-describe("the answer check a reply hands the turn loop", () => {
+describe("the verification a reply hands the turn loop", () => {
   it("a chat reply gets it, with the session's connection, model and read-only tools", async () => {
     await makeReply(handle(env(true)))("the question", []);
     const { config, cb } = given[0];
-    expect(config.checkAnswers).toBe(true);
-    expect(cb.checkAnswer).toBeTypeOf("function");
+    expect(config.verifyAnswers).toBe(true);
+    expect(cb.verifyAnswer).toBeTypeOf("function");
 
     // One read, then the verdict.
     mockStream
@@ -92,15 +92,15 @@ describe("the answer check a reply hands the turn loop", () => {
       });
     mockRunTool.mockResolvedValue({ result: "file text" });
     const signal = new AbortController().signal;
-    const found = await cb.checkAnswer!("the question", "", [{ role: "assistant", content: "the answer" }], signal);
+    const found = await cb.verifyAnswer!("the question", "", [{ role: "assistant", content: "the answer" }], signal);
 
     expect(found.verdict).toBe("ok");
     const req = mockStream.mock.calls[0][0];
-    expect(req).toMatchObject({ connectorId: "c", kind: "anthropic", api: "anthropic-messages", model: "m", options: { think: true }, purpose: { kind: "answerCheck", round: 0 } });
+    expect(req).toMatchObject({ connectorId: "c", kind: "anthropic", api: "anthropic-messages", model: "m", options: { think: true }, purpose: { kind: "verification", round: 0 } });
     expect(req.tools.map((d: any) => d.function.name)).toEqual(["read_file", "grep"]);
     expect(mockRunTool).toHaveBeenCalledWith(
       expect.objectContaining({ name: "read_file" }),
-      { chatId: "a:answer-check", workingDir: "/work", attachments: ["/docs"] },
+      { chatId: "a:verification", workingDir: "/work", attachments: ["/docs"] },
       signal,
     );
   });
@@ -110,25 +110,25 @@ describe("the answer check a reply hands the turn loop", () => {
     ["a compaction", { compact: true }],
   ] as const)("%s doesn't get it", async (_n, opts) => {
     await makeReply(handle(env(true)))("go", [], opts);
-    expect(given[0].config.checkAnswers).toBeUndefined();
-    expect(given[0].cb.checkAnswer).toBeUndefined();
+    expect(given[0].config.verifyAnswers).toBeUndefined();
+    expect(given[0].cb.verifyAnswer).toBeUndefined();
   });
 
   it.each([[false], [undefined]])("a run with the check %s doesn't get it", async (on) => {
     await makeReply(handle(env(on)))("the question", []);
-    expect(given[0].config.checkAnswers).toBeUndefined();
-    expect(given[0].cb.checkAnswer).toBeUndefined();
+    expect(given[0].config.verifyAnswers).toBeUndefined();
+    expect(given[0].cb.verifyAnswer).toBeUndefined();
   });
 });
 
-describe("the tokens the answer check used", () => {
+describe("the tokens verification used", () => {
   // A turn whose reply used 100 in / 20 out / 5 cache read / 2 cache written,
   // then ran the check (when it was handed one) with the signal given.
   function turnWithCheck(signal: () => AbortSignal = () => new AbortController().signal) {
     mockRunTurn.mockReset().mockImplementation(async (config: RunTurnConfig, cb: RunTurnCallbacks) => {
       cb.setUsage({ contextTokens: 300, inputTokens: 100, outputTokens: 20, cacheReadTokens: 5, cacheWriteTokens: 2 } as any);
-      if (cb.checkAnswer) {
-        await cb.checkAnswer("the question", "", [{ role: "assistant", content: "Done." }], signal()).catch(() => null);
+      if (cb.verifyAnswer) {
+        await cb.verifyAnswer("the question", "", [{ role: "assistant", content: "Done." }], signal()).catch(() => null);
       }
       const messages: ChatMessage[] = [...config.history, { role: "user", content: config.text }, { role: "assistant", content: "Done." }];
       return { ok: true, messages, attached: config.attached };
@@ -159,11 +159,11 @@ describe("the tokens the answer check used", () => {
     expect(rec.answerCheck).toEqual({ input: 90, output: 10, cacheRead: 30, cacheWrite: 3, verdict: "fix" });
   });
 
-  it("names the validation kind on the result and the record when the run has one", async () => {
+  it("names the verification kind on the result and the record when the run has one", async () => {
     let found: any;
     mockRunTurn.mockReset().mockImplementation(async (config: RunTurnConfig, cb: RunTurnCallbacks) => {
       cb.setUsage({ contextTokens: 300, inputTokens: 100, outputTokens: 20, cacheReadTokens: 5, cacheWriteTokens: 2 } as any);
-      found = await cb.checkAnswer!("the question", "", [{ role: "assistant", content: "Done." }], new AbortController().signal);
+      found = await cb.verifyAnswer!("the question", "", [{ role: "assistant", content: "Done." }], new AbortController().signal);
       return { ok: true, messages: [...config.history, { role: "assistant", content: "Done." }], attached: config.attached };
     });
     checkRounds();
@@ -176,7 +176,7 @@ describe("the tokens the answer check used", () => {
   it("leaves the kind out when the run names none, the shape older records have", async () => {
     let found: any;
     mockRunTurn.mockReset().mockImplementation(async (config: RunTurnConfig, cb: RunTurnCallbacks) => {
-      found = await cb.checkAnswer!("the question", "", [{ role: "assistant", content: "Done." }], new AbortController().signal);
+      found = await cb.verifyAnswer!("the question", "", [{ role: "assistant", content: "Done." }], new AbortController().signal);
       return { ok: true, messages: [...config.history, { role: "assistant", content: "Done." }], attached: config.attached };
     });
     checkRounds();
@@ -186,9 +186,9 @@ describe("the tokens the answer check used", () => {
     expect(recorded(h)[0].answerCheck).not.toHaveProperty("kind");
   });
 
-  it("counts the turn on the check alone when the reply gave no counts", async () => {
+  it("counts the turn on verification alone when the reply gave no counts", async () => {
     mockRunTurn.mockReset().mockImplementation(async (config: RunTurnConfig, cb: RunTurnCallbacks) => {
-      await cb.checkAnswer!("the question", "", [{ role: "assistant", content: "Done." }], new AbortController().signal);
+      await cb.verifyAnswer!("the question", "", [{ role: "assistant", content: "Done." }], new AbortController().signal);
       return { ok: true, messages: [...config.history, { role: "assistant", content: "Done." }], attached: config.attached };
     });
     checkRounds();
@@ -197,7 +197,7 @@ describe("the tokens the answer check used", () => {
     expect(recorded(h)).toEqual([expect.objectContaining({ input: 90, output: 10, answerCheck: expect.objectContaining({ verdict: "ok" }) })]);
   });
 
-  it("a check that failed adds nothing", async () => {
+  it("a verification that failed adds nothing", async () => {
     turnWithCheck();
     mockStream.mockRejectedValue(new Error("network"));
     const h = { ...handle(env(true)), recordUsage: vi.fn() };
@@ -207,7 +207,7 @@ describe("the tokens the answer check used", () => {
     expect(rec.answerCheck).toBeUndefined();
   });
 
-  it("a check that was stopped adds nothing", async () => {
+  it("a verification that was stopped adds nothing", async () => {
     const stop = new AbortController();
     turnWithCheck(() => stop.signal);
     checkRounds();

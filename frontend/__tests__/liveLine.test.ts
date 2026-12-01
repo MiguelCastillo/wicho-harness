@@ -39,17 +39,17 @@ describe("liveLine", () => {
     expect(liveLine(parts, { hasResult: done("1") })).toEqual({ text: "Model is replying…", writingAnswer: true });
   });
 
-  it("says Checking response… while the server marks the newest round as being checked, and hides the speed", () => {
+  it("says Verifying response… while the server puts the verifying mark on the newest round, and hides the speed", () => {
     const parts = [assistant({ content: "The answer is 4", answerChecking: true })];
-    expect(liveLine(parts)).toEqual({ text: "Checking response…", writingAnswer: false });
+    expect(liveLine(parts)).toEqual({ text: "Verifying response…", writingAnswer: false });
   });
 
-  it("goes back to Model is replying… once the check mark is gone", () => {
+  it("goes back to Model is replying… once the verifying mark is gone", () => {
     const parts = [assistant({ content: "The answer is 4" })];
     expect(liveLine(parts)).toEqual({ text: "Model is replying…", writingAnswer: true });
   });
 
-  it("only looks at the newest round for the check mark", () => {
+  it("only looks at the newest round for the verifying mark", () => {
     const parts = [assistant({ content: "First", answerChecking: true }), assistant({ content: "Second try" })];
     expect(liveLine(parts).text).toBe("Model is replying…");
   });

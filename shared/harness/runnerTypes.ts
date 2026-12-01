@@ -3,7 +3,7 @@
 // either importing the other. No React in this file.
 
 import type { Host } from "./host.ts";
-import type { AccessRequest, AnswerCheckResult, AnswerCheckUsage, Approval, AttachmentTarget, Picked, Connector, Model, ModelOptions, PlanStep, Session, ToolContext } from "../types/index.ts";
+import type { AccessRequest, VerificationResult, VerificationUsage, Approval, AttachmentTarget, Picked, Connector, Model, ModelOptions, PlanStep, Session, ToolContext } from "../types/index.ts";
 
 // What a tool call can wait on the user for, and their answer: allow or deny,
 // or, for a path, the files or folders they picked in its place. "plan" is for a
@@ -38,15 +38,15 @@ export interface RunnerEnv {
   // Left out means the user chose nothing; the llama connector then uses its
   // default (medium where the model lists it). The saved value is passed on as is.
   reasoningEffort?: string;
-  // Check each main-chat reply once it ends (shared/harness/answerCheck.ts),
+  // Check each main-chat reply once it ends (shared/harness/verification.ts),
   // with the session's own connection and model and the read-only tools. Off
   // unless true. A different model for the check would be one more named
   // member here (not built yet).
-  checkAnswers?: boolean;
-  // Which kind of validation the user chose (Settings → Agent, "Validation loop"),
+  verifyAnswers?: boolean;
+  // Which verification kind the user chose (Settings → Agent, "Verification loop"),
   // as an id from the server's list. The harness doesn't interpret it: it is
-  // stamped as `kind` on the check's result and on the turn's usage record.
-  answerCheckKind?: string;
+  // stamped as `kind` on the verification result and on the turn's usage record.
+  verificationKind?: string;
 }
 
 // What a reply needs from its runner: the live session, a way to change it,
@@ -106,10 +106,10 @@ export interface TurnUsage {
   // Tool calls the turn made that repeat one from before the chat's history
   // start: work a compaction's summary didn't carry forward (shared/harness/forgottenCalls.ts).
   forgottenRereads?: number;
-  // What the turn's chat answer check consumed (shared/harness/answerCheck.ts),
+  // What the turn's verification consumed (shared/harness/verification.ts),
   // and its verdict. These tokens are already in the totals above; this says
-  // which part of them was the check. Left out when no check ran, it failed or
+  // which part of them was verification. Left out when no verification ran, it failed or
   // was stopped, the provider gave no counts, and on records written before it.
-  // `kind` is the validation kind that ran; missing on older records.
-  answerCheck?: AnswerCheckUsage & { verdict: AnswerCheckResult["verdict"]; kind?: string };
+  // `kind` is the verification kind that ran; missing on older records.
+  answerCheck?: VerificationUsage & { verdict: VerificationResult["verdict"]; kind?: string };
 }
