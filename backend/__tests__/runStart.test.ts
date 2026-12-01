@@ -460,6 +460,8 @@ describe("the message command's starter for a chat reply", () => {
 
 describe("a plan that hasn't started", () => {
   const request = { role: "user", content: "Please do two things" };
+  // The thread's first message is the plan's goal sentence, not the request.
+  const goal = { role: "user", content: "Do two things" };
   const fresh = (id: string, extra: object = {}) =>
     saved(id, {
       planMovedIn: false,
@@ -484,7 +486,7 @@ describe("a plan that hasn't started", () => {
     expect(hub.liveRun("p")).toBeNull();
     const child = fileOf("child-1");
     expect(child).toMatchObject({ id: "child-1", parentId: "p", title: "Do two things", planSummary: "Do two things", planMovedIn: false });
-    expect(child.messages).toEqual([request]);
+    expect(child.messages).toEqual([goal]);
     expect(child.workingDir).toBe("/work/app");
     expect(child.attachments).toEqual([{ path: "/work/notes.txt", kind: "file", source: "manual" }]);
     expect(child.plan.map((s: any) => s.id)).toEqual(["s1", "s2"]);
@@ -671,7 +673,7 @@ describe("a plan that hasn't started", () => {
       expect(createdWorktrees(fileOf("child-1").messages)).toEqual([
         { name: "plan-child-1", path: made.path, branch: made.branch, repo: made.repo },
       ]);
-      expect(fileOf("child-1").messages[0]).toEqual(request);
+      expect(fileOf("child-1").messages[0]).toEqual(goal);
       expect(fileOf("p").messages).toHaveLength(2);
     });
 
@@ -705,7 +707,7 @@ describe("a plan that hasn't started", () => {
       const make = vi.fn(async () => made);
       await startWith(make);
       expect(make).not.toHaveBeenCalled();
-      expect(fileOf("child-1").messages).toEqual([request]);
+      expect(fileOf("child-1").messages).toEqual([goal]);
     });
 
     it("on, with no working directory: nothing made, nothing said", async () => {
@@ -714,7 +716,7 @@ describe("a plan that hasn't started", () => {
       const make = vi.fn(async () => made);
       await startWith(make);
       expect(make).not.toHaveBeenCalled();
-      expect(fileOf("child-1").messages).toEqual([request]);
+      expect(fileOf("child-1").messages).toEqual([goal]);
     });
 
     it("on but it fails: the thread still runs in the project folder, and says so", async () => {
