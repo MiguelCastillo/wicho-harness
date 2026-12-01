@@ -50,12 +50,14 @@ export const planInstructions =
   "someone could check it from the diff alone. One step is one change with one check: don't combine a change, a live run and a user approval in one step. " +
   "Verify results yourself with the tools you have, and ask the user only for what only they can judge. When a message says \"Do step N\", do only that step, then " +
   "reply with one line saying what you changed. Call update_plan again only if the plan itself has to change. " +
-  "You may also include a `context` field: a brief description of the decisions, constraints, and other details from the conversation that each step needs (each step starts without the chat). Keep it short. " +
+  "You may also include a `context` field: a brief description of the decisions, constraints, and other details from the conversation that each step needs (each step starts without the chat and does not see the user's messages). " +
+  "It must carry every requirement, constraint and choice the user stated that a step would need. Keep it short. " +
   "Give every step a `summary`: a to-do line the user reads, a short imperative phrase of at most about 8 words " +
   "saying what gets done in everyday words, with no file paths unless the step is about one. " +
   "Examples: \"Make a stuck step retry twice\", \"Stop asking before making a worktree\", \"Repair chats with unfinished calls\". " +
   "The step's `text` is the instruction for you, and can be longer. " +
-  "You may also include a plan-level `summary`: one plain sentence saying what will be different for the user, the same effect you described to them.";
+  "You may also include a plan-level `summary`: the goal, one plain sentence saying what will be different for the user once the plan is done. " +
+  "Write it before the work, don't list steps in it, and it is not rewritten when the plan ends.";
 
 const updatePlan: ToolSpec = {
   name: "update_plan",
@@ -94,12 +96,12 @@ const updatePlan: ToolSpec = {
         summary: {
           type: "string",
           description:
-            "Optional. One plain sentence saying what will be different for the user once the plan is done, the same effect you explained to them in plain words before calling this.",
+            "Optional. The goal: one plain sentence saying what will be different for the user once the plan is done. Written before the work; don't list steps in it.",
         },
         context: {
           type: "string",
           description:
-            "Brief description of the decisions, constraints, and other details from the conversation that each step needs (each step starts without the chat).",
+            "Brief description of the decisions, constraints, and other details from the conversation that each step needs. Each step starts without the chat and does not see the user's messages, so this must carry every requirement, constraint and choice the user stated that a step would need.",
         },
       },
       required: ["steps"],

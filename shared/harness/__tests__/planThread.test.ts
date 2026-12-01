@@ -45,10 +45,25 @@ const parentSession = (extra: Partial<Session> = {}): Session => ({
 });
 
 describe("planToThread: the child", () => {
-  it("starts from the request before the plan, not the whole history", () => {
+  it("starts from the plan's goal sentence, not the whole history", () => {
     const { child } = planToThread(testHost, parentSession(), "child")!;
-    expect(child.messages).toEqual([{ role: "user", content: "Build the thing" }]);
+    expect(child.messages).toEqual([{ role: "user", content: "Build the thing in two steps" }]);
     expect(child.messages.some((m) => m.planStep)).toBe(false);
+  });
+
+  it("trims the goal sentence", () => {
+    const { child } = planToThread(testHost, parentSession({ planSummary: "  Build it  \n" }), "child")!;
+    expect(child.messages).toEqual([{ role: "user", content: "Build it" }]);
+  });
+
+  it("ignores the user's request and later messages when there is a goal sentence", () => {
+    const messages: ChatMessage[] = [
+      ...chat(),
+      { role: "assistant", content: "ok" },
+      { role: "user", content: "a different, later request" },
+    ];
+    const { child } = planToThread(testHost, parentSession({ messages }), "child")!;
+    expect(child.messages).toEqual([{ role: "user", content: "Build the thing in two steps" }]);
   });
 
   it("holds the plan, its context and summary, anchored after the first message", () => {
@@ -112,22 +127,37 @@ describe("planToThread: the child", () => {
     expect(child.titleHint).toBe("x".repeat(80));
   });
 
-  it("follows an 'at:N' anchor to the request before that point", () => {
+  it("without a goal sentence, uses the user's last message before the plan", () => {
+    const { child } = planToThread(testHost, parentSession({ planSummary: null }), "child")!;
+    expect(child.messages).toEqual([{ role: "user", content: "Build the thing" }]);
+  });
+
+  it("treats a blank goal sentence as missing", () => {
+    const { child } = planToThread(testHost, parentSession({ planSummary: "   " }), "child")!;
+    expect(child.messages).toEqual([{ role: "user", content: "Build the thing" }]);
+  });
+
+  it("without a goal sentence, follows an 'at:N' anchor to the request before that point", () => {
     const messages: ChatMessage[] = [
       { role: "user", content: "first" },
       { role: "assistant", content: "ok" },
       { role: "user", content: "second" },
       { role: "assistant", content: "ok" },
     ];
-    const { child } = planToThread(testHost, parentSession({ messages, planAnchor: "at:2" }), "child")!;
+    const { child } = planToThread(testHost, parentSession({ messages, planSummary: null, planAnchor: "at:2" }), "child")!;
     expect(child.messages).toEqual([{ role: "user", content: "first" }]);
   });
 
-  it("falls back to the summary, then to a plain line, when there is no request", () => {
-    const none = parentSession({ messages: [], planAnchor: "at:0" });
-    expect(planToThread(testHost, none, "child")!.child.messages[0].content).toBe("Build the thing in two steps");
+  it("with neither a goal sentence nor a request, says to run the plan below", () => {
     const bare = parentSession({ messages: [], planAnchor: "at:0", planSummary: null });
     expect(planToThread(testHost, bare, "child")!.child.messages[0].content).toBe("Run the plan below.");
+    const blank = parentSession({ messages: [], planAnchor: "at:0", planSummary: "  " });
+    expect(planToThread(testHost, blank, "child")!.child.messages[0].content).toBe("Run the plan below.");
+  });
+
+  it("with a goal sentence and no request, still uses the goal sentence", () => {
+    const none = parentSession({ messages: [], planAnchor: "at:0" });
+    expect(planToThread(testHost, none, "child")!.child.messages[0].content).toBe("Build the thing in two steps");
   });
 });
 

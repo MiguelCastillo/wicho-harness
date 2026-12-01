@@ -1,8 +1,9 @@
 // Plan threads: a plan that has not started runs in its own nested session, so
 // the session it was written in stays free. Pure: no React, no network.
 //
-// - planRequestFor: the user's request that led to a plan (the child's first
-//   message, and what every step is told the task is).
+// - planRequestFor: the user's request that led to a plan (what a plain run
+//   tells every step the task is, and the child's first message when the
+//   plan has no goal sentence).
 // - isFreshPlan: whether a plan has not started, so it may move.
 // - planToThread: builds the child session and the parent without the plan.
 // - threadStatus / threadLabel: what the parent's note says about the thread,
@@ -36,9 +37,12 @@ const TITLE_MAX = 80;
 
 // Moves the parent's fresh plan into a new nested session with id `childId`.
 // The child starts from the parent's model, connection, folders and persona (nestedSessionFrom),
-// not its history: its first message is the request that led to the plan, and
-// it holds a copy of the plan, its context and summary, anchored after that
-// message. planMovedIn tells the child that Run there runs the plan in place
+// not its history: its first message is the plan's goal sentence (the plan
+// summary, trimmed), else the user's last message before the plan, else "Run
+// the plan below." It holds a copy of the plan, its context and summary,
+// anchored after that message, so every step is told that first message as its
+// task; the user's own requirements reach the steps through the plan context.
+// planMovedIn tells the child that Run there runs the plan in place
 // instead of moving it again. It is titled from the plan's summary (or its
 // first step) until the model names it.
 // The parent comes back without the plan and with a note (threads) where the
@@ -54,7 +58,7 @@ export function planToThread(
   if (!parent.plan || !isFreshPlan(parent.plan, parent.messages)) return null;
 
   const request =
-    planRequestFor(parent.messages, parent.planAnchor) ?? parent.planSummary ?? "Run the plan below.";
+    parent.planSummary?.trim() || planRequestFor(parent.messages, parent.planAnchor) || "Run the plan below.";
   const summary = parent.planSummary?.trim() || stepLine(parent.plan[0]);
   const title = summary.slice(0, TITLE_MAX);
 

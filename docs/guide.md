@@ -1200,9 +1200,14 @@ vitest (`npm test`).
 - **Run** on a plan that hasn't started (no step has run yet) doesn't run it
   in this chat. It moves it into a new nested session and runs it there (a
   thread); you stay in the chat, and the note appears where the plan was. Click
-  the note to watch the thread. The thread gets the request that led to the plan
-  (the last message you sent before it, as its first message), the plan
-  context and the plan, but not the rest of the chat. It has the same working
+  the note to watch the thread. The thread's first message is the plan's goal
+  sentence (the plan summary); if the plan has none, it is the last message you
+  sent before the plan, and if there is none either, "Run the plan below."
+  Every step is told that same sentence as its task. Because your own messages
+  don't reach the steps, the plan context must carry what you asked for: the
+  requirements, constraints and choices a step would need. The thread gets that
+  first message, the plan context and the plan, but not the rest of the chat.
+  It has the same working
   folder and model, and is titled from the plan summary until the model names
   it. The chat you left keeps a note where the plan was (see
   [Where plans show](#where-plans-show)). A plan started inside a nested
@@ -1223,7 +1228,9 @@ vitest (`npm test`).
 - Each step is one turn: chat sends "Do step 2 of 4: …" with the plan so far,
   and the model works on that step only, with all its tools.
 - Each step starts with a **fresh context**: the model gets the step, the
-  plan, the message that asked for it, the files earlier steps changed (to
+  plan, the plan's goal sentence (in a thread, its first message; a plan run
+  in the chat where it was written uses your last message before the plan),
+  the files earlier steps changed (to
   read what it builds on), and the step's own turns, retries included, but
   not earlier steps' turns or the planning discussion. With all of it, long
   plans filled the 64k context every step or two. Nothing is cleared: after
