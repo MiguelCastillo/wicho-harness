@@ -918,3 +918,55 @@ describe("parseVerdict", () => {
     expect(r.missing).toMatch(/no clear answer/);
   });
 });
+
+// ── a check that runs out of reads ──────────────────────────────────────────
+
+describe("reviewStep when the reads run out", () => {
+  const runOut = () => {
+    const requests: { tools?: unknown[]; messages: { role: string; content: string }[] }[] = [];
+    mockStreamChat.mockReset();
+    mockStreamChat.mockImplementation(
+      async (req: { tools?: unknown[]; messages: { role: string; content: string }[] }, onDelta: (d: { content?: string }) => void) => {
+        // Copy the history: the check keeps adding to the same array.
+        requests.push({ tools: req.tools, messages: req.messages.map((m) => ({ role: m.role, content: m.content })) });
+        if (req.tools) return { toolCalls: [{ id: `c${requests.length}`, name: "read_file", arguments: '{"path":"a.ts"}' }] };
+        // With no tools offered, a model that has read all along writes the call as text.
+        onDelta({ content: "<tool_call><function=read_file><parameter=path>a.ts</parameter></function></tool_call>" });
+        return { toolCalls: [] };
+      },
+    );
+    return requests;
+  };
+  const review = () =>
+    reviewStep(
+      testHost,
+      { connectorId: "c", model: "m", room: 10000, tools: [{ function: { name: "read_file" } }], read: async () => "file text" },
+      "Do the thing",
+      [],
+      [],
+      [],
+      new AbortController().signal,
+    );
+
+  it("tells the model to answer now, in the history of the round with no tools", async () => {
+    const requests = runOut();
+    await review();
+    const final = requests.find((r) => !r.tools);
+    expect(final).toBeDefined();
+    const lastMessage = final!.messages[final!.messages.length - 1];
+    expect(lastMessage.role).toBe("user");
+    expect(lastMessage.content).toContain("DONE");
+    expect(lastMessage.content).toContain("MISSING");
+  });
+
+  it("shows the raw tool-call text on the card when the model still writes one, without asking again", async () => {
+    const requests = runOut();
+    const r = await review();
+    expect(r.done).toBe(false);
+    expect(r.missing).toMatch(/^the check gave no clear answer: /);
+    expect(r.missing).toContain("<tool_call><function=read_file>");
+    // 8 reads, then the one round with no tools; no extra request after it.
+    expect(requests.length).toBe(9);
+    expect(requests.at(-1)!.tools).toBeUndefined();
+  });
+});

@@ -282,6 +282,11 @@ export const REVIEW_PROMPT =
   "shown too: command output shown there counts as evidence, for example a test run, a git listing or a " +
   "page measurement.";
 
+// Sent as a user message before the check's last round, which has no tools.
+export const REVIEW_ANSWER_NOW =
+  "You have used all your reads and have no tools now. Do not write tool calls. Answer now with exactly " +
+  "one line: DONE, or `MISSING: <what is not done, in about 20 words or fewer>`.";
+
 // How much of a step's output the check sees. Every tool call gets one entry:
 // its name, a short form of its main argument, and its result's start and end
 // (a result often ends with its answer: a test summary, a measurement). The
@@ -389,6 +394,8 @@ export async function reviewStep(
   for (let round = 0; ; round++) {
     answer = "";
     const last = round >= MAX_CHECK_ROUNDS;
+    // The last round has no tools; say so, or the model writes a tool call as text.
+    if (last) history.push({ role: "user", content: REVIEW_ANSWER_NOW });
     const { toolCalls } = await host.streamChat(
       // The connection decides what the settings mean for a check's rounds.
       { connectorId, kind, api, model, options, purpose: { kind: "stepCheck", round }, messages: history, tools: last ? undefined : tools },
@@ -402,9 +409,9 @@ export async function reviewStep(
       history.push({ role: "tool", toolCallId: call.id, content: result });
     }
   }
-  const verdict = parseVerdict(answer);
-  if (verdict) return verdict;
-  return { done: false, missing: `the check gave no clear answer: ${clip(answer.trim(), 200) || "(empty)"}` };
+  // An answer with no verdict is shown as written, so a model that wrote a
+  // tool call as text can be seen doing it.
+  return parseVerdict(answer) ?? { done: false, missing: `the check gave no clear answer: ${clip(answer.trim(), 200) || "(empty)"}` };
 }
 
 // The check's answer: `MISSING: <what>` anywhere, or else a line that is DONE
