@@ -159,7 +159,11 @@ async function braveSearch(query: string, count: number, apiKey: string): Promis
   } catch (e: any) {
     throw new ToolError(e.name === "TimeoutError" ? "no answer in time" : `couldn't reach Brave (${e.cause?.code ?? e.message})`);
   }
-  if (res.status === 401 || res.status === 403) throw new ToolError("Brave rejected the API key");
+  // Brave's auth errors: 422 for a missing or invalid key, 403 for an inactive
+  // or deactivated one, and 401 for a missing/wrong token (per third-party docs).
+  // All three mean the key is the problem, so name it as such rather than as a
+  // generic non-2xx.
+  if (res.status === 401 || res.status === 403 || res.status === 422) throw new ToolError("Brave rejected the API key");
   if (!res.ok) throw new ToolError(`Brave answered ${res.status} ${res.statusText}`);
   const body = (await res.json().catch(() => null)) as any;
   const web = Array.isArray(body?.web?.results) ? body.web.results : [];
@@ -196,17 +200,28 @@ const webSearch: ToolSpec = {
     if (!query) throw new ToolError("query is required");
     const count = Math.min(MAX_RESULTS, Math.max(1, Math.floor(Number(args.max_results) || DEFAULT_RESULTS)));
 
-    // When the provider is Brave and a key is saved, try it first. Any failure
-    // falls back to DuckDuckGo with one line saying so; the tool's name,
-    // description and arguments are unchanged.
+    // When the provider is Brave and a key is saved, it is the answer: a 200 is
+    // trusted, including a 200 with no results (a clean "no results", not a
+    // reason to drop to DuckDuckGo). Only a real failure (a 4xx/5xx, a network
+    // error, a timeout) falls back to DuckDuckGo, saying why Brave was skipped.
+    // The tool's name, description and arguments are unchanged.
     if (ctx.store?.searchProvider === "brave" && ctx.store.braveApiKey) {
       try {
         const results = (await braveSearch(query, count, ctx.store.braveApiKey)).slice(0, count);
-        if (results.length > 0)
-          return results.map((r, i) => `${i + 1}. ${r.title}\n   ${r.url}${r.snippet ? `\n   ${r.snippet}` : ""}`).join("\n\n");
-        return `Brave search is unavailable (no results); used DuckDuckGo.\n\n${await duckDuckGo(query, count)}`;
+        if (results.length === 0) return `No results for "${query}".`;
+        return results.map((r, i) => `${i + 1}. ${r.title}\n   ${r.url}${r.snippet ? `\n   ${r.snippet}` : ""}`).join("\n\n");
       } catch (e: any) {
-        return `Brave search is unavailable (${e instanceof ToolError ? e.message : "it failed"}); used DuckDuckGo.\n\n${await duckDuckGo(query, count)}`;
+        const reason = e instanceof ToolError ? e.message : "it failed";
+        let ddg: string;
+        try {
+          ddg = await duckDuckGo(query, count);
+        } catch (d: any) {
+          // Both are down: say so, instead of letting DuckDuckGo's rate-limit
+          // message stand in for the answer. DuckDuckGo's message already ends
+          // with what to do next, so it isn't repeated here.
+          return `Brave search is unavailable (${reason}) and DuckDuckGo is also unavailable (${d instanceof ToolError ? d.message : "it failed"}).`;
+        }
+        return `Brave search is unavailable (${reason}); used DuckDuckGo.\n\n${ddg}`;
       }
     }
     return duckDuckGo(query, count);

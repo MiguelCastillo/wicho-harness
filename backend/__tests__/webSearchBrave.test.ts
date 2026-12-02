@@ -93,6 +93,18 @@ describe("web_search with Brave", () => {
     expect(String(fetchMock.mock.calls[1][0])).not.toContain(BRAVE);
   });
 
+  it("treats a Brave 422 (missing or invalid key) as a key rejection", async () => {
+    fetchMock.mockImplementation(async (url: any) => {
+      const { brave } = route(url, null);
+      if (brave) return new Response("", { status: 422 });
+      return new Response(RESULTS_HTML, { status: 200 });
+    });
+
+    const out = await run({ store: store("brave") });
+    expect(out.startsWith("Brave search is unavailable (Brave rejected the API key); used DuckDuckGo.")).toBe(true);
+    expect(out).toContain("DuckDuckGo result");
+  });
+
   it("falls back to DuckDuckGo with the notice when Brave answers non-2xx", async () => {
     fetchMock.mockImplementation(async (url: any) => {
       const { brave } = route(url, null);
@@ -105,16 +117,18 @@ describe("web_search with Brave", () => {
     expect(out).toContain("DuckDuckGo result");
   });
 
-  it("falls back to DuckDuckGo with the notice when Brave gives no results", async () => {
+  it("trusts a Brave 200 with no results and says so, without calling DuckDuckGo", async () => {
     fetchMock.mockImplementation(async (url: any) => {
       const { brave } = route(url, null);
       if (brave) return new Response(JSON.stringify({ web: { results: [] } }), { status: 200 });
       return new Response(RESULTS_HTML, { status: 200 });
     });
 
-    const out = await run({ store: store("brave") });
-    expect(out.startsWith("Brave search is unavailable (no results); used DuckDuckGo.")).toBe(true);
-    expect(out).toContain("DuckDuckGo result");
+    const out = await run({ store: store("brave") }, "wicho coding agent harness");
+    expect(out).toBe(`No results for "wicho coding agent harness".`);
+    // Only the Brave call went out; DuckDuckGo was never reached.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toContain(BRAVE);
   });
 
   it("falls back to DuckDuckGo with the notice when Brave can't be reached", async () => {
@@ -127,6 +141,21 @@ describe("web_search with Brave", () => {
     const out = await run({ store: store("brave") });
     expect(out.startsWith("Brave search is unavailable (couldn't reach Brave (ENOTFOUND)); used DuckDuckGo.")).toBe(true);
     expect(out).toContain("DuckDuckGo result");
+  });
+
+  it("says both are down when Brave fails and DuckDuckGo is rate-limited", async () => {
+    fetchMock.mockImplementation(async (url: any) => {
+      const { brave } = route(url, null);
+      if (brave) return new Response("", { status: 401 });
+      return new Response("", { status: 202 });
+    });
+
+    const out = await run({ store: store("brave") });
+    expect(out).toContain("Brave search is unavailable (Brave rejected the API key)");
+    expect(out).toContain("DuckDuckGo is also unavailable");
+    expect(out).toContain("is limiting requests right now");
+    // The "carry on" advice appears once, not repeated by both messages.
+    expect(out.match(/Carry on without web search/g)?.length).toBe(1);
   });
 
   it("never calls Brave when the provider is duckduckgo", async () => {
