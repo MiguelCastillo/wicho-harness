@@ -688,12 +688,12 @@ shows when the session has no worktree, or its worktree was removed. A branch
 that was squash-merged still counts its commits as not on main.
 
 **Why you're asked.** Every approval prompt (a file change, a command, a
-worktree removal, a page outside localhost) starts with a line, "Why: ...", with
-the model's one-sentence reason in terms of what you asked for. The model fills
-it in on the tool call and is told to always do so; it is cut at 200
-characters. If the model gave none, the line reads "No reason given" in muted
-text. The reason is the model's own account, not something the server checks, so
-the command, diff, path or URL under it is still what you approve.
+worktree removal) starts with a line, "Why: ...", with the model's
+one-sentence reason in terms of what you asked for. The model fills it in on
+the tool call and is told to always do so; it is cut at 200 characters. If the
+model gave none, the line reads "No reason given" in muted text. The reason is
+the model's own account, not something the server checks, so the command, diff
+or path under it is still what you approve.
 
 **Approving for a session.** An approval prompt has a button under Approve and
 Deny that approves the same kind of thing for the rest of that session, so a
@@ -776,12 +776,11 @@ its own; but the script runs in the page, so it can click, fill a field, scroll
 and wait, all inside one call (the next call starts from a fresh page). It uses the
 Chrome already installed (found through `LLAMA_MUI_CHROME`, then the usual
 places on macOS, Linux and Windows); wicho downloads no browser, and if
-none is found the tool says to install Chrome or set that variable. Pages on
-`localhost`, `127.0.0.1` and `[::1]` open without asking; any other site asks
-you first, because a page can run code. Each call uses a new empty browser
-profile that is deleted afterwards, the browser is closed even on an error,
-and a call stops after 30 seconds. The reply is cut at 12,000 characters,
-and says so.
+none is found the tool says to install Chrome or set that variable. Pages
+open at once: a page can run code, so the model opens whatever you point it
+at. Each call uses a new empty browser profile that is deleted afterwards,
+the browser is closed even on an error, and a call stops after 30 seconds.
+The reply is cut at 12,000 characters, and says so.
 
 ### What the model is told
 
@@ -823,8 +822,8 @@ reprocess everything after it (measured: about a minute for a 40k-token chat).
   open. Settings closes back to the open chat's address. An empty new chat
   has no saved file, so its address opens a new empty chat. The line says
   `http://localhost:<port>/#/session/<id>`, with the port the request came to
-  and localhost as the host, which `inspect_page` opens without asking. The tool
-  list, which comes before them, lists every tool, even ones that are off, and a
+  and localhost as the host. The tool list, which comes before them, lists
+  every tool, even ones that are off, and a
   call to one that's off fails with "turned off in Settings". The line before
   the working directory names your home folder, which is the same in every
   session; without it a model with nothing attached guessed paths like
@@ -1113,12 +1112,12 @@ vitest (`npm test`).
   only**, **Changes things**, or **Not stated by the model**. The label is the
   model's claim, not a check: the prompt still appears either way, and
   nothing is blocked by it.
-- Every approval prompt (a command, a file change, a worktree being removed,
-  a page being opened) offers **Allow**, **Deny** and **Make plan**, and so do
-  the two questions about a path (one to allow, one to find). Make plan
-  runs and writes nothing: the model's tool result says the user wants this as
-  a plan, so it calls `update_plan` with the steps, this command, change,
-  removal or page included, and stops. It is how you turn simple work into a
+- Every approval prompt (a command, a file change, a worktree being removed)
+  offers **Allow**, **Deny** and **Make plan**, and so do the two questions
+  about a path (one to allow, one to find). Make plan runs and writes nothing:
+  the model's tool result says the user wants this as a plan, so it calls
+  `update_plan` with the steps, this command, change or removal included, and
+  stops. It is how you turn simple work into a
   plan when the model chose to do it in the chat. The button shows while the
   open run is a chat turn (`canMakePlan` in `frontend/state/approvalWhy.ts`). Approvals
   of a plan's own run, and the ones in a thread's notes, have only Allow and
@@ -3612,7 +3611,9 @@ and core sentence; this is the whole text as it was.
   - the home-folder rule in `create_worktree`, and the approval `remove_worktree` asks for;
   - the connection check in `backend/platform/lan.ts`: servers listen on every interface and
     close connections from other devices unless Settings → Pairing allows it;
-  - the host check in `inspect_page` (`backend/tools/inspect.ts`): localhost opens freely, any other host asks first;
+  - the redirect guard in `inspect_page` (`backend/tools/inspect.ts`): a page on this
+    computer that redirects to another site is not followed; the model calls again with
+    the new address;
   - the dangerous-commands list (`shared/lib/dangerousCommands.ts`, "Dangerous commands always ask" in the guide):
     a command matching an active entry always asks, whatever the approval setting, and only
     `enabled: false` read from settings skips it. Plain text matching; the real fix is sandboxing

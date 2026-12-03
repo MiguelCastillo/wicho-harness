@@ -105,11 +105,10 @@ describe("asks in the audit", () => {
     await started.done;
   });
 
-  it("records the facts of a command, an access and a page ask", async () => {
+  it("records the facts of a command and an access ask", async () => {
     const { askFacts } = runners;
     expect(askFacts({ needsApproval: command } as any)).toMatchObject({ approval: "command", command: "npm i", cwd: "/w", readOnly: false });
     expect(askFacts({ needsAccess: { path: "/x", kind: "folder" } } as any)).toEqual({ ask: "access", path: "/x", pathKind: "folder" });
-    expect(askFacts({ needsApproval: { type: "page", url: "http://a.b/c", host: "a.b" } } as any)).toMatchObject({ host: "a.b", url: "http://a.b/c" });
   });
 
   it("records an auto-approved ask with the session setting that approved it", async () => {

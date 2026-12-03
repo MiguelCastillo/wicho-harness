@@ -150,9 +150,7 @@ export type Approval =
     }
   // readOnly: the model's own claim that the command only looks (absent when it said nothing).
   | { type: "command"; command: string; cwd: string; reason?: string; readOnly?: boolean }
-  | { type: "worktree"; action: "remove"; repo: string; branch: string; path: string; reason?: string }
-  // inspect_page on a host other than this computer.
-  | { type: "page"; url: string; host: string; reason?: string };
+  | { type: "worktree"; action: "remove"; repo: string; branch: string; path: string; reason?: string };
 
 const REASON_MAX = 200;
 

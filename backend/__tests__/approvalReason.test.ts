@@ -15,7 +15,6 @@ vi.mock("node:os", async (importOriginal) => {
 
 const { TERMINAL_TOOLS } = await import("../tools/terminal.ts");
 const { WRITE_TOOLS } = await import("../tools/write.ts");
-const { INSPECT_TOOLS, findChrome } = await import("../tools/inspect.ts");
 const { ApprovalNeeded } = await import("../tools/toolkit.ts");
 import type { ToolContext, ToolSpec } from "../tools/toolkit.ts";
 
@@ -40,7 +39,6 @@ describe("the reason in an approval", () => {
       tool(TERMINAL_TOOLS, "run_command"),
       tool(WRITE_TOOLS, "write_file"),
       tool(WRITE_TOOLS, "edit_file"),
-      tool(INSPECT_TOOLS, "inspect_page"),
     ];
     for (const spec of specs) {
       const params = spec.definition.function.parameters as { properties: Record<string, any>; required: string[] };
@@ -142,27 +140,4 @@ describe("the reason in an approval", () => {
     });
   });
 
-  describe.skipIf(!findChrome())("inspect_page", () => {
-    const inspect = tool(INSPECT_TOOLS, "inspect_page");
-
-    it("includes the reason for another host, and leaves the key out otherwise", async () => {
-      const withReason = await asked(inspect, { url: "https://example.com/a", reason: "Reading the docs page you linked" });
-      expect(withReason).toEqual({
-        type: "page",
-        url: "https://example.com/a",
-        host: "example.com",
-        reason: "Reading the docs page you linked",
-      });
-      const without = await asked(inspect, { url: "https://example.com/a" });
-      expect(without).toEqual({ type: "page", url: "https://example.com/a", host: "example.com" });
-    });
-
-    it("is satisfied by the approval it showed, when re-run with the same args", async () => {
-      const args = { url: "https://example.com/a", reason: "Reading the docs page you linked" };
-      const approval = await asked(inspect, args);
-      // Past the approval check the tool would open Chrome; only the check itself is looked at here.
-      const err = await inspect.run(ctx(JSON.stringify(approval)), { ...args, reason: "Different" }).catch((e) => e);
-      expect(err).toBeInstanceOf(ApprovalNeeded);
-    });
-  });
 });

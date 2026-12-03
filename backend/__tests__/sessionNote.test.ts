@@ -36,7 +36,7 @@ describe("sessionNote", () => {
     );
   });
 
-  it("uses localhost whatever host the page was reached by, since only localhost opens without asking", () => {
+  it("uses localhost whatever host the page was reached by", () => {
     expect(sessionNote(ID, "192.168.0.168:5173")).toContain(`http://localhost:5173/#/session/${ID}`);
     expect(sessionNote(ID, "my-mac.local:5174")).toContain(`http://localhost:5174/#/session/${ID}`);
     expect(sessionNote(ID, "[::1]:5173")).toContain(`http://localhost:5173/#/session/${ID}`);

@@ -22,9 +22,9 @@ describe("canMakePlan", () => {
     }
   });
 
-  it("is on for a worktree removal and a page opening in a chat reply", () => {
-    for (const type of ["worktree", "page"]) expect(canMakePlan(type, "turn")).toBe(true);
-    for (const type of ["worktree", "page"]) expect(canMakePlan(type, "plan")).toBe(false);
+  it("is on for a worktree removal in a chat reply", () => {
+    expect(canMakePlan("worktree", "turn")).toBe(true);
+    expect(canMakePlan("worktree", "plan")).toBe(false);
   });
 
   it("is on for the questions about a path in a chat reply: one to allow, one to find", () => {

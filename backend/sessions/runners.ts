@@ -417,8 +417,6 @@ export function askFacts(ask: Ask): Record<string, unknown> {
       };
     case "worktree":
       return { ...base, action: a.action, repo: a.repo, branch: a.branch, path: a.path };
-    case "page":
-      return { ...base, url: a.url, host: a.host };
     default:
       return base;
   }

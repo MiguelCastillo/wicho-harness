@@ -139,6 +139,6 @@ describe("the approval prompt for a command", () => {
 
   it("draws nothing for an ordinary command or another kind of approval", () => {
     expect(renderToStaticMarkup(<DangerousNote approval={plain} />)).toBe("");
-    expect(renderToStaticMarkup(<DangerousNote approval={{ type: "page", url: "https://a", host: "a" }} />)).toBe("");
+    expect(renderToStaticMarkup(<DangerousNote approval={{ type: "worktree", action: "remove", repo: "/r", branch: "b", path: "/w" }} />)).toBe("");
   });
 });

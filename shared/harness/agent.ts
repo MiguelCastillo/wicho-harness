@@ -40,9 +40,6 @@ export const PLAN_INSTEAD_CHANGE_RESULT =
   "The user doesn't want this done now; they want it as a plan. Call update_plan with the steps, this change included, then stop.";
 export const PLAN_INSTEAD_WORKTREE_RESULT =
   "The user doesn't want this worktree removed now; they want it as a plan. Call update_plan with the steps, removing it included, then stop.";
-export const PLAN_INSTEAD_PAGE_RESULT =
-  "The user doesn't want this page opened now; they want it as a plan. Call update_plan with the steps, opening it included, then stop.";
-
 export const PLAN_INSTEAD_ACCESS_RESULT =
   "The user doesn't want to give access to this path now; they want it as a plan. Call update_plan with the steps, using that path included, then stop.";
 export const PLAN_INSTEAD_LOCATION_RESULT =
@@ -60,8 +57,6 @@ export function planInsteadResult(ask: object): string {
       return PLAN_INSTEAD_CHANGE_RESULT;
     case "worktree":
       return PLAN_INSTEAD_WORKTREE_RESULT;
-    case "page":
-      return PLAN_INSTEAD_PAGE_RESULT;
     default:
       return PLAN_INSTEAD_RESULT;
   }
@@ -578,9 +573,7 @@ export async function runTurn(
                       ? `Error: the user didn't approve this change to ${approval.path}; nothing was written`
                       : approval.type === "worktree"
                         ? `Error: the user didn't approve removing the worktree ${approval.path}; nothing changed`
-                        : approval.type === "page"
-                          ? `Error: the user didn't allow opening ${approval.url}; it wasn't opened. Use a localhost page or ask them.`
-                          : "Error: the user didn't approve running this command; it didn't run",
+                        : "Error: the user didn't approve running this command; it didn't run",
                 };
                 break;
               }

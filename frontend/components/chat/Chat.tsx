@@ -60,7 +60,6 @@ import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
-import PublicOutlinedIcon from "@mui/icons-material/PublicOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import TerminalOutlinedIcon from "@mui/icons-material/TerminalOutlined";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
@@ -5090,8 +5089,6 @@ function ApprovalPrompt({ approval, onDecide, onAlways, canMakePlan: offerPlan }
           <TerminalOutlinedIcon fontSize="small" />
         ) : approval.type === "worktree" ? (
           <AccountTreeOutlinedIcon fontSize="small" />
-        ) : approval.type === "page" ? (
-          <PublicOutlinedIcon fontSize="small" />
         ) : (
           <EditOutlinedIcon fontSize="small" />
         )
@@ -5136,17 +5133,6 @@ function ApprovalPrompt({ approval, onDecide, onAlways, canMakePlan: offerPlan }
             In {approval.cwd}. It runs as you, with your network access and credentials.
           </Typography>
         </>
-      ) : approval.type === "page" ? (
-        <>
-          <Typography variant="body2">The model wants to open this page in Chrome:</Typography>
-          <Typography variant="body2" sx={{ fontFamily: "monospace", overflowWrap: "anywhere", my: 0.5 }}>
-            {approval.url}
-          </Typography>
-          <Typography variant="caption" color="text.secondary" component="div">
-            A page can run code. It opens in a fresh, empty browser profile that is deleted afterwards, and the
-            model reads its text; nothing is saved.
-          </Typography>
-        </>
       ) : approval.type === "worktree" ? (
         <>
           <Typography variant="body2">The model wants to remove a git worktree:</Typography>
@@ -5180,9 +5166,7 @@ function ApprovalPrompt({ approval, onDecide, onAlways, canMakePlan: offerPlan }
                 ? "Don't run it now; the model turns it into a plan to review and run"
                 : approval.type === "worktree"
                   ? "Don't remove it now; the model turns it into a plan to review and run"
-                  : approval.type === "page"
-                    ? "Don't open it now; the model turns it into a plan to review and run"
-                    : "Don't make this change now; the model turns it into a plan to review and run"
+                  : "Don't make this change now; the model turns it into a plan to review and run"
             }
           >
             <Button size="small" variant="outlined" onClick={() => onDecide("plan")}>

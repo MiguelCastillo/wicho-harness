@@ -207,7 +207,6 @@ describe("approve and answer", () => {
   for (const [name, needsApproval] of [
     ["a file change", { type: "change", path: "/w/a", diff: "" }],
     ["a worktree removal", { type: "worktree", action: "remove", repo: "/r", branch: "b", path: "/w/x" }],
-    ["a page", { type: "page", url: "https://example.com", host: "example.com" }],
   ] as const) {
     it(`plan is accepted on ${name}, and still refused with a yes`, async () => {
       saved("a", 1);

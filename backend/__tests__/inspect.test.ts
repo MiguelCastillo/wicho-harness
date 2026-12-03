@@ -28,12 +28,11 @@ describe("inspect_page host rule", () => {
       expect(isLocalHost(new URL(u)), u).toBe(false);
     }
   });
-  it("asks for approval for another host, before opening anything", async () => {
+  it("opens another host without asking", async () => {
     const err = await tool.run(ctx(), { url: "https://example.com/a" }).catch((e) => e);
-    // Without Chrome the tool says so first; with it, it asks.
+    // Without Chrome the tool says so first; with it, it opens straight away.
     if (findChrome()) {
-      expect(err).toBeInstanceOf(ApprovalNeeded);
-      expect(err.approval).toEqual({ type: "page", url: "https://example.com/a", host: "example.com" });
+      expect(err).not.toBeInstanceOf(ApprovalNeeded);
     } else {
       expect(String(err.message)).toBe(NO_CHROME);
     }

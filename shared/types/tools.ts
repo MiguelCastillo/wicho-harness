@@ -23,9 +23,7 @@ export type Approval =
   // dangerous-commands list this command matches; present means "always asks", and the
   // session-wide approval is not offered. The page only draws it.
   | { type: "command"; command: string; cwd: string; reason?: string; readOnly?: boolean; dangerous?: DangerousMatch[] }
-  | { type: "worktree"; action: "remove"; repo: string; branch: string; path: string; reason?: string }
-  // inspect_page on a host other than this computer.
-  | { type: "page"; url: string; host: string; reason?: string };
+  | { type: "worktree"; action: "remove"; repo: string; branch: string; path: string; reason?: string };
 
 // Something a tool wants to do that the user approves first: a change to a
 // file, a shell command, or a git worktree being removed (making one needs no

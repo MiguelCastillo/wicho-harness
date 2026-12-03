@@ -159,7 +159,7 @@ const GROUPS: Group[] = [
     description:
       "Search the web through DuckDuckGo, and open web pages, as text or in a headless Chrome to check layout. " +
       "Search queries go to DuckDuckGo; pages are fetched from this machine, so they can include ones on your network. " +
-      "Chrome pages on localhost open at once; any other site asks you first.",
+      "Chrome pages open at once.",
     instructions:
       "You can search the web with web_search and read a page with fetch_url. Use them for current events, recent " +
       "releases and facts you aren't sure of, and always when the user asks you to search; don't answer those " +
@@ -278,8 +278,8 @@ export function projectInstructionsText(p: ProjectInstructions): string {
 // inspect_page starts a fresh browser that remembers nothing, so a plain
 // address shows an empty chat; this one opens this session (see sessionRoute.ts
 // in the page). The port is the one the request came to, with localhost for
-// the host, which inspect_page opens without asking. Null when there is no
-// session id, it isn't a plain one, or the request names no usable host.
+// the host. Null when there is no session id, it isn't a plain one, or the
+// request names no usable host.
 export function sessionNote(chatId: string, host: unknown): string | null {
   try {
     sessionFolder(chatId);
@@ -477,7 +477,7 @@ function argShape(args: unknown): Record<string, string> | string {
 function approvalFacts(a: any): { type: string; target: string } | null {
   if (!a || typeof a !== "object" || typeof a.type !== "string") return null;
   const target =
-    a.type === "change" ? a.path : a.type === "command" ? a.command : a.type === "worktree" ? a.path : a.type === "page" ? a.url : "";
+    a.type === "change" ? a.path : a.type === "command" ? a.command : a.type === "worktree" ? a.path : "";
   return { type: a.type, target: String(target ?? "") };
 }
 

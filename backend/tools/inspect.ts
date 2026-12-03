@@ -7,13 +7,14 @@ import { existsSync } from "node:fs";
 import * as fsio from "../io/fs.ts";
 import os from "node:os";
 import path from "node:path";
-import { ToolError, type ToolSpec, fn, reasonOf, requireApproval, urlFacts } from "./toolkit.ts";
+import { ToolError, type ToolSpec, fn, urlFacts } from "./toolkit.ts";
 
 const TIME_LIMIT_MS = 30_000;
 export const MAX_CHARS = 12_000;
 
-// Hosts that run without asking: this computer's own, where the user's dev
-// server is. Anything else asks first (see requireApproval below).
+// This computer's own hosts, where the user's dev server is. The redirect
+// guard below refuses to leave them without the model calling again with the
+// new address.
 export function isLocalHost(url: URL): boolean {
   const h = url.hostname.toLowerCase();
   return h === "localhost" || h === "127.0.0.1" || h === "[::1]" || h.endsWith(".localhost");
@@ -224,7 +225,7 @@ const inspectPage: ToolSpec = {
       "No screenshot. The tool has no click or type option, but your script runs in the page and can do both: " +
       "element.click(), set an input's value and dispatch an input event, scroll, then await a short wait and " +
       "return what changed. Do the whole sequence in one script, since the next call starts from a fresh page. " +
-      "localhost pages open at once; other sites ask the user first.",
+      "Pages open at once.",
     {
       type: "object",
       properties: {
@@ -233,11 +234,6 @@ const inspectPage: ToolSpec = {
           type: "string",
           description:
             "Optional JavaScript to run in the page: an expression, or statements ending in return. The result must be JSON-serializable.",
-        },
-        reason: {
-          type: "string",
-          description:
-            "One plain sentence on why this page needs opening, in terms of what the user asked for. Don't repeat the URL.",
         },
       },
       required: ["url"],
@@ -256,10 +252,6 @@ const inspectPage: ToolSpec = {
     if (args.script !== undefined && typeof args.script !== "string") throw new ToolError("script must be a string of JavaScript");
     const chrome = findChrome();
     if (!chrome) throw new ToolError(NO_CHROME);
-    if (!isLocalHost(url)) {
-      const reason = reasonOf(args);
-      requireApproval(ctx, { type: "page", url: url.href, host: url.host, ...(reason ? { reason } : {}) });
-    }
     return inspect(url, args.script, chrome);
   },
 };
