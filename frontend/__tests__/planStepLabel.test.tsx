@@ -29,14 +29,16 @@ const row = (step: PlanStep) =>
 const base = { id: "s1", text: "Do it" };
 
 describe("the caption under a finished step", () => {
-  it("says the checks passed when the step passed first time", () => {
+  it("shows nothing when the step passed first time (the check mark says it)", () => {
     const html = row({ ...base, status: "done", outcome: "passed" });
-    expect(html).toContain("Checks passed");
+    expect(html).not.toContain("Checks passed");
     expect(html).not.toContain("Addressed feedback");
   });
 
   it("says the feedback was addressed when the step needed a fix", () => {
-    expect(row({ ...base, status: "done", outcome: "addressed" })).toContain("Addressed feedback. Checks passed");
+    const html = row({ ...base, status: "done", outcome: "addressed" });
+    expect(html).toContain("Addressed feedback");
+    expect(html).not.toContain("Checks passed");
   });
 
   it("shows nothing extra when there is no outcome (old plans, steps marked done)", () => {

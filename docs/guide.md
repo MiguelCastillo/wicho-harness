@@ -1324,13 +1324,13 @@ vitest (`npm test`).
     missing. It's the model's word against the check's, so it doesn't count.
   - **Check wrong**, but it changed files anyway: the step is checked again,
     as if it had agreed.
-  - **What the step says when it's done**: a small line under a done step's
-    title. "Checks passed" if the first check passed; "Addressed feedback.
-    Checks passed" if the check found a problem (or a check command failed),
-    the model fixed it (in the retry or a recovery round) and the check ran
-    again and passed. The words come from what the re-check returned, never
-    from what the model says about itself. A step you marked done yourself, and
-    a plan saved before this existed, show no line.
+  - **What the step says when it's done**: a clean pass shows no line (the
+    check mark says it). A small "Addressed feedback" line shows under the
+    title if the check found a problem (or a check command failed), the model
+    fixed it (in the retry or a recovery round) and the check ran again and
+    passed. The words come from what the re-check returned, never from what
+    the model says about itself. A step you marked done yourself, and a plan
+    saved before this existed, show no line.
   - **The verdict line isn't shown**: the model's `STEP DONE` / `STEP NOT DONE`
     line is hidden in the step's details, and a reply that was only that line
     shows no empty bubble. It stays in the stored messages, since the plan

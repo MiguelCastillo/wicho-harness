@@ -31,11 +31,11 @@ const STATUS_ICON: Record<PlanStep["status"], ReactNode> = {
   waiting: <StatusIcon kind="needsYou" fontSize="small" />,
 };
 
-// What a finished step shows under its title: how it passed. A step with no
-// outcome (an old plan, or one the user marked done) shows nothing.
-const OUTCOME_LABEL: Record<NonNullable<PlanStep["outcome"]>, string> = {
-  passed: "Checks passed",
-  addressed: "Addressed feedback. Checks passed",
+// What a finished step shows under its title. A clean pass shows nothing (the
+// check mark already says it); only a step that needed a fix says so. A step
+// with no outcome (an old plan, or one the user marked done) shows nothing.
+const OUTCOME_LABEL: Partial<Record<NonNullable<PlanStep["outcome"]>, string>> = {
+  addressed: "Addressed feedback",
 };
 
 // A step put back to pending, keeping its id and its summary (the summary key
@@ -192,7 +192,7 @@ export function PlanStepRow({
               </Typography>
             </>
           )}
-          {s.status === "done" && s.outcome && (
+          {s.status === "done" && s.outcome && OUTCOME_LABEL[s.outcome] && (
             <Typography variant="caption" color="success.main" component="div">
               {OUTCOME_LABEL[s.outcome]}
             </Typography>
