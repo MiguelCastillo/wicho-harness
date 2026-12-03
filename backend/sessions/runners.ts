@@ -49,7 +49,7 @@ import { type RunPlanCallbacks, runPlan } from "../../shared/harness/index.ts";
 import type { ChatMessage, PlanStep, QueuedMessage, Session, EndKind } from "../../shared/types/index.ts";
 import { type AsideGroup, plainCount, splitAsides, weaveAsides, withoutAsides } from "../../shared/harness/index.ts";
 import { COMPACT_FAILED, MAX_COMPACT_TRIES, mustCompactFirst, needsCompaction, summaryOf } from "../../shared/harness/index.ts";
-import { planRequestFor } from "../../shared/harness/index.ts";
+import { planRequestFor, repairPlanAnchors } from "../../shared/harness/index.ts";
 import { attachedPaths, makeReply, modelLoaded } from "../../shared/harness/index.ts";
 import type { Answer, Ask, RunnerEnv, RunnerHandle } from "../../shared/harness/index.ts";
 import { autoApproves } from "../../shared/state/autoApprove.ts";
@@ -644,7 +644,17 @@ async function launch(
   if (!disk) throw new HttpError(404, "No such session");
   // The revision and the run record are the hub's, not part of the session.
   const { revision: _revision, run: _run, ...saved } = disk;
-  const session = (turn ? { ...saved, messages: Array.isArray(saved.messages) ? saved.messages : [] } : { ...saved, planMovedIn: false }) as Session;
+  // A reply starts on the messages as saved, which a Resend or Edit may have
+  // cut short. The plan's positions that pointed into the cut part are repaired
+  // here (see repairPlanAnchors), and the result is written by beginRun below
+  // with the run's first save: that call refuses a session another server runs
+  // or one that changed, in which case nothing is written. A refused or failed
+  // send (never reaching this point or beginRun) leaves the plan as it was.
+  const session = (
+    turn
+      ? repairPlanAnchors({ ...saved, messages: Array.isArray(saved.messages) ? saved.messages : [] } as Session)
+      : { ...saved, planMovedIn: false }
+  ) as Session;
   // The same rule that decides whether the card offers Run or Continue
   // (planState), so a button is never offered that the start then refuses: the
   // next step that isn't done may be pending, failed or waiting. A pending

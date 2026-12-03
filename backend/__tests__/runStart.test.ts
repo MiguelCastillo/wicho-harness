@@ -467,7 +467,8 @@ describe("a plan that hasn't started", () => {
       planMovedIn: false,
       connectorId: "c1",
       model: "m",
-      messages: [request, { role: "assistant", content: "Here is a plan." }],
+      // The assistant's turn is the one whose update_plan call (call-1) wrote the plan.
+      messages: [request, { role: "assistant", content: "Here is a plan.", toolCalls: [{ id: "call-1", name: "update_plan", arguments: "{}" }] }],
       planSummary: "Do two things",
       planAnchor: "call-1",
       workingDir: "/work/app", attachments: [{ path: "/work/notes.txt", kind: "file", source: "manual" }],
@@ -505,6 +506,66 @@ describe("a plan that hasn't started", () => {
     const savedIds = events.filter((e) => e.type === "saved").map((e) => e.id);
     expect(savedIds.slice(0, 2)).toEqual(["child-1", "p"]);
     expect((events.find((e) => e.type === "saved" && e.id === "child-1")!.data as any).summary.parentId).toBe("p");
+  });
+
+  describe("when the turn that wrote the plan was cut away (Resend, Edit)", () => {
+    // The message list is shorter than when the plan was written: its turn is gone.
+    const cut = [request];
+    const unchanged = (id: string) => JSON.stringify(fileOf(id));
+
+    it("a plan that never ran is refused with a plain message, dropped, and no thread is made", async () => {
+      fresh("p", { messages: cut, planContext: "ctx", planId: "p1", planProposal: { x: 1 } });
+      const e = await refusal(startThread("p"));
+      expect(e).toMatchObject({ status: 409, extra: { reason: "plan turn removed" } });
+      expect(e.message).toMatch(/message that wrote this plan was removed/);
+      expect([...files.keys()]).toEqual(["p"]);
+      expect(hub.liveRun("child-1")).toBeNull();
+      expect(hub.liveRun("p")).toBeNull();
+      // The stuck plan is taken off; the messages are untouched.
+      expect(fileOf("p")).toMatchObject({ plan: null, planAnchor: null, planContext: null, planSummary: null, planId: null, planProposal: null, messages: cut });
+      expect(fileOf("p").revision).toBe(2);
+    });
+
+    it("the same refusal for a plan run where it is (moved in), with no thread either", async () => {
+      fresh("p", { messages: cut, planMovedIn: true });
+      expect(await refusal(startThread("p"))).toMatchObject({ status: 409, extra: { reason: "plan turn removed" } });
+      expect(fileOf("p").plan).toBeNull();
+      expect(hub.liveRun("p")).toBeNull();
+    });
+
+    it("a plan that already ran keeps running where it is, re-pinned below the last message", async () => {
+      fresh("p", { messages: cut, plan: [{ id: "s1", text: "s1", status: "done" }, { id: "s2", text: "s2", status: "pending" }] });
+      expect(await startThread("p")).toEqual({ sessionId: "p" });
+      expect(fileOf("p")).toMatchObject({ planAnchor: "at:1", messages: cut });
+      expect(fileOf("p").plan[0].status).toBe("done");
+      expect(hub.liveRun("p")).toMatchObject({ status: "running" });
+    });
+
+    it("an older thread note and an archived plan whose turn is gone are re-pinned when a plan moves to a thread", async () => {
+      fresh("p", {
+        messages: [request, { role: "assistant", content: "Here is a plan.", toolCalls: [{ id: "call-1", name: "update_plan", arguments: "{}" }] }],
+        threads: [{ sessionId: "old", summary: "earlier", anchor: "call-gone", planId: "x" }],
+        pastPlans: [{ steps: [{ id: "o", text: "o", status: "done" }], anchor: "at:9" }],
+      });
+      expect(await startThread("p")).toEqual({ sessionId: "child-1" });
+      const parent = fileOf("p");
+      expect(parent.threads.map((t: any) => [t.sessionId, t.anchor])).toEqual([["old", "at:2"], ["child-1", "call-1"]]);
+      expect(parent.pastPlans[0].anchor).toBe("at:2");
+    });
+
+    it("a plan whose turn is still there runs as before, with its position untouched", async () => {
+      fresh("p");
+      expect(await startThread("p")).toEqual({ sessionId: "child-1" });
+      expect(fileOf("p").threads[0].anchor).toBe("call-1");
+      expect(fileOf("p").messages).toHaveLength(2);
+    });
+
+    it("a session that has a run record is not written, though the plan is still refused", async () => {
+      fresh("p", { messages: cut, run: { status: "running", owner: { serverId: "someone-else", at: Date.now() } } });
+      const before = unchanged("p");
+      expect(await refusal(startThread("p"))).toMatchObject({ status: 409 });
+      expect(unchanged("p")).toBe(before);
+    });
   });
 
   it("the thread is created with the parent's stored connection, model and persona, not the page's", async () => {

@@ -21,7 +21,7 @@ import { serverHost } from "./harnessHost.ts";
 import { getConnectors, getToolContext, listModels, modelWithholdsTools } from "../../shared/api.ts";
 import type { Connector, Model, Session, ToolContext } from "../../shared/types/index.ts";
 import { cleanPersona } from "../../shared/state/persona.ts";
-import { isFreshPlan, planToThread } from "../../shared/harness/index.ts";
+import { isFreshPlan, planToThread, repairPlanAnchors } from "../../shared/harness/index.ts";
 import { attachedPaths } from "../../shared/harness/index.ts";
 import type { RunnerEnv } from "../../shared/harness/index.ts";
 import { type AsideDeps, startAside } from "./aside.ts";
@@ -266,7 +266,26 @@ export async function startFromOptions(id: string, options: RunOptions, deps: St
   if (!disk) throw new HttpError(404, "No such session");
 
   const { revision: _revision, run: _run, ...saved } = disk;
-  const session = { ...saved, attachments: Array.isArray(saved.attachments) ? saved.attachments : [] } as Session;
+  const loaded = { ...saved, attachments: Array.isArray(saved.attachments) ? saved.attachments : [] } as Session;
+  // A Resend or Edit may have cut the turn that wrote the plan. Positions are
+  // repaired before anything is built from them, so a thread note is never
+  // made with a position that points at nothing (see repairPlanAnchors).
+  const session = repairPlanAnchors(loaded);
+  const repaired = session !== loaded;
+  // Written only for a session no run record belongs to (a record may be
+  // another server's); a stale or live one is left alone, and the run start
+  // below meets the same refusal it always did.
+  const persist = async () => {
+    if (!repaired || disk.run) return;
+    await hub.replace(id, () => ({ ...session, updatedAt: Date.now() }), revisionOf(disk)).catch(() => {});
+  };
+  if (loaded.plan && !session.plan) {
+    // A plan that never ran, whose turn is gone: there is nothing to run.
+    await persist();
+    throw new HttpError(409, "The message that wrote this plan was removed from the chat, so the plan can't run. Ask for the plan again.", {
+      reason: "plan turn removed",
+    });
+  }
   if (!session.planMovedIn && session.plan && isFreshPlan(session.plan, session.messages ?? [])) {
     const choice = chooseThread(session, session.plan);
     switch (choice.kind) {
@@ -278,6 +297,7 @@ export async function startFromOptions(id: string, options: RunOptions, deps: St
   }
 
   const env = await buildEnv(session, options);
+  await persist();
   await startRunner(id, env, deps);
   return { sessionId: id };
 }
