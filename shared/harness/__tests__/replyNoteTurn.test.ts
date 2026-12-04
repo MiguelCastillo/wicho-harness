@@ -133,8 +133,8 @@ describe("ideas and action items in a turn", () => {
     const r = await runTurn(step.config, step.cb);
     const answer = r.messages.find((m) => m.role === "tool")!.content;
     expect(answer).toContain("Kept until the whole plan finishes");
-    expect(answer).toContain("does not end the step");
-    expect(answer).toContain("written reply");
+    expect(answer).toContain("reply with text only and no tool calls");
+    expect(answer).toContain("Calling more tools (including note tools) does not end the step");
 
     mockStream.mockReset();
     mockStream.mockResolvedValueOnce({ toolCalls: [idea("i2", "y")], usage: undefined });

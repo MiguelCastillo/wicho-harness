@@ -11,9 +11,10 @@ export const MAX_NOTE_CHARS = 400;
 export const NOTE_SHOWN_ANSWER = "Shown to the user.";
 
 // What the model is told instead, inside a plan step: the note is kept until
-// the whole plan finishes and does not end the step, which must end with text.
+// the whole plan finishes. A step ends only when the model replies with text
+// and no tool calls; calling more tools (including note tools) does not end it.
 export const NOTE_KEPT_FOR_PLAN_ANSWER =
-  "Kept until the whole plan finishes; the user sees it then. This does not end the step: carry on and finish the step with a written reply saying what was done.";
+  "Kept until the whole plan finishes; the user sees it then. To end this step, reply with text only and no tool calls. Calling more tools (including note tools) does not end the step.";
 
 export type NoteKindId = "idea" | "action";
 
