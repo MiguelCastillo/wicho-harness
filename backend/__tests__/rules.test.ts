@@ -155,6 +155,34 @@ describe("the system prompt", () => {
     }
   });
 
+  it("tells every persona to treat unfamiliar files as possibly the user's own work, with tools on only", () => {
+    const line = "Treat unfamiliar files or changes as possibly the user's own work: look before you overwrite or delete them.";
+    for (const persona of ["", "- Be an explainer.", builderText]) {
+      expect(workingRules(true, persona)).toContain(line);
+      expect(workingRules(false, persona)).not.toContain(line);
+      expect(workingRules(false, persona)).not.toMatch(/tool/);
+    }
+  });
+
+  it("tells every persona, with tools on or off, that a correction or scope limit stays in force until lifted", () => {
+    const line = "A correction or scope limit from the user stays in force on later turns until the user lifts it.";
+    for (const persona of ["", "- Be an explainer.", builderText]) {
+      expect(workingRules(true, persona)).toContain(line);
+      expect(workingRules(false, persona)).toContain(line);
+      expect(workingRules(false, persona)).not.toMatch(/tool/);
+    }
+  });
+
+  it("tells the Builder, and only the Builder, to match the surrounding code's style", () => {
+    const line = "Match the structure, naming, style and comment density of the surrounding code.";
+    expect(builderText).toContain(line);
+    expect(workingRules(true, builderText)).toContain(line);
+    expect(workingRules(true)).not.toContain(line);
+    expect(workingRules(true, "- Be an explainer.")).not.toContain(line);
+    expect(workingRules(false, builderText)).not.toContain(line);
+    expect(workingRules(false, builderText)).not.toMatch(/tool/);
+  });
+
   it("keeps the Idea and Your action lines and the couldn't-check line with tools off", () => {
     const text = workingRules(false);
     expect(text).toMatch(/starting "Idea: …"/);

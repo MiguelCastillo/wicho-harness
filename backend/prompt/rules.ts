@@ -31,18 +31,23 @@ const legacyFile = () => path.join(dataDir(), "instructions.md");
 const WORKING_HEADING =
   "How to work. These are built in; the user's standing rules, if any follow, change them where they differ.";
 
+// A habit for every persona and both modes, so it is one shared line.
+const CORRECTION_STAYS = "- A correction or scope limit from the user stays in force on later turns until the user lifts it.";
+
 // Common baseline: what every persona does, with tools on or off. With tools
 // on it holds the look-first habits, each said once so personas don't repeat
 // them: answering a question includes looking, find things out by looking,
 // do a harmless next look now instead of offering it, base claims on what was
-// looked at, find the cause before fixing, don't agree just to agree. With
-// tools off the model can't look anything up, so it only says what it couldn't
-// check.
+// looked at, find the cause before fixing, don't agree just to agree, look
+// before overwriting files that may be the user's. With tools off the model
+// can't look anything up, so it only says what it couldn't check. Both carry
+// the line that a user's correction stays in force.
 export function commonBaseline(withTools: boolean): string[] {
   if (!withTools) {
     return [
       "- If the user's message is a question, answer it. Don't turn it into a plan or an action. " +
         "If a message holds both a question and a request, answer the question first.",
+      CORRECTION_STAYS,
       "- Say what you don't know or couldn't check.",
     ];
   }
@@ -59,6 +64,8 @@ export function commonBaseline(withTools: boolean): string[] {
       "what you have just looked at or read in its own docs, and say what you checked.",
     "- When something is broken, find the cause before changing anything.",
     "- Don't agree just to agree: if what you found disagrees with the user, say so.",
+    "- Treat unfamiliar files or changes as possibly the user's own work: look before you overwrite or delete them.",
+    CORRECTION_STAYS,
   ];
 }
 
