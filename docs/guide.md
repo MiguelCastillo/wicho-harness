@@ -792,7 +792,7 @@ reprocess everything after it (measured: about a minute for a 40k-token chat).
 
 | Layer | What it holds | When it's sent | How long it holds |
 |---|---|---|---|
-| **System prompt** | What holds for the whole session: the fixed start, the common baseline, the chat's persona, then your standing rules, then how to use each tool group, the plan rules, your home folder, the working directory (see [Personas](#personas)) | First in every request, and never changed in a session, except when you clear the context | The whole session |
+| **System prompt** | What holds for the whole session: the fixed start, the common baseline, the chat's persona, then your standing rules, then how to use each tool group, the plan rules, your home folder, the working directory (see [Personas](#personas)) | First in every request, and never changed in a session, except when compaction moves the history start | The whole session |
 | **Chat update** | Facts about the session that changed since: other attachments, a new working directory, tools turned off | After your next message, only when the facts changed | Until the next chat update replaces it |
 | **Note** | An instruction for one turn: the planning note (see [How plans work](#how-plans-work)) | After the message it's for | That turn only |
 
@@ -828,9 +828,10 @@ reprocess everything after it (measured: about a minute for a 40k-token chat).
   the working directory names your home folder, which is the same in every
   session; without it a model with nothing attached guessed paths like
   `/home/user`. The working directory is fixed by the session's first message:
-  if you pick another one later, a chat update says so. Clearing the context
-  makes the model reprocess its history anyway, so that is when the prompt is
-  brought up to date: it names the working directory as it is then.
+  if you pick another one later, a chat update says so. Compaction makes the
+  model reprocess a short history anyway, so that is when the prompt is brought
+  up to date: the next reply makes it again, naming the working directory, the
+  persona's text and the project's instructions as they are then.
 - **The built-in way of working** opens the system prompt and is now in
   three parts, the same for every user unless a persona replaces the third:
   a fixed start (how the tools, the plan mechanics, the note tools and a
@@ -865,8 +866,8 @@ reprocess everything after it (measured: about a minute for a 40k-token chat).
   them, the chat shows "Project instructions loaded: <file>" (and, over 20,000
   characters, a gentle line "Project instructions are long (N characters);
   keeping <file> under 20,000 is recommended"). The lines are drawn once, under
-  the first message of the chat's current context (so a context clear shows
-  them again; plan steps and side questions don't), from the instructions the
+  the first message of the chat's current context (so they are drawn again
+  after compaction moves the history start; plan steps and side questions don't), from the instructions the
   session saved. They are never part of the chat update, so nothing in the
   update (thread outcomes, attachments) can make them repeat, and the model
   never receives them; with no file nothing is shown. They are loaded without asking, even from a project you only just
@@ -879,7 +880,7 @@ reprocess everything after it (measured: about a minute for a 40k-token chat).
   Agent only says where it is. They come right after the persona,
   under a heading that says they are your standing rules, where the
   file is, that they apply in every chat, with or without tools, and that they
-  win over the persona and the built-in way of working. Clearing the context doesn't remove them: they aren't
+  win over the persona and the built-in way of working. Compaction doesn't remove them either: they aren't
   part of the history, and the file is read again on every message. Without
   the file, or with an empty one, there are no rules of your own. The file
   used to be called `instructions.md`: if there is no `rules.md` the server
