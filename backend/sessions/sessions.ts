@@ -26,6 +26,7 @@ import { log } from "../platform/log.ts";
 import { worktreeStatuses } from "../work/worktreeStatus.ts";
 import { editTodo } from "../work/todoEdit.ts";
 import { convertWorkingDir, deleteSession, draftOf, openTodoList, queueFieldsOf, readSession, revisionOf, sessionFolder, summaryOf, writeSession } from "./sessionFile.ts";
+import { verifyReply } from "./verifyReply.ts";
 
 // Other modules (and tests) have always got these from here.
 export { openTodoList, sessionFolder, summaryOf } from "./sessionFile.ts";
@@ -222,6 +223,18 @@ export async function sessionRoutes({ req, res, parts, method }: Route): Promise
     });
     logEnvironment(id, "user choice", environmentChanges(before, session));
     sendJson(res, 200, { ...summaryOf(session), revision, environment: environmentOf(session), folderProblems: await folderProblems(session) });
+    return true;
+  }
+  // Verify one reply: the page's verify button. The body carries the message
+  // index of the reply to check. Runs the same check the turn loop runs
+  // automatically; a FIX result sends the correction prompt and lets the model
+  // write a new reply, which arrives through the session's event stream.
+  if (parts.length === 3 && parts[2] === "verify" && method === "POST") {
+    const body = await readJson(req);
+    const index = Number(body.messageIndex);
+    if (!Number.isInteger(index) || index < 0) throw new HttpError(400, "messageIndex must be a whole number of 0 or more");
+    const result = await verifyReply(parts[1], index);
+    sendJson(res, 200, { id: parts[1], ...result });
     return true;
   }
   // One todo of a chat: Done or Remove. Edited like a rename (the lock, the live

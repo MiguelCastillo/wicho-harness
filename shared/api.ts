@@ -875,6 +875,14 @@ export const discardMerge = (id: string) => call<MergeAttemptState>("POST", `/ap
 export const sendCommand = (id: string, name: string, body: Record<string, unknown> = {}) =>
   call<{ ok: true; revision: number; sessionId?: string; step?: number; stepId?: string; messageId?: string; queued?: boolean }>("POST", `/api/sessions/${id}/commands/${name}`, body);
 
+// Verifies one reply (the page's verify button): the server runs the same
+// verification the run does on its own answer, and writes the result into the
+// session, so the corrected reply arrives through the session's events.
+// `index` is the index of the reply in the chat's messages; the server reads
+// it as `messageIndex`.
+export const verifyReply = (id: string, index: number) =>
+  call<{ ok: true; verdict: "ok" | "fix" | "unclear" }>("POST", `/api/sessions/${id}/verify`, { messageIndex: index });
+
 // The server wrote this session once (not a save from this page): `revision` is
 // the new count. If it is the next one after what this page knew, nothing else
 // wrote in between, so the page is still current and its next save may carry

@@ -21,14 +21,19 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}\n… (c
 
 export const VERIFICATION_PROMPT =
   "You check whether one chat reply really answers the user's question. You get the question, a short " +
-  "summary of the chat so far, what the reply's tool calls read or printed, and the reply. Read what you " +
-  "need with the tools (read_file takes start_line and max_lines) before you judge. The reply is answered " +
-  "when all of these hold: it gives a direct answer to the question first; its claims rest on what was " +
-  "looked at (in its tool calls or in what you read), not on memory or guesses; the only unknowns it " +
-  "leaves are ones a read-only look couldn't settle; and an earlier claim in the chat that turned out " +
-  "wrong is corrected. Don't judge style, length or wording. When you're done reading, answer with " +
-  "exactly one line: OK, or `FIX: <one short plain sentence saying what to fix, no more than about 25 " +
-  "words>`. Keep it short: the line is shown as you write it.";
+  "summary of the chat so far, what the reply's tool calls read or printed, and the reply. You have four " +
+  "read-only tools: read_file (takes start_line and max_lines), grep, find_files and list_directory. " +
+  "Reasoning about what should be true is not checking. Every claim in the reply that one of these tools " +
+  "can settle — what a file contains, whether a path exists, what a command printed, the state of the " +
+  "system — must be checked with the tools before you judge, even when the reply sounds sure; if the " +
+  "reply's own tool calls already show the read, that read counts. A claim no read-only tool can settle " +
+  "(a live web page, for example) is an unknown, not a failure. The reply is answered when all of these " +
+  "hold: it gives a direct answer to the question first; its claims rest on what was looked at (in its " +
+  "tool calls or in what you read), not on memory or guesses; the only unknowns it leaves are ones a " +
+  "read-only look couldn't settle; and an earlier claim in the chat that turned out wrong is corrected. " +
+  "Don't judge style, length or wording. When you're done reading, answer with exactly one line: OK, or " +
+  "`FIX: <one short plain sentence saying what to fix, no more than about 25 words>`. Keep it short: the " +
+  "line is shown as you write it.";
 
 // Sent as a user message before verification's last round, which has no tools.
 export const VERIFICATION_ANSWER_NOW =

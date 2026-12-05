@@ -76,9 +76,10 @@ import DnsOutlinedIcon from "@mui/icons-material/DnsOutlined";
 import CloseIcon from "@mui/icons-material/Close";
 import InsertDriveFileOutlinedIcon from "@mui/icons-material/InsertDriveFileOutlined";
 import ReplyOutlinedIcon from "@mui/icons-material/ReplyOutlined";
+import FactCheckOutlinedIcon from "@mui/icons-material/FactCheckOutlined";
 import MicIcon from "@mui/icons-material/Mic";
 import { keyframes } from "@mui/material/styles";
-import { type Experiments, type ModelSettings, type Preferences, rememberFolder, setCheckCommand, getConnectors, getExperiments, getModelSettings, getPreferences, getToolContext, getPersonas, type PersonaList, listModels, loadModel, unloadModel, pickAttachments, getRecentFolders, deleteSession, deleteImage, getSession, getWorktreeStatuses, listSessions, renameSession, saveSession, createSession, changeEnvironment, noteRevision, setOpenSession, sessionHeaders, ApiError, fieldProblemsOf, MAX_REPLY_QUOTE } from "../../../shared/api";
+import { type Experiments, type ModelSettings, type Preferences, rememberFolder, setCheckCommand, getConnectors, getExperiments, getModelSettings, getPreferences, getToolContext, getPersonas, type PersonaList, listModels, loadModel, unloadModel, pickAttachments, getRecentFolders, deleteSession, deleteImage, getSession, getWorktreeStatuses, listSessions, renameSession, saveSession, createSession, changeEnvironment, noteRevision, setOpenSession, sessionHeaders, ApiError, fieldProblemsOf, MAX_REPLY_QUOTE, verifyReply } from "../../../shared/api";
 import { clearField, noFieldMarks, pickerMarks, recordRefusal, type FieldMarks } from "../../lib/fieldMarks";
 import UsageWarning from "./UsageWarning";
 import PersonaPicker, { PERSONA_PICKER_IN_CHAT } from "../settings/PersonaPicker";
@@ -328,6 +329,9 @@ type BubbleActions = {
   addTodo: (text: string, context?: string) => void;
   makePlan: (text: string, context?: string) => void;
   reply: (text: string) => void;
+  // Verify a reply: runs the verification flow on the turn that starts at
+  // `start`. Wired up in step 3 of the verify-button plan.
+  verify: (start: number) => void;
 };
 const sameItems = <T,>(a: T[], b: T[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 const sameEntries = <K, V>(a: Map<K, V>, b: Map<K, V>) => a.size === b.size && [...b].every(([k, v]) => a.get(k) === v);
@@ -1209,6 +1213,10 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // The response the next message replies to (Reply under a response): kept per
   // chat, cleared when the message is sent or the card is closed.
   const [replyTarget, setReplyTarget] = useState<{ id: string; text: string; n: number } | null>(null);
+  // The message index of the reply being verified right now (the Verify
+  // button): while it is set, that reply's button shows a spinner and stays
+  // disabled. One reply at a time; the server's answer clears it.
+  const [verifying, setVerifying] = useState<number | null>(null);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [loaded, setLoaded] = useState(false);
   // What the server lets this chat offer (see actions.ts). Empty until it has
@@ -2034,6 +2042,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     addTodo: (text, context) => bubbleLatest.current.addTodo(text, context),
     makePlan: (text, context) => bubbleLatest.current.makePlan(text, context),
     reply: (text) => bubbleLatest.current.reply(text),
+    verify: (start) => bubbleLatest.current.verify(start),
   }));
   // The Edit button on a message you sent, at `index` in the messages. The
   // last one is replaced when sent, like the up arrow; an older one only has
@@ -2753,6 +2762,21 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     addTodo: (text, context) => updateSession((s) => ({ todos: [...s.todos, ideaTodo(text, newId().slice(0, 8), Date.now(), context)] })),
     makePlan: (text, context) => void send(planMessage(text, context), undefined, () => {}),
     reply: (text) => setReplyTarget({ id: sessionId, text, n: Date.now() }),
+    // Verify a reply's turn: the server runs the same verification the run
+    // does on its own answer (shared/harness/verification.ts) on the reply at
+    // `start`, and writes the result into the session, so the corrected reply
+    // (when the result is FIX) arrives through the session's events. While it
+    // runs, the reply's Verify button shows a spinner and stays disabled.
+    verify: (start) => {
+      const id = sessionId;
+      if (verifying !== null || runActive) return;
+      setVerifying(start);
+      verifyReply(id, start)
+        .catch((e) => {
+          if (openId.current === id) showSessionError(id, e instanceof Error ? e.message : String(e));
+        })
+        .finally(() => setVerifying((now) => (now === start ? null : now)));
+    },
   };
   // The last turn that's a user message (not a side question: it has no Resend);
   // only its reply can fail.
@@ -2801,6 +2825,8 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
         onAddTodo={bubbleActions.addTodo}
         onMakePlan={bubbleActions.makePlan}
         onReply={planRunning ? undefined : bubbleActions.reply}
+        onVerify={planRunning ? undefined : bubbleActions.verify}
+        verifying={verifying === t.start}
       />
     );
   };
@@ -4190,9 +4216,17 @@ const MessageBubble = memo(function MessageBubble({
   onAddTodo,
   onMakePlan,
   onReply,
+  onVerify,
+  verifying,
 }: {
   // Reply to this response: its text becomes the quote above the next message.
   onReply?: (text: string) => void;
+  // Verify this response: runs the verification flow on the turn. Not for a
+  // side question's answer, and absent while a plan runs (like onReply).
+  onVerify?: (start: number) => void;
+  // This response is being verified right now: its Verify button shows a
+  // spinner and stays disabled until the server's answer arrives.
+  verifying?: boolean;
   // The turn's first message index, passed back to onEdit.
   start: number;
   parts: ChatMessage[];
@@ -4434,6 +4468,15 @@ const MessageBubble = memo(function MessageBubble({
         <PanelButton label="Copy" icon={<ContentCopyOutlinedIcon />} onClick={() => void copyText(replyText)} />
         {/* Reply: the whole response becomes the quote of the next message. Not for a side question's answer. */}
         {onReply && !isAside && <PanelButton label="Reply" icon={<ReplyOutlinedIcon />} onClick={() => onReply(replyText)} />}
+        {/* Verify: runs the verification flow on this reply. Not for a side question's answer. */}
+        {onVerify && !isAside && (
+          <PanelButton
+            label={verifying ? "Verifying" : "Verify"}
+            icon={verifying ? <CircularProgress size="0.875rem" /> : <FactCheckOutlinedIcon />}
+            disabled={verifying}
+            onClick={() => onVerify(start)}
+          />
+        )}
       </>
     ) : undefined;
   // What goes inside the card, for a message you sent and for a reply alike.

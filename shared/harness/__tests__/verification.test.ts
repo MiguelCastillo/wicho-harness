@@ -34,6 +34,29 @@ describe("VERIFICATION_PROMPT", () => {
     expect(VERIFICATION_PROMPT).toContain("is corrected");
     expect(VERIFICATION_PROMPT).toContain("OK, or `FIX: <");
   });
+
+  it("says reasoning alone is not checking and tools must settle claims", () => {
+    expect(VERIFICATION_PROMPT).toContain("Reasoning about what should be true is not checking");
+    expect(VERIFICATION_PROMPT).toContain("must be checked with the tools before you judge");
+    expect(VERIFICATION_PROMPT).toContain("even when the reply sounds sure");
+  });
+
+  it("names the four read-only tools it can use", () => {
+    expect(VERIFICATION_PROMPT).toContain("read_file");
+    expect(VERIFICATION_PROMPT).toContain("grep");
+    expect(VERIFICATION_PROMPT).toContain("find_files");
+    expect(VERIFICATION_PROMPT).toContain("list_directory");
+  });
+
+  it("counts a read the reply's own tool calls already show", () => {
+    expect(VERIFICATION_PROMPT).toContain("if the");
+    expect(VERIFICATION_PROMPT).toContain("reply's own tool calls already show the read, that read counts");
+  });
+
+  it("treats a claim no read-only tool can settle as unknown, not failure", () => {
+    expect(VERIFICATION_PROMPT).toContain("A claim no read-only tool can settle");
+    expect(VERIFICATION_PROMPT).toContain("is an unknown, not a failure");
+  });
 });
 
 describe("verifyAnswer", () => {
