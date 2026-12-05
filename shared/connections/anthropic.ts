@@ -225,6 +225,8 @@ export const anthropic: Connection = {
   },
   // Anthropic's own count_tokens call, whatever the API is left as.
   countPlan: (_api, model, system, tools) => messagesCountPlan(model, system, tools),
+  // Anthropic reserves no text: the messages are sent as they are.
+  requestText: (messages) => messages,
   // A reply that kept its saved blocks is sent as they were (thinking, text,
   // tool calls), so that is what it weighs; thinking is the biggest part. The
   // signature is opaque and left out. Without blocks it is the plain shape.

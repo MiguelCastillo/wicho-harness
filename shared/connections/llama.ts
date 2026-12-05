@@ -1,7 +1,7 @@
 import { completionsWire, messagesWire } from "./wires.ts";
 import { messagesCountPlan } from "./wires/messages.ts";
 import { type Connection, InvalidOptions, type VendorPreferences, plainChars, readErrorMessage } from "./types.ts";
-import type { Capabilities, ModelOptions, Purpose, TemplateProfile } from "../types/index.ts";
+import type { Capabilities, ChatMessage, ModelOptions, Purpose, TemplateProfile } from "../types/index.ts";
 
 // llama.cpp. Think asks the chat template for a reasoning phase before the
 // answer (llama.cpp ignores `thinking: {type: "disabled"}`; its template takes
@@ -66,7 +66,61 @@ export function readProps(props: any, fromList?: Capabilities): Capabilities {
   if (Array.isArray(levels)) out.reasoningEffortLevels = levels.filter((l: unknown) => typeof l === "string");
   const template = readTemplate(props);
   if (template) out.template = template;
+  if (typeof props?.media_marker === "string" && props.media_marker) out.mediaMarker = props.media_marker;
   return out;
+}
+
+// What the request holds in place of the image marker.
+export const MEDIA_MARKER_REPLACEMENT = "[media marker removed]";
+
+// llama.cpp reserves one image marker per server run, and refuses a whole
+// request (HTTP 400 "Failed to tokenize prompt") that holds that text without
+// an image to match, so a fetched page or pasted text that holds it would
+// break every later request of the chat. The request is sent with the marker
+// as plain text; the saved chat is never changed.
+//
+// What is replaced: the marker the server reported (/props media_marker, kept
+// in the capabilities), and any text shaped like one (`<__media_` + letters
+// and digits + `__>`, as seen on a b12973 server, and the default
+// `<__media__>`), because the capabilities are kept across a server restart
+// and a restart picks a new marker. Text with neither is returned as it is.
+const MARKER_SHAPE = /<__media_[A-Za-z0-9]*__>/g;
+
+export function withoutMediaMarker(text: string, caps: Capabilities | undefined): string {
+  if (!text.includes("<__media_") && !(caps?.mediaMarker && text.includes(caps.mediaMarker))) return text;
+  const reported = caps?.mediaMarker ? text.split(caps.mediaMarker).join(MEDIA_MARKER_REPLACEMENT) : text;
+  return reported.replace(MARKER_SHAPE, MEDIA_MARKER_REPLACEMENT);
+}
+
+// The messages as this connection sends them: every piece of text a request
+// carries (text, the update and note a user message is sent with, reasoning,
+// a tool call's arguments) without the marker. A message with none is returned
+// as the same object, and with none anywhere the same array, so a request
+// without the marker is exactly what it was.
+export function withoutMarkers(messages: ChatMessage[], caps: Capabilities | undefined): ChatMessage[] {
+  let changed = false;
+  const out = messages.map((m) => {
+    const content = withoutMediaMarker(m.content, caps);
+    const update = m.update === undefined ? undefined : withoutMediaMarker(m.update, caps);
+    const note = m.note === undefined ? undefined : withoutMediaMarker(m.note, caps);
+    const reasoning = m.reasoning === undefined ? undefined : withoutMediaMarker(m.reasoning, caps);
+    const calls = m.toolCalls?.map((c) => {
+      const args = c.arguments === undefined ? undefined : withoutMediaMarker(c.arguments, caps);
+      return args === c.arguments ? c : { ...c, arguments: args as string };
+    });
+    const callsSame = !calls || calls.every((c, i) => c === m.toolCalls![i]);
+    if (content === m.content && update === m.update && note === m.note && reasoning === m.reasoning && callsSame) return m;
+    changed = true;
+    return {
+      ...m,
+      content,
+      ...(update !== undefined ? { update } : {}),
+      ...(note !== undefined ? { note } : {}),
+      ...(reasoning !== undefined ? { reasoning } : {}),
+      ...(calls ? { toolCalls: calls } : {}),
+    };
+  });
+  return changed ? out : messages;
 }
 
 // The keys of chat_template_caps this reader knows; any other is listed in
@@ -238,6 +292,8 @@ export const llama: Connection = {
   countPlan: (api, model, system, tools) => (api === "openai" ? "unsupported" : messagesCountPlan(model, system, tools)),
   // Sent as text and tool calls; saved Claude blocks are never sent here.
   sentChars: plainChars,
+  // The image marker is sent as plain text (see withoutMarkers).
+  requestText: withoutMarkers,
   // llama.cpp has nothing worth retrying.
   maxRetries: 0,
   errorMessage: readErrorMessage,

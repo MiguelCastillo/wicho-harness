@@ -101,6 +101,9 @@ export interface Capabilities {
   // llama.cpp's: what the model's chat template can do (see TemplateProfile).
   // Left out when the server did not answer; the llama connector fills it.
   template?: TemplateProfile;
+  // llama.cpp's: the text this server run reserves for "an image goes here"
+  // (/props media_marker). Left out when the server did not say.
+  mediaMarker?: string;
 }
 
 // What a model's chat template does, as the server reports it. Every field is

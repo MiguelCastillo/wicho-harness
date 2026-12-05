@@ -976,10 +976,15 @@ export async function streamChat(req: ChatRequest, onDelta: (d: StreamDelta) => 
   if ((req.tools?.length || req.toolsTokens !== undefined) && (await modelWithholdsTools(req.connectorId, req.model, req.kind))) {
     repaired = { ...repaired, tools: undefined, toolsTokens: undefined };
   }
+  // Text the server would refuse the whole request for (llama.cpp's image
+  // marker) is sent as plain text: here, before the buckets are counted and
+  // the wire reshapes it, so the counts are of what is sent. The saved chat
+  // keeps its text.
+  const conn = connection(req.kind);
+  repaired = { ...repaired, messages: conn.requestText(repaired.messages, conn.needsCapabilities ? await getCapabilities(req.connectorId, req.model, req.kind) : undefined) };
   // What is really sent, counted in buckets (contextBuckets.ts) before the
   // wire reshapes it. A request without tool definitions (a turn's last one)
   // keeps the tools figure the caller passes from the one before.
-  const conn = connection(req.kind);
   const buckets = countRequest(repaired.messages, repaired.tools, repaired.toolsTokens, conn);
   const results = toolResultSizes(sizedMessages(repaired.messages, conn));
   const reply = await conn.wire(repaired.api).stream(repaired, onDelta, signal, { keepToolResults: keep });

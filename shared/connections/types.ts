@@ -184,6 +184,12 @@ export interface Connection {
   // shape of its own (Claude's saved blocks) answers for that shape; the
   // others answer plainChars. Shared code asks and never reads a vendor field.
   sentChars(message: ChatMessage): number;
+  // The request's messages with the text this server can't take put right (a
+  // reserved word it would refuse the whole request for). The saved chat is
+  // never changed: it returns new messages, or the same array when nothing
+  // needs changing. Every connection answers; one with no such text returns
+  // the messages as they are. Shared code asks and never reads a vendor's text.
+  requestText(messages: ChatMessage[], caps?: Capabilities): ChatMessage[];
   // How many times the SDK retries a failed request (never a stream under
   // way). Undefined leaves the SDK's own default.
   maxRetries: number | undefined;
