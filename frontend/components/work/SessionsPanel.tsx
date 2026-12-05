@@ -197,12 +197,12 @@ function SessionRow({ node, depth, ctx }: { node: SessionNode; depth: number; ct
                       onMouseDown={(e) => e.preventDefault()}
                     >
                       <Tooltip title="Save">
-                        <IconButton size="small" onClick={() => saveEdit(s.id, editing.value)}>
+                        <IconButton size="small" onClick={(e) => { e.stopPropagation(); saveEdit(s.id, editing.value); }}>
                           ✓
                         </IconButton>
                       </Tooltip>
                       <Tooltip title="Cancel">
-                        <IconButton size="small" onClick={() => setEditing(null)}>
+                        <IconButton size="small" onClick={(e) => { e.stopPropagation(); setEditing(null); }}>
                           ✕
                         </IconButton>
                       </Tooltip>
