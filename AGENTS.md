@@ -252,6 +252,9 @@ Details: docs/guide.md, "Before designing a change (full wording)".
 - **Change code in a worktree, not in the main folder.** Call `create_worktree`
   with base `main`, work and test there (on spare ports), and merge into `main`
   only when the checks pass and the user asks.
+- **Squash when merging into `main`; never a merge commit.** Put a worktree
+  branch into `main` as one squashed commit (`git merge --squash <branch>`,
+  then one commit), so the history stays linear.
 - Check with `npx tsc --noEmit -p . && npx vitest run`.
 - **The open chat's data lives only in the session store** (`frontend/state/sessionStore.ts`);
   don't keep a second copy in a ref (`frontend/__tests__/noSessionRefs.test.ts`).

@@ -3807,6 +3807,10 @@ HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`) and stop it when done.
   are there), so don't edit or commit there. Call `create_worktree` with base
   `main`, work and test in it (on spare ports), and merge into `main` only when
   the checks pass and the user asks.
+- **Squash when merging into `main`; never a merge commit.** Put a worktree
+  branch into `main` as one squashed commit (`git merge --squash <branch>`,
+  then one commit with the branch's work described), so `main`'s history stays
+  linear: one commit per change, no merge commits.
 - Check with `npx tsc --noEmit -p . && npx vitest run`.
 - **The open chat's data lives only in the session store** (`frontend/state/sessionStore.ts`):
   draw from its subscription, read `store.get()` in code that runs across waits,
