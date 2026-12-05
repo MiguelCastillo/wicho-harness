@@ -7,28 +7,43 @@ import UnpairedPairing from "../components/settings/UnpairedPairing";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 // The page a device that isn't signed in yet sees: it makes its own pending
-// code, shows it as a QR, and polls the status until a signed-in device scans
-// it. The fake server below is the pending-pairing side of the real one: one
-// code at a time, pending until scanned, then used.
+// code, shows it as a QR, polls the status until a signed-in device scans it,
+// then claims its cookie with the secret it got. The fake server below is the
+// pending-pairing side of the real one: one code at a time, pending until
+// scanned, then used; the claim works once, with the right secret, after the scan.
 const make = () => {
   const calls: { method: string; url: string; body?: string }[] = [];
   let id = "pending-id";
+  let secret = "secret-id";
   let used = false;
   let expired = false;
+  let claimed = false;
+  let refuseClaim = false;
   const expiresAt = Date.now() + 5 * 60 * 1000;
   const fetch = async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
     const body = init?.body ? String(init.body) : undefined;
     calls.push({ method, url, body });
-    const json = (data: unknown) => new Response(JSON.stringify(data), { headers: { "content-type": "application/json" } });
+    const json = (data: unknown, status = 200) =>
+      new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
     if (method === "POST" && url === "/api/phone/pairing") {
       id = `pending-${calls.length}`;
+      secret = `secret-${calls.length}`;
       used = false;
       expired = false;
-      return json({ id, expiresAt });
+      claimed = false;
+      return json({ id, secret, expiresAt });
     }
     if (method === "GET" && url.startsWith("/api/phone/pairing/status?id=")) {
       return json(used ? { status: "used", usedAt: Date.now() } : expired ? { status: "expired" } : { status: "pending" });
+    }
+    if (method === "POST" && url === "/api/phone/pairing/claim") {
+      const sent = JSON.parse(body ?? "{}") as { id?: string; secret?: string };
+      if (refuseClaim || !used || claimed || sent.id !== id || sent.secret !== secret) {
+        return json({ error: "This code can't be claimed." }, 403);
+      }
+      claimed = true;
+      return json({ ok: true, name: "Mac" });
     }
     if (method === "POST" && url === "/api/pair") {
       return json({ ok: true, name: "iPhone" });
@@ -42,7 +57,10 @@ const make = () => {
     scan: () => void (used = true),
     // The code's five minutes are up: the status says expired.
     expire: () => void (expired = true),
+    // The server turns the claim down (for example, its window ran out).
+    refuseClaim: () => void (refuseClaim = true),
     id: () => id,
+    secret: () => secret,
   };
 };
 
@@ -101,20 +119,41 @@ describe("the unpaired pairing page", () => {
     expect(document.body.textContent).toContain("Waiting for a scan…");
   });
 
-  it("polls the status while waiting, and reloads the app when it is used", async () => {
+  it("polls the status while waiting, claims its cookie when it is used, and only then reloads", async () => {
     await mount();
     const first = server.calls.filter((c) => c.url.startsWith("/api/phone/pairing/status")).length;
     expect(first).toBe(0); // the first poll is one second out
     await tick(1000);
     expect(server.calls.filter((c) => c.url.startsWith("/api/phone/pairing/status")).length).toBe(first + 1);
+    expect(server.calls.some((c) => c.url === "/api/phone/pairing/claim")).toBe(false);
     server.scan();
     await tick(1000);
+    // The claim went out once, with the id and the secret this page got.
+    const claims = server.calls.filter((c) => c.method === "POST" && c.url === "/api/phone/pairing/claim");
+    expect(claims).toHaveLength(1);
+    expect(JSON.parse(claims[0].body!)).toEqual({ id: server.id(), secret: server.secret() });
     expect(document.body.textContent).toContain("Paired. Opening wicho…");
     // The QR stays on screen while the reload is about to fire, so the page
     // never sits on a bare text screen.
     expect(document.querySelector('svg[role="img"]')).not.toBeNull();
+    expect(window.location.reload).not.toHaveBeenCalled();
     await tick(1200);
     expect(window.location.reload).toHaveBeenCalled();
+  });
+
+  it("shows the error and offers a new code when the claim is refused, and never reloads", async () => {
+    await mount();
+    server.refuseClaim();
+    server.scan();
+    await tick(1000);
+    expect(server.calls.some((c) => c.method === "POST" && c.url === "/api/phone/pairing/claim")).toBe(true);
+    expect(document.body.textContent).toContain("This code can't be claimed.");
+    expect(document.body.textContent).not.toContain("Paired. Opening wicho…");
+    expect(Array.from(document.querySelectorAll("button")).some((b) => b.textContent === "New code")).toBe(true);
+    await tick(3000);
+    expect(window.location.reload).not.toHaveBeenCalled();
+    // No second claim: a refused claim stays refused until a new code.
+    expect(server.calls.filter((c) => c.url === "/api/phone/pairing/claim")).toHaveLength(1);
   });
 
   it("offers a new code when the code expires", async () => {
@@ -142,6 +181,7 @@ describe("the unpaired pairing page", () => {
     expect(document.body.textContent).toContain("Paired. Opening wicho…");
     await tick(1200);
     expect(window.location.reload).toHaveBeenCalled();
+    expect(server.calls.filter((c) => c.url === "/api/phone/pairing/claim")).toHaveLength(1);
   });
 
   it("keeps polling while the server says the code is alive, even if the page's own clock is far ahead", async () => {

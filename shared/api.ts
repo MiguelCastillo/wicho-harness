@@ -718,15 +718,20 @@ export const pairDevice = (token: string) => call<{ ok: true; name: string }>("P
 export const pairByCode = (code: string) => call<{ ok: true; name: string }>("POST", "/api/pair", { code });
 
 // The pending pairing: a device that isn't signed in yet makes its own code
-// and shows it as a QR; a device already signed in scans it. The code is not
-// a secret (the scanner's cookie is what authorizes), so making one is open
-// to anyone and the status is readable without a cookie.
-export const createPendingPairing = () => call<{ id: string; expiresAt: number }>("POST", "/api/phone/pairing");
+// and shows it as a QR; a device already signed in scans it. The id in the QR
+// is not a secret (the scanner's cookie is what approves), so making one is
+// open to anyone and the status is readable without a cookie. The secret
+// comes back only to the device that made the code, and is what it claims
+// its cookie with once the status says "used".
+export const createPendingPairing = () => call<{ id: string; secret: string; expiresAt: number }>("POST", "/api/phone/pairing");
 export const pairingStatus = (id: string) =>
   call<{ status: "pending" | "used" | "expired"; usedAt?: number }>("GET", `/api/phone/pairing/status?id=${encodeURIComponent(id)}`);
+// The claim: sets this device's cookie, once, after a scan approved the code.
+export const claimPairing = (id: string, secret: string) =>
+  call<{ ok: true; name: string }>("POST", "/api/phone/pairing/claim", { id, secret });
 // The scan: a device already signed in (its cookie) opens the QR. It signs
 // that device in and uses up the pending code.
-export const pairByScan = (id: string) => call<{ ok: true; name: string }>("POST", "/api/phone/pairing/scan", { id });
+export const pairByScan = (id: string) => call<{ ok: true }>("POST", "/api/phone/pairing/scan", { id });
 
 // The signal cuts the call short (Force stop): the server then stops what the
 // tool started, such as a running command (see /api/tools/call).

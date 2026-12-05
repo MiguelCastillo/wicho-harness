@@ -164,12 +164,14 @@ let in until it is paired. The usual way starts on the new device: open
 wicho on it (over https), and since it isn't signed in it shows a pairing
 page with a QR code and the line "Scan this with a device already signed in to
 wicho". Scan it with the camera of a device that already has a session (the
-computer's browser, say): that device opens a confirm page, and the scan signs
-the new device in with a cookie that lasts a year. The page the new device
-shows waits for the scan and reloads into the app once it happens. The QR
-holds only the pending code's id, which is not a secret: what authorizes the
-scan is the scanning device's own cookie (or being this computer), and the
-code is good once, for five minutes — when it expires, the page offers a
+computer's browser, say): that device opens a confirm page, and the scan
+approves the new device (the scanning device's own sign-in doesn't change).
+The page the new device shows waits for the approval, then claims its cookie,
+which lasts a year, and reloads into the app. The QR holds only the pending
+code's id, which is not a secret: what authorizes the scan is the scanning
+device's own cookie (or being this computer), and what lets the new device
+claim the cookie is a secret it got when it made the code, which never leaves
+that device. The code is good once, for five minutes — when it expires, the page offers a
 **New code** button. The same page also offers a short code to type instead:
 the computer's **Settings → Pairing → Show pairing** makes one and
 shows it there with a QR and the address to open, and the new device's page
@@ -182,9 +184,10 @@ Paired devices are listed in the same place with a button to sign each one out.
 Only a hash of each device's cookie is saved, in `~/.wicho/devices.json`;
 the QR's long token is kept in memory and goes after the `#` of the address, so
 it isn't sent to the server in a request line or logged. The pending code the
-new device shows in its QR is kept in memory the same way (only its hash is
-stored), and because it is not a secret, making one and checking its status are
-open routes that don't need a cookie. Things to know:
+new device shows in its QR is kept in memory too, with only a hash of its
+secret. Making one, checking its status and claiming the cookie are open routes
+that don't need a cookie: the id isn't a secret, and the claim works only after
+the scan and only with the secret. Things to know:
 
 - **Use https (port 5173, or 5175 in dev).** The certificate is self-signed, so
   the phone's browser warns once. Over plain `http` someone on the same network
@@ -3486,11 +3489,12 @@ computer must be paired first (`backend/sessions/pairedSessions.ts`). The first 
 `backend/api/plugin.ts`: every request under `/api` is let in only from this
 computer (loopback, no proxy header) or with a paired device's cookie. Open
 without a cookie: `POST /api/pair` (a code made on the computer), and the
-pending pairing's `POST /api/phone/pairing` and `GET /api/phone/pairing/status`
-(a code made by the new device itself — safe to leave open because the code is
-not a secret: the scan, `POST /api/phone/pairing/scan`, needs a paired
-device's cookie or this computer, and the code is good once, for five
-minutes). A new route is behind the gate automatically; keep routes under
+pending pairing's `POST /api/phone/pairing`, `GET /api/phone/pairing/status`
+and `POST /api/phone/pairing/claim` (a code made by the new device itself —
+safe to leave open because the scan, `POST /api/phone/pairing/scan`, needs a
+paired device's cookie or this computer and only approves; the cookie goes to
+the new device on claim, which needs the secret it got when it made the code,
+works once, after the scan, within five minutes). A new route is behind the gate automatically; keep routes under
 `/api`, and don't add one that skips `isAllowed`. Page code must run over
 plain `http` at a network address (a phone's case), so don't use features that
 need a secure context without a fallback: `crypto.randomUUID` (use `newId` in
@@ -3664,10 +3668,12 @@ Gate two:
 `backend/api/plugin.ts` lets a request under `/api` in only from this computer
 (loopback, no proxy header) or with a paired device's cookie. Open without a
 cookie: `POST /api/pair` (a code made on the computer) and the pending
-pairing's `POST /api/phone/pairing` and `GET /api/phone/pairing/status` (a
-code made by the new device itself; the scan, `POST /api/phone/pairing/scan`,
-is not open — it needs a paired device's cookie or this computer, and the
-pending code is not a secret, good once for five minutes). Keep routes under
+pairing's `POST /api/phone/pairing`, `GET /api/phone/pairing/status` and
+`POST /api/phone/pairing/claim` (a code made by the new device itself). The
+scan, `POST /api/phone/pairing/scan`, is not open — it needs a paired device's
+cookie or this computer — and it only approves; it sets no cookie. The new
+device then claims its cookie with the secret it got when it made the code
+(only its hash is kept): once, after the scan, within five minutes. Keep routes under
 `/api` and never skip `isAllowed`.
 Page code runs over plain `http` at a network address, so use no secure-context
 feature without a fallback: `newId` (`shared/lib/uuid.ts`) not `crypto.randomUUID`,

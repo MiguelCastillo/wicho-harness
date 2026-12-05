@@ -5,7 +5,8 @@
 // Settings → Paired sessions shows a pairing: a QR code holding a one-time
 // token, and a short code for typing in. The other device opens the QR or
 // types the code, trades it for a cookie, and from then on its requests are
-// let in.
+// let in. Or the other device shows its own QR, a signed-in device scans it,
+// and the other device claims its cookie (see "pending pairings" below).
 // Requests from this computer itself need nothing, as before. A request counts
 // as coming from this computer only if it arrived over the loopback address
 // with no proxy header: a reverse proxy running here (Tailscale serve, say)
@@ -119,14 +120,16 @@ export async function isAllowed(req: IncomingMessage): Promise<boolean> {
 
 // The /api requests an unpaired device may make: the old pairing (a code made
 // on the computer), and the pending pairing (a code made by the new device
-// itself, which a signed-in device scans). The scan is not on this list: it
-// needs a paired device's cookie (or this computer), and the route checks that
-// itself.
+// itself, which a signed-in device scans, and which the new device then claims
+// with its secret). The scan is not on this list: it needs a paired device's
+// cookie (or this computer), and the route checks that itself.
 export const isPairing = (parts: string[], method: string) => {
   if (method === "POST" && parts.length === 1 && parts[0] === "pair") return true;
   if (parts[0] !== "phone" || parts[1] !== "pairing") return false;
   if (parts.length === 2) return method === "POST";
-  return method === "GET" && parts.length === 3 && parts[2] === "status";
+  if (parts.length !== 3) return false;
+  if (parts[2] === "status") return method === "GET";
+  return parts[2] === "claim" && method === "POST";
 };
 
 // ---- pairing codes ----------------------------------------------------
@@ -175,48 +178,71 @@ function useCode(token: string, now: number): boolean {
 // ---- pending pairings ---------------------------------------------------
 //
 // The other way a device pairs: the new device makes its own code and shows it
-// as a QR; a device already signed in scans it. The code is not a secret — the
+// as a QR; a device already signed in scans it, which approves the pairing;
+// then the new device claims its cookie. The id in the QR is not a secret — the
 // scanner's cookie (or being this computer) is what authorizes the scan — so it
-// can be made by anyone, and a wrong guess costs nothing: no rate limit.
+// can be made by anyone, and a wrong guess costs nothing: no rate limit. The
+// claim needs the secret that only the new device got when it made the code
+// (only its hash is kept here), so the cookie goes to the device that showed
+// the QR, not to the one that scanned it.
 
 interface PendingPairing {
   expiresAt: number;
+  secretHash: string; // sha256 of the secret the new device claims with, hex
+  approvedAt?: number; // set by the scan; the claim works only after it
 }
 
 const pending = new Map<string, PendingPairing>(); // sha256 of the id → the pairing
 const MAX_PENDING = 10;
-// Recently used codes, so the polling page can see "used" before it expires.
-const usedRecent = new Map<string, number>(); // sha256 of the id → usedAt
+// Recently claimed codes, so the polling page can still see "used" after the claim.
+const usedRecent = new Map<string, number>(); // sha256 of the id → approvedAt
 const USED_RECENT_TTL_MS = 60_000;
+// After the scan, the new device has this long to claim its cookie.
+const CLAIM_TTL_MS = 60_000;
 
-function newPending(now: number): { id: string; expiresAt: number } {
+function newPending(now: number): { id: string; secret: string; expiresAt: number } {
   for (const [h, p] of pending) if (p.expiresAt <= now) pending.delete(h);
   if (pending.size >= MAX_PENDING) pending.delete(pending.keys().next().value!);
   const id = randomBytes(24).toString("base64url");
+  const secret = randomBytes(32).toString("base64url");
   const expiresAt = now + PAIRING_TTL_MS;
-  pending.set(sha256(id), { expiresAt });
-  return { id, expiresAt };
+  pending.set(sha256(id), { expiresAt, secretHash: sha256(secret) });
+  return { id, secret, expiresAt };
 }
 
-// What the new device's page polls: pending, used (and when), or expired.
+// What the new device's page polls: pending, used (approved by a scan, and
+// when; the page then claims), or expired.
 function pendingStatus(id: string, now: number): { status: "pending" | "used" | "expired"; usedAt?: number } {
   const hash = sha256(id);
   const p = pending.get(hash);
-  if (p && p.expiresAt > now) return { status: "pending" };
+  if (p && p.expiresAt > now) return p.approvedAt === undefined ? { status: "pending" } : { status: "used", usedAt: p.approvedAt };
   const usedAt = usedRecent.get(hash);
   if (usedAt !== undefined && now - usedAt < USED_RECENT_TTL_MS) return { status: "used", usedAt };
   return { status: "expired" };
 }
 
-// The scan: good and unused, or false (unknown or expired). Either way it is
-// used up, so a second scan — the browser retried, or two phones — gets 403.
-function usePending(id: string, now: number): boolean {
+// The scan: true if the pairing is known, unexpired and not approved yet, and
+// approves it; false otherwise, so a second scan — the browser retried, or two
+// phones — gets 403. It signs nobody in: the new device claims next.
+function approvePending(id: string, now: number): boolean {
+  const p = pending.get(sha256(id));
+  if (!p || p.expiresAt <= now || p.approvedAt !== undefined) return false;
+  p.approvedAt = now;
+  p.expiresAt = now + CLAIM_TTL_MS;
+  return true;
+}
+
+// The claim: "ok" uses the pairing up; anything else leaves it as it was, so
+// a wrong secret can't spoil the real device's claim.
+function claimPending(id: string, secret: string, now: number): "ok" | "unknown" | "not-approved" | "wrong-secret" {
   const hash = sha256(id);
   const p = pending.get(hash);
-  if (!p || p.expiresAt <= now) return false;
+  if (!p || p.expiresAt <= now) return "unknown";
+  if (p.approvedAt === undefined) return "not-approved";
+  if (!sameHash(sha256(secret), p.secretHash)) return "wrong-secret";
   pending.delete(hash);
-  usedRecent.set(hash, now);
-  return true;
+  usedRecent.set(hash, p.approvedAt);
+  return "ok";
 }
 
 // For tests.
@@ -264,7 +290,8 @@ export function nameFor(userAgent: string): string {
 const summary = ({ id, name, pairedAt, lastSeen }: Device) => ({ id, name, pairedAt, lastSeen });
 
 // What pairing a device means, however it was authorized: a new entry in the
-// device list and the sign-in cookie. Shared by POST /pair and the scan.
+// device list and the sign-in cookie, for the device making this request.
+// Shared by POST /pair and the claim.
 async function signDeviceIn(req: IncomingMessage, res: ServerResponse, now: number): Promise<void> {
   const secret = randomBytes(32).toString("base64url");
   const device: Device = {
@@ -288,11 +315,14 @@ async function signDeviceIn(req: IncomingMessage, res: ServerResponse, now: numb
 //   GET    /phone               → { local, otherDevices, reachable, port, addresses: [{ name, address }], devices }
 //   PUT    /phone/other-devices { on } → { otherDevices }; saved, takes effect at once
 //   POST   /phone/pairing       → { token, code, expiresAt }; 409 unless reachable
-//   POST   /phone/pairing       → { id, expiresAt }; a pending pairing, from a device that
-//                                  isn't this computer (see the pending section above)
-//   GET    /phone/pairing/status?id=… → { status: "pending" | "used" | "expired" }
-//   POST   /phone/pairing/scan { id } → sets the scanning device's cookie; { ok: true, name };
+//   POST   /phone/pairing       → { id, secret, expiresAt }; a pending pairing, from a device
+//                                  that isn't this computer (see the pending section above)
+//   GET    /phone/pairing/status?id=… → { status: "pending" | "used" | "expired" }; "used" = scanned
+//   POST   /phone/pairing/scan { id } → approves the pairing, sets no cookie; { ok: true };
 //                                  403 without a paired device's cookie (or from this computer)
+//   POST   /phone/pairing/claim { id, secret } → sets the claiming device's cookie; { ok: true, name };
+//                                  open to unpaired devices; 403 before the scan, after expiry,
+//                                  once claimed, or with a wrong secret (the pairing is kept)
 //   DELETE /phone/devices/<id>  → { id }; that device is signed out
 //   POST   /phone/sign-out      → { ok: true }; the device this cookie belongs to is
 //                                  signed out; 403 without a paired device's cookie
@@ -313,8 +343,9 @@ export async function pairedSessionRoutes({ req, res, parts, method, search }: R
   }
 
   // The pending pairing: the new device makes the code and shows it as a QR.
-  // The code is not a secret (the scanner's cookie is what authorizes), so
-  // making one is open to anyone.
+  // The id is not a secret (the scanner's cookie is what authorizes), so
+  // making one is open to anyone; the secret in the answer goes only to the
+  // device that asked, and is what it claims its cookie with.
   if (parts[0] === "phone" && parts[1] === "pairing" && parts.length === 2 && method === "POST" && !isLocal(req)) {
     sendJson(res, 200, newPending(now));
     return true;
@@ -327,15 +358,29 @@ export async function pairedSessionRoutes({ req, res, parts, method, search }: R
     return true;
   }
   // The scan: a device already signed in (its cookie) or this computer opens
-  // the QR. It signs that device in and uses up the pending code.
+  // the QR. It approves the pending pairing; the scanner gets no cookie.
   if (parts[0] === "phone" && parts[1] === "pairing" && parts.length === 3 && parts[2] === "scan" && method === "POST") {
     if (!(isLocal(req) || (await deviceOf(req)) !== null)) {
       throw new HttpError(403, "Only a device already signed in to wicho can scan this");
     }
     const body = await readJson(req);
     const id = typeof body.id === "string" ? body.id : null;
-    if (id === null || !usePending(id, now)) {
+    if (id === null || !approvePending(id, now)) {
       throw new HttpError(403, "That code didn't work. It may have expired or been used already: make a new one on the device showing the QR.");
+    }
+    sendJson(res, 200, { ok: true });
+    return true;
+  }
+  // The claim: the new device, once its page sees "used", trades the secret it
+  // got with the code for its own cookie. Works once.
+  if (parts[0] === "phone" && parts[1] === "pairing" && parts.length === 3 && parts[2] === "claim" && method === "POST") {
+    const body = await readJson(req);
+    const id = typeof body.id === "string" ? body.id : null;
+    const secret = typeof body.secret === "string" ? body.secret : null;
+    const result = id === null || secret === null ? "wrong-secret" : claimPending(id, secret, now);
+    if (result === "not-approved") throw new HttpError(403, "This code hasn't been scanned yet. Scan it with a device already signed in to wicho.");
+    if (result !== "ok") {
+      throw new HttpError(403, "That code didn't work. It may have expired or been used already: make a new one.");
     }
     await signDeviceIn(req, res, now);
     return true;

@@ -17,13 +17,13 @@ function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
 }
 
-async function mount(token: string, scan: { ok?: boolean; name?: string; fail?: number }, pair: { ok?: boolean; name?: string; fail?: number }) {
+async function mount(token: string, scan: { fail?: number }, pair: { ok?: boolean; name?: string; fail?: number }) {
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
     const body = init?.body ? String(init.body) : undefined;
     calls.push({ method, url, body });
     if (method === "POST" && url === "/api/phone/pairing/scan") {
-      return scan.fail ? json({ error: "That code didn't work." }, scan.fail) : json({ ok: true, name: scan.name ?? "iPhone" });
+      return scan.fail ? json({ error: "That code didn't work." }, scan.fail) : json({ ok: true });
     }
     if (method === "POST" && url === "/api/pair") {
       return pair.fail ? json({ error: "That code didn't work." }, pair.fail) : json({ ok: true, name: pair.name ?? "iPhone" });
@@ -45,12 +45,14 @@ afterEach(() => {
 });
 
 describe("the page a signed-in device opens from a QR", () => {
-  it("tries the scan first: a pending id pairs the scanning device and shows its name", async () => {
+  it("tries the scan first: a pending id approves the other device, not this one", async () => {
     calls = [];
-    await mount("pending-id", { name: "iPhone" }, { fail: 403 });
+    await mount("pending-id", {}, { fail: 403 });
     expect(calls[0].url).toBe("/api/phone/pairing/scan");
     expect(calls[0].body).toBe(JSON.stringify({ id: "pending-id" }));
-    expect(document.body.textContent).toContain("Paired iPhone");
+    expect(calls.some((c) => c.url === "/api/pair")).toBe(false);
+    expect(document.body.textContent).toContain("The other device is signing in now");
+    expect(document.body.textContent).not.toContain("Paired");
   });
 
   it("falls back to the old token when the scan says it isn't a pending id", async () => {

@@ -18,7 +18,7 @@ vi.mock("node:os", async (importOriginal) => {
 
 const pairedSessions = await import("../sessions/pairedSessions.ts");
 const { setOtherDevices, otherDevicesAllowed } = await import("../platform/lan.ts");
-const { COOKIE, PAIRING_TTL_MS, _resetPairing, isAllowed, isLocal, nameFor, pairedSessionRoutes, setListenAddress } = pairedSessions;
+const { COOKIE, PAIRING_TTL_MS, _resetPairing, isAllowed, isLocal, isPairing, nameFor, pairedSessionRoutes, setListenAddress } = pairedSessions;
 
 const LAN = "192.168.1.50";
 const request = (parts: string[], method: string, opts: { from?: string; cookie?: string; body?: unknown; headers?: object } = {}) => {
@@ -39,7 +39,7 @@ const request = (parts: string[], method: string, opts: { from?: string; cookie?
   return { req, res: res as unknown as ServerResponse, sent, parts, method };
 };
 
-const run = async (parts: string[], method: string, opts: { from?: string; cookie?: string; body?: unknown; search?: string } = {}, now?: number) => {
+const run = async (parts: string[], method: string, opts: { from?: string; cookie?: string; body?: unknown; search?: string; headers?: object } = {}, now?: number) => {
   const { search, ...rest } = opts;
   const r = request(parts, method, rest);
   try {
@@ -262,28 +262,110 @@ describe("the pending pairing (the new device shows the QR)", () => {
     expect(local.body.code).toBeDefined();
   });
 
+  const scan = (id: string, cookie?: string, now?: number) => run(["phone", "pairing", "scan"], "POST", { from: LAN, cookie, body: { id } }, now);
+  const claim = (body: unknown, now?: number, headers?: object) => run(["phone", "pairing", "claim"], "POST", { from: LAN, body, headers }, now);
+  const deviceCount = async () => (await run(["phone"], "GET")).body.devices.length;
+
+  it("hands the secret only to the device that made the code", async () => {
+    const { body } = await makePending(LAN);
+    expect(body.secret).toMatch(/^[\w-]{40,}$/);
+    // The status the scanner (or anyone) can read never carries it.
+    expect(JSON.stringify((await status(body.id)).body)).not.toContain(body.secret);
+  });
+
   it("the status goes pending, then used, then the code is gone", async () => {
     const { body } = await makePending(LAN);
     expect((await status(body.id)).body).toEqual({ status: "pending" });
-    // A paired device scans: the code is used up.
+    // A paired device scans: the code is approved.
     const scanner = await pair();
-    const scan = await run(["phone", "pairing", "scan"], "POST", { from: LAN, cookie: scanner, body: { id: body.id } });
-    expect(scan.status).toBe(200);
+    expect((await scan(body.id, scanner)).status).toBe(200);
     expect((await status(body.id)).body.status).toBe("used");
-    // Used up: a second scan is refused.
-    expect((await run(["phone", "pairing", "scan"], "POST", { from: LAN, cookie: scanner, body: { id: body.id } })).status).toBe(403);
+    // Approved already: a second scan is refused.
+    expect((await scan(body.id, scanner)).status).toBe(403);
+    // Still "used" once claimed, so the polling page doesn't see "expired".
+    expect((await claim({ id: body.id, secret: body.secret })).status).toBe(200);
+    expect((await status(body.id)).body.status).toBe("used");
   });
 
-  it("a scan from a paired device consumes the code and sets its cookie", async () => {
+  it("a scan approves the code but sets no cookie and adds no device", async () => {
     const { body } = await makePending(LAN);
     // A phone that is already signed in (its own cookie) scans the QR.
     const scanner = await pair();
-    const scan = await run(["phone", "pairing", "scan"], "POST", { from: LAN, cookie: scanner, body: { id: body.id } });
-    expect(scan.status).toBe(200);
-    expect(scan.body).toMatchObject({ ok: true });
-    expect(scan.cookie).toMatch(new RegExp(`^${COOKIE}=[\\w-]{40,}; Path=/; HttpOnly; SameSite=Strict`));
+    const before = await deviceCount();
+    const r = await scan(body.id, scanner);
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ ok: true });
+    expect(r.cookie).toBeUndefined();
+    expect(await deviceCount()).toBe(before);
+  });
+
+  it("a claim before the scan is 403, and the code still works after", async () => {
+    const { body } = await makePending(LAN);
+    const early = await claim({ id: body.id, secret: body.secret });
+    expect(early.status).toBe(403);
+    expect(early.cookie).toBeUndefined();
+    expect(early.body.error).toContain("hasn't been scanned");
+    expect((await status(body.id)).body).toEqual({ status: "pending" });
+    expect((await scan(body.id, await pair())).status).toBe(200);
+    expect((await claim({ id: body.id, secret: body.secret })).status).toBe(200);
+  });
+
+  it("a claim with a wrong or missing secret is 403, and the right one still works after", async () => {
+    const { body } = await makePending(LAN);
+    await scan(body.id, await pair());
+    const before = await deviceCount();
+    const wrong = await claim({ id: body.id, secret: "guess" });
+    expect(wrong.status).toBe(403);
+    expect(wrong.cookie).toBeUndefined();
+    expect((await claim({ id: body.id })).status).toBe(403);
+    expect(await deviceCount()).toBe(before);
+    expect((await claim({ id: body.id, secret: body.secret })).status).toBe(200);
+  });
+
+  it("a claim after the scan signs in the claiming device, named from its own browser", async () => {
+    const { body } = await makePending(LAN);
+    // The scanner is an iPhone; the device that showed the QR is a Mac.
+    await scan(body.id, await pair());
+    const before = await deviceCount();
+    const mac = { "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)" };
+    const r = await claim({ id: body.id, secret: body.secret }, undefined, mac);
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ ok: true, name: "Mac" });
+    expect(r.cookie).toMatch(new RegExp(`^${COOKIE}=[\\w-]{40,}; Path=/; HttpOnly; SameSite=Strict`));
+    expect(await deviceCount()).toBe(before + 1);
+    expect((await run(["phone"], "GET")).body.devices.at(-1).name).toBe("Mac");
     // The new cookie works: the device can use the api.
-    expect(await isAllowed(request([], "GET", { from: LAN, cookie: scan.cookie!.split(";")[0] }).req)).toBe(true);
+    expect(await isAllowed(request([], "GET", { from: LAN, cookie: r.cookie!.split(";")[0] }).req)).toBe(true);
+  });
+
+  it("a second claim is 403", async () => {
+    const { body } = await makePending(LAN);
+    await scan(body.id, await pair());
+    expect((await claim({ id: body.id, secret: body.secret })).status).toBe(200);
+    const again = await claim({ id: body.id, secret: body.secret });
+    expect(again.status).toBe(403);
+    expect(again.cookie).toBeUndefined();
+  });
+
+  it("a claim after the code expires is 403", async () => {
+    const t0 = Date.now();
+    const { body } = await makePending(LAN, t0);
+    await scan(body.id, await pair(t0), t0);
+    // After the scan, the claim has a minute; well past it, it is refused.
+    const late = await claim({ id: body.id, secret: body.secret }, t0 + PAIRING_TTL_MS + 1);
+    expect(late.status).toBe(403);
+    expect(late.cookie).toBeUndefined();
+    // Unscanned, the code itself runs out too.
+    const other = await makePending(LAN, t0);
+    expect((await claim({ id: other.body.id, secret: other.body.secret }, t0 + PAIRING_TTL_MS + 1)).status).toBe(403);
+  });
+
+  it("lets an unpaired device make, poll and claim a code, but not scan one", () => {
+    expect(isPairing(["phone", "pairing"], "POST")).toBe(true);
+    expect(isPairing(["phone", "pairing", "status"], "GET")).toBe(true);
+    expect(isPairing(["phone", "pairing", "claim"], "POST")).toBe(true);
+    expect(isPairing(["phone", "pairing", "claim"], "GET")).toBe(false);
+    expect(isPairing(["phone", "pairing", "scan"], "POST")).toBe(false);
   });
 
   it("a scan with no cookie and not from this computer is 403", async () => {

@@ -1,18 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import { Alert, Box, Button, Divider, LinearProgress, Stack, TextField, Typography } from "@mui/material";
 import SmartphoneOutlinedIcon from "@mui/icons-material/SmartphoneOutlined";
-import { createPendingPairing, pairingStatus, pairByCode } from "../../../shared/api";
+import { claimPairing, createPendingPairing, pairingStatus, pairByCode } from "../../../shared/api";
 import QrCode from "./QrCode";
 
 // What a device that isn't signed in yet sees: a QR code it makes itself.
-// A device already signed in to wicho scans it, and that scan signs this
-// device in. The code is not a secret — the scanner's cookie is what
-// authorizes — so this page can make one and poll its status without a cookie.
+// A device already signed in to wicho scans it, and that scan approves the
+// code; this page then claims its own cookie with the secret it got when it
+// made the code. The id in the QR is not a secret — the scanner's cookie is
+// what approves — so this page can make one and poll its status without a
+// cookie. The secret lives only in this component's state.
 // Below the QR, the typed short code from the computer's pairing page stays
 // as a second option.
 export default function UnpairedPairing() {
-  const [pending, setPending] = useState<{ id: string; expiresAt: number } | null>(null);
-  const [status, setStatus] = useState<"waiting" | "paired" | "expired">("waiting");
+  const [pending, setPending] = useState<{ id: string; secret: string; expiresAt: number } | null>(null);
+  // claiming: a scan approved the code and the claim is on its way.
+  // failed: the claim was refused; the error says why and a new code is offered.
+  const [status, setStatus] = useState<"waiting" | "claiming" | "paired" | "expired" | "failed">("waiting");
   const [error, setError] = useState<string | null>(null);
   // The typed-code option.
   const [code, setCode] = useState("");
@@ -20,9 +24,9 @@ export default function UnpairedPairing() {
   const [codeError, setCodeError] = useState<string | null>(null);
   const [codeDone, setCodeDone] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
-  // Once any poll saw "used", the scan landed and the pairing is done; a
-  // later "expired" answer (the code is already spent, so the status can
-  // flip to expired before the reload) must not show "That code expired".
+  // Once any poll saw "used", the scan landed and the claim decides the
+  // outcome; a later "expired" answer (a poll still in flight, or the code
+  // already spent) must not show "That code expired" or claim twice.
   const usedSeen = useRef(false);
 
   const makeCode = () => {
@@ -48,18 +52,20 @@ export default function UnpairedPairing() {
           // "expired" from its own clock — a device whose clock runs ahead of
           // the server would call a fresh code expired and stop polling, so a
           // scan could never be seen (see the pairing log, 2026-11-28).
+          if (usedSeen.current) return;
           if (s.status === "used") {
+            // A scan approved the code: claim this device's cookie. Only a
+            // claim that succeeded means this device is signed in.
             usedSeen.current = true;
-            setStatus("paired");
+            setStatus("claiming");
+            claimPairing(pending.id, pending.secret)
+              .then(() => setStatus("paired"))
+              .catch((e) => {
+                setError(e.message);
+                setStatus("failed");
+              });
           } else if (s.status === "expired") {
-            // The scan may have landed between polls: the code is spent, so
-            // the server now answers "expired". If we ever saw "used", the
-            // pairing is done — stay paired, don't show "That code expired".
-            if (usedSeen.current) {
-              setStatus("paired");
-            } else {
-              setStatus("expired");
-            }
+            setStatus("expired");
           }
         })
         .catch(() => {});
@@ -69,8 +75,8 @@ export default function UnpairedPairing() {
     };
   }, [pending, status]);
 
-  // When it becomes paired, reload the app: the cookie is set and the page
-  // can use the api now.
+  // When it becomes paired (the claim set the cookie), reload the app: the
+  // page can use the api now.
   useEffect(() => {
     if (status !== "paired") return;
     const t = setTimeout(() => location.reload(), 1200);
@@ -112,12 +118,12 @@ export default function UnpairedPairing() {
         <Alert severity="warning">That code expired.</Alert>
       )}
 
-      {pending && status !== "expired" && (
+      {pending && status !== "expired" && status !== "failed" && (
         <Stack spacing={2} sx={{ alignItems: "center", width: "100%", maxWidth: "18rem" }}>
           <QrCode text={url} label="QR code to scan with a device already signed in to wicho" />
-          {status === "paired" ? (
-            // The QR stays on screen while the reload is about to fire, so
-            // the page never sits on a bare text screen.
+          {status === "paired" || status === "claiming" ? (
+            // The QR stays on screen while the claim runs and the reload is
+            // about to fire, so the page never sits on a bare text screen.
             <LinearProgress sx={{ width: "100%" }} />
           ) : (
             <>
@@ -130,7 +136,7 @@ export default function UnpairedPairing() {
         </Stack>
       )}
 
-      {(status === "expired" || (error && !pending)) && (
+      {(status === "expired" || status === "failed" || (error && !pending)) && (
         <Button variant="contained" startIcon={<SmartphoneOutlinedIcon />} onClick={makeCode}>
           New code
         </Button>
