@@ -70,6 +70,17 @@ function contextSize(m: any): number | undefined {
 // shows a few lines of it, and a very long response would bloat the session.
 export const MAX_REPLY_QUOTE = 2000;
 
+// A reply's blocks as this request sends them: exactly as saved, plus the text
+// the user saw when that text was a note and not a text block of the reply.
+// The mark in front of it is the connection's (shownTextMark); nothing is added
+// for a connection that has none. "Was a note" is the saved `fromNote`, decided
+// when the stream was read, so no text is ever read here to work it out.
+function sentBlocks(m: ChatMessage, conn: Connection | undefined): Anthropic.ContentBlockParam[] {
+  const shown = m.fromNote && m.content ? conn?.shownTextMark : undefined;
+  if (!shown) return [...m.blocks!];
+  return [{ type: "text", text: `${shown}\n\n${m.content}` }, ...m.blocks!];
+}
+
 // Converts the chat to the Messages API's shape. The system prompt goes in
 // `system`. An assistant turn is its thinking, text and tool calls, in the
 // order the model wrote them; its tool results go in the user turn after it.
@@ -77,9 +88,13 @@ export const MAX_REPLY_QUOTE = 2000;
 // joins their turn. A reply that kept its blocks is sent back as they were;
 // others without their thinking, which only Claude's signed blocks carry.
 // `images` maps image ids to base64 data (read per request, never saved).
+// `kind` is the connection the request goes to, for the one thing a reply's
+// own connection adds to its turn: the mark in front of shown text that was a
+// note (see sentBlocks). Left out, nothing is added.
 export function toMessages(
   history: ChatMessage[],
   images?: Record<string, string>,
+  kind?: Kind,
 ): { system?: string; messages: Anthropic.MessageParam[] } {
   let system: string | undefined;
   const messages: Anthropic.MessageParam[] = [];
@@ -119,7 +134,7 @@ export function toMessages(
     } else if (m.role === "tool") {
       add("user", [{ type: "tool_result", tool_use_id: m.toolCallId ?? "", content: m.content }]);
     } else if (m.blocks?.length) {
-      add("assistant", [...m.blocks]);
+      add("assistant", sentBlocks(m, kind === undefined ? undefined : connection(kind)));
     } else {
       const blocks: Anthropic.ContentBlockParam[] = [];
       if (m.content) blocks.push({ type: "text", text: m.content });

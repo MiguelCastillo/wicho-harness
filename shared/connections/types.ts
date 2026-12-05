@@ -199,6 +199,14 @@ export interface Connection {
   // connection answers; one with no notes always says "reasoning". Shared code
   // (wires, the log) asks this and never reads signatures or settings itself.
   classifyThinking(block: ThinkingBlock, sent: Record<string, unknown>): ThinkingKind;
+  // The text a connection puts in front of a reply's shown text when that text
+  // came from a note and not from a text block, so the model knows what the
+  // user saw. A note is the model's own words for the user, and sending them
+  // back as if the model had said them would make it read them as its answer,
+  // so the mark says what they are. Undefined when this connection has no such
+  // text (nothing is added, and the request is sent as it always was). Shared
+  // code asks this and never reads a vendor's field itself.
+  shownTextMark?: string;
   // The preference rows this connection owns, for its Settings page. Left out:
   // none (Claude has none).
   preferenceRows?: PreferenceRow[];

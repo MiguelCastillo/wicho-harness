@@ -196,6 +196,23 @@ describe("thinking display by model, with the progress-notes experiment", () => 
     expect(p.headers).toEqual({ "anthropic-beta": "thinking-display-updates-2026-08-18" });
   });
 
+  it("the updates beta is sent exactly when the display is 'updates', never on its own", async () => {
+    const BETA = "thinking-display-updates-2026-08-18";
+    const has = (p: { headers: Record<string, string> }) => (p.headers["anthropic-beta"] ?? "").split(",").includes(BETA);
+    // On, with a model that writes notes: display "updates" and the beta, both.
+    const on = await parts("claude-opus-5-5", ON);
+    expect(display(on)).toBe("updates");
+    expect(has(on)).toBe(true);
+    // Off: display "summarized", no beta.
+    const off = await parts("claude-opus-5-5");
+    expect(display(off)).toBe("summarized");
+    expect(has(off)).toBe(false);
+    // A model that can't think adaptively never gets display "updates" or the beta.
+    const haiku = await parts("claude-haiku-4-5-20251001", ON);
+    expect(haiku.fields).not.toHaveProperty("thinking");
+    expect(has(haiku)).toBe(false);
+  });
+
   it("on, but a model that doesn't write notes stays on 'summarized' with no updates beta, or no thinking at all", async () => {
     MODELS["claude-sonnet-5"] = { id: "claude-sonnet-5", capabilities: (MODELS["claude-opus-5-5"] as any).capabilities };
     const p = await parts("claude-sonnet-5", ON);

@@ -63,7 +63,7 @@ export async function streamMessages(
     // often is the connection's say.
     ...(conn.maxRetries === undefined ? {} : { maxRetries: conn.maxRetries }),
   });
-  const { system, messages: wire } = toMessages(messages, images);
+  const { system, messages: wire } = toMessages(messages, images, kind);
   const extra = await requestParts(connectorId, kind, model, options, purpose, keepToolResults, vendorPreferences(thinkAllSteps, reasoningEffort));
   const params = {
     model,
@@ -77,6 +77,9 @@ export async function streamMessages(
   const calls = new Map<number, ToolCall>();
   const thinking = new Map<number, string>();
   const signatures = new Map<number, string>();
+  // Whether the shown text came from a note and not a text block, decided here
+  // while the stream is read (see the delta branch below), never from the text.
+  let fromNote = false;
   let final: Anthropic.Message | undefined;
   let input = 0;
   let cached = 0;
@@ -132,6 +135,10 @@ export async function streamMessages(
         const words = thinking.get(event.index)!;
         thinking.delete(event.index);
         const kind = conn.classifyThinking({ hasText: words.trim().length > 0, signature: signatures.get(event.index) }, extra.fields);
+        // A note becomes the round's text, so this is where it is known that
+        // what the user saw came from a note and not a text block. A reply that
+        // wrote a text block of its own is not a note, however it read.
+        if (kind === "progress" && words.trim()) fromNote = !final?.content.some((b) => b.type === "text");
         onDelta(kind === "progress" ? { content: words } : { reasoning: words });
       } else if (event.type === "content_block_delta") {
         const d = event.delta;
@@ -172,6 +179,7 @@ export async function streamMessages(
         }
       : undefined,
     ...(signed ? { blocks: final.content as Anthropic.ContentBlockParam[] } : {}),
+    ...(fromNote ? { fromNote: true } : {}),
   };
 }
 

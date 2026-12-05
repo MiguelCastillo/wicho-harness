@@ -47,6 +47,12 @@ const CLEAR_TRIGGER_TOKENS = 1024;
 // and read its upstream log line before relying on either.
 export const THINKING_UPDATES_BETA = "thinking-display-updates-2026-08-18";
 
+// The text in front of a reply's shown text when that text was a note and not a
+// text block of the reply (see shownTextMark in types.ts): a note is the
+// model's own words for the user, so sending them back as if the model had said
+// them would have it read them as its answer. The mark says what they are.
+const SHOWN_TEXT_MARK = "The text below was shown to the user between tool calls. It was not your answer:";
+
 // WHY THERE IS A LIST, NOT A LOOKUP. Which models write a progress note before
 // a tool call is named only in prose in the docs, section "Progress updates
 // between tool calls": Fable 5, 5.1, 5.2, Mythos 5.1, 5.2, Opus 5.5, Sonnet 5.5.
@@ -224,7 +230,11 @@ export const anthropic: Connection = {
   // signature is opaque and left out. Without blocks it is the plain shape.
   sentChars(m) {
     if (!m.blocks?.length) return plainChars(m);
-    let n = 0;
+    // The shown text of a reply that was a note is sent too (see sentBlocks in
+    // shared/api.ts), so it weighs too. Nothing is read from the text: only the
+    // saved `fromNote` says it was sent.
+    const shown = m.fromNote && m.content ? SHOWN_TEXT_MARK.length + m.content.length : 0;
+    let n = shown;
     for (const b of m.blocks as any[]) {
       if (b.type === "thinking") n += (b.thinking ?? "").length;
       else if (b.type === "redacted_thinking") n += (b.data ?? "").length;
@@ -254,6 +264,7 @@ export const anthropic: Connection = {
     if (read.label === "thinking") return "reasoning";
     return "unknown";
   },
+  shownTextMark: SHOWN_TEXT_MARK,
   // Claude's own thinking blocks go back as saved blocks, never as this field.
   sendsThinkingBack: () => false,
   // Claude always takes tools.

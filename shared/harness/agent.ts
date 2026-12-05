@@ -383,7 +383,7 @@ export async function runTurn(
         }
         throw e;
       }
-      const { toolCalls: asked, usage: replyUsage, blocks } = streamed;
+      const { toolCalls: asked, usage: replyUsage, blocks, fromNote } = streamed;
 
       const toolCalls: ToolCall[] = asked;
       if (replyUsage) setUsage(replyUsage);
@@ -402,9 +402,13 @@ export async function runTurn(
       if (!toolCalls.length && !reply.content.trim() && reply.reasoning?.trim()) {
         reply.content = reply.reasoning.trim();
         reply.reasoning = "";
-      } else if (blocks) {
-        reply.blocks = blocks;
       }
+      // Save the signed blocks whether or not the shown text came from a note:
+      // the next request must send them back complete and unmodified. The note
+      // mark says what the shown text was, so the next request can send that
+      // text too (see sentBlocks in shared/api.ts).
+      if (blocks) reply.blocks = blocks;
+      if (fromNote) reply.fromNote = true;
       if (toolCalls.length) reply.toolCalls = toolCalls;
       history = [...history, reply];
       const replyAt = history.length - 1;

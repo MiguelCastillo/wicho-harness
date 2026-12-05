@@ -3,6 +3,7 @@ import { afterEach, describe, it, expect, vi } from "vitest";
 import { modelAnswer } from "./capabilityFixtures";
 import { MAY_HAVE_RUN_CALL } from "../harness/index";
 import { readUsage, streamChat, toMessages } from "../api";
+import { connection } from "../connections/index";
 import type { Effort, ChatMessage, ImageRef, StreamDelta, ToolCall } from "../types/index";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -97,6 +98,90 @@ describe("toMessages", () => {
     ];
     const history: ChatMessage[] = [{ role: "assistant", content: "Answer", reasoning: "Let me think...And more.", blocks: kept }];
     expect(toMessages(history).messages).toEqual([{ role: "assistant", content: kept }]);
+  });
+
+  // Anthropic's thinking docs: thinking and redacted_thinking blocks go back
+  // complete, unmodified and in order. The shown content is not what is sent.
+  it("sends thinking, redacted thinking and tool calls exactly as saved, with no text added", () => {
+    const kept = [
+      { type: "thinking" as const, thinking: "Plan the read.", signature: "sig1" },
+      { type: "redacted_thinking" as const, data: "opaque-data" },
+      { type: "thinking" as const, thinking: "Reading the file now.", signature: "sig2" },
+      { type: "tool_use" as const, id: "call_x", name: "read_file", input: { path: "a.txt" } },
+    ];
+    const history: ChatMessage[] = [{
+      role: "assistant",
+      content: "Reading the file now.",
+      reasoning: "Plan the read.",
+      toolCalls: [tc("read_file", { path: "b.txt" })],
+      blocks: kept,
+    }];
+    const sent = toMessages(history).messages;
+    expect(sent).toEqual([{ role: "assistant", content: kept }]);
+    expect((sent[0].content as any[]).map((b) => b.type)).toEqual(["thinking", "redacted_thinking", "thinking", "tool_use"]);
+    expect(JSON.stringify(sent)).not.toContain("b.txt");
+  });
+
+  // A reply whose shown text came from a note: the model gets what the user
+  // saw, marked as such, in front of its own blocks. The mark is Claude's
+  // (connection.shownTextMark), so shared code never writes the wording.
+  it("puts the shown note text in front of the blocks, marked, when the reply was a note", () => {
+    const kept = [
+      { type: "thinking" as const, thinking: "Plan.", signature: THINKING_SIGNATURE },
+      { type: "tool_use" as const, id: "call_x", name: "read_file", input: { path: "a.txt" } },
+    ];
+    const history: ChatMessage[] = [{
+      role: "assistant",
+      content: "Reading the file now.",
+      fromNote: true,
+      blocks: kept,
+      toolCalls: [tc("read_file", { path: "a.txt" })],
+    }];
+    const sent = toMessages(history, undefined, "anthropic").messages;
+    const blocks = sent[0].content as any[];
+    expect(blocks.map((b) => b.type)).toEqual(["text", "thinking", "tool_use"]);
+    expect(blocks[0].text).toBe(`${connection("anthropic").shownTextMark}\n\nReading the file now.`);
+    // The saved blocks are sent as they were, unaltered.
+    expect(blocks.slice(1)).toEqual(kept);
+  });
+
+  it("leaves a reply alone when its shown text was a text block of its own", () => {
+    const kept = [
+      { type: "thinking" as const, thinking: "Plan.", signature: THINKING_SIGNATURE },
+      { type: "text" as const, text: "Reading the file now." },
+    ];
+    const history: ChatMessage[] = [{ role: "assistant", content: "Reading the file now.", blocks: kept }];
+    expect(toMessages(history, undefined, "anthropic").messages).toEqual([{ role: "assistant", content: kept }]);
+  });
+
+  it("adds nothing without the connection the request goes to, or for a connection with no mark", () => {
+    const kept = [{ type: "thinking" as const, thinking: "Plan.", signature: THINKING_SIGNATURE }];
+    const history: ChatMessage[] = [{ role: "assistant", content: "Shown.", fromNote: true, blocks: kept }];
+    expect(toMessages(history).messages).toEqual([{ role: "assistant", content: kept }]);
+    expect(toMessages(history, undefined, "llama").messages).toEqual([{ role: "assistant", content: kept }]);
+  });
+
+  it("does not let later changes to the message's saved blocks reach a request already built", () => {
+    const kept: any[] = [
+      { type: "thinking", thinking: "Plan.", signature: "sig1" },
+      { type: "tool_use", id: "call_x", name: "read_file", input: { path: "a.txt" } },
+    ];
+    const sent = toMessages([{ role: "assistant", content: "", blocks: kept }]).messages;
+    kept.push({ type: "text", text: "late" });
+    expect((sent[0].content as any[]).map((b) => b.type)).toEqual(["thinking", "tool_use"]);
+  });
+
+  it("sends a reply without saved blocks as its text then its tool calls", () => {
+    const history: ChatMessage[] = [
+      { role: "assistant", content: "Reading it.", reasoning: "Plan.", toolCalls: [tc("read_file", { path: "a.txt" })] },
+    ];
+    expect(toMessages(history).messages).toEqual([{
+      role: "assistant",
+      content: [
+        { type: "text", text: "Reading it." },
+        { type: "tool_use", id: "call_x", name: "read_file", input: { path: "a.txt" } },
+      ],
+    }]);
   });
 
   it("leaves thinking out when no blocks were kept", () => {
@@ -529,26 +614,26 @@ describe("streamChat after a reply that made a note call", () => {
   });
 });
 
-describe("streamChat with the Messages API", () => {
-  // A reply that thinks, says something and calls a tool. llama.cpp's
-  // signature is empty; Claude's isn't.
-  const reply = (signature: string, stop = "tool_use") => [
-    { type: "message_start", message: { id: "m1", type: "message", role: "assistant", content: [], model: "qwen", stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, cache_read_input_tokens: 90, output_tokens: 0 } } },
-    { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "" } },
-    { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "Need the file." } },
-    { type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature } },
-    { type: "content_block_stop", index: 0 },
-    { type: "content_block_start", index: 1, content_block: { type: "text", text: "" } },
-    { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "Reading it." } },
-    { type: "content_block_stop", index: 1 },
-    { type: "content_block_start", index: 2, content_block: { type: "tool_use", id: "t1", name: "read_file", input: {} } },
-    { type: "content_block_delta", index: 2, delta: { type: "input_json_delta", partial_json: '{"path":' } },
-    { type: "content_block_delta", index: 2, delta: { type: "input_json_delta", partial_json: '"README.md"}' } },
-    { type: "content_block_stop", index: 2 },
-    { type: "message_delta", delta: { stop_reason: stop, stop_sequence: null, ...(stop === "refusal" && { stop_details: { type: "refusal", category: "cyber" } }) }, usage: { output_tokens: 5 } },
-    { type: "message_stop" },
-  ];
+// A reply that thinks, says something and calls a tool. llama.cpp's
+// signature is empty; Claude's isn't.
+const reply = (signature: string, stop = "tool_use") => [
+  { type: "message_start", message: { id: "m1", type: "message", role: "assistant", content: [], model: "qwen", stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, cache_read_input_tokens: 90, output_tokens: 0 } } },
+  { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "" } },
+  { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "Need the file." } },
+  { type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature } },
+  { type: "content_block_stop", index: 0 },
+  { type: "content_block_start", index: 1, content_block: { type: "text", text: "" } },
+  { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "Reading it." } },
+  { type: "content_block_stop", index: 1 },
+  { type: "content_block_start", index: 2, content_block: { type: "tool_use", id: "t1", name: "read_file", input: {} } },
+  { type: "content_block_delta", index: 2, delta: { type: "input_json_delta", partial_json: '{"path":' } },
+  { type: "content_block_delta", index: 2, delta: { type: "input_json_delta", partial_json: '"README.md"}' } },
+  { type: "content_block_stop", index: 2 },
+  { type: "message_delta", delta: { stop_reason: stop, stop_sequence: null, ...(stop === "refusal" && { stop_details: { type: "refusal", category: "cyber" } }) }, usage: { output_tokens: 5 } },
+  { type: "message_stop" },
+];
 
+describe("streamChat with the Messages API", () => {
   it("returns the text, thinking, tool call and usage it streamed", async () => {
     serve(reply(""));
     const { reply: r, text, reasoning } = await collect("anthropic");
@@ -609,6 +694,17 @@ describe("streamChat with the Messages API", () => {
     expect(r.blocks?.[0]).toEqual({ type: "thinking", thinking: "Let me read it.", signature: NARRATION_SIGNATURE });
   });
 
+  // What the user saw has to be known from saved data, so the reply says so
+  // when the stream is read. Nothing later reads the text to work it out.
+  it("saves that the shown text was a note, and not on a reply with a text block", async () => {
+    serve(noteEvents(NARRATION_SIGNATURE));
+    expect((await collect("anthropic", "anthropic")).reply.fromNote).toBe(true);
+    serve(reply("sig"));
+    expect((await collect("anthropic", "anthropic")).reply.fromNote).toBeUndefined();
+    serve(noteEvents(THINKING_SIGNATURE));
+    expect((await collect("anthropic", "anthropic")).reply.fromNote).toBeUndefined();
+  });
+
   it("leaves a llama.cpp thinking block as reasoning, whatever it carries", async () => {
     serve(noteEvents(NARRATION_SIGNATURE));
     const { text, reasoning } = await collect("anthropic", "llama");
@@ -623,6 +719,20 @@ describe("streamChat with the Messages API", () => {
       { type: "text", text: "Reading it." },
       { type: "tool_use", id: "t1", name: "read_file", input: { path: "README.md" } },
     ]);
+  });
+
+  // Anthropic's thinking docs: newer models reject non-default temperature,
+  // top_p, top_k and a forced tool_choice with a 400, so a Claude request
+  // never carries them whatever the options say.
+  it("posts a Claude request with no temperature, top_p, top_k or tool_choice, whatever the options", async () => {
+    const requests = serve(reply("sig", "end_turn"));
+    await collect("anthropic", "anthropic", true, "high", "claude-opus-5-5");
+    expect(requests[0].body).not.toHaveProperty("temperature");
+    expect(requests[0].body).not.toHaveProperty("top_p");
+    expect(requests[0].body).not.toHaveProperty("top_k");
+    expect(requests[0].body).not.toHaveProperty("tool_choice");
+    // With effort set (the strictest case) the rest of the body is still Claude's.
+    expect(requests[0].body.output_config).toEqual({ effort: "high" });
   });
 
   it("posts a llama server's request with the tools converted and chat_template_kwargs", async () => {
@@ -704,6 +814,109 @@ describe("streamChat with the Messages API", () => {
   it("reports Anthropic's error message with the status", async () => {
     serve([{ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }], 401);
     await expect(collect("anthropic", "anthropic")).rejects.toThrow("POST /v1/messages: 401 invalid x-api-key");
+  });
+});
+
+// Anthropic's thinking docs: under display "updates" the reasoning blocks come
+// back empty and any thinking text is a note; a redacted_thinking block is
+// kept whole; every signed block is saved as the API returned it.
+describe("streamChat reading thinking blocks", () => {
+  // A reply of thinking blocks (empty or with text) then a tool call. Built
+  // from scratch, because the base reply's first block is a thinking block.
+  const thinkingReply = (blocks: { text?: string; signature: string }[], stop = "tool_use") => {
+    const thinking = blocks.map((b, i) => [
+      { type: "content_block_start", index: i, content_block: { type: "thinking", thinking: "", signature: "" } },
+      ...(b.text ? [{ type: "content_block_delta", index: i, delta: { type: "thinking_delta", thinking: b.text } }] : []),
+      { type: "content_block_delta", index: i, delta: { type: "signature_delta", signature: b.signature } },
+      { type: "content_block_stop", index: i },
+    ]).flat();
+    const call = [
+      { type: "content_block_start", index: blocks.length, content_block: { type: "tool_use", id: "t1", name: "read_file", input: {} } },
+      { type: "content_block_delta", index: blocks.length, delta: { type: "input_json_delta", partial_json: '{"path":"README.md"}' } },
+      { type: "content_block_stop", index: blocks.length },
+    ];
+    return [
+      { type: "message_start", message: { id: "m1", type: "message", role: "assistant", content: [], model: "qwen", stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 0 } } },
+      ...thinking,
+      ...call,
+      { type: "message_delta", delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 5 } },
+      { type: "message_stop" },
+    ];
+  };
+
+  // One Claude request over the served events, returning what streamed out.
+  const send = async (events: object[], options: { think: boolean; progressNotes?: boolean }) => {
+    serve(events);
+    const deltas: StreamDelta[] = [];
+    const r = await streamChat(
+      { ...request, api: "anthropic", kind: "anthropic", model: "claude-opus-5-5", options, messages: request.messages },
+      (d) => deltas.push(d),
+      new AbortController().signal,
+    );
+    return {
+      reply: r,
+      text: deltas.map((d) => d.content ?? "").join(""),
+      reasoning: deltas.map((d) => d.reasoning ?? "").join(""),
+    };
+  };
+  const ON = { think: true, progressNotes: true };
+  const OFF = { think: true };
+
+  it("under 'updates' an empty thinking block is reasoning: no content, no text", async () => {
+    const { text, reasoning } = await send(thinkingReply([{ signature: THINKING_SIGNATURE }]), ON);
+    expect(text).toBe("");
+    expect(reasoning).toBe("");
+  });
+
+  it("under 'updates' a thinking block with text is the round's content", async () => {
+    const { text, reasoning } = await send(thinkingReply([{ text: "Reading the file.", signature: THINKING_SIGNATURE }]), ON);
+    expect(text).toBe("Reading the file.");
+    expect(reasoning).toBe("");
+  });
+
+  it("under a display that isn't 'updates' an empty thinking block stays reasoning", async () => {
+    const { text, reasoning } = await send(thinkingReply([{ signature: NARRATION_SIGNATURE }]), OFF);
+    expect(text).toBe("");
+    expect(reasoning).toBe("");
+  });
+
+  it("keeps a redacted_thinking block in the saved blocks, unaltered", async () => {
+    // A reply of a redacted block, some text and a tool call, built from
+    // scratch: the base reply's first block is a thinking block.
+    const events = [
+      { type: "message_start", message: { id: "m1", type: "message", role: "assistant", content: [], model: "qwen", stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 0 } } },
+      { type: "content_block_start", index: 0, content_block: { type: "redacted_thinking", data: "opaque-data" } },
+      { type: "content_block_stop", index: 0 },
+      { type: "content_block_start", index: 1, content_block: { type: "text", text: "" } },
+      { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "Reading it." } },
+      { type: "content_block_stop", index: 1 },
+      { type: "content_block_start", index: 2, content_block: { type: "tool_use", id: "t1", name: "read_file", input: {} } },
+      { type: "content_block_delta", index: 2, delta: { type: "input_json_delta", partial_json: '{"path":"README.md"}' } },
+      { type: "content_block_stop", index: 2 },
+      { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 5 } },
+      { type: "message_stop" },
+    ];
+    const { reply: r } = await send(events, OFF);
+    expect(r.blocks).toEqual([
+      { type: "redacted_thinking", data: "opaque-data" },
+      { type: "text", text: "Reading it." },
+      { type: "tool_use", id: "t1", name: "read_file", input: { path: "README.md" } },
+    ]);
+  });
+
+  it("saves every signed block as the API returned it, in order", async () => {
+    const { reply: r } = await send(
+      thinkingReply([
+        { text: "Let me read it.", signature: NARRATION_SIGNATURE },
+        { signature: THINKING_SIGNATURE },
+      ]),
+      OFF,
+    );
+    expect(r.blocks).toEqual([
+      { type: "thinking", thinking: "Let me read it.", signature: NARRATION_SIGNATURE },
+      { type: "thinking", thinking: "", signature: THINKING_SIGNATURE },
+      { type: "tool_use", id: "t1", name: "read_file", input: { path: "README.md" } },
+    ]);
   });
 });
 

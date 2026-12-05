@@ -52,6 +52,24 @@ describe("every request piece has a bucket", () => {
     expect(BUCKETS.filter((k) => b[k] > 0)).toEqual(["conversation"]);
   });
 
+  it("the shown text of a reply that was a note is counted in conversation, in one bucket", () => {
+    const msg = {
+      role: "assistant",
+      content: "x".repeat(400),
+      fromNote: true,
+      blocks: [{ type: "thinking", thinking: "t".repeat(4000), signature: "sig" }],
+    } as ChatMessage;
+    const asked = (kind: "anthropic" | "llama") => countRequest([msg], undefined, undefined, connection(kind));
+    // Claude sends the shown text too, so it counts with the blocks; llama.cpp
+    // sends neither the blocks nor the mark, so only the text counts.
+    const plain = countRequest([msg], undefined, undefined, connection("llama")).conversation;
+    expect(asked("anthropic").conversation).toBeGreaterThan(plain + 400);
+    expect(asked("llama").conversation).toBeLessThan(plain + 1);
+    for (const kind of ["anthropic", "llama"] as const) {
+      expect(BUCKETS.filter((k) => asked(kind)[k] > 0)).toEqual(["conversation"]);
+    }
+  });
+
   it("the verification request: its prompt is system, its question and reads are conversation", async () => {
     const sent: { messages: ChatMessage[]; tools?: unknown[] }[] = [];
     const answers = [

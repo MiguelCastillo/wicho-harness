@@ -27,6 +27,12 @@ export interface ChatMessage {
   model?: string;
   // Thinking tokens that Qwen-style models stream separately from the answer.
   reasoning?: string;
+  // The reply had no text of its own: what the chat showed was a note the
+  // model wrote for the user between tool calls. Saved by the wire at stream
+  // time, and only when the connection says the shown text is a note, so a
+  // later request can put what the user saw back in front of the model instead
+  // of guessing from the text. Left out on every other reply.
+  fromNote?: boolean;
   // On a reply with signed thinking (Claude's): its content exactly as the
   // Messages API returned it, which is sent back instead of rebuilding the
   // turn. Claude only takes back thinking unchanged, block by block.
@@ -233,6 +239,9 @@ export interface ChatReply {
   // The reply's content as returned, when it has signed thinking, for the
   // message to keep (see ChatMessage). Only Claude signs its thinking.
   blocks?: Anthropic.ContentBlockParam[];
+  // Set when the text the reply showed came from a note and not a text block,
+  // for the message to keep (see ChatMessage.fromNote).
+  fromNote?: boolean;
 }
 
 // What a connector is, and which API chat speaks to it (see Connector in
