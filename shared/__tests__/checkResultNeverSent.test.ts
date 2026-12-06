@@ -26,7 +26,7 @@ const chat: ChatMessage[] = [
   },
   {
     role: "user",
-    content: verificationCorrectionPrompt("VISIBLE-FIX"),
+    content: verificationCorrectionPrompt("VISIBLE-FIX", "QUESTION-TEXT"),
     answerCheck: { verdict: "fix", fix: "SECRET-FIX-ON-NOTE", rounds: 7, ms: MS, kind: "singleCheck", usage: USAGE },
   },
   { role: "assistant", content: "CORRECTED-REPLY-TEXT" },

@@ -35,6 +35,18 @@ describe("VERIFICATION_PROMPT", () => {
     expect(VERIFICATION_PROMPT).toContain("OK, or `FIX: <");
   });
 
+  it("checks every part of the question first, and a missing part wins over a fact fix", () => {
+    expect(VERIFICATION_PROMPT).toContain("list each thing the user asked: every question and every request");
+    expect(VERIFICATION_PROMPT).toContain("answers each one directly, with the answer first");
+    expect(VERIFICATION_PROMPT).toContain("only describes corrections or what changed");
+    expect(VERIFICATION_PROMPT).toContain("the FIX names that unanswered part");
+    expect(VERIFICATION_PROMPT).toContain("takes priority over any fact fix");
+    // The every-part rule comes before the claim checks.
+    expect(VERIFICATION_PROMPT.indexOf("list each thing the user asked")).toBeLessThan(
+      VERIFICATION_PROMPT.indexOf("Reasoning about what should be true is not checking"),
+    );
+  });
+
   it("says reasoning alone is not checking and tools must settle claims", () => {
     expect(VERIFICATION_PROMPT).toContain("Reasoning about what should be true is not checking");
     expect(VERIFICATION_PROMPT).toContain("must be checked with the tools before you judge");

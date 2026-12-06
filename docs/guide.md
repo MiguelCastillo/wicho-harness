@@ -1806,11 +1806,13 @@ with the user.
   It gets the question, a short summary of the chat before it (the last few
   user and assistant texts, without tool calls, side questions, plan steps or
   compaction), one entry per tool call of the reply (the same entries the
-  step check gets), and the reply's text. A reply counts as answered when it
-  answers the question directly first, its claims rest on what was looked
-  at, the only unknowns left are ones a read-only look couldn't settle, and
-  an earlier wrong claim in the chat is corrected. Style and length aren't
-  judged.
+  step check gets), and the reply's text. A reply counts as answered when,
+  checked first, every part of the question (each question and request in
+  the user's message) gets a direct answer, answer first; then its claims
+  rest on what was looked at, the only unknowns left are ones a read-only
+  look couldn't settle, and an earlier wrong claim in the chat is corrected.
+  A part left out or answered only indirectly is the FIX, naming that part,
+  and it wins over any fact fix. Style and length aren't judged.
 - **While it runs.** The turn loop puts the "verifying" mark on the reply,
   `answerChecking: true`, just before the verification starts and removes
   the mark when it ends (any verdict, a failure or a stop), so no saved reply
@@ -1823,8 +1825,9 @@ with the user.
   correction. A verification that fails to run leaves the reply as it is.
 - **One correction.** On a FIX the reply stays where it streamed and the
   model gets the verification correction: a user message saying what the
-  verification found and asking for the corrected answer, saying plainly
-  what changed; that message is drawn as a short status line
+  verification found, repeating the user's question (cut to about 300
+  characters), and asking it to answer that question fully first and then
+  say plainly what changed; that message is drawn as a short status line
   ("Verification: …"), not as a message from you. The corrected reply comes
   after it. At most one correction per turn: the corrected reply isn't
   verified again.

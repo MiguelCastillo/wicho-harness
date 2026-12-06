@@ -132,7 +132,7 @@ export async function verifyReply(
 
   // If FIX, send the correction prompt and let the model write a new reply.
   if (result.verdict === "fix") {
-    const correctionPrompt = verificationCorrectionPrompt(result.fix ?? "");
+    const correctionPrompt = verificationCorrectionPrompt(result.fix ?? "", question);
     await startTurnFromOptions(
       sessionId,
       correctionPrompt,

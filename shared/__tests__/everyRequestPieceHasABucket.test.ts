@@ -101,7 +101,7 @@ describe("every request piece has a bucket", () => {
   it("the verification correction is conversation, and nothing else", () => {
     const before = countBuckets("", undefined, []);
     const fix = { verdict: "fix" as const, fix: "f".repeat(200), rounds: 1, ms: 1 };
-    const msg: ChatMessage = { role: "user", content: verificationCorrectionPrompt(fix.fix), answerCheck: fix };
+    const msg: ChatMessage = { role: "user", content: verificationCorrectionPrompt(fix.fix, "q".repeat(200)), answerCheck: fix };
     const after = countBuckets("", undefined, [msg]);
     expect(BUCKETS.filter((k) => after[k] > before[k])).toEqual(["conversation"]);
   });

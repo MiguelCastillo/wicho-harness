@@ -166,7 +166,8 @@ describe("the verification flow", () => {
     const [id, prompt, options] = mockStartTurn.mock.calls[0];
     expect(id).toBe("a");
     expect(prompt).toContain("the number is wrong");
-    expect(prompt).toContain("corrected answer");
+    expect(prompt).toContain("What is 2 + 2?");
+    expect(prompt).toContain("answer that question fully first");
     expect(options).toMatchObject({ connectorId: "c-1", model: "m-1" });
   });
 

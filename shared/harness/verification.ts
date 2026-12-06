@@ -1,9 +1,10 @@
 // Verification (the verification loop): one run on a finished chat reply, the way
 // reviewStep looks at a finished plan step. Most of the time is spent in
 // conversations, and a reply that answers the wrong question, or states what
-// it never looked at, costs a whole extra round with the user. Verification reads
-// with the same read-only tools as the step check and answers with one line:
-// OK, or `FIX: <what>`. An answer it can't parse is "unclear" and asks for
+// it never looked at, costs a whole extra round with the user. Verification first
+// checks that every part of the question is answered (a missing part wins the
+// one FIX over a fact fix), then reads with the same read-only tools as the step
+// check and answers with one line: OK, or `FIX: <what>`. An answer it can't parse is "unclear" and asks for
 // nothing, so noise never starts a correction.
 // Who calls it and what a FIX does is up to the turn loop (agent.ts); this
 // file only asks and reads the answer.
@@ -23,12 +24,17 @@ export const VERIFICATION_PROMPT =
   "You check whether one chat reply really answers the user's question. You get the question, a short " +
   "summary of the chat so far, what the reply's tool calls read or printed, and the reply. You have four " +
   "read-only tools: read_file (takes start_line and max_lines), grep, find_files and list_directory. " +
-  "Reasoning about what should be true is not checking. Every claim in the reply that one of these tools " +
+  "First, list each thing the user asked: every question and every request in their message. Check that " +
+  "the reply answers each one directly, with the answer first. A part is unanswered when the reply skips " +
+  "it, answers it only indirectly by talking about something else, or only describes corrections or what " +
+  "changed. If any part is unanswered, the FIX names that unanswered part, and this takes priority over " +
+  "any fact fix. " +
+  "Then check the claims. Reasoning about what should be true is not checking. Every claim in the reply that one of these tools " +
   "can settle — what a file contains, whether a path exists, what a command printed, the state of the " +
   "system — must be checked with the tools before you judge, even when the reply sounds sure; if the " +
   "reply's own tool calls already show the read, that read counts. A claim no read-only tool can settle " +
   "(a live web page, for example) is an unknown, not a failure. The reply is answered when all of these " +
-  "hold: it gives a direct answer to the question first; its claims rest on what was looked at (in its " +
+  "hold: it gives a direct answer to the question first, for every part of it; its claims rest on what was looked at (in its " +
   "tool calls or in what you read), not on memory or guesses; the only unknowns it leaves are ones a " +
   "read-only look couldn't settle; and an earlier claim in the chat that turned out wrong is corrected. " +
   "Don't judge style, length or wording. When you're done reading, answer with exactly one line: OK, or " +
@@ -44,9 +50,18 @@ export type VerificationVerdict = VerificationResult;
 
 // The verification correction: what the turn loop tells the model when
 // verification asks for a fix. Sent as a user message (conversation bucket)
-// after the first reply, which stays.
-export const verificationCorrectionPrompt = (fix: string) =>
-  `Verification of your reply found this: ${fix} Read what you need and give the corrected answer, saying plainly what changed.`;
+// after the first reply, which stays. It repeats the user's question (cut
+// short), so the corrected reply answers it instead of only listing changes.
+const MAX_CORRECTION_QUESTION_CHARS = 300;
+export const verificationCorrectionPrompt = (fix: string, question: string) => {
+  const q = question.trim();
+  const asked = q.length > MAX_CORRECTION_QUESTION_CHARS ? `${q.slice(0, MAX_CORRECTION_QUESTION_CHARS)}…` : q;
+  return (
+    `Verification of your reply found this: ${fix} ` +
+    (asked ? `The user's question was: "${asked}" ` : "") +
+    "Read what you need, then answer that question fully first, and after that say plainly what changed."
+  );
+};
 
 // A short summary of the chat before the question, for verification: the last
 // few user and assistant texts, each cut short. Tool calls and results are

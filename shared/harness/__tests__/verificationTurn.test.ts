@@ -93,7 +93,7 @@ describe("verification in a turn", () => {
     expect(mine.map((m) => [m.role, m.content])).toEqual([
       ["user", "the question"],
       ["assistant", "wrong answer"],
-      ["user", verificationCorrectionPrompt(fix.fix!)],
+      ["user", verificationCorrectionPrompt(fix.fix!, "the question")],
       ["assistant", "corrected answer"],
     ]);
     expect(mine[1].answerCheck).toEqual(fix);
@@ -101,7 +101,25 @@ describe("verification in a turn", () => {
     expect(mine[3].answerCheck).toBeUndefined();
     // The correction is sent to the model as a user message.
     const sent = mockStream.mock.calls[1][0].messages as ChatMessage[];
-    expect(sent.at(-1)).toMatchObject({ role: "user", content: verificationCorrectionPrompt(fix.fix!) });
+    expect(sent.at(-1)).toMatchObject({ role: "user", content: verificationCorrectionPrompt(fix.fix!, "the question") });
+  });
+
+  it("the correction repeats the user's question and asks to answer it first", async () => {
+    answers("wrong answer", "corrected answer");
+    const t = setup([fix]);
+    const r = await runTurn(t.config, t.cb);
+    const correction = r.messages.slice(2)[2].content;
+    expect(correction).toContain(fix.fix!);
+    expect(correction).toContain('"the question"');
+    expect(correction).toMatch(/answer that question fully first/);
+    expect(correction).toMatch(/what changed/);
+  });
+
+  it("the correction cuts a long question short", () => {
+    const long = "x".repeat(1000);
+    const msg = verificationCorrectionPrompt("f", long);
+    expect(msg).toContain("x".repeat(300));
+    expect(msg).not.toContain("x".repeat(301));
   });
 
   it.each([

@@ -450,7 +450,7 @@ export async function runTurn(
             // One correction at most: the reply stays where it streamed, and
             // the corrected answer comes after it. "unclear" asks for nothing.
             if (found.verdict === "fix" && found.fix) {
-              history = [...history, { role: "user", content: verificationCorrectionPrompt(found.fix), answerCheck: found, ...tag }];
+              history = [...history, { role: "user", content: verificationCorrectionPrompt(found.fix, text), answerCheck: found, ...tag }];
               setMessages([...forgotten, ...history]);
               continue;
             }

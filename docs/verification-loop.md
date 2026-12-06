@@ -43,10 +43,14 @@ you ask ─▶ model replies (rounds, tool calls) ─▶ reply ends
   conversation of its own, with only the read-only tools (read a file,
   search, find files, list a folder) inside the chat's folders, for at most
   8 rounds.
-- **What counts as answered.** The direct answer comes first; claims rest on
-  what was looked at; the only unknowns left are ones a read-only look
-  couldn't settle; an earlier wrong claim in the chat is corrected. Style and
-  length aren't judged.
+- **What counts as answered.** Checked first: every part of the question
+  (each question and request in the user's message) gets a direct answer,
+  answer first. A part left out, or answered only indirectly (talking about
+  something else, or only describing corrections), is the FIX, and the FIX
+  names that part; it wins over any fact fix, since the verdict holds one
+  sentence. Then: claims rest on what was looked at; the only unknowns left
+  are ones a read-only look couldn't settle; an earlier wrong claim in the
+  chat is corrected. Style and length aren't judged.
 - **Verdicts.** `OK`; `FIX: <short sentence>`; or anything else, which is
   "unclear" and starts no correction, so a confused verification never changes a
   reply. A verification that fails to run also leaves the reply as it is.
@@ -65,7 +69,7 @@ turns costs tokens on every turn.
 | The verification result saved on the reply (`answerCheck`: verdict, fix text, rounds, time, kind, tokens) | **No.** Data for the app only. |
 | The "verifying" mark (`answerChecking`) | **No.** It is removed when the verification ends and never saved on a finished reply. |
 | An OK or unclear verdict | **Nothing is added to the chat.** |
-| On FIX: the verification correction ("Verification of your reply found this: … Read what you need and give the corrected answer, saying plainly what changed.") | **Yes.** It is a user message in the chat, counted in the conversation bucket, and is sent with every later turn. On screen it is drawn as a short "Verification: …" line, not as a message from you. |
+| On FIX: the verification correction ("Verification of your reply found this: … The user's question was: "…" Read what you need, then answer that question fully first, and after that say plainly what changed.", with the question cut to about 300 characters) | **Yes.** It is a user message in the chat, counted in the conversation bucket, and is sent with every later turn. Repeating the question keeps the corrected reply on the question instead of only listing what changed. On screen it is drawn as a short "Verification: …" line, not as a message from you. |
 | On FIX: the original reply | **Yes.** It stays where it streamed, as every reply does. |
 | On FIX: the corrected reply | **Yes.** It is a normal reply. |
 
