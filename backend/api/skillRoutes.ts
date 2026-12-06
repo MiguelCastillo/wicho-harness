@@ -1,5 +1,10 @@
-// Route for skills (see skills.ts): the list Settings → Agent shows. Read-only;
+// Route for skills (see skills.ts): the list Settings → Skills shows. Read-only;
 // the skills are folders the user keeps by hand.
+//
+// It answers without a chat, so it reads the user's skills folder only and never
+// a project's: there is no chat open to say which project to look in, and the
+// screen shows the user's skills only. A chat working in a project still gets
+// that project's skills from the chat's own environment.
 
 import { type Route, sendJson } from "./http.ts";
 import { loadSkills, skillSources } from "../prompt/skills.ts";
@@ -12,9 +17,9 @@ export async function skillRoutes({ res, parts, method }: Route): Promise<boolea
     // Name and description only: the instructions are for the model.
     skills: skills.map((s) => ({ name: s.name, description: s.description })),
     problems,
-    // The folders skills are looked for in, first (the one to use) first.
+    // The user's skills folder, the one these skills were read from. A project's
+    // own folder is not listed: this answer is not tied to any project.
     folder: skillSources()[0]?.dir ?? "",
-    folders: skillSources().map((s) => s.dir),
   });
   return true;
 }

@@ -307,6 +307,9 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
         history: before.slice(start),
         forgotten,
         workingDir: now.workingDir ?? null,
+        // The folder the prompt names as its working directory: the same for the
+        // whole reply, so the chat's own skills don't move under it.
+        promptDir: now.promptDir ?? null,
         attached: attachedPaths(now.attachments),
         chatId: h.sessionId,
         controller,

@@ -21,8 +21,12 @@ through it step by step, so you review instead of doing it yourself.
 - **Verified answers.** A verification checks each chat reply against your
   question and what was read, and asks the model for one correction when it
   finds a problem (Settings → Agent → Verification loop).
-- **Skills.** Drop a folder with a `SKILL.md` into `~/.wicho/skills` and the model
-  opens it when a task matches.
+- **Skills.** A skill is a folder with a `SKILL.md`, and the model opens it when a
+  task matches. Skills are read from your own folder (`~/.wicho/skills`) and from
+  a `.wicho` folder inside the project a chat works in (its skills in
+  `.wicho/skills`, the same shape as your own folder), so a chat working in
+  that project can use its skills; your own folder wins a duplicate name. The
+  guide has the full details.
 - **Work on a branch, not your checkout.** Ask for a git worktree and the model
   works on its own copy, so your repo stays as you left it.
 - **Sessions that stay put.** Every session is saved, named for you, and

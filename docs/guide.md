@@ -1025,8 +1025,10 @@ A skill is a folder of instructions the model can open when a task matches.
 You write them; the app only reads them.
 
 - **Layout.** Each skill is a folder with a file named `SKILL.md` inside
-  `~/.wicho/skills`, for example `~/.wicho/skills/pdf-forms/SKILL.md`.
-  The folder can hold other files for the instructions to point at.
+  a source folder, for example `~/.wicho/skills/pdf-forms/SKILL.md` in the
+  user's usual source folder `~/.wicho/skills`. The folder can hold other
+  files for the instructions to point at. A project can be another source
+  folder, below.
 - **Header.** `SKILL.md` starts with a block between two lines of `---` with
   a `name` and a `description`. Everything after it is the instructions.
   Other header fields are ignored.
@@ -1039,10 +1041,61 @@ You write them; the app only reads them.
   `load_skill` tool, which needs no approval and returns the instructions and
   the skill's folder so it can read the other files there. With no skills, the
   prompt is unchanged.
+- **A project can carry its own.** A `.wicho` folder inside the chat's working
+  directory is read as well, holding its skills in `.wicho/skills` the same
+  shape as the user's own folder, so a project's skills are versioned with its
+  code, like `.wicho/skills/restart-server/SKILL.md` in this repository. The
+  working directory does not have to hold an instructions file: any folder a
+  chat works in can carry skills. The user's folder is read first, so it still
+  wins a name a project skill also uses. A project's skills are shown nowhere:
+  Settings reads the user's folder only, so a project skill with a broken
+  header, or one skipped for a duplicate name, is reported nowhere and can
+  only be noticed by running a chat in that project and seeing the skill
+  missing.
 - **Where to see them.** Settings has a read-only Skills list with the folder
-  and any skipped files.
-- **Not built yet.** More skill folders (the list is ready for them), running
-  scripts from a skill, and MCP.
+  and any skipped files. It shows the user's skills only, since no chat is
+  open to say which project to look in.
+- **Not built yet.** Skill folders outside these two (the list is ready for
+  more), running scripts from a skill, and MCP.
+
+### How a skill reaches the model
+
+One path, end to end, so "how are skills loaded" has one answer. The pieces
+are `backend/prompt/skills.ts` (the folders, the reader and the tool),
+`backend/tools/tools.ts` (the prompt) and `shared/harness/` (the working
+directory the chat carries).
+
+1. **A skill is a folder with a `SKILL.md` in it**, inside a source folder.
+   The folder may hold other files for the instructions to point at.
+2. **The source folders are read in order.** The user's skills folder comes
+   first, then the chat's own working directory's `.wicho/skills` subfolder,
+   the same shape as the user's own folder. The
+   order is the list in `skillSources`; a later place to look is another entry
+   there.
+3. **The working directory is the chat's.** It comes from the chat's stored
+   setting, is fixed at its first reply (`shared/harness/runnerReply.ts`), and
+   is never the server's own folder, so two chats in two projects get their own
+   skills. It travels with every tool call, so a skill opened halfway through a
+   reply reads the same project the prompt was built with. A chat with no
+   working directory set reads only the user's folder.
+4. **The prompt builder asks the reader.** `backend/tools/tools.ts` asks
+   `skillSources` for the folders, hands them to `loadSkills`, and puts what
+   comes back into the system prompt through `skillsPromptText`. Each skill
+   goes in as one line of its name and description; its instructions stay out.
+5. **The model opens one.** `load_skill` (`backend/prompt/skills.ts`) reads
+   the same folders again for the chat's working directory and returns the
+   instructions plus the folder, so the rest of the skill's files can be read
+   with `read_file`.
+6. **A name already taken is skipped.** If an earlier source has a skill with
+   the same name, the later one is skipped and Settings says so in a plain
+   message. The user's folder is read first, so a personal skill always wins a
+   project's.
+
+Tests: `backend/__tests__/skills.test.ts` (the folders in order, the project
+folder needing an absolute path, duplicates skipped, the user's folder
+winning), `backend/__tests__/skillsPrompt.test.ts` (the prompt lines), and
+`shared/__tests__/toolCallPromptDir.test.ts` (the working directory rides along
+on every tool call).
 
 ## How plans work
 

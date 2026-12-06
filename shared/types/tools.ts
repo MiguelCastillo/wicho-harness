@@ -54,6 +54,11 @@ export interface ToolCallContext {
   // The session's open todos, for list_todos and complete_todo (the server
   // can't see the session; see backend/work/todos.ts).
   todos?: { id: string; summary: string }[];
+  // The working directory the session's system prompt names: where the
+  // session's own project skills live (see backend/prompt/skills.ts). Left
+  // out or null is none, and then a skill is looked for only in the user's
+  // skills folder.
+  promptDir?: string | null;
   // The connector and model the reply runs on, for a tool that has to ask a model
   // (summarize_thread; see backend/work/threads.ts).
   connectorId?: string;

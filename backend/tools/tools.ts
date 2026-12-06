@@ -2,6 +2,7 @@
 // Tools. Tools are on unless the user turned them off.
 
 import os from "node:os";
+import path from "node:path";
 import { audit, noteSession, whoOf } from "../platform/audit.ts";
 import { currentCause, newId, runWithCause } from "../platform/auditContext.ts";
 import { DISK_TOOLS, checkAttachments, checkWorkingDir } from "./disk.ts";
@@ -30,7 +31,7 @@ import { BUILDER_NAME, type Persona, loadPersonas, personaPromptText } from "../
 import { cleanPersona } from "../../shared/state/persona.ts";
 import { dataPathText } from "../../shared/lib/dataNames.ts";
 import { readSession, sessionFolder } from "../sessions/sessionFile.ts";
-import { SKILL_TOOLS, loadSkills, skillsPromptText } from "../prompt/skills.ts";
+import { SKILL_TOOLS, loadSkills, skillSources, skillsPromptText } from "../prompt/skills.ts";
 import { sessionHash } from "../../shared/state/sessionRoute.ts";
 import { THREAD_TOOLS, threadInstructions } from "../work/threads.ts";
 import { TODO_TOOLS, todoInstructions } from "../work/todos.ts";
@@ -386,7 +387,12 @@ export async function toolContextAnswer(body: any, host: unknown) {
       offered.length > 0,
       offered.includes("inspect_page") ? sessionNote(ctx.chatId, host) : null,
       personaText,
-      skillsPromptText((await loadSkills()).skills),
+      // The chat's skills: its project folder (its prompt's working
+      // directory) after the user's (see skillSources). The folder comes from
+      // the chat's turn context, not the server's own folder, and it travels
+      // with every tool call (promptDir in contextFor), so a skill the model
+      // opens mid-run reads the same project folder the prompt was built with.
+      skillsPromptText((await loadSkills(skillSources(promptDir))).skills),
       project,
     ),
     offered,
@@ -411,6 +417,10 @@ const contextFor = async (body: any): Promise<ToolContext> => ({
   // Re-serialized here so the comparison in requireApproval doesn't depend on
   // how the client formatted its JSON.
   approved: body.approved && typeof body.approved === "object" ? JSON.stringify(body.approved) : null,
+  // The folder the chat's prompt names as its working directory, for the tool
+  // that opens a skill (a chat's own skills live in its own folder). Left out
+  // when the caller didn't say, so the tool reads only the user's skills.
+  promptDir: typeof body.promptDir === "string" && path.isAbsolute(body.promptDir) ? body.promptDir : null,
   connectorId: typeof body.connectorId === "string" ? body.connectorId : undefined,
   model: typeof body.model === "string" ? body.model : undefined,
   todos: Array.isArray(body.todos)

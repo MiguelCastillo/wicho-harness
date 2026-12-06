@@ -216,6 +216,12 @@ export interface RunTurnConfig {
   forgotten: ChatMessage[];
   // The folder relative paths and commands start in; null is none.
   workingDir: string | null;
+  // The working directory the session's system prompt names: where the
+  // session's own project skills are found (see backend/prompt/skills.ts). It
+  // is the folder the prompt was built with, so it stays the same for the
+  // whole reply. Missing or null is none, and then only the user's skills are
+  // read.
+  promptDir?: string | null;
   // The extra files and folders; the working directory is not one of them.
   attached: string[];
   chatId: string;
@@ -521,7 +527,7 @@ export async function runTurn(
             );
           }
 
-          let outcome = await runRecorded({ chatId, workingDir, attachments: attached, todos: openList(), connectorId, model });
+          let outcome = await runRecorded({ chatId, workingDir, attachments: attached, todos: openList(), connectorId, model, promptDir: config.promptDir });
           while (!("result" in outcome)) {
             // Only a chat with no working directory offers to make the folder one.
             if ("needsLocation" in outcome && workingDir === null && outcome.needsLocation.kind === "folder") {
@@ -576,7 +582,7 @@ export async function runTurn(
               }
               attached = [...attached, target.path];
               attach({ path: target.path, kind: target.kind, source: "request" });
-              outcome = await runRecorded({ chatId, workingDir, attachments: attached, todos: openList(), connectorId, model });
+              outcome = await runRecorded({ chatId, workingDir, attachments: attached, todos: openList(), connectorId, model, promptDir: config.promptDir });
             } else {
               const approval = (outcome as any).needsApproval;
               if (!answer) {
@@ -591,7 +597,7 @@ export async function runTurn(
                 break;
               }
               if (approval.type === "change") diff = approval.diff;
-              outcome = await runRecorded({ chatId, workingDir, attachments: attached, todos: openList(), connectorId, model, approved: approval as Approval });
+              outcome = await runRecorded({ chatId, workingDir, attachments: attached, todos: openList(), connectorId, model, approved: approval as Approval, promptDir: config.promptDir });
             }
           }
           result = outcome.result;

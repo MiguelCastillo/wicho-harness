@@ -1,8 +1,10 @@
 import { Alert, Box, Stack, Typography } from "@mui/material";
 import type { SkillList } from "../../../shared/api";
 
-// Settings → Skills: the skills the model can open, where they are kept, and any
-// skill files that couldn't be used. Read-only: skills are folders edited by hand.
+// Settings → Skills: the user's own skills, where they are kept, and any skill
+// files that couldn't be used. This is not every skill the model can open: a
+// project can carry its own skills folder, which only reaches a chat working in
+// that project, so it is not shown here. Read-only: skills are folders edited by hand.
 export default function SkillsList({ list }: { list: SkillList }) {
   return (
     <Stack spacing={1.5} data-testid="skills-list">
@@ -11,6 +13,10 @@ export default function SkillsList({ list }: { list: SkillList }) {
         <Typography color="text.secondary">
           A skill is a folder with a SKILL.md file in <code>{list.folder}</code>. The model sees each skill's name and
           description, and opens the full instructions when a task matches.
+        </Typography>
+        <Typography color="text.secondary">
+          This list shows the user's own skills. A project can carry its own skills folder; those skills reach a chat
+          working in that project and are not shown here.
         </Typography>
       </Box>
       {list.skills.length === 0 ? (

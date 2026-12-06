@@ -17,8 +17,12 @@ import { describe, expect, it, vi } from "vitest";
 // fixed the same way; the session's own line names the chat and its port.
 // The tool definitions are a fixed list, offered or not by Settings. The
 // things that do change (the user's rules file, skills, attachments,
-// Settings) are a user change, not drift. The chat update (a changed folder,
-// thread endings) goes in the user message, never the system prompt.
+// Settings) are a change, not drift. A skill list can change either because
+// the user's skills folder changed or because the chat's working directory
+// changed, since a project can carry its own skills folder; the second is the
+// chat's own environment changing, not the user's files. The chat update (a
+// changed folder, thread endings) goes in the user message, never the system
+// prompt.
 //
 // Home folder pointed at a temp one, so the real settings, rules and skills
 // are untouched.

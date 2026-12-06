@@ -3,6 +3,13 @@
 //
 //   <data folder>/skills/<skill-name>/SKILL.md
 //
+// A project can carry its own skills too, in a ".wicho/skills" folder inside
+// the working directory, the same shape as the user's own folder, so they are
+// versioned with the code. The working directory is the one the caller hands
+// in, the chat's own and never the server's, and an unset or relative one has
+// no skills folder (see projectSkillsDir). The user's folder is read first, so
+// a personal skill wins a name a project skill also uses (see skillSources).
+//
 // SKILL.md starts with a header between two lines of "---" (name and
 // description), and the rest is the instructions. Fields the app doesn't know
 // are ignored, so later versions can add some without breaking older files.
@@ -37,10 +44,26 @@ export type SkillSource = { name: string; dir: string };
 // earlier source wins. To add a place later, add an entry here. Tests point
 // LLAMA_MUI_SKILLS_DIR at a folder of their own, which replaces the list, so
 // they never read the real one.
-export function skillSources(): SkillSource[] {
+export function skillSources(promptDir?: string | null): SkillSource[] {
   const override = process.env.LLAMA_MUI_SKILLS_DIR;
   if (override) return [{ name: "test", dir: override }];
-  return [{ name: "user", dir: path.join(dataDir(), "skills") }];
+  // The user's folder first: it is the one Settings shows as the folder to use,
+  // and it wins a name a project skill also uses.
+  const sources: SkillSource[] = [{ name: "user", dir: path.join(dataDir(), "skills") }];
+  const project = projectSkillsDir(promptDir);
+  if (project) sources.push({ name: "project", dir: project });
+  return sources;
+}
+
+// A project's skills folder: the ".wicho/skills" folder inside the chat's
+// working directory, mirroring the shape of the user's own skills folder. It
+// is the chat's, never the server's own folder, so two chats in different
+// projects get their own skills and the server's working directory never
+// decides. An unset or relative working directory has none (a missing folder
+// is simply no skills).
+export function projectSkillsDir(promptDir?: string | null): string | null {
+  if (typeof promptDir !== "string" || !promptDir.trim() || !path.isAbsolute(promptDir)) return null;
+  return path.join(promptDir, ".wicho", "skills");
 }
 
 // The part of the system prompt that tells the model what skills exist: one
@@ -71,9 +94,11 @@ const loadSkill: ToolSpec = {
       required: ["name"],
     },
   ),
-  async run(_ctx, args) {
+  async run(ctx, args) {
     const name = String(args.name ?? "").trim();
-    const { skills } = await loadSkills();
+    // The chat's own skills: its project folder, when its prompt names one,
+    // then the user's (see skillSources).
+    const { skills } = await loadSkills(skillSources(ctx.promptDir));
     const skill = skills.find((s) => s.name.toLowerCase() === name.toLowerCase());
     if (!skill) {
       const names = skills.map((s) => s.name).join(", ");
@@ -90,7 +115,11 @@ export type LoadedSkills = { skills: Skill[]; problems: SkillProblem[] };
 // All the skills in the sources. A folder without a usable SKILL.md is skipped
 // with a plain message (a folder with no SKILL.md at all is just not a skill);
 // so is a name an earlier skill already has. A missing source is no skills.
-export async function loadSkills(sources: SkillSource[] = skillSources()): Promise<LoadedSkills> {
+// The sources come from skillSources, which is where a project's folder is
+// added.
+export async function loadSkills(
+  sources: SkillSource[] = skillSources(),
+): Promise<LoadedSkills> {
   const skills: Skill[] = [];
   const problems: SkillProblem[] = [];
   const seen = new Map<string, string>();

@@ -24,6 +24,8 @@ const ALLOWED: Record<string, string> = {
   "backend/__tests__/dataNames.test.ts": "its point is that the shared names have exactly these values",
   "backend/__tests__/dangerousSetting.test.ts": "its point is that the old name, now a link, is still guarded",
   "shared/__tests__/dangerousCommands.test.ts": "its point is that commands naming the old folder are still caught",
+  "backend/prompt/skills.ts": "reads a project's own skills folder, which is named .wicho to mirror the user's folder",
+  "backend/__tests__/skills.test.ts": "its point is that a project's skills folder is .wicho/skills",
   "backend/__tests__/dataNamesOnlyInOnePlace.test.ts": "this test names what it looks for",
 };
 

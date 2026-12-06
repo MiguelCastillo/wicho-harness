@@ -17,6 +17,10 @@ export interface ToolContext {
   approved: string | null;
   // The session's open todos, sent by chat with each call (see backend/work/todos.ts).
   todos: { id: string; summary: string }[];
+  // The folder the chat's system prompt names its working directory in: where
+  // the chat's own project skills live (see backend/prompt/skills.ts). Null is
+  // none, and then the tool reads only the user's skills.
+  promptDir?: string | null;
   // The connector and model of the reply this call is part of, for a tool that
   // has to ask a model. Missing when the caller didn't say.
   connectorId?: string;

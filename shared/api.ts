@@ -548,13 +548,17 @@ export interface PersonaList {
   // The app's personas folder, where the files are.
   folder?: string;
 }
-// Skills: folders of instructions the model can open (read-only here).
+// Skills: folders of instructions the model can open (read-only here). This is
+// the answer for the Settings → Skills screen, which asks without a chat open,
+// so it covers the user's own skills only; a chat working in a project still
+// gets that project's skills from the chat's own environment (backend/prompt/
+// skills.ts). Name and description only: the instructions are for the model.
 export interface SkillList {
   skills: { name: string; description: string }[];
   problems: { file: string; message: string }[];
-  // Where skills are looked for.
+  // The user's skills folder, where the skills above were read from. Not the
+  // project's folder: this answer is not tied to any project.
   folder: string;
-  folders?: string[];
 }
 export const getSkills = () => call<SkillList>("GET", "/api/skills");
 export const getPersonas = () => call<PersonaList>("GET", "/api/personas");

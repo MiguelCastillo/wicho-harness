@@ -145,6 +145,9 @@ export async function startAside(
           history,
           forgotten: [],
           workingDir: s.workingDir ?? null,
+          // The folder the chat's prompt names, so a side question opens the
+          // chat's own project skills too.
+          promptDir: s.promptDir ?? null,
           attached: attachedPaths(s.attachments ?? []),
           chatId: id,
           controller: slot.controller,
