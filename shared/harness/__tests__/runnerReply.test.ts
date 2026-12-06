@@ -312,7 +312,7 @@ describe("makeReply", () => {
     expect(idle.session().toolResultCut).toMatchObject({ from: 0, count: 10 });
   });
 
-  it("after a plan finishes, cuts its steps' results at once even while warm; a running plan keeps them", async () => {
+  it("after a plan finishes, the turn's cut still follows the general rule: reports, not the cut, take the steps out", async () => {
     // A finished plan: two steps of ten 6k-character reads each, then the user asks on.
     const planChat: ChatMessage[] = [user("plan please")];
     let id = 0;
@@ -333,15 +333,16 @@ describe("makeReply", () => {
       return { ok: true, messages: [...config.history, user(config.text)], attached: [] };
     });
     // Warm: answered a minute ago, the cut stood at 0. The turn's own rules
-    // would keep everything; the finished plan's results are cut anyway.
+    // keep everything, finished plan or not: the request sends the steps as
+    // reports instead (streamChat), so no cut is raised for them here.
     const warm = (plan: any) =>
       makeHandle({ messages: planChat, plan, toolResultCut: { from: 0, count: 0, lastRequestAt: Date.now() - 60_000 } });
     const done = warm([{ id: "s1", text: "One", status: "done" }, { id: "s2", text: "Two", status: "done" }]);
     await makeReply(done.handle)("what next?", planChat);
-    expect(passed).toBe(20);
-    expect(done.session().toolResultCut).toMatchObject({ from: 0, count: 20 });
+    expect(passed).toBe(0);
+    expect(done.session().toolResultCut).toMatchObject({ from: 0, count: 0 });
 
-    // A running plan: its results are untouched, and the warm rules stand.
+    // A running plan: the same.
     const running = warm([{ id: "s1", text: "One", status: "running" }, { id: "s2", text: "Two", status: "done" }]);
     await makeReply(running.handle)("what next?", planChat);
     expect(passed).toBe(0);
@@ -382,11 +383,12 @@ describe("makeReply", () => {
     for (const m of planChat) expect(saved).toContainEqual(m);
     expect(saved.filter((m) => m.planStep)).toHaveLength(8);
 
-    // A plan step and a compaction get none, nor does a chat while the plan runs.
+    // A plan step gets none; a compaction gets the same reports as a chat
+    // message; a chat while the plan runs gets none.
     await makeReply(makeHandle({ messages: planChat, plan }).handle)("Do step s2", planChat, { planStep: "s2" });
     expect(configs[1].stepReports).toBeUndefined();
     await makeReply(makeHandle({ messages: planChat, plan }).handle)("summarize", planChat, { compact: true });
-    expect(configs[2].stepReports).toBeUndefined();
+    expect(configs[2].stepReports).toEqual(reports);
     const running = [{ id: "s1", text: "One", status: "done" }, { id: "s2", text: "Two", status: "running" }] as any;
     await makeReply(makeHandle({ messages: planChat, plan: running }).handle)("what next?", planChat);
     expect(configs[3].stepReports).toBeUndefined();
@@ -443,11 +445,12 @@ describe("makeReply", () => {
     await makeReply(makeHandle({ messages: runningChat, plan: running, pastPlans }).handle)("how is it going?", runningChat);
     expect(configs[1].stepReports!.map((r) => r.stepId)).toEqual(["s1", "s2"]);
 
-    // A plan step and a compaction still get none.
+    // A plan step still gets none; a compaction gets the older plan's
+    // reports, as a chat message does.
     await makeReply(makeHandle({ messages: runningChat, plan: running, pastPlans }).handle)("Do step n2", runningChat, { planStep: "n2" });
     expect(configs[2].stepReports).toBeUndefined();
     await makeReply(makeHandle({ messages: runningChat, plan: running, pastPlans }).handle)("summarize", runningChat, { compact: true });
-    expect(configs[3].stepReports).toBeUndefined();
+    expect(configs[3].stepReports).toEqual(configs[1].stepReports);
   });
 
   it("only sends a context update the model hasn't seen", async () => {

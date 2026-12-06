@@ -13,7 +13,7 @@ import { splitAsides, weaveAsides } from "./asides.ts";
 import { summaryOf } from "./compact.ts";
 import { repeatedCalls } from "./forgottenCalls.ts";
 import { threadsUpdate } from "./planThread.ts";
-import { cutAfterFinishedPlan, requestCount, turnCount } from "./toolResults.ts";
+import { requestCount, turnCount } from "./toolResults.ts";
 import { stepReports } from "./planReports.ts";
 import type { RunnerHandle, TurnUsage } from "./runnerTypes.ts";
 
@@ -90,13 +90,7 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
     // here, from where the cut stood after the chat's last turn, so every
     // request of the turn starts as the one before it did. A plan step has a
     // history of its own, and its requests decide for themselves.
-    const clearCount = planStep
-      ? undefined
-      : cutAfterFinishedPlan(
-          [...history, { role: "user", content: text }],
-          first.plan,
-          turnCount([...history, { role: "user", content: text }], first.toolResultCut, start, Date.now()),
-        );
+    const clearCount = planStep ? undefined : turnCount([...history, { role: "user", content: text }], first.toolResultCut, start, Date.now());
     if (clearCount !== undefined) {
       h.edit((s) => ({ ...s, toolResultCut: { from: start, count: clearCount, lastRequestAt: s.toolResultCut?.lastRequestAt ?? 0 } }));
     }
@@ -104,10 +98,11 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
     // messages (shared/harness/planReports.ts): always for older plans (moved
     // aside when a new plan was written), and for the current plan once it
     // finished. Only what the requests carry changes: the saved chat keeps
-    // every step message. A plan step and a compaction get none (a side
-    // question doesn't come here).
-    const reports =
-      planStep || compact ? [] : stepReports([...history, { role: "user", content: text }], first.plan, first.pastPlans ?? []);
+    // every step message. A compaction gets the reports too, instead of the
+    // steps' history, so a chat too full to send whole can still be
+    // compacted. Only a plan step gets none (a side question doesn't come
+    // here).
+    const reports = planStep ? [] : stepReports([...history, { role: "user", content: text }], first.plan, first.pastPlans ?? []);
     const imageMap: Record<string, string> = {};
     const refs = [...history.flatMap((m) => m.images ?? []), ...(images ?? [])];
     const tried = new Set<string>();

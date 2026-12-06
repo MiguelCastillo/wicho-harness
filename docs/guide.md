@@ -2772,8 +2772,8 @@ still pass the model's context: one 10-step plan's history came to about
 154,000 tokens against a 130,000-token limit, even with its tool results
 already replaced by the removed note.
 
-So chat messages send **one short report per step** instead of the steps'
-history, for two kinds of plan:
+So chat messages and compaction send **one short report per step** instead
+of the steps' history, for two kinds of plan:
 
 - **Older plans** (moved aside into the chat's past plans when a new plan was
   written) are always reported: every one of their steps whose messages are in
@@ -2783,8 +2783,7 @@ history, for two kinds of plan:
 - **The current plan** is reported only once it has finished; while it runs
   or waits, its steps' history is sent as before. A plan counts as finished
   when none of its steps is running or waiting and its steps' messages are in
-  the history (`justFinishedPlan` in `shared/harness/toolResults.ts`, the same
-  rule that cuts those steps' tool results right away).
+  the history (`justFinishedPlan` in `shared/harness/toolResults.ts`).
 
 Each step's report is its number, its line, how it ended (its status), its
 note if it has one, and its last words (what the step's model said last). Each unbroken run of step messages becomes
@@ -2800,8 +2799,10 @@ before.
 - **The saved chat keeps everything.** This is a view of one request only:
   every step message stays in the saved chat and on screen, and nothing moves
   the history start.
-- **Only main-chat messages get it.** Plan steps, side questions and
-  compaction send their history as before.
+- **Chat messages and compaction get it.** Compaction summarizes from the
+  reports rather than the steps' history, so a chat whose plan history alone
+  passes the model's context can still be compacted. Plan steps and side
+  questions send their own history as before.
 - **Reports are whole.** No report is cut short yet.
 
 **Later layers, not built:** a named setting to turn it off, and a size cap

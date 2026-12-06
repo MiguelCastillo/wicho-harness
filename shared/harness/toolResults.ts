@@ -109,26 +109,14 @@ export function turnCount(messages: Message[], saved: CutState | undefined, from
 }
 
 // A plan that just finished: none of its steps is still running or waiting,
-// and a step's messages are in the history. Its steps' tool results are cuttable
-// right away (see `cutAfterFinishedPlan`): the steps ran with fresh contexts
-// (see runPlan), so no later step re-reads them, and the plan's summary,
-// step texts and reply text all stay whole. A plan that only started, or one
+// and a step's messages are in the history. Its steps can then be sent as
+// reports (see planReports.ts): the steps ran with fresh contexts (see
+// runPlan), so no later step re-reads them. A plan that only started, or one
 // whose messages aren't in this history, doesn't count.
 export function justFinishedPlan(messages: Message[], steps: { id: string; status: string }[] | null | undefined): boolean {
   if (!steps || steps.length === 0) return false;
   if (steps.some((s) => s.status === "running" || s.status === "waiting")) return false;
   return messages.some((m) => m.planStep && steps.some((s) => s.id === m.planStep));
-}
-
-// How many of the oldest results one request leaves out right after a plan
-// finished: its steps' results, then the cut the turn's rules would make
-// (turnCount), whichever covers more. The step results are all before the plan
-// ran, so listing them first keeps the prefix the later rules would cut.
-export function cutAfterFinishedPlan(messages: Message[], steps: { id: string; status: string }[] | null | undefined, turn: number): number {
-  if (!justFinishedPlan(messages, steps)) return turn;
-  const results = resultIndices(messages);
-  const inPlan = results.filter((i) => messages[i].planStep);
-  return inPlan.length >= turn ? inPlan.length : turn;
 }
 
 // How many of the oldest results one request leaves out: the turn's count

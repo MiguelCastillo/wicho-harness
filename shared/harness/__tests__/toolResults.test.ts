@@ -1,11 +1,9 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   IDLE_MS,
   clearOldToolResults,
   clearedBy,
   crossReplyCount,
-  cutAfterFinishedPlan,
   cutWithinReply,
   heavyCount,
   justFinishedPlan,
@@ -134,7 +132,6 @@ describe("one heavy turn", () => {
 });
 
 describe("a plan that just finished", () => {
-  const now = 1_000_000_000;
   // One finished plan: the user message, two steps of ten 6k-character reads
   // each, the plan's closing message, then the next user message.
   const finished = () => {
@@ -157,75 +154,16 @@ describe("a plan that just finished", () => {
     { id: "s2", text: "Two", status },
   ];
 
-  it("its tool results are cut at once, warm or not, past what the turn's rules would cut", () => {
-    const ms = finished();
-    // Warm: answered a minute ago, the cut stood at 0 — the rules would keep everything.
-    const warm = { from: 0, count: 0, lastRequestAt: now - 60_000 };
-    expect(turnCount(ms, warm, 0, now)).toBe(0);
-    const count = cutAfterFinishedPlan(ms, steps("done"), turnCount(ms, warm, 0, now));
-    expect(count).toBe(20);
-    const out = results(clearOldToolResults(ms, count));
-    expect(out.slice(0, 20).every((r) => r === toolResultStub("read_file", 6_000))).toBe(true);
-    // The user messages and reply text stay whole.
-    expect(clearOldToolResults(ms, count).filter((m) => m.role !== "tool" && !m.toolCalls).map((m) => m.content)).toEqual([
-      "plan please",
-      "Do step s1",
-      "done s1",
-      "Do step s2",
-      "done s2",
-      "The plan is done.",
-      "what next?",
-    ]);
+  it("all steps done and their messages in the history: finished", () => {
+    expect(justFinishedPlan(finished(), steps("done"))).toBe(true);
   });
 
-  it("never moves the saved messages", () => {
-    const ms = finished();
-    const before = JSON.stringify(ms);
-    cutAfterFinishedPlan(ms, steps("done"), 0);
-    expect(JSON.stringify(ms)).toBe(before);
-  });
-
-  it("a running plan's results are not touched: the turn's rules stand", () => {
-    const ms = finished();
-    const warm = { from: 0, count: 0, lastRequestAt: now - 60_000 };
-    const turn = turnCount(ms, warm, 0, now);
-    expect(justFinishedPlan(ms, steps("running"))).toBe(false);
-    expect(cutAfterFinishedPlan(ms, steps("running"), turn)).toBe(turn);
-    // Nothing is cuttable yet, so the stubs don't appear either.
-    expect(results(clearOldToolResults(ms, cutAfterFinishedPlan(ms, steps("running"), turn)))).not.toContain(toolResultStub("read_file", 6_000));
+  it("a running plan has not finished", () => {
+    expect(justFinishedPlan(finished(), steps("running"))).toBe(false);
   });
 
   it("a plan the history doesn't belong to counts as nothing finished", () => {
-    const ms = chat([3, 3, 3]);
-    expect(justFinishedPlan(ms, steps("done"))).toBe(false);
-    expect(cutAfterFinishedPlan(ms, steps("done"), 6)).toBe(6);
-  });
-
-  // The chat that started this rule: a real, tool-heavy finished plan (10
-  // steps, 536 results, 1.68M characters — 94% tool results) copied into
-  // fixtures/. After it finished, the next message failed with context-too-big
-  // because the whole history went out. The cut must bring it well under, so
-  // the user has room to run compaction by hand when a plan is done.
-  it("the real tool-heavy chat: the post-plan request drops from ~420k to ~50k tokens", () => {
-    const saved = JSON.parse(readFileSync(new URL("./fixtures/toolHeavyPlanSession.json", import.meta.url), "utf8"));
-    const ms: M[] = saved.messages;
-    // The shape the failure was about: huge, almost all tool results, plan finished.
-    const chars = ms.reduce((n, m) => n + (m.content?.length ?? 0), 0);
-    const toolChars = ms.filter((m) => m.role === "tool").reduce((n, m) => n + (m.content?.length ?? 0), 0);
-    expect(chars).toBeGreaterThan(1_600_000);
-    expect(toolChars / chars).toBeGreaterThan(0.9);
-    expect(justFinishedPlan(ms, saved.plan)).toBe(true);
-    // Every result in this chat belongs to a finished step, so the cut takes them all.
-    expect(cutAfterFinishedPlan(ms, saved.plan, 0)).toBe(ms.filter((m) => m.role === "tool").length);
-    const sentMs = clearOldToolResults(ms, cutAfterFinishedPlan(ms, saved.plan, 0));
-    const sentChars = sentMs.reduce((n, m) => n + (m.content?.length ?? 0), 0);
-    // ~50k tokens: the ~25k of plain text, plus stubs and the small results
-    // kept whole. Well under the ~420k the failing request carried.
-    expect(sentChars).toBeLessThan(250_000);
-    expect(sentChars).toBeGreaterThan(150_000);
-    // Text and user messages survive the cut intact.
-    const textBefore = ms.filter((m) => m.role !== "tool").map((m) => m.content).join("");
-    expect(sentMs.filter((m) => m.role !== "tool").map((m) => m.content).join("")).toBe(textBefore);
+    expect(justFinishedPlan(chat([3, 3, 3]), steps("done"))).toBe(false);
   });
 });
 

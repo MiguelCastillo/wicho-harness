@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ChatMessage, PlanStep } from "../../types/index.ts";
 import { STEP_REPORTS_INTRO, stepReports, withStepReports } from "../planReports.ts";
@@ -167,5 +168,25 @@ describe("withStepReports", () => {
   it("returns the messages unchanged with no reports", () => {
     const messages = history();
     expect(withStepReports(messages, [])).toEqual({ messages, removedResults: [] });
+  });
+
+  // A real, tool-heavy finished plan (10 steps, 536 results, 1.68M characters,
+  // 94% tool results) copied into fixtures/. After it finished, the next
+  // message failed with context-too-big because the whole history went out.
+  // With reports it goes out small enough to chat on or compact.
+  it("the real tool-heavy chat: the post-plan request drops from 1.68M characters to a small one", () => {
+    const saved = JSON.parse(readFileSync(new URL("./fixtures/toolHeavyPlanSession.json", import.meta.url), "utf8"));
+    const messages: ChatMessage[] = saved.messages;
+    const size = (ms: ChatMessage[]) => ms.reduce((n, m) => n + (m.content?.length ?? 0), 0);
+    expect(size(messages)).toBeGreaterThan(1_600_000);
+    const reports = stepReports(messages, saved.plan);
+    expect(reports).toHaveLength(saved.plan.length);
+    const sent = withStepReports(messages, reports);
+    expect(sent.removedResults).toHaveLength(messages.filter((m) => m.role === "tool").length);
+    // About 6.4k characters measured: the plan's own messages and ten reports.
+    expect(size(sent.messages)).toBeLessThan(20_000);
+    // The messages outside the steps go whole.
+    const outside = (ms: ChatMessage[]) => ms.filter((m) => !m.planStep && !m.content.startsWith(STEP_REPORTS_INTRO)).map((m) => m.content);
+    expect(outside(sent.messages)).toEqual(outside(messages));
   });
 });
