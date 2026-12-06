@@ -405,7 +405,10 @@ export async function runTurn(
       }
       lastToolResults = [];
 
-      if (!toolCalls.length && !reply.content.trim() && reply.reasoning?.trim()) {
+      // A progress note (marked by the Messages wire) with only reasoning should
+      // show as content, not stay hidden. But plain reasoning must stay in the
+      // reasoning field, never leak to content.
+      if (!toolCalls.length && !reply.content.trim() && reply.reasoning?.trim() && fromNote) {
         reply.content = reply.reasoning.trim();
         reply.reasoning = "";
       }

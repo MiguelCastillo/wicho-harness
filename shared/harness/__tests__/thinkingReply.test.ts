@@ -88,10 +88,12 @@ describe("a reply with no text and no tool calls, only signed thinking blocks", 
     expect(r.messages.at(-1)).not.toHaveProperty("fromNote");
   });
 
-  it("still shows the note text as the reply's content", async () => {
+  // A note is a progress message the model wrote to say what it's about to do,
+  // not internal thinking. The Messages wire marks these with fromNote.
+  it("still shows a note as the reply's content", async () => {
     mockStream.mockImplementation(async (_req: any, onDelta: any) => {
       onDelta({ reasoning: "Let me read it." });
-      return { toolCalls: [], usage: undefined, blocks };
+      return { toolCalls: [], usage: undefined, blocks, fromNote: true };
     });
     const t = setup();
     const r = await runTurn(t.config, t.cb);
