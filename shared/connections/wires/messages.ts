@@ -6,7 +6,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { originOf, requestParts, sessionHeaders, toMessages } from "../../api.ts";
 import type { ChatReply, ChatRequest, StreamDelta, ToolCall } from "../../types/index.ts";
 import { connection } from "../index.ts";
-import { messagesTap } from "../tap.ts";
+import { REQUEST_ID_HEADER, messagesTap } from "../tap.ts";
 import { type CountPlan, type CountRequest, type Wire, vendorPreferences } from "../types.ts";
 
 // The Messages API requires a cap. Big enough for a step that writes a whole
@@ -81,6 +81,8 @@ export async function streamMessages(
   // while the stream is read (see the delta branch below), never from the text.
   let fromNote = false;
   let final: Anthropic.Message | undefined;
+  // The proxy's id for the request (see REQUEST_ID_HEADER).
+  let requestId: string | undefined;
   let input = 0;
   let cached = 0;
   let cacheRead = 0;
@@ -155,6 +157,7 @@ export async function streamMessages(
         }
       }
     }
+    requestId = stream.response?.headers.get(REQUEST_ID_HEADER) ?? undefined;
     return stream.finalMessage();
   }
   // Claude's safety checks can stop a reply partway; without this it would
@@ -184,6 +187,9 @@ export async function streamMessages(
       : undefined,
     ...(signed ? { blocks: final.content as Anthropic.ContentBlockParam[] } : {}),
     ...(fromNote ? { fromNote: true } : {}),
+    ...(requestId ? { requestId } : {}),
+    ...(final.stop_reason ? { stopReason: final.stop_reason } : {}),
+    thinking: conn.thinkingAsked(extra.fields),
   };
 }
 

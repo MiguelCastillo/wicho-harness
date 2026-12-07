@@ -222,6 +222,22 @@ describe("requests to a model server", () => {
     expect(end.streamError).toBeUndefined();
   });
 
+  it("send a reply's request id back in a header, the same one its upstream.end line carries", async () => {
+    const res = await post("/v1/messages");
+    await res.text();
+    const id = res.headers.get("x-wicho-request");
+    expect(id).toMatch(/^[a-z0-9]+$/);
+    const start = (await lines()).filter((l) => l.event === "upstream.start" && l.path === "/v1/messages").pop();
+    expect(start.id).toBe(id);
+    expect(await ended(id!)).toMatchObject({ outcome: "done", stopReason: "end_turn", tokens: { output: 480 } });
+  });
+
+  it("send no request id header for a plain GET", async () => {
+    const res = await fetch(`${frontUrl}/c/up/v1/ok`);
+    await res.text();
+    expect(res.headers.get("x-wicho-request")).toBeNull();
+  });
+
   it("give no token counts for other paths", async () => {
     await (await post("/v1/ok")).text();
     const start = (await lines()).filter((l) => l.event === "upstream.start" && l.path === "/v1/ok").pop();

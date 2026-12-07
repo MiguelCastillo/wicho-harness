@@ -645,6 +645,8 @@ describe("makeReply", () => {
         clearedResults: 8, clearedTokens: 18000, rereads: 1,
         // The size at the turn's last request: what the compaction cap is about.
         contextTokens: 30,
+        // A chat message: no plan step.
+        round: "chat",
       });
     });
 
@@ -654,9 +656,47 @@ describe("makeReply", () => {
       h.handle.recordUsage = recordUsage;
       twoRequests();
       await makeReply(h.handle)("summarize", [], { compact: true });
-      expect(recordUsage).toHaveBeenCalledWith(expect.objectContaining({ compaction: true, contextTokens: 30 }));
+      expect(recordUsage).toHaveBeenCalledWith(expect.objectContaining({ compaction: true, contextTokens: 30, round: "compaction" }));
+      expect(recordUsage.mock.calls[0][0]).not.toHaveProperty("step");
       await makeReply(h.handle)("go", []);
       expect(recordUsage.mock.calls[1][0]).not.toHaveProperty("compaction");
+    });
+
+    it("says which plan step a step's line belongs to, counting from 1", async () => {
+      const plan = [
+        { id: "n1", text: "One", status: "done" },
+        { id: "n2", text: "Two", status: "running" },
+      ] as any;
+      const h = makeHandle({ plan });
+      const recordUsage = vi.fn();
+      h.handle.recordUsage = recordUsage;
+      twoRequests();
+      await makeReply(h.handle)("Do step 2", [], { planStep: "n2" });
+      expect(recordUsage).toHaveBeenCalledWith(expect.objectContaining({ round: "step", step: 2 }));
+      expect(recordUsage.mock.calls[0][0]).not.toHaveProperty("compaction");
+      // A retry of the same step is a step line again, with the same number.
+      await makeReply(h.handle)("Retry step 2", [], { planStep: "n2" });
+      expect(recordUsage.mock.calls[1][0]).toMatchObject({ round: "step", step: 2 });
+    });
+
+    it("leaves the step number out when the plan no longer holds the step", async () => {
+      const h = makeHandle();
+      const recordUsage = vi.fn();
+      h.handle.recordUsage = recordUsage;
+      twoRequests();
+      await makeReply(h.handle)("Do step", [], { planStep: "gone" });
+      expect(recordUsage.mock.calls[0][0]).toMatchObject({ round: "step" });
+      expect(recordUsage.mock.calls[0][0]).not.toHaveProperty("step");
+    });
+
+    it("marks the turn that writes the plan", async () => {
+      const h = makeHandle();
+      const recordUsage = vi.fn();
+      h.handle.recordUsage = recordUsage;
+      twoRequests();
+      await makeReply(h.handle)("plan it", [], { planning: true });
+      expect(recordUsage.mock.calls[0][0]).toMatchObject({ round: "planning" });
+      expect(recordUsage.mock.calls[0][0]).not.toHaveProperty("step");
     });
 
     it("counts calls that repeat one from before the history start, and only past a history start", async () => {

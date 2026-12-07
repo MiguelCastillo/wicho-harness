@@ -265,6 +265,12 @@ export const anthropic: Connection = {
     if (read.label === "thinking") return "reasoning";
     return "unknown";
   },
+  // Adaptive thinking is sent whenever the model supports it (see fields); a
+  // model without it (Haiku 4.5) gets no `thinking` field.
+  thinkingAsked: (sent) => {
+    const t = (sent.thinking as { type?: unknown } | undefined)?.type;
+    return t === "adaptive" || t === "enabled";
+  },
   shownTextMark: SHOWN_TEXT_MARK,
   // Claude's own thinking blocks go back as saved blocks, never as this field.
   sendsThinkingBack: () => false,

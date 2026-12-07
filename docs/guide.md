@@ -3280,7 +3280,9 @@ the `tail -f` command that follows it, when it starts. Each line has `t` (time),
   held a label never seen), `thinkingUnclassified` says how many; it is absent
   when there were none. Nothing of the reply's text, and none of a thinking
   block's words or signature, is kept. To add up a day:
-  `grep '"tokens"' ~/.wicho/logs/server-<day>.log`.
+  `grep '"tokens"' ~/.wicho/logs/server-<day>.log`. Both lines carry an `id`
+  that names the request; a model reply's saved message holds the same one (see
+  [Finding a saved reply in the log](#finding-a-saved-reply-in-the-log)).
 - `plan.over_guideline`: a plan call (update_plan) with a step text, step summary
   or plan summary longer than its guideline (600, 80 and 200 characters). `steps`
   is how many steps the call had, `over` lists each field that went over (`step`,
@@ -3337,6 +3339,41 @@ Nothing secret goes in a line: no API key, header, prompt or reply, and a path i
 logged without its query. `jq` reads it well:
 
     jq -c 'select(.event=="upstream.end" and .outcome!="done")' ~/.wicho/logs/server-*.log
+
+### Finding a saved reply in the log
+
+Each assistant message in a saved chat has a `replyLog` with the facts of the one
+request that wrote it, so a very long or runaway reply can be traced from the
+chat itself:
+
+- `requestId`: the `id` of that request's `upstream.end` line in the server log.
+  The server sends it back in a response header (`x-wicho-request`) on a
+  model reply, and the chat saves it with the message.
+- `stopReason`: why the reply ended, as the model's server said it (`end_turn`,
+  `max_tokens`, `stop`, `length`). `max_tokens` or `length` means it was cut at
+  the limit, not finished.
+- `outputTokens`: the tokens the reply wrote, thinking included.
+- `thinking`: `true` or `false`, whether the request asked the model to think.
+  A reply cut at the limit with `thinking: true` and no thinking text shown is the
+  case this exists to tell apart from one that ran on in its answer.
+
+To join them: take the `requestId` from the message and run
+`grep '"id":"<requestId>"' ~/.wicho/logs/server-*.log`. The `upstream.end` line
+has the same `stopReason` and the same output `tokens`, plus the time, the bytes
+and the model's name, which the message doesn't hold. Plan step replies are saved
+the same way as chat replies.
+
+Each field is left out when the connection didn't give it (a reply that came
+by a way that sends no request id has none), and **chats saved before this was added have no
+`replyLog` at all**, so there is nothing to join for them. The message's `stats`
+and `took` are unchanged.
+
+Each line of `~/.wicho/usage.jsonl` also says what kind of turn it was: `round`
+is `chat` (a chat message), `planning` (the plan being written), `step` (a plan
+step; a retry of a step counts as the same one) or `compaction`. `step` is the
+step's place in the plan, from 1, and is only there on a `step` line. A side
+question and a step check write no usage line. Lines written before this was added
+have neither field.
 
 ## The audit log
 

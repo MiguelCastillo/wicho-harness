@@ -300,6 +300,9 @@ export const llama: Connection = {
   // llama.cpp writes no notes for the user between tool calls: its thinking is
   // always the model's own reasoning, whatever the block carries.
   classifyThinking: () => "reasoning",
+  // The switch `fields` sent (see thinks above); a model with no switch is
+  // sent none and thinks on its own, which is not something the app asked for.
+  thinkingAsked: (sent) => (sent.chat_template_kwargs as { enable_thinking?: unknown } | undefined)?.enable_thinking === true,
   // So its words can stream as they arrive, for the live Reasoning row.
   streamsThinking: true,
   sendsThinkingBack,

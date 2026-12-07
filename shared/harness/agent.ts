@@ -1,7 +1,7 @@
 // Turn-loop helpers extracted from Chat.tsx.
 
 import type { Host } from "./host.ts";
-import type { VerificationResult, Api, ModelOptions, Purpose, Kind, ChatMessage, ToolCall, Usage, Todo, AccessRequest, Approval, Attachment, AttachmentTarget, Picked, Connector, Model, PlanStep, ToolCallContext } from "../types/index.ts";
+import type { VerificationResult, Api, ModelOptions, Purpose, Kind, ChatMessage, ReplyLog, ToolCall, Usage, Todo, AccessRequest, Approval, Attachment, AttachmentTarget, Picked, Connector, Model, PlanStep, ToolCallContext } from "../types/index.ts";
 import type { StepReport } from "./planReports.ts";
 import { closeOpenToolCalls } from "./closeOpenToolCalls.ts";
 import { COMPACT_REFUSAL } from "./compact.ts";
@@ -398,7 +398,7 @@ export async function runTurn(
         }
         throw e;
       }
-      const { toolCalls: asked, usage: replyUsage, blocks, fromNote } = streamed;
+      const { toolCalls: asked, usage: replyUsage, blocks, fromNote, requestId, stopReason: replyStop, thinking } = streamed;
 
       const toolCalls: ToolCall[] = asked;
       if (replyUsage) setUsage(replyUsage);
@@ -427,6 +427,15 @@ export async function runTurn(
       // text too (see sentBlocks in shared/api.ts).
       if (blocks) reply.blocks = blocks;
       if (fromNote) reply.fromNote = true;
+      // What the request said about this reply, for tracing it later: on every
+      // round's reply, plan steps included (they come through this loop).
+      const replyLog: ReplyLog = {
+        ...(requestId ? { requestId } : {}),
+        ...(replyStop ? { stopReason: replyStop } : {}),
+        ...(replyUsage?.outputTokens !== undefined ? { outputTokens: replyUsage.outputTokens } : {}),
+        ...(thinking !== undefined ? { thinking } : {}),
+      };
+      if (Object.keys(replyLog).length) reply.replyLog = replyLog;
       if (toolCalls.length) reply.toolCalls = toolCalls;
       history = [...history, reply];
       const replyAt = history.length - 1;

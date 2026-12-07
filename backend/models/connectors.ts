@@ -9,6 +9,7 @@ import { pipeline } from "node:stream/promises";
 import { HttpError, type Route, readBody, readJson, sendJson } from "../api/http.ts";
 import { auditedFetch } from "../io/fetch.ts";
 import { type Api, type Connector, type Kind, type Store, load, save } from "../sessions/store.ts";
+import { REQUEST_ID_HEADER } from "../../shared/connections/tap.ts";
 import { track } from "../platform/upstreamLog.ts";
 
 const ANTHROPIC_URL = "https://api.anthropic.com";
@@ -154,6 +155,8 @@ async function proxy(req: IncomingMessage, res: ServerResponse, id: string, rest
     const v = upstream.headers.get(h);
     if (v) res.setHeader(h, v);
   }
+  // A model reply says which log line is its own (upstreamLog.ts).
+  if (hasBody) res.setHeader(REQUEST_ID_HEADER, tracked.id);
   if (!upstream.body) {
     res.end();
     return tracked.end();

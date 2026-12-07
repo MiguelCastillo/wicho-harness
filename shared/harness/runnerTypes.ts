@@ -103,6 +103,14 @@ export interface TurnUsage {
   contextTokens?: number;
   // The turn asked for a compaction summary (see shared/harness/compact.ts).
   compaction?: boolean;
+  // What kind of turn this was: a chat message, the plan being written, a plan
+  // step (a retry of a step counts as one), or a compaction. A side question
+  // and a step check write no line, so they have no kind. Missing on records
+  // written before it.
+  round?: "chat" | "planning" | "step" | "compaction";
+  // For a plan step: its place in the plan, from 1. Missing outside a step,
+  // and on records written before it.
+  step?: number;
   // Tool calls the turn made that repeat one from before the chat's history
   // start: work a compaction's summary didn't carry forward (shared/harness/forgottenCalls.ts).
   forgottenRereads?: number;

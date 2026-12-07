@@ -16,6 +16,10 @@
 // (plan runs and replies run here). Only what is safe to keep goes in: the
 // connector's name, the path without its query, and numbers.
 //
+// The proxy also sends the id back in a response header (REQUEST_ID_HEADER in
+// shared/connections/tap.ts) on a model reply, so the client can save it with the
+// reply and a saved reply can be found in this log by it.
+//
 // A streamed reply on a wire's path (`/v1/messages` or `/v1/chat/completions`)
 // also gets the model and its token counts, read by that wire's tap from the
 // stream's own usage events:
@@ -75,6 +79,9 @@ const SESSION_SHAPE = /^[A-Za-z0-9:-]{1,80}$/;
 const SLOW_MS = 5_000;
 
 export interface Tracked {
+  // The id the request's log lines carry; the proxy sends it back in the
+  // response header named REQUEST_ID_HEADER.
+  readonly id: string;
   // The model server answered with this status (headers only; the body follows).
   answered(status: number): void;
   // Counts what passes through: put it between the upstream body and the response.
@@ -191,6 +198,7 @@ export function track(req: IncomingMessage, res: ServerResponse, connector: stri
   };
 
   return {
+    id,
     counter,
     watch(body) {
       body.once("error", (e) => {

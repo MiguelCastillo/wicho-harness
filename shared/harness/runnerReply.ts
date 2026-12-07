@@ -365,12 +365,17 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
     // tokens were used. Nothing is written when the provider gave no counts.
     if (counted && h.recordUsage) {
       try {
+        // The step's place in the plan, so a line can be matched to the step's
+        // messages; a step the plan no longer holds has none.
+        const stepNumber = planStep ? (h.planRef.current ?? []).findIndex((s) => s.id === planStep) + 1 : 0;
         await h.recordUsage({
           sessionId: h.sessionId,
           provider: connector.name,
           model,
           ...consumed,
           ...(contextTokens > 0 ? { contextTokens } : {}),
+          round: compact ? "compaction" : planStep ? "step" : planning ? "planning" : "chat",
+          ...(stepNumber > 0 ? { step: stepNumber } : {}),
           ...(compact ? { compaction: true } : {}),
           ...(checkUsed ? { answerCheck: checkUsed } : {}),
           // Calls repeated from before the history start: a chat turn only, since a

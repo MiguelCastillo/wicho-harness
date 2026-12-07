@@ -5,7 +5,7 @@ import OpenAI from "openai";
 import { getCapabilities, originOf, requestParts, sessionHeaders } from "../../api.ts";
 import type { ChatMessage, ChatReply, ChatRequest, StreamDelta, ToolCall, Usage } from "../../types/index.ts";
 import { connection } from "../index.ts";
-import { completionsTap } from "../tap.ts";
+import { REQUEST_ID_HEADER, completionsTap } from "../tap.ts";
 import { type Wire, vendorPreferences } from "../types.ts";
 
 // Converts to the OpenAI wire format, dropping UI-only fields like reasoning.
@@ -93,21 +93,27 @@ export async function streamCompletions(
   // this model's template keeps it; unknown sends what was always sent.
   const asked = conn.sendsThinkingBack(conn.needsCapabilities ? await getCapabilities(connectorId, model, kind) : undefined);
   const sendThinking = sendThinkingBack === true && asked;
+  const sentFields = (await requestParts(connectorId, kind, model, options, purpose, undefined, vendorPreferences(thinkAllSteps, reasoningEffort))).fields;
   const params = {
     model,
     stream: true,
     messages: messages.map((m) => toWire(m, images, sendThinking)),
-    ...(await requestParts(connectorId, kind, model, options, purpose, undefined, vendorPreferences(thinkAllSteps, reasoningEffort))).fields,
+    ...sentFields,
     ...(tools?.length ? { tools } : {}),
   };
 
   // Keyed by the fragment's index; the id and name come in the first one.
   const calls: ToolCall[] = [];
   let usage: Usage | undefined;
+  let requestId: string | undefined;
+  let stopReason: string | undefined;
   try {
-    const stream = await client.chat.completions.create(params as OpenAI.ChatCompletionCreateParamsStreaming, { signal });
+    const { data: stream, response } = await client.chat.completions.create(params as OpenAI.ChatCompletionCreateParamsStreaming, { signal }).withResponse();
+    requestId = response.headers.get(REQUEST_ID_HEADER) ?? undefined;
     for await (const chunk of stream as AsyncIterable<any>) {
       usage = readUsage(chunk) ?? usage;
+      const finish = chunk.choices?.[0]?.finish_reason;
+      if (typeof finish === "string") stopReason = finish;
       const delta = chunk.choices?.[0]?.delta;
       if (!delta) continue;
       for (const f of delta.tool_calls ?? []) {
@@ -129,7 +135,7 @@ export async function streamCompletions(
     throw e;
   }
   // Tool results must reference an id, so make one up if the server sent none.
-  return { toolCalls: calls.filter(Boolean).map((c, i) => ({ ...c, id: c.id || `call_${i}` })), usage };
+  return { toolCalls: calls.filter(Boolean).map((c, i) => ({ ...c, id: c.id || `call_${i}` })), usage, ...(requestId ? { requestId } : {}), ...(stopReason ? { stopReason } : {}), thinking: conn.thinkingAsked(sentFields) };
 }
 
 export const completionsWire: Wire = {

@@ -4,6 +4,12 @@
 // none of the reply's words. Pure: no React, no I/O, no SDK, so the server's
 // log can use them without loading a wire's client.
 
+// The response header the proxy puts the request's id in: the same id its
+// `upstream.end` log line carries (backend/platform/upstreamLog.ts), so a reply
+// the client saved can be joined to that line. Only a label; nothing reads it
+// but the client's reply reader and whoever follows the log.
+export const REQUEST_ID_HEADER = "x-wicho-request";
+
 // What a tap found in a stream.
 export interface StreamFacts {
   model?: string;

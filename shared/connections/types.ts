@@ -200,6 +200,11 @@ export interface Connection {
   // connection answers; one with no notes always says "reasoning". Shared code
   // (wires, the log) asks this and never reads signatures or settings itself.
   classifyThinking(block: ThinkingBlock, sent: Record<string, unknown>): ThinkingKind;
+  // Whether the request fields this connection's own `fields` returned ask the
+  // model to think. Saved with the reply (ReplyLog.thinking), so a long reply
+  // can be told from one that was never asked to think. Every connection
+  // answers; shared code asks and never reads a vendor's field.
+  thinkingAsked(sent: Record<string, unknown>): boolean;
   // True when every thinking block from this connection is reasoning whatever
   // it carries, so a wire may hand its words over as they arrive instead of
   // holding the block until it closes (where classifyThinking is asked). Left

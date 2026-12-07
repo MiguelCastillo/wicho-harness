@@ -19,6 +19,23 @@ export interface ToolCall {
   started?: boolean;
 }
 
+// The facts of one reply's request that are worth keeping with the reply.
+// Each is left out when the connection didn't say; more can be added here
+// later (the context's makeup per request) without touching what reads it.
+export interface ReplyLog {
+  // The id the proxy gave the request: the `id` of its `upstream.end` line in
+  // the server log (in the data folder's logs), to join the two.
+  requestId?: string;
+  // Why the reply ended, as the wire said it ("end_turn", "max_tokens",
+  // "stop", "length"); the same word the server log's stopReason carries.
+  stopReason?: string;
+  // The tokens the reply wrote, thinking included (the provider's count).
+  outputTokens?: number;
+  // Whether the request asked the model to think. A reply cut at the limit
+  // with no thinking text, but thinking on, is the case this tells apart.
+  thinking?: boolean;
+}
+
 export interface ChatMessage {
   role: "system" | "user" | "assistant" | "tool";
   content: string;
@@ -71,6 +88,10 @@ export interface ChatMessage {
   // `serverTps` is llama.cpp's own generation speed, for the last round. A big
   // gap means the server was slow to deliver, not the model to generate.
   took?: { ms: number; clientTps?: number; serverTps?: number };
+  // On an assistant message: what the model's server said about the one
+  // request that wrote it, to trace a long or runaway reply from the saved
+  // chat. Replies saved before this was recorded have none.
+  replyLog?: ReplyLog;
   // Instructions sent to the model after this message's text, shown only on request:
   // the planning note on a message that gets a planning turn. It's saved with
   // the message, so every later request sends the same text and llama.cpp's
@@ -248,6 +269,14 @@ export interface ChatReply {
   // Set when the text the reply showed came from a note and not a text block,
   // for the message to keep (see ChatMessage.fromNote).
   fromNote?: boolean;
+  // The id the proxy gave this request, the same one its `upstream.end` log
+  // line carries (REQUEST_ID_HEADER in shared/connections/tap.ts). Left out
+  // when the answer came by a way that sends none.
+  requestId?: string;
+  // Why the reply ended, as the wire said it (see ReplyLog.stopReason).
+  stopReason?: string;
+  // Whether the request asked the model to think (Connection.thinkingAsked).
+  thinking?: boolean;
 }
 
 // What a connector is, and which API chat speaks to it (see Connector in

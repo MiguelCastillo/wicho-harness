@@ -49,6 +49,15 @@ describe("usage log", () => {
     expect(all.every((r) => typeof r.provider === "string")).toBe(true);
   });
 
+  it("keeps the round kind and step number, and reads lines written without them", async () => {
+    await appendUsage(rec({ sessionId: "kind", round: "step", step: 3 }));
+    await appendUsage(rec({ sessionId: "kind" }));
+    const mine = (await readUsage()).filter((r) => r.sessionId === "kind");
+    expect(mine[0]).toMatchObject({ round: "step", step: 3 });
+    expect(mine[1]).not.toHaveProperty("round");
+    expect(mine[1]).not.toHaveProperty("step");
+  });
+
   it("refuses a record with no provider", async () => {
     await expect(appendUsage(rec({ provider: undefined }))).rejects.toThrow();
   });
