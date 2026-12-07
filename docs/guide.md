@@ -231,7 +231,7 @@ what else it offers:
   to think (`thinking: {type: "adaptive", display: "summarized"}`), the first
   one and every tool round, in chat, plan steps, step checks, side questions
   and the background calls (naming a chat, a thread's report), and its summary
-  shows in the Thoughts bar. Without thinking, Claude tends to write its
+  shows in the Reasoning bar. Without thinking, Claude tends to write its
   reasoning into the reply, and once that is quoted back in a chat Anthropic
   refuses later requests (`reasoning_extraction`). How much it thinks is the
   model's **Effort** (Settings → Models), sent as `output_config: {effort}`;
@@ -2220,26 +2220,29 @@ step that was running when the page closed comes back as pending.
   isn't shown. The last round has no tool calls, so its thinking line (if it
   has any) sits above the answer, and it doesn't join the line above. Each
   line starts closed; click it to open the
-  step rows (the **Thoughts** and the tool calls), each with how long it
+  step rows (the **Reasoning** and the tool calls), each with how long it
   took (hover for token counts). The line itself reads like "3 steps · 12s",
-  the time those steps took. What Thoughts looks like depends on the
-  connection (`reasoningIsSummary` in `shared/connections/`): Claude's reasoning
-  is a short summary written to be read, so it shows open, as text, above the
-  tool calls; llama.cpp's is the model's raw thoughts, which are long, so
-  they stay in a closed **Thoughts** bar you click to read, with its time
-  and token count. A row draws its contents only when it is
+  the time those steps took. Reasoning looks the same for every connection
+  (Claude's summary and llama.cpp's raw thinking alike): a closed
+  **Reasoning** bar you click to read, with its time and token count. A row draws its contents only when it is
   opened, which keeps a long chat light; closing it removes them again. A line
   stays open only while the chat is on screen. The reply's total time is in the small
   print under the reply. A reply that is only steps (say, stopped in the
   middle of a tool call) shows just the line.
 - While a reply runs, one **live line** sits at the bottom of the reply: a small
   spinner, what the model is doing now on a single line (cut off with "…" if
-  it's long; hover for all of it), and the time since the task started. While a
+  it's long), and the time since the task started. Tap the line to read all of
+  its text: it opens in a box capped at the same height as an opened
+  **Reasoning** bar, which scrolls inside itself, and a tap closes it again.
+  While a
   tool call runs it says "Running" and the call's title, as its row shows it
   (with Show steps off, "Working…", since a call is a step); while text streams,
   "Model is replying…"; while a verification looks at the finished
-  reply, "Verifying response…"; otherwise "Thinking…", or on a Claude connection, once its thinking
-  summary has started, the summary's last line. It never repeats text already in
+  reply, "Verifying response…"; otherwise the latest line of the model's
+  thinking (marks stripped), or "Thinking…" before any. This is the same for
+  every connection: on Claude that line is from its thinking summary (usually
+  one paragraph, so opening it shows the whole summary), on llama.cpp it is the
+  latest paragraph of its raw thinking, which streams as it arrives. It never repeats text already in
   the chat. It holds no history, and no large content that a person could spend
   30 seconds reading and that would vanish when the reply moves into the chat:
   the
@@ -2249,7 +2252,10 @@ step that was running when the page closed comes back as pending.
   only when its stream ends, so until then its steps line (Show steps on) isn't
   drawn; it appears under the round's text once the calls arrive and stays. The
   final round's steps line, if it has one, appears above the answer when the
-  reply ends. While the answer is being written the live line stays, and shows
+  reply ends. Thinking follows the same rule: while the model thinks, only the
+  live line shows it and nothing for it is drawn in the chat; the round's
+  closed **Reasoning** bar appears inside its steps line when that line
+  appears. While the answer is being written the live line stays, and shows
   the streaming speed beside the time. When the reply ends the line disappears.
   A reply with no start time (one that isn't a live task) has no live line: it
   keeps the waiting dots and shows its history as it comes.
@@ -2662,7 +2668,7 @@ chat, a thread's report). Each request is billed for:
   A reply with ten tool calls sends the conversation ten times. In a long chat
   this is usually most of the bill.
 - **Output**: the reply text, the tool calls, and **all** of Claude's
-  thinking. The Thoughts bar shows a summary written by another model; the
+  thinking. The Reasoning bar shows a summary written by another model; the
   summary costs nothing extra, and hiding it would save nothing. The thinking
   token count on the bar counts the summary's pieces, so it is lower than what
   you pay for.

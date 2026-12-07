@@ -215,7 +215,6 @@ export const DEFAULT_EFFORT = "medium";
 export const llama: Connection = {
   // llama.cpp serves both: the Completions wire for "openai", else Messages.
   wire: (api) => (api === "openai" ? completionsWire : messagesWire),
-  reasoningIsSummary: false,
   needsCapabilities: true,
   capabilitiesPath: (model) => `/props?model=${encodeURIComponent(model)}&autoload=false`,
   // llama.cpp lists every model it can serve, loaded or not, by exact id.
@@ -301,6 +300,8 @@ export const llama: Connection = {
   // llama.cpp writes no notes for the user between tool calls: its thinking is
   // always the model's own reasoning, whatever the block carries.
   classifyThinking: () => "reasoning",
+  // So its words can stream as they arrive, for the live Reasoning row.
+  streamsThinking: true,
   sendsThinkingBack,
   withholdsTools,
 };

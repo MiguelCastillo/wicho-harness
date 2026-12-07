@@ -121,7 +121,8 @@ here"):
 - The **live line** is a status line at the bottom: spinner, what the model is
   doing now, the time ("Running" and the call's title, or "Working…" with Show
   steps off; "Model is replying…" while text streams; "Verifying response…"
-  while a verification runs; "Thinking…" otherwise). It never
+  while a verification runs; otherwise the latest line of the model's
+  thinking, or "Thinking…" before any). It never
   repeats text already in the chat and goes away when the reply ends. It holds
   no history: never put large content in it (anything a person could spend 30
   seconds reading) that would vanish when the reply moves into the chat. What

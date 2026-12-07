@@ -7,9 +7,10 @@
 //     set by the harness only while verification runs):
 //     "Verifying response…", with `writingAnswer` false so the speed is hidden;
 //   - the newest round is writing text: "Model is replying…";
-//   - otherwise: "Thinking…", or on a connection whose reasoning is a summary
-//     (Claude), the last line of the newest round's thinking summary. Raw
-//     thoughts are never shown there.
+//   - otherwise: the latest non-empty line of the newest round's thinking
+//     (markdown marks stripped), the same for every connection, or
+//     "Thinking…" before the round has any thinking text. Tapped open, the
+//     row shows only this line, never the rest of the thinking.
 // `writingAnswer` is true while the newest round has text and no tool calls
 // yet (the calls arrive when its stream ends, so it may still be the text
 // before them); the caller uses it to show the streaming speed.
@@ -29,8 +30,6 @@ export interface LiveLine {
 }
 
 export interface LiveLineOptions {
-  // The connection's (see connections/types.ts): reasoning is a readable summary.
-  reasoningIsSummary?: boolean;
   // Show steps is on: a running call may be named.
   showCalls?: boolean;
   // Whether a call has its result yet.
@@ -47,7 +46,7 @@ export function liveLine(parts: ChatMessage[], opts: LiveLineOptions = {}): Live
   const running = calls.find((c) => !opts.hasResult?.(c.id));
   if (running) return { text: opts.showCalls ? `Running ${toolCallTitle(running)}` : WORKING_TEXT, writingAnswer };
   if (writingAnswer) return { text: WRITING_TEXT, writingAnswer };
-  if (opts.reasoningIsSummary && newest?.reasoning) {
+  if (newest?.reasoning) {
     const last = newest.reasoning.trim().split("\n").filter((l) => l.trim()).pop();
     if (last) return { text: last.replace(/^[*#\s]+|[*\s]+$/g, ""), writingAnswer };
   }

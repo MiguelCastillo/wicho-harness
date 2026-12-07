@@ -143,6 +143,10 @@ export async function streamMessages(
       } else if (event.type === "content_block_delta") {
         const d = event.delta;
         if (d.type === "text_delta") onDelta({ content: d.text });
+        // A connection whose thinking is always reasoning (streamsThinking)
+        // gets its words out as they arrive; the rest are held until the
+        // block closes, above.
+        else if (d.type === "thinking_delta" && conn.streamsThinking) onDelta({ reasoning: d.thinking });
         else if (d.type === "thinking_delta") thinking.set(event.index, (thinking.get(event.index) ?? "") + d.thinking);
         else if (d.type === "signature_delta") signatures.set(event.index, d.signature);
         else if (d.type === "input_json_delta") {

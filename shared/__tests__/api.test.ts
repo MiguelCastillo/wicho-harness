@@ -654,6 +654,29 @@ describe("streamChat with the Messages API", () => {
     });
   });
 
+  // The live Reasoning row needs llama.cpp's thinking as it arrives; Claude's
+  // block is held until it closes, since only then is it known to be a note.
+  const twoPieces = () => {
+    const events: any[] = reply("");
+    events.splice(3, 0, { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: " Then edit." } });
+    return events;
+  };
+  const reasoningPieces = async (kind: "llama" | "anthropic") => {
+    const pieces: string[] = [];
+    await streamChat({ ...request, api: "anthropic", kind, model: kind === "anthropic" ? "claude-sonnet-5-5" : request.model, options: { think: true } }, (d) => d.reasoning && pieces.push(d.reasoning), new AbortController().signal);
+    return pieces;
+  };
+
+  it("hands llama.cpp's thinking over piece by piece as it streams", async () => {
+    serve(twoPieces());
+    expect(await reasoningPieces("llama")).toEqual(["Need the file.", " Then edit."]);
+  });
+
+  it("holds a Claude thinking block until it closes", async () => {
+    serve(twoPieces());
+    expect(await reasoningPieces("anthropic")).toEqual(["Need the file. Then edit."]);
+  });
+
   it("keeps no blocks for a llama.cpp reply, whose thinking is unsigned", async () => {
     serve(reply(""));
     expect((await collect("anthropic")).reply.blocks).toBeUndefined();

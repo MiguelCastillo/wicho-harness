@@ -30,8 +30,8 @@ describe("liveLine", () => {
     expect(liveLine(parts, { showCalls: true, hasResult: done("1") }).text).toBe("Thinking…");
   });
 
-  it("says Thinking… when the newest round is only thinking", () => {
-    expect(liveLine([assistant({ reasoning: "hmm" })]).text).toBe("Thinking…");
+  it("says Thinking… before the newest round has any thinking text", () => {
+    expect(liveLine([assistant({ reasoning: " \n\n" })]).text).toBe("Thinking…");
   });
 
   it("says Model is replying… while the newest round has text and no calls yet, and flags it", () => {
@@ -67,12 +67,21 @@ describe("liveLine", () => {
     expect(liveLine([])).toEqual({ text: "Thinking…", writingAnswer: false });
   });
 
-  it("shows the last line of a thinking summary when the connection's reasoning is a summary", () => {
+  it("shows the last line of a thinking summary (Claude style)", () => {
     const parts = [assistant({ reasoning: "**Plan**\nCheck the config first.\n" })];
-    expect(liveLine(parts, { reasoningIsSummary: true })).toEqual({ text: "Check the config first.", writingAnswer: false });
+    expect(liveLine(parts)).toEqual({ text: "Check the config first.", writingAnswer: false });
   });
 
-  it("never shows raw thoughts", () => {
-    expect(liveLine([assistant({ reasoning: "Let me think about this..." })], { reasoningIsSummary: false }).text).toBe("Thinking…");
+  it("shows the latest paragraph of raw thinking the same way (llama style)", () => {
+    const reasoning = "The user wants the port list.\n\nLet me check the config file first, then the README.\n\n";
+    expect(liveLine([assistant({ reasoning })])).toEqual({
+      text: "Let me check the config file first, then the README.",
+      writingAnswer: false,
+    });
+  });
+
+  it("follows the newest round's thinking, not an earlier round's", () => {
+    const parts = [assistant({ reasoning: "Old thought", toolCalls: [call("1")] }), assistant({ reasoning: "New thought" })];
+    expect(liveLine(parts, { hasResult: done("1") }).text).toBe("New thought");
   });
 });

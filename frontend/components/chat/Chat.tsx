@@ -4,7 +4,7 @@ import ContextBreakdown from "./ContextBreakdown";
 import ProjectInstructionsLine from "../settings/ProjectInstructionsLine";
 import { projectLineTurnStart } from "../../state/projectLineTurn";
 import type { WorkEntry } from "../../../shared/api";
-import type { ProjectInstructionsFixed, ChatMessage, StepStats, ToolCall, Attachment, AccessRequest, AttachmentTarget, Picked, Approval, ToolContext, PlanStep, AutoKind, Todo, ImageRef, QueuedMessage, Session, SessionSummary, Usage, Connector, Model, FolderProblem, EndKind } from "../../../shared/types/index";
+import type { ProjectInstructionsFixed, ChatMessage, ToolCall, Attachment, AccessRequest, AttachmentTarget, Picked, Approval, ToolContext, PlanStep, AutoKind, Todo, ImageRef, QueuedMessage, Session, SessionSummary, Usage, Connector, Model, FolderProblem, EndKind } from "../../../shared/types/index";
 import { StopButton } from "./StopButton";
 import AttachFileIcon from "@mui/icons-material/AttachFile";
 import { isImageFile, prepareImage, revokePreview } from "../../lib/images";
@@ -95,6 +95,10 @@ import { autoApproves } from "../../../shared/state/autoApprove";
 import { copyText } from "../../lib/clipboard";
 import { flatAccordionSx, formatSeconds } from "../../lib/stepFormat";
 import StepsRow from "./StepsRow";
+import ReasoningRow from "./ReasoningRow";
+import StepTime from "./StepTime";
+import TypingDots from "./TypingDots";
+import { FOLD_AT } from "../../lib/fold";
 import LiveLine from "./LiveLineRow";
 import { liveLine } from "../../state/liveLine";
 import Elapsed, { type StreamRate } from "./Elapsed";
@@ -2807,7 +2811,6 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
         toolResults={t.results}
         renderMarkdown={prefs?.renderMarkdown ?? true}
         showModelName={prefs?.showModelName ?? false}
-        reasoningIsSummary={connection(connector?.kind).reasoningIsSummary}
         showSteps={showSteps}
         failed={i === lastFailedTurnIndex ? failed : undefined}
         endedBy={i === lastFailedTurnIndex ? endedBy : undefined}
@@ -4192,7 +4195,11 @@ const DONE_STYLE: { icon: ReactNode; label: SxProps<Theme>; text: SxProps<Theme>
 
 // One bubble per turn: a user message, or every assistant step of one reply
 // (thinking, tool calls, text) in the order they happened.
-const MessageBubble = memo(function MessageBubble({
+//
+// Exported for tests only (reasoningStreamingTurn.test.tsx renders a whole turn
+// to check what the chat draws while a round thinks): nothing outside this file
+// uses it.
+export const MessageBubble = memo(function MessageBubble({
   start,
   parts,
   projectInstructions,
@@ -4200,7 +4207,6 @@ const MessageBubble = memo(function MessageBubble({
   toolResults,
   renderMarkdown,
   showModelName,
-  reasoningIsSummary,
   showSteps,
   failed,
   endedBy,
@@ -4242,9 +4248,6 @@ const MessageBubble = memo(function MessageBubble({
   renderMarkdown: boolean;
   // Off: the line under a reply leaves out the model's name (Settings → Chat).
   showModelName: boolean;
-  // The chat's connection streams a readable summary as its reasoning (Claude)
-  // and not raw thoughts: shown open in the steps and on the live line.
-  reasoningIsSummary: boolean;
   // Off (the default): no steps lines, only each round's note, the live line
   // while it runs, and the answer (Settings → Chat; kept in this browser, see showSteps.ts).
   showSteps: boolean;
@@ -4322,7 +4325,7 @@ const MessageBubble = memo(function MessageBubble({
   // again, except by Show steps. The line goes away when the turn ends. It
   // shows whether or not Show steps is on: that setting only decides if the
   // "3 steps" lines are drawn.
-  const live = !isUser && streaming && since != null ? liveLine(parts, { reasoningIsSummary, showCalls: showSteps, hasResult: (id) => toolResults.has(id) }) : null;
+  const live = !isUser && streaming && since != null ? liveLine(parts, { showCalls: showSteps, hasResult: (id) => toolResults.has(id) }) : null;
   // A round's tool calls arrive only when its stream ends, so until then the
   // page can't tell where its steps line goes (under its text, or above the
   // answer). Its steps line is drawn once the stream has ended, and stays.
@@ -4342,6 +4345,9 @@ const MessageBubble = memo(function MessageBubble({
     for (let i = at + 1; i < roundGroups.length && roundGroups[i].joinsPrevious; i++) group.push(roundGroups[i].round);
     return group;
   };
+  // A round that is streaming right now draws nothing for its thinking in the
+  // chat: the live line at the bottom already says the model is thinking. Its
+  // closed Reasoning row appears in its steps row once the round's stream ends.
   const stepsRowFor = (m: ChatMessage): ReactNode => {
     if (!showSteps || isUser || m.role !== "assistant") return null;
     if (inProgress(m)) return null;
@@ -4356,38 +4362,14 @@ const MessageBubble = memo(function MessageBubble({
       <StepsRow summary={sum} label={label}>
         {group.map((r, ri) => (
           <Fragment key={ri}>
-            {r.reasoning && reasoningIsSummary && (
-              <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: "pre-wrap", px: 1, py: 0.5 }}>
-                {r.reasoning}
-              </Typography>
-            )}
-            {r.reasoning && !reasoningIsSummary && (
-              <Accordion
-                disableGutters
-                elevation={0}
-                slotProps={{ transition: { unmountOnExit: true } }}
-                sx={flatAccordionSx}
-              >
-                <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-                  {/* While it's thinking, the same dots as waiting for a reply. */}
-                  {streaming && r === last && !r.content && !r.toolCalls ? (
-                    <TypingDots label="Thinking" />
-                  ) : (
-                    <Typography variant="body2" color="text.secondary">
-                      Thoughts
-                    </Typography>
-                  )}
-                  <StepTime
-                    stats={r.stats}
-                    detail={(s) => `Thought for ${formatSeconds(s.ms)}${s.tokens ? `, ≈${s.tokens.toLocaleString()} tokens` : ""}`}
-                  />
-                </AccordionSummary>
-                <AccordionDetails>
-                  <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: "pre-wrap" }}>
-                    {r.reasoning}
-                  </Typography>
-                </AccordionDetails>
-              </Accordion>
+            {/* Every connection's reasoning (Claude's summary or llama's raw
+                thinking) is the same closed Reasoning row. */}
+            {r.reasoning && (
+              <ReasoningRow
+                stats={r.stats}
+                detail={(s) => `Thought for ${formatSeconds(s.ms)}${s.tokens ? `, ≈${s.tokens.toLocaleString()} tokens` : ""}`}
+                text={r.reasoning}
+              />
             )}
             {shownCalls(r.toolCalls).map((c) => (
               <ToolCallView key={c.id} call={c} result={toolResults.get(c.id)} stopped={!streaming} />
@@ -4528,7 +4510,8 @@ const MessageBubble = memo(function MessageBubble({
         const history = parts.map((m, i) => (
         <Fragment key={i}>
           {/* A round's steps row: under its note when the round calls tools,
-              above the answer when it doesn't. */}
+              above the answer when it doesn't. While the newest round is still
+              streaming, nothing is drawn for it here; the live line shows it. */}
           {!shownCalls(m.toolCalls).length && stepsRowFor(m)}
           {m.content &&
             (() => {
@@ -4964,43 +4947,12 @@ function MakePlanButton({ title, onClick }: { title: string; onClick: () => void
   );
 }
 
-// Three dots that grow and shrink in turn while a reply hasn't started.
-const typingDot = keyframes({
-  "0%, 80%, 100%": { transform: "scale(0.4)", opacity: 0.4 },
-  "40%": { transform: "scale(1)", opacity: 1 },
-});
-
 // A red pulse that signals the mic is recording.
 const micPulse = keyframes({
   "0%": { boxShadow: `0 0 0 0 rgba(244,67,54,0.5)` },
   "70%": { boxShadow: `0 0 0 8px rgba(244,67,54,0)` },
   "100%": { boxShadow: `0 0 0 0 rgba(244,67,54,0)` },
 });
-
-function TypingDots({ label = "Waiting for a reply" }: { label?: string }) {
-  return (
-    <Box
-      role="status"
-      aria-label={label}
-      // A line of text tall, so the bubble doesn't jump when words arrive.
-      sx={{ display: "flex", alignItems: "center", gap: 0.5, height: "1.5em" }}
-    >
-      {[0, 0.2, 0.4].map((delay) => (
-        <Box
-          key={delay}
-          sx={{
-            width: 6,
-            height: 6,
-            borderRadius: "50%",
-            bgcolor: "text.secondary",
-            animation: `${typingDot} 1.4s ease-in-out ${delay}s infinite`,
-            "@media (prefers-reduced-motion: reduce)": { animation: "none" },
-          }}
-        />
-      ))}
-    </Box>
-  );
-}
 
 // Shown while a reply waits for the user to find something: a file or folder
 // the model knows only by name (locate_path), or a path it guessed where
@@ -5273,14 +5225,12 @@ function DiffView({ diff }: { diff: string }) {
   );
 }
 
-// How tall your message may be before it folds: about five lines of the page's
-// text (body1 is 1.5rem a line).
-const FOLD_AT = "7.5rem";
-
 // Your own long messages (a pasted brief, say) fold to a box about five lines
-// tall that scrolls, so the reply below isn't pushed off the screen. Replies never fold. This folds the text and
-// tells the message when it is tall enough to need the Show all button, which
-// sits in the row under the message. Not saved: a reload folds them again.
+// tall that scrolls, so the reply below isn't pushed off the screen. The cap is
+// FOLD_AT, the same height the reasoning row scrolls inside (see lib/fold.ts).
+// Replies never fold. This folds the text and tells the message when it is tall
+// enough to need the Show all button, which sits in the row under the message.
+// Not saved: a reload folds them again.
 function FoldedMessage({
   open,
   onTooTall,
@@ -5319,19 +5269,6 @@ function FoldedMessage({
     >
       <div ref={inner}>{children}</div>
     </Box>
-  );
-}
-
-// A step's duration, right-aligned next to its expander arrow; hovering it
-// shows the details (token counts).
-function StepTime({ stats, detail }: { stats?: StepStats; detail: (s: StepStats) => string }) {
-  if (!stats) return null;
-  return (
-    <Tooltip title={detail(stats)}>
-      <Typography variant="caption" color="text.secondary" sx={{ ml: "auto", pl: 2, flexShrink: 0, alignSelf: "center" }}>
-        {formatSeconds(stats.ms)}
-      </Typography>
-    </Tooltip>
   );
 }
 

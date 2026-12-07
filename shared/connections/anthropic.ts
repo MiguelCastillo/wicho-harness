@@ -12,8 +12,8 @@ import type { Capabilities, Effort, ModelOptions } from "../types/index.ts";
 // Thinking: every request asks for adaptive thinking when the model supports
 // it, whatever the purpose. Without it Claude tends to write its reasoning
 // into the reply, and once that is quoted back in a chat Anthropic refuses
-// later requests (reasoning_extraction). The summary shows in the Thoughts
-// bar. Background calls (naming, a thread's report) keep thinking too: it is
+// later requests (reasoning_extraction). The summary is the chat's reasoning,
+// shown like any model's. Background calls (naming, a thread's report) keep thinking too: it is
 // adaptive, so a short one-shot task barely uses it, and a name with
 // reasoning in it would be worse than the few tokens. They get no effort,
 // having no settings. A model without adaptive thinking (Haiku 4.5) gets no
@@ -128,7 +128,6 @@ export const CLEARED_PLACEHOLDER_TOKENS = 5;
 export const anthropic: Connection = {
   // Anthropic serves only Messages, whatever the API says.
   wire: () => messagesWire,
-  reasoningIsSummary: true,
   needsCapabilities: true,
   capabilitiesPath: (model) => `/v1/models/${encodeURIComponent(model)}`,
   // The Models API lists each model by its exact id.

@@ -123,11 +123,6 @@ export interface Connection {
   // left out, as everywhere). A connection that doesn't serve the API gets
   // the Messages wire, as before.
   wire(api?: Api): Wire;
-  // What the `reasoning` this connection streams is. True: a short summary
-  // written to be read (Claude's), so the chat shows it open in the steps and
-  // its last line on the live line. False: the model's raw thoughts (Qwen's),
-  // which are long, so they stay in a closed Thoughts row.
-  reasoningIsSummary: boolean;
   // Whether knobs, validate and fields need the model's capabilities, so they
   // are asked for before a request (a failed ask leaves them unknown).
   needsCapabilities: boolean;
@@ -205,6 +200,11 @@ export interface Connection {
   // connection answers; one with no notes always says "reasoning". Shared code
   // (wires, the log) asks this and never reads signatures or settings itself.
   classifyThinking(block: ThinkingBlock, sent: Record<string, unknown>): ThinkingKind;
+  // True when every thinking block from this connection is reasoning whatever
+  // it carries, so a wire may hand its words over as they arrive instead of
+  // holding the block until it closes (where classifyThinking is asked). Left
+  // out: the wire holds each block, as Claude's notes need.
+  streamsThinking?: true;
   // The text a connection puts in front of a reply's shown text when that text
   // came from a note and not from a text block, so the model knows what the
   // user saw. A note is the model's own words for the user, and sending them

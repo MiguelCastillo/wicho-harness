@@ -3,6 +3,7 @@ import { Box, CircularProgress, Typography } from "@mui/material";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import Elapsed, { type StreamRate } from "./Elapsed";
+import { FOLD_AT } from "../../lib/fold";
 
 // The one status line at the bottom of a reply while it is still running: a
 // small spinner, what the model said it is doing (`text`), and the time since
@@ -11,8 +12,11 @@ import Elapsed, { type StreamRate } from "./Elapsed";
 // drawn under it while the reply runs.
 //
 // WHAT MAY CHANGE HERE: the line may be made tappable to show the rest of its
-// own `text` (the same sentence, uncut, since a long one is cut off with "…").
-// Tapping anywhere on the line does it; the arrow only shows the state.
+// own `text` (uncut, since a long one is cut off with "…"; while the model
+// thinks it is the latest paragraph of its thinking). Tapping anywhere on the
+// line does it; the arrow only shows the state. Opened, the text sits in a box
+// capped at FOLD_AT that scrolls inside itself, the same cap as the reasoning
+// row, so a long paragraph never makes the reply taller than that.
 // It must not show anything else. The danger is large content (steps, rounds,
 // streaming text, anything worth 30 seconds of reading) that is readable here
 // and then vanishes when the reply moves into the chat. AGENTS.md, "What's on
@@ -79,9 +83,18 @@ export default function LiveLineRow({
         variant="body1"
         noWrap={!open}
         title={text}
+        data-testid="live-line-text"
         // Italic and quieter, same size: so the live status is never mistaken
-        // for the reply's own text.
-        sx={{ order: 2, minWidth: 0, overflowWrap: "anywhere", fontStyle: "italic", color: "text.secondary" }}
+        // for the reply's own text. Open, it is capped at FOLD_AT and scrolls
+        // inside itself (see the note above).
+        sx={{
+          order: 2,
+          minWidth: 0,
+          overflowWrap: "anywhere",
+          fontStyle: "italic",
+          color: "text.secondary",
+          ...(open ? { maxHeight: FOLD_AT, overflowY: "auto" } : {}),
+        }}
       >
         {text}
       </Typography>
