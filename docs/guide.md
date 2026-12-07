@@ -3578,6 +3578,38 @@ git are integration tests, run on their own with longer limits.
   git behaviour the app relies on.
 - Both projects share the temporary-home `globalSetup`.
 
+### Running only the affected tests
+
+`npm run test:affected` (`scripts/testAffected.ts`) is the quick run after an
+edit. It runs `vitest run --since-last-run`, then always runs the guard tests
+listed in `scripts/guardTests.ts`, and fails if either part failed.
+
+- **What `--since-last-run` picks.** Vitest records, per test file, every file
+  it loaded (imports, setup files, snapshots). A later run picks a test again
+  when one of those files is newer than its last run or was deleted, when it
+  failed last time, or when it has no record yet. The first run, or the first
+  after `vitest run --clearCache`, runs everything. Records live in Vite's
+  cache; a plain `vitest run` neither reads nor updates them. Docs:
+  https://vitest.dev/guide/recipes/affected-tests
+- **Why the guards always run.** The principle guards (`auditCoverage`,
+  `noContextClear`, `harnessBoundary`, …) read source files, docs, personas
+  or fixtures as text with fs. Vitest doesn't record those reads, so an edit
+  that breaks a guard wouldn't pick it. They only read text and take seconds.
+  `backend/__tests__/guardTestsListed.test.ts` fails if a unit test file
+  reads the repo with fs and isn't in the list, or if the list names a file
+  that doesn't exist.
+- **Most server edits run everything.** A change to the config file or
+  anything it imports runs every test, and `vite.config.ts` imports the `/api`
+  plugin, which reaches most of `backend/`. The unit setup file also loads
+  `backend/io/git.ts` (and what it imports) in every test. So an edit there
+  reruns all unit tests (about 20 s); edits to page code, `shared/` and
+  server files outside that chain (for example `backend/why/`) pick only
+  their own tests.
+- **Not the full check.** The records can't see a file no test loaded or a
+  file time set in the past (a checkout), and the integration tests aren't
+  part of it. Run `npx tsc --noEmit -p . && npx vitest run && npm run
+  test:integration` once before finishing or merging.
+
 ## Finding out why a chat is in its state
 
 When a chat, plan or card looks wrong (a plan stopped, a button missing or
@@ -3999,6 +4031,11 @@ HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`) and stop it when done.
   then one commit with the branch's work described), so `main`'s history stays
   linear: one commit per change, no merge commits.
 - Check with `npx tsc --noEmit -p . && npx vitest run && npm run test:integration`.
+- **After each edit, run `npm run test:affected`**: the unit tests whose files
+  changed since they last ran, plus the guard tests that read files as text
+  (listed in `scripts/guardTests.ts`; `guardTestsListed` fails if one is
+  missing). Run the full check above once before finishing or merging
+  ("Running only the affected tests").
 - **The open chat's data lives only in the session store** (`frontend/state/sessionStore.ts`):
   draw from its subscription, read `store.get()` in code that runs across waits,
   change it with `store.update`. Don't keep a second copy in a ref

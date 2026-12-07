@@ -16,7 +16,8 @@
     "wire:show": "node scripts/wireShow.ts",
     "wire:chats": "node scripts/wireChats.ts",
     "test": "vitest run",
-    "test:integration": "WICHO_INTEGRATION=1 vitest run --project integration"
+    "test:integration": "WICHO_INTEGRATION=1 vitest run --project integration",
+    "test:affected": "node scripts/testAffected.ts"
   },
   "type": "module",
   "private": true,
@@ -46,6 +47,6 @@
     "jsdom": "^31.0.1",
     "typescript": "^7.0.2",
     "vite": "^8.3.5",
-    "vitest": "^5.0.5"
+    "vitest": "^5.1.2"
   }
 }

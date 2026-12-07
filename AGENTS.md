@@ -266,6 +266,10 @@ Details: docs/guide.md, "Before designing a change (full wording)".
   branch into `main` as one squashed commit (`git merge --squash <branch>`,
   then one commit), so the history stays linear.
 - Check with `npx tsc --noEmit -p . && npx vitest run && npm run test:integration`.
+- **After each edit, run `npm run test:affected`**: the unit tests whose files
+  changed since they last ran, plus the guard tests that read files as text
+  (listed in `scripts/guardTests.ts`; `guardTestsListed` fails if one is
+  missing). Run the full check above once before finishing or merging.
 - **The open chat's data lives only in the session store** (`frontend/state/sessionStore.ts`);
   don't keep a second copy in a ref (`frontend/__tests__/noSessionRefs.test.ts`).
 - Tests never touch the real `~/.wicho`: the test runner starts every run in a
