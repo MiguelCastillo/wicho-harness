@@ -276,6 +276,14 @@ Details: docs/guide.md, "Before designing a change (full wording)".
   changed since they last ran, plus the guard tests that read files as text
   (listed in `scripts/guardTests.ts`; `guardTestsListed` fails if one is
   missing). Run the full check above once before finishing or merging.
+- **Restart or only rebuild?** The Node server (`npm run prod`) reads the built
+  page from `genfiles/dist` on every request but loads its own code once at start.
+  A change **only inside `frontend/`** (components, styles, page tests) needs
+  just `npm run build:frontend` in the project folder, then a page reload; no
+  restart, so runs in progress are not interrupted. A change in `backend/`,
+  `shared/` (including `shared/harness/`) or the dependencies in `package.json`
+  needs the full restart through the manager (skill `restart-server`). If unsure,
+  restart.
 - **The open chat's data lives only in the session store** (`frontend/state/sessionStore.ts`);
   don't keep a second copy in a ref (`frontend/__tests__/noSessionRefs.test.ts`).
 - Tests never touch the real `~/.wicho`: the test runner starts every run in a

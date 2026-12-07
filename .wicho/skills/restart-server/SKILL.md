@@ -1,7 +1,9 @@
 ---
 name: restart-server
-description: Use when asked to restart the app or the server, or to make a server change take effect.
+description: Use when asked to restart the app or the server, or to make a change take effect (a frontend-only change needs just a rebuild).
 ---
+First decide whether a restart is needed. If the change is only inside `frontend/`, don't restart: run `npm run build:frontend` in the project folder and tell the user to reload their tabs (the app reads the built page on every request, and nothing is interrupted). A change in `backend/`, `shared/` (including `shared/harness/`) or the dependencies needs the restart below. If unsure, restart.
+
 Restart through the restart manager. Never kill the process and never start a second copy: the manager stops the old app and starts a new one itself.
 
 1. Find the manager's port. It listens on this computer only, at 127.0.0.1. The default port is 5170 and the environment variable MANAGER_PORT overrides it; the manager prints the port on its start-up line ("Restart manager listening on http://127.0.0.1:<port>"). Use the port this run actually uses, not a guess.

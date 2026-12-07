@@ -3213,6 +3213,16 @@ devices may connect stays in charge. It refuses a request that is not from this
 computer or that carries a proxy header. It does not restart the app by itself
 after a crash; the status shows "crashed" until someone asks for a restart.
 
+**Rebuild instead of restart.** The app reads the built page from `genfiles/dist`
+on every request (the page file is sent with "no-cache") and loads its own code
+once, when it starts. So a change only inside `frontend/` needs only
+`npm run build:frontend` (the page build, without the type check) in the project
+folder, then a reload of open tabs. Nothing is interrupted. While the build
+runs a request can briefly be answered "not built yet", and a tab left on the old
+version can fail to load its old script files; a reload fixes both. A change in
+`backend/`, `shared/` (which the app imports too, `shared/harness/` included) or
+the dependencies needs the full restart. When unsure, restart.
+
 To restart from a phone, ask a chat model to do it: its commands run on this
 computer, so it calls `curl -X POST http://127.0.0.1:5170/restart`, then checks
 `/status`.

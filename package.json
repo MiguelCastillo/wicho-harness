@@ -4,6 +4,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:frontend": "vite build",
     "prod": "node backend/manager/main.ts",
     "prod:direct": "vite build && node backend/api/main.ts",
     "why": "node backend/why/cli.ts",
