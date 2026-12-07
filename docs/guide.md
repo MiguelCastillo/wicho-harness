@@ -1287,11 +1287,15 @@ vitest (`npm test`).
 - Each step is one turn: chat sends "Do step 2 of 4: …" with the plan so far,
   and the model works on that step only, with all its tools.
 - Each step starts with a **fresh context**: the model gets the step, the
-  plan, the plan's goal sentence (in a thread, its first message; a plan run
+  plan so far (earlier steps ticked, each with its title and the result it
+  ended with; the current step unticked; later steps not shown), the plan's
+  goal sentence (in a thread, its first message; a plan run
   in the chat where it was written uses your last message before the plan),
   the files earlier steps changed (to
   read what it builds on), and the step's own turns, retries included, but
-  not earlier steps' turns or the planning discussion. With all of it, long
+  not earlier steps' turns or the planning discussion. Every step ends with
+  a short result (3-4 plain lines: paths, decisions, test outcome) so the
+  next step knows what was done; results are passed on whole, never cut. With all of it, long
   plans filled the 64k context every step or two. Nothing is cleared: after
   the plan, your next message sends the session as usual. **Fresh context for
   each plan step** in Settings → Tools (under the Plan tool) turns it off, for comparing; it's meant

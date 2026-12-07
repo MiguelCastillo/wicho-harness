@@ -133,7 +133,9 @@ export const LAST_STEP_NOTE =
 
 // Added to every step: notes never end a step, and they wait for the plan's end.
 export const STEP_NOTES_NOTE =
-  "Ideas, action items and todos are kept until the plan ends. Always finish the step with a text reply saying what was done.";
+  "Ideas, action items and todos are kept until the plan ends. Always finish the step with a text reply saying what was done: " +
+  "a short result of 3-4 plain lines naming the paths, decisions and test outcome the next step needs, " +
+  "without restating details it doesn't need.";
 
 // The message that runs step i: just that step, with the plan for context.
 // Steps start with a fresh context (see runPlan), so the prompt carries what
@@ -141,6 +143,12 @@ export const STEP_NOTES_NOTE =
 // remember), the request (requirements live there, not just in the step
 // text), and the files earlier steps changed, to read before building on
 // them (step 7 has to use the fields step 1 added).
+//
+// `results` (step number from 1 to that step's closing reply) is passed only
+// for a fresh step. The plan then shows the steps before this one, ticked,
+// each with its result, and this step unticked by its title; later steps are
+// left out and the full text of this step comes once, in the last line. Without
+// `results` the list holds every step with its whole text.
 //
 // The context and request are the same for every step, so they come first:
 // llama.cpp reuses a cached prompt only up to its first change. The plan's
@@ -152,12 +160,23 @@ export function stepPrompt(
   changed: string[] = [],
   context?: string | null,
   userNotes: string[] = [],
+  results?: Map<number, string>,
 ): string {
-  const list = steps.map((s, j) => `${s.status === "done" ? "[x]" : "[ ]"} ${j + 1}. ${s.text}`).join("\n");
+  const title = (s: PlanStep) => s.summary?.trim() || s.text.trim().split("\n")[0];
+  const list = results
+    ? steps
+        .slice(0, i + 1)
+        .map((s, j) => {
+          if (j === i) return `[ ] ${j + 1}. ${title(s)}`;
+          const result = (results.get(j + 1) ?? "(no reply)").replace(/\n/g, "\n   ");
+          return `[x] ${j + 1}. ${title(s)}\n   Result: ${result}`;
+        })
+        .join("\n")
+    : steps.map((s, j) => `${s.status === "done" ? "[x]" : "[ ]"} ${j + 1}. ${s.text}`).join("\n");
   const parts: string[] = [];
   if (context) parts.push(`What the steps need from the conversation:\n${context}`);
   if (request) parts.push(`The task the plan is for:\n${request}`);
-  parts.push(`The plan:\n${list}`);
+  parts.push(`${results ? "The plan so far" : "The plan"}:\n${list}`);
   if (changed.length) parts.push(`Files earlier steps changed; read what this step builds on:\n${changed.join("\n")}`);
   // A step the model asked about (status waiting) reruns with a fresh context,
   // so the question and the user's answer have to come with it.

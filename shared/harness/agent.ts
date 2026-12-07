@@ -749,6 +749,7 @@ export async function runTurn(
 // ── plan runner ──────────────────────────────────────────────────────────────
 
 import { commandSummary, failureLine } from "./helpers.ts";
+import { finalMessage } from "./planThread.ts";
 import {
   stepPrompt,
   filesChanged,
@@ -937,8 +938,19 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
       const changed = fresh ? filesChanged(msgs.filter((m) => m.planStep)) : [];
       const request = fresh ? callbacks.request : undefined;
       const ctx = fresh ? callbacks.context : undefined;
+      // Each earlier step's closing reply, whole, for the plan list: a fresh
+      // step has not seen it. A step with no reply is left out (stepPrompt says so).
+      let results: Map<number, string> | undefined;
+      if (fresh) {
+        results = new Map();
+        const stepMsgs = msgs.filter((m) => m.planStep);
+        steps.slice(0, i).forEach((s, j) => {
+          const said = finalMessage(stepMsgs.filter((m) => m.planStep === s.id));
+          if (said) results!.set(j + 1, said);
+        });
+      }
       // Without fresh steps the model has the messages in its history already.
-      let r = await reply(stepPrompt(steps, i, request, changed, ctx, fresh ? noted : []), msgs, { planStep: id, from });
+      let r = await reply(stepPrompt(steps, i, request, changed, ctx, fresh ? noted : [], results), msgs, { planStep: id, from });
       msgs = r.messages;
       // Whether the step needed any retry before it passed (a failed command
       // fixed, the dispute retry, a recovery round). Only labels the result.

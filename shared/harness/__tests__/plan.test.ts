@@ -25,6 +25,7 @@ import {
   REVIEW_PROMPT,
   parseVerdict,
 } from "../plan";
+import { runPlan, type RunPlanCallbacks } from "../agent";
 
 // ── summaries ───────────────────────────────────────────────────────────────
 
@@ -871,6 +872,133 @@ describe("stepPrompt for a fresh step", () => {
     expect(contextIdx).toBeLessThan(requestIdx);
     expect(requestIdx).toBeLessThan(planIdx);
     expect(planIdx).toBeLessThan(filesIdx);
+  });
+});
+
+describe("stepPrompt with the earlier steps' results", () => {
+  const six = (): PlanStep[] =>
+    [1, 2, 3, 4, 5, 6].map((n) => ({
+      id: `s${n}`,
+      text: `Full instructions for part ${n}.\nSecond line of part ${n}.`,
+      summary: `Title ${n}`,
+      status: n < 3 ? "done" : "pending",
+    }));
+  const results = new Map([
+    [1, "Made ~/cube-app.\nTests pass."],
+    [2, "Added the grid."],
+  ]);
+
+  it("shows step 1 as its own unticked line, with no result", () => {
+    const text = stepPrompt(six(), 0, undefined, [], undefined, [], new Map());
+    expect(text).toContain("The plan so far:\n[ ] 1. Title 1\n\n");
+    expect(text).not.toContain("[x]");
+    expect(text).not.toContain("Result:");
+  });
+
+  it("ticks earlier steps with their results and leaves the current step unticked", () => {
+    const text = stepPrompt(six(), 2, undefined, [], undefined, [], results);
+    expect(text).toContain(
+      "The plan so far:\n" +
+        "[x] 1. Title 1\n   Result: Made ~/cube-app.\n   Tests pass.\n" +
+        "[x] 2. Title 2\n   Result: Added the grid.\n" +
+        "[ ] 3. Title 3\n",
+    );
+  });
+
+  it("does not show the steps still to run", () => {
+    const text = stepPrompt(six(), 2, undefined, [], undefined, [], results);
+    for (const n of [4, 5, 6]) {
+      expect(text).not.toContain(`Title ${n}`);
+      expect(text).not.toContain(`part ${n}`);
+    }
+  });
+
+  it("drops the full instructions of earlier steps and keeps the current step's once, in the last line", () => {
+    const text = stepPrompt(six(), 2, undefined, [], undefined, [], results);
+    expect(text).not.toContain("part 1");
+    expect(text).not.toContain("part 2");
+    expect(text.split("part 3").length - 1).toBe(2); // both lines of the full text, only in the last line
+    expect(text.endsWith("Do step 3 of 6: Full instructions for part 3.\nSecond line of part 3.")).toBe(true);
+    expect(text.indexOf("Do step 3 of 6")).toBeGreaterThan(text.indexOf("[ ] 3. Title 3"));
+  });
+
+  it("uses the first line of the text when a step has no summary", () => {
+    const steps: PlanStep[] = [
+      { id: "a", text: "Make the folder\nthen more", status: "done" },
+      { id: "b", text: "Fill it", status: "pending" },
+    ];
+    const text = stepPrompt(steps, 1, undefined, [], undefined, [], new Map([[1, "ok"]]));
+    expect(text).toContain("[x] 1. Make the folder\n   Result: ok\n[ ] 2. Fill it");
+  });
+
+  it("says so when a done step has no reply", () => {
+    const text = stepPrompt(six(), 2, undefined, [], undefined, [], new Map());
+    expect(text).toContain("[x] 2. Title 2\n   Result: (no reply)\n");
+  });
+
+  it("gives a result whole, however long", () => {
+    const long = "word ".repeat(600).trim();
+    expect(long.length).toBeGreaterThan(2900);
+    const text = stepPrompt(six(), 2, undefined, [], undefined, [], new Map([[1, long], [2, "x"]]));
+    expect(text).toContain(`Result: ${long}\n`);
+  });
+
+  it("is the full plan list as before without results", () => {
+    const text = stepPrompt(six(), 2);
+    expect(text).toContain("The plan:\n[x] 1. Full instructions for part 1.");
+    expect(text).toContain("[ ] 6. Full instructions for part 6.");
+    expect(text).not.toContain("The plan so far");
+    expect(text).not.toContain("Result:");
+  });
+});
+
+describe("runPlan hands step 1's closing reply to step 2", () => {
+  it("has it in step 2's prompt, under step 1 ticked", async () => {
+    mockStreamChat.mockReset();
+    mockStreamChat.mockImplementation(async (_req: unknown, onDelta: (d: { content?: string }) => void) => {
+      onDelta({ content: "DONE" });
+      return { toolCalls: [] };
+    });
+    const steps: PlanStep[] = [
+      { id: "s1", text: "Make the app folder", summary: "Make the folder", status: "pending" },
+      { id: "s2", text: "Fill the app folder", summary: "Fill the folder", status: "pending" },
+    ];
+    const prompts: string[] = [];
+    const callbacks = {
+      host: testHost,
+      connector: { id: "c", kind: "test" },
+      model: "m",
+      abort: null,
+      planRunningRef: { current: false },
+      setPlanRunning: vi.fn(),
+      messages: [],
+      planRef: { current: steps },
+      // The step objects are changed in place, as the app's state would be.
+      setStep: (id: string, patch: Partial<PlanStep>) => Object.assign(steps.find((s) => s.id === id)!, patch),
+      reply: async (text: string, before: ChatMessage[], opts: { planStep: string }) => {
+        prompts.push(text);
+        const said = opts.planStep === "s1" ? "Made ~/cube-app, tests pass." : "Filled it.";
+        return {
+          ok: true,
+          messages: [...before, { role: "user", content: text, planStep: opts.planStep }, { role: "assistant", content: said, planStep: opts.planStep }],
+        };
+      },
+      setError: vi.fn(),
+      setAbort: vi.fn(),
+      modelLoaded: async () => true,
+      models: [{ id: "m" }],
+      workingDir: null,
+      attachments: [],
+      checkCommands: {},
+      attachedPaths: () => [],
+      sessionId: "test-session",
+      modelOptions: {},
+      toolDefinitions: [],
+    } as unknown as RunPlanCallbacks;
+    await runPlan(callbacks);
+    expect(prompts).toHaveLength(2);
+    expect(prompts[0]).not.toContain("Result:");
+    expect(prompts[1]).toContain("[x] 1. Make the folder\n   Result: Made ~/cube-app, tests pass.\n[ ] 2. Fill the folder");
   });
 });
 
