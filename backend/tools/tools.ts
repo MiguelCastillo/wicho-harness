@@ -158,8 +158,8 @@ const GROUPS: Group[] = [
     id: "web",
     label: "Web",
     description:
-      "Search the web through DuckDuckGo, and open web pages, as text or in a headless Chrome to check layout. " +
-      "Search queries go to DuckDuckGo; pages are fetched from this machine, so they can include ones on your network. " +
+      "Search the web through DuckDuckGo or Brave Search (your choice in the search option), and open web pages, as text or in a headless Chrome to check layout. " +
+      "Search queries go to the chosen search provider; pages are fetched from this machine, so they can include ones on your network. " +
       "Chrome pages open at once.",
     instructions:
       "You can search the web with web_search and read a page with fetch_url. Use them for current events, recent " +

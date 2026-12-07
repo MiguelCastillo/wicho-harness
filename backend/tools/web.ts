@@ -181,7 +181,7 @@ const webSearch: ToolSpec = {
   group: "web",
   effect: "none",
   label: "Web search",
-  summary: "Search the web with DuckDuckGo. Returns titles, links and short snippets, not whole pages.",
+  summary: "Search the web with DuckDuckGo or Brave Search. Returns titles, links and short snippets, not whole pages.",
   definition: fn(
     "web_search",
     "Search the web with DuckDuckGo. Returns the top results as title, URL and a short snippet. Use it for current events, recent releases or facts you aren't sure of, and cite the URLs you rely on.",
