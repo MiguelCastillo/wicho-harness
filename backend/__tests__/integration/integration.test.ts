@@ -3,10 +3,11 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { audit } from "../platform/audit.ts";
-import { approveMerge, defaultMergeChecks, discardMerge, prepareMerge, runChecks } from "../work/integration.ts";
+import { useRealGit } from "../support/noRealGit.ts";
+import { audit } from "../../platform/audit.ts";
+import { approveMerge, defaultMergeChecks, discardMerge, prepareMerge, runChecks } from "../../work/integration.ts";
 
-vi.mock("../platform/audit.ts", () => ({ audit: vi.fn() }));
+vi.mock("../../platform/audit.ts", () => ({ audit: vi.fn() }));
 
 process.env.GIT_AUTHOR_NAME = process.env.GIT_COMMITTER_NAME = "t";
 process.env.GIT_AUTHOR_EMAIL = process.env.GIT_COMMITTER_EMAIL = "t@t";
@@ -28,6 +29,9 @@ function commitOn(repo: string, file: string, text: string, msg: string) {
   git(repo, "add", "-A");
   git(repo, "commit", "-m", msg);
 }
+
+// Builds real repositories, so every test here runs the real git.
+useRealGit();
 
 describe("prepareMerge", () => {
   it("replays the branch commits one by one on main's tip with new ids and straight history", async () => {

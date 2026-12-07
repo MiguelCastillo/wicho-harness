@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { useRealGit } from "../support/noRealGit.ts";
 
 // Never the real the data folder or any repo: the home folder is a temp one.
 const home = vi.hoisted(() => ({ dir: "" }));
@@ -14,9 +15,9 @@ vi.mock("node:os", async (importOriginal) => {
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
-const { worktreeStatuses } = await import("../work/worktreeStatus.ts");
-const { sessionFolder } = await import("../sessions/sessionFile.ts");
-const { auditDir } = await import("../platform/audit.ts");
+const { worktreeStatuses } = await import("../../work/worktreeStatus.ts");
+const { sessionFolder } = await import("../../sessions/sessionFile.ts");
+const { auditDir } = await import("../../platform/audit.ts");
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], {
@@ -55,6 +56,9 @@ function made(repo: string, wt: string, name: string, ok = true) {
     },
   ];
 }
+
+// Builds real repositories, so every test here runs the real git.
+useRealGit();
 
 describe("worktreeStatuses audit", () => {
   it("reads git without writing any io.exec line", async () => {

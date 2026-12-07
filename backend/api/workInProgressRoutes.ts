@@ -13,7 +13,7 @@
 import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import path from "node:path";
-import { execFile } from "../io/exec.ts";
+import { runGit } from "../io/git.ts";
 import { HttpError, type Route, readJson, sendJson } from "./http.ts";
 import {
   approveMerge,
@@ -118,7 +118,7 @@ const view = (a: Attempt) => ({
 
 async function repoRoot(dir: string): Promise<string> {
   try {
-    const { stdout } = await execFile("git", ["rev-parse", "--show-toplevel"], { cwd: dir, timeout: 15_000 }, { why: "git.merge" });
+    const stdout = await runGit(dir, ["rev-parse", "--show-toplevel"], { timeout: 15_000, why: "git.merge" });
     return await realpath(stdout.trim());
   } catch {
     throw new HttpError(400, "That folder is not in a git repository.");
@@ -170,8 +170,8 @@ async function mergeRoutes({ req, res, parts, method }: Route): Promise<void> {
     const entries = await workInProgress(repo);
     const entry = entries.find((e) => e.kind !== "loose" && e.branch === branch);
     if (!entry) {
-      const base = await execFile("git", ["symbolic-ref", "--short", "HEAD"], { cwd: repo, timeout: 15_000 }, { why: "git.merge" })
-        .then((r) => r.stdout.trim())
+      const base = await runGit(repo, ["symbolic-ref", "--short", "HEAD"], { timeout: 15_000, why: "git.merge" })
+        .then((s) => s.trim())
         .catch(() => "");
       throw new HttpError(400, branch === base ? "That is the main branch itself." : `There is nothing to merge on a branch called ${branch}.`);
     }

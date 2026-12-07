@@ -10,6 +10,7 @@ import path from "node:path";
 import { dataDir } from "../platform/dataDir.ts";
 import { audit } from "../platform/audit.ts";
 import { execFile } from "../io/exec.ts";
+import { runGit } from "../io/git.ts";
 import { mkdir, remove, symlink } from "../io/fs.ts";
 import { load } from "../sessions/store.ts";
 
@@ -41,17 +42,7 @@ export class MergeError extends Error {}
 const lines = (s: string) => s.split("\n").filter(Boolean);
 
 async function git(cwd: string, ...args: string[]): Promise<string> {
-  const { stdout } = await execFile(
-    "git",
-    args,
-    {
-      cwd,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_EDITOR: "true" },
-      timeout: 60_000,
-      maxBuffer: 8 * 1024 * 1024,
-    },
-    { why: "git.merge" },
-  );
+  const stdout = await runGit(cwd, args, { env: { GIT_EDITOR: "true" }, timeout: 60_000, maxBuffer: 8 * 1024 * 1024, why: "git.merge" });
   return stdout.trim();
 }
 

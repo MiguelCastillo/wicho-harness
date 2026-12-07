@@ -3,7 +3,8 @@ import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { workInProgress } from "../work/workInProgress.ts";
+import { useRealGit } from "../support/noRealGit.ts";
+import { workInProgress } from "../../work/workInProgress.ts";
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" });
@@ -17,6 +18,9 @@ function makeRepo() {
   git(repo, "commit", "-m", "first");
   return { root, repo };
 }
+
+// Builds real repositories, so every test here runs the real git.
+useRealGit();
 
 describe("workInProgress", () => {
   it("is empty for a clean repo and for a folder that is not a repo", async () => {

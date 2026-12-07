@@ -55,11 +55,12 @@ describe.each(files)("%s git helper", (f) => {
 
   it("is lock-free, quiet and tagged git.status", () => {
     expect(helper).toContain('GIT_OPTIONAL_LOCKS: "0"');
-    expect(helper).toMatch(/\{\s*why:\s*"git\.status",\s*quiet:\s*true\s*\}/);
+    expect(helper).toMatch(/why:\s*"git\.status",\s*quiet:\s*true\b/);
   });
 
   it("does not run git any other way", () => {
-    expect(src.match(/execFile\(/g)?.length).toBe(1);
+    expect(src.match(/runGit\(/g)?.length).toBe(1);
+    expect(src).not.toMatch(/execFile|spawn/);
     expect(src).not.toMatch(/node:child_process/);
   });
 

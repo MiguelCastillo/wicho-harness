@@ -8,7 +8,7 @@
 import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { createdWorktrees } from "./createdWorktrees.ts";
-import { execFile } from "../io/exec.ts";
+import { runGit } from "../io/git.ts";
 import { sessionFolder } from "../sessions/sessionFile.ts";
 
 export interface WorktreeStatus {
@@ -29,19 +29,14 @@ export interface WorktreeStatus {
 }
 
 async function git(cwd: string, ...args: string[]): Promise<string> {
-  const { stdout } = await execFile(
-    "git",
-    args,
-    {
-      cwd,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" },
-      timeout: 10_000,
-      maxBuffer: 4 * 1024 * 1024,
-    },
+  const stdout = await runGit(cwd, args, {
+    env: { GIT_OPTIONAL_LOCKS: "0" },
+    timeout: 10_000,
+    maxBuffer: 4 * 1024 * 1024,
     // Read-only status checks that carry no decision: not audited (guide, "The audit log").
     // Only read-only git commands may go through this helper.
-    { why: "git.status", quiet: true },
-  );
+    why: "git.status", quiet: true,
+  });
   return stdout.trim();
 }
 

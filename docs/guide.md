@@ -3544,6 +3544,40 @@ and folder, so the id can be traced after the session file is deleted:
     jq -c 'select(.event=="ask.auto")' ~/.wicho/audit/audit-*.log
     jq -c 'select(.event=="api.request" and .status>=400)' ~/.wicho/audit/audit-*.log
 
+## Tests and git
+
+Unit tests never rely on programs installed on the machine and never build
+git repositories. They fake git and trust the fake; checks against the real
+git are integration tests, run on their own with longer limits.
+
+- **One way to git.** App code runs git only through `runGit(cwd, args, opts)`
+  in `backend/io/git.ts`. It starts git with `execFile` from
+  `backend/io/exec.ts` (no shell), always sets `GIT_TERMINAL_PROMPT=0`, and
+  takes each call's `why`, `quiet`, `timeout`, `maxBuffer` and extra `env`.
+  The call goes through a replaceable runner (`setGitRunner`,
+  `resetGitRunner`), which is how tests swap it.
+  `backend/__tests__/gitWrapperOnly.test.ts` fails if any file outside
+  `backend/io/` starts git itself.
+- **Unit tests refuse git by default.** The unit project's setup file
+  (`backend/__tests__/support/noRealGit.ts`) installs a refusing runner before
+  every test. An unfaked call fails with the git arguments, the folder, the
+  test's name and the fix: give the test a fake, or move it to the
+  integration tests (`backend/__tests__/noRealGit.test.ts`).
+- **Faking git.** `fakeGit(handlers)` (`backend/__tests__/support/fakeGit.ts`)
+  answers each call from the first handler whose `args` (and `cwd`, if given)
+  match, with `stdout` or a `fail` shaped like node's execFile error (`code`,
+  `stderr`, `signal` for a timeout). It records every call in `calls` and
+  returns `restore`, which puts back the runner that was there before.
+- **Integration tests** live in `backend/__tests__/integration/`, call
+  `useRealGit()` at the top of the file, and have a 30 s test and hook limit.
+  `npm run test:integration` runs them (it sets `WICHO_INTEGRATION=1`, which
+  adds the integration project in `vite.config.ts`); a plain `vitest run`
+  never lists them. `backend/__tests__/unitTestsNoRealGit.test.ts` fails if a
+  unit test file starts git (`execFileSync`, `execSync`, `spawn` with "git")
+  or calls `useRealGit`. Keep the integration tests few: one real check per
+  git behaviour the app relies on.
+- Both projects share the temporary-home `globalSetup`.
+
 ## Finding out why a chat is in its state
 
 When a chat, plan or card looks wrong (a plan stopped, a button missing or
@@ -3964,7 +3998,7 @@ HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`) and stop it when done.
   branch into `main` as one squashed commit (`git merge --squash <branch>`,
   then one commit with the branch's work described), so `main`'s history stays
   linear: one commit per change, no merge commits.
-- Check with `npx tsc --noEmit -p . && npx vitest run`.
+- Check with `npx tsc --noEmit -p . && npx vitest run && npm run test:integration`.
 - **The open chat's data lives only in the session store** (`frontend/state/sessionStore.ts`):
   draw from its subscription, read `store.get()` in code that runs across waits,
   change it with `store.update`. Don't keep a second copy in a ref
@@ -3976,7 +4010,7 @@ HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`) and stop it when done.
   `~/.wicho/settings.json`, `~/.wicho/.keys` and `~/.config/wicho/secret.key`
   (stat only, never reading them) and fails the run, naming the file, if one was
   created, changed or deleted. A new test needs no special setup but must not be
-  written to bypass it (see `backend/__tests__/worktree.test.ts` for the older
+  written to bypass it (see `backend/__tests__/integration/worktree.test.ts` for the older
   per-test way, which still works).
 - Don't open `~/.wicho/.keys` or `~/.config/wicho/secret.key`; they hold the API keys.
   Leave `settings.json` alone too: older versions kept the keys in it.

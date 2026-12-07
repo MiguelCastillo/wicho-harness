@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { mergeSettings, workInProgressRoutes } from "../api/workInProgressRoutes.ts";
+import { useRealGit } from "../support/noRealGit.ts";
+import { mergeSettings, workInProgressRoutes } from "../../api/workInProgressRoutes.ts";
 
 const invoke = async (method: string, parts: string[], search: string) => {
   let text = "";
@@ -41,6 +42,9 @@ const settle = async (id: string) => {
   }
   throw new Error("attempt never settled");
 };
+
+// Builds real repositories, so every test here runs the real git.
+useRealGit();
 
 describe("merge routes", () => {
   const made = (): { dir: string; git: (...a: string[]) => string } => {

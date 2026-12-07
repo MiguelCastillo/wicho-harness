@@ -7,6 +7,7 @@ import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useRealGit } from "../support/noRealGit.ts";
 
 // Home is a temp folder before anything loads: never the real the data folder.
 const home = vi.hoisted(() => ({ dir: "" }));
@@ -20,8 +21,8 @@ vi.mock("node:os", async (importOriginal) => {
 
 // Counts every program the work list starts, and still runs it.
 const spy = vi.hoisted(() => ({ calls: [] as string[][] }));
-vi.mock("../io/exec.ts", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../io/exec.ts")>();
+vi.mock("../../io/exec.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../io/exec.ts")>();
   return {
     ...actual,
     execFile: (program: string, args: string[], ...rest: unknown[]) => {
@@ -31,8 +32,8 @@ vi.mock("../io/exec.ts", async (importOriginal) => {
   };
 });
 
-const { workInProgress } = await import("../work/workInProgress.ts");
-const { clearListCache, listSettings, workInProgressRoutes } = await import("../api/workInProgressRoutes.ts");
+const { workInProgress } = await import("../../work/workInProgress.ts");
+const { clearListCache, listSettings, workInProgressRoutes } = await import("../../api/workInProgressRoutes.ts");
 
 // The current cost. Change these only with a stated reason.
 const BASE_CALLS = 5;
@@ -58,6 +59,9 @@ function makeRepo(worktrees: number): string {
   }
   return repo;
 }
+
+// Builds real repositories, so every test here runs the real git.
+useRealGit();
 
 describe("work list git cost", () => {
   beforeEach(() => {

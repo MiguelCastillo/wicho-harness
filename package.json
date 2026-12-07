@@ -15,7 +15,8 @@
     "wire:relay": "node scripts/wireRelay.ts",
     "wire:show": "node scripts/wireShow.ts",
     "wire:chats": "node scripts/wireChats.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:integration": "WICHO_INTEGRATION=1 vitest run --project integration"
   },
   "type": "module",
   "private": true,

@@ -4,6 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useRealGit } from "../support/noRealGit.ts";
 
 // The modules read the home folder when they load, so it's pointed at a temp one.
 const home = vi.hoisted(() => ({ dir: "" }));
@@ -15,10 +16,10 @@ vi.mock("node:os", async (importOriginal) => {
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
-const { toolRoutes } = await import("../tools/tools.ts");
-const hub = await import("../sessions/runHub.ts");
-const { workInProgress } = await import("../work/workInProgress.ts");
-const { clearListCache, listSettings, mergeSettings, workInProgressRoutes } = await import("../api/workInProgressRoutes.ts");
+const { toolRoutes } = await import("../../tools/tools.ts");
+const hub = await import("../../sessions/runHub.ts");
+const { workInProgress } = await import("../../work/workInProgress.ts");
+const { clearListCache, listSettings, mergeSettings, workInProgressRoutes } = await import("../../api/workInProgressRoutes.ts");
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" }).trim();
@@ -52,6 +53,9 @@ const route = async (method: string, parts: string[], opts: { body?: unknown; se
   return text ? JSON.parse(text) : undefined;
 };
 const list = () => route("GET", ["work-in-progress"], { search: `?dir=${encodeURIComponent(repo)}` });
+
+// Builds real repositories, so every test here runs the real git.
+useRealGit();
 
 describe("the work event", () => {
   let runs = 0;

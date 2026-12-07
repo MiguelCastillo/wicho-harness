@@ -7,7 +7,7 @@ import { readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { createdWorktrees } from "./createdWorktrees.ts";
 import { sessionsDir } from "../tools/disk.ts";
-import { execFile } from "../io/exec.ts";
+import { runGit } from "../io/git.ts";
 import { readSession } from "../sessions/sessionFile.ts";
 
 export const FILES_CAP = 50;
@@ -73,19 +73,14 @@ async function loadSavedSessions(root: string): Promise<SessionInfo[]> {
 const real = (p: string) => realpath(p).catch(() => p);
 
 async function git(cwd: string, ...args: string[]): Promise<string> {
-  const { stdout } = await execFile(
-    "git",
-    args,
-    {
-      cwd,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" },
-      timeout: 10_000,
-      maxBuffer: 8 * 1024 * 1024,
-    },
+  const stdout = await runGit(cwd, args, {
+    env: { GIT_OPTIONAL_LOCKS: "0" },
+    timeout: 10_000,
+    maxBuffer: 8 * 1024 * 1024,
     // Polled, read-only checks that carry no decision: not audited (guide, "The audit log").
     // Only read-only git commands may go through this helper.
-    { why: "git.status", quiet: true },
-  );
+    why: "git.status", quiet: true,
+  });
   return stdout.trim();
 }
 

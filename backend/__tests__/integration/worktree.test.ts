@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { dataDir } from "../platform/dataDir.ts";
+import { dataDir } from "../../platform/dataDir.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
+import { useRealGit } from "../support/noRealGit.ts";
 
 // The modules read the home folder when they load, so it's pointed at a temp
 // one first: these tests must never touch the real the data folder or any repo.
@@ -17,9 +18,9 @@ vi.mock("node:os", async (importOriginal) => {
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
-const { toolRoutes } = await import("../tools/tools.ts");
-const { sessionsDir } = await import("../tools/disk.ts");
-const { worktreeTarget, worktreesFolder } = await import("../work/worktree.ts");
+const { toolRoutes } = await import("../../tools/tools.ts");
+const { sessionsDir } = await import("../../tools/disk.ts");
+const { worktreeTarget, worktreesFolder } = await import("../../work/worktree.ts");
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], {
@@ -54,6 +55,9 @@ const exists = (p: string) => stat(p).then(() => true, () => false);
 
 await makeRepo(repo);
 git(repo, "branch", "llama/ask-branch-taken");
+
+// Builds real repositories, so every test here runs the real git.
+useRealGit();
 
 describe("create_worktree", () => {
   it("makes the worktree at once, without asking, and says where", async () => {

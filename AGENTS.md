@@ -86,6 +86,13 @@ human to catch a violation is itself a failure of the principle.
   faster. A new git call per worktree needs the call-count test updated and a
   stated reason. Guards: `gitLoadGuards`, `gitCallCount`, `workRefreshGuards`,
   `worktreeStatusMoments`.
+- **Unit tests never rely on installed programs or build git repos.** App code
+  reaches git only through `runGit` in `backend/io/git.ts`; unit tests fake it
+  with `fakeGit(...)` (`backend/__tests__/support/fakeGit.ts`) and trust the
+  fake, and an unfaked call fails naming the test and the fix. Real-git checks
+  are integration tests in `backend/__tests__/integration/`, run with
+  `npm run test:integration` (30 s limit). Guards: `gitWrapperOnly`,
+  `unitTestsNoRealGit`, `noRealGit`. Details: docs/guide.md, "Tests and git".
 
 **This file is loaded into every chat by the app.** When a chat's working
 directory has an `AGENTS.md`, its text goes into the model's system prompt whole
@@ -258,13 +265,13 @@ Details: docs/guide.md, "Before designing a change (full wording)".
 - **Squash when merging into `main`; never a merge commit.** Put a worktree
   branch into `main` as one squashed commit (`git merge --squash <branch>`,
   then one commit), so the history stays linear.
-- Check with `npx tsc --noEmit -p . && npx vitest run`.
+- Check with `npx tsc --noEmit -p . && npx vitest run && npm run test:integration`.
 - **The open chat's data lives only in the session store** (`frontend/state/sessionStore.ts`);
   don't keep a second copy in a ref (`frontend/__tests__/noSessionRefs.test.ts`).
 - Tests never touch the real `~/.wicho`: the test runner starts every run in a
   temporary home (`backend/__tests__/support/globalSetup.ts`) and fails the run
   if the real settings or keys files change. A new test needs no special setup
-  but must not be written to bypass it (see `backend/__tests__/worktree.test.ts`).
+  but must not be written to bypass it (see `backend/__tests__/integration/worktree.test.ts`).
 - Don't open `~/.wicho/.keys` or `~/.config/wicho/secret.key`; leave
   `settings.json` alone too.
 - Git commands that write (`commit`, `branch`, `reset`) are the user's to run in

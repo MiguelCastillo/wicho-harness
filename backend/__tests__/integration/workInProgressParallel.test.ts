@@ -3,6 +3,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { useRealGit } from "../support/noRealGit.ts";
 
 // Home is a temp folder before anything loads: never the real the data folder.
 const home = vi.hoisted(() => ({ dir: "" }));
@@ -14,10 +15,13 @@ vi.mock("node:os", async (importOriginal) => {
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
-const { workInProgress } = await import("../work/workInProgress.ts");
+const { workInProgress } = await import("../../work/workInProgress.ts");
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" });
+
+// Builds real repositories, so every test here runs the real git.
+useRealGit();
 
 describe("workInProgress with several worktrees", () => {
   it("keeps git's order, leaves a broken worktree out, and loads chats once", async () => {

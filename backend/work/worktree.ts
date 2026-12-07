@@ -18,24 +18,14 @@ import path from "node:path";
 import { createdText } from "./createdWorktrees.ts";
 import { dataDir, oldDataDir } from "../platform/dataDir.ts";
 import { isInside, toAbsolute } from "../tools/disk.ts";
-import { execFile } from "../io/exec.ts";
+import { runGit } from "../io/git.ts";
 import { sessionFolder } from "../sessions/sessions.ts";
 import { workChanged } from "./workChanged.ts";
 import { type ToolContext, ToolError, type ToolSpec, fn, note, reasonOf, requireApproval, textFact } from "../tools/toolkit.ts";
 
 async function git(cwd: string, ...args: string[]): Promise<string> {
   try {
-    const { stdout } = await execFile(
-      "git",
-      args,
-      {
-        cwd,
-        env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
-        timeout: 30_000,
-        maxBuffer: 1024 * 1024,
-      },
-      { why: "git.worktree" },
-    );
+    const stdout = await runGit(cwd, args, { timeout: 30_000, maxBuffer: 1024 * 1024, why: "git.worktree" });
     return stdout.trim();
   } catch (e: any) {
     throw new ToolError(String(e.stderr || e.message).trim().slice(0, 500));
