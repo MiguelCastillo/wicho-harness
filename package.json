@@ -12,6 +12,9 @@
     "bench:plan": "node scripts/planBench.ts",
     "bench:quality": "node scripts/qualityBench.ts",
     "bench:compare": "node scripts/benchCompare.ts",
+    "wire:relay": "node scripts/wireRelay.ts",
+    "wire:show": "node scripts/wireShow.ts",
+    "wire:chats": "node scripts/wireChats.ts",
     "test": "vitest run"
   },
   "type": "module",

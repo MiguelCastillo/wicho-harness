@@ -2465,6 +2465,32 @@ three times after, and compare the medians of fresh and reused tokens first
 The baseline is in `docs/bench/baseline-before-profile-summary.md`, with the
 model, build and context size it used.
 
+**Wire captures.** To see what really went over the wire (rather than what
+`session.json` says), three scripts record and read the raw traffic between the
+app and a model server. Captures go to `tmp/wire/<label>-<date>/`.
+
+- `npm run wire:relay -- --target <url> [--port 9940] [--label relay] [--out <folder>]`
+  (`scripts/wireRelay.ts`) is a pass-through: point a connection's URL at
+  `http://127.0.0.1:<port>`. It forwards every request and response untouched
+  and streaming, and saves per exchange the request (method, path, headers,
+  body exactly as sent), the response status and headers, the raw response
+  bytes and when each chunk arrived. Keys are never saved: authorization,
+  cookies and any header whose name holds "key", "token" or "secret" are
+  written as `[masked]`.
+- `npm run wire:show -- <capture folder> [N]` (`scripts/wireShow.ts`) reads the
+  saved files only and prints each exchange: model, thinking fields sent, the
+  history's shape (and any thinking sent back), then the reply in arrival order
+  (Anthropic content blocks, or OpenAI reasoning/content/tool_calls runs) with
+  times.
+- `npm run wire:chats -- [--app <checkout>] [--target <url>] [--model <id>]
+  [--prompts <file>] [--label <name>]` (`scripts/wireChats.ts`; more flags in its
+  header) runs real chats through the relay: it starts the app from `--app` on
+  spare ports (5150/5156/5157) with HOME set to a temporary folder, so the
+  user's own `~/.wicho` is never read or written, sets the preferences, sends one
+  chat per prompt with tools on in a small temporary project, waits for each
+  reply, then stops the app and relay. The capture folder also gets the app's
+  log and each chat's saved `session.json` to compare with the wire.
+
 ## Llama options
 
 Three preferences belong only to llama.cpp connections. Two are switches that are off by default; the third, Reasoning effort, is a choice list that is unset by default and, when unset, uses medium where the model offers it (details below).
