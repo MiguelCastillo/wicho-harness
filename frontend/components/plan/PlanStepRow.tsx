@@ -14,6 +14,7 @@ import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import MarkDoneIcon from "@mui/icons-material/Done";
 import { StatusIcon } from "./StatusMark";
+import { PromptCard } from "./PromptCard";
 import type { PlanStep } from "../../../shared/types/index";
 import { canMarkDone, stepLine } from "../../../shared/harness/index";
 
@@ -274,9 +275,17 @@ export function PlanStepRow({
       {expandable && open && (
         <Stack spacing={1} sx={{ ml: 3.5, mt: 1, mb: 1.5, pl: 1.5, borderLeft: 2, borderColor: "divider" }}>
           {instruction && (
-            <Typography variant="caption" color="text.secondary" component="div" sx={{ whiteSpace: "pre-wrap" }}>
-              {instruction}
-            </Typography>
+            // A long instruction scrolls inside its own box instead of pushing
+            // the turns below it out of sight. This block is not inside the row
+            // that opens and closes the details, so scrolling or tapping here
+            // leaves them open.
+            <PromptCard label="Summary">
+              <Box data-testid="step-instruction" sx={{ maxHeight: "15rem", overflowY: "auto" }}>
+                <Typography variant="body1" color="text.secondary" component="div" sx={{ whiteSpace: "pre-wrap" }}>
+                  {instruction}
+                </Typography>
+              </Box>
+            </PromptCard>
           )}
           {turns}
         </Stack>

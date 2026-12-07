@@ -52,4 +52,8 @@ describe("the chat uses it", () => {
   it("skips a verdict-only turn in a step's details", () => {
     expect(chat).toMatch(/planStep === id && !onlyVerdict\(t\.parts\)/);
   });
+
+  it("draws nothing for a step's user message (the message sent to the model)", () => {
+    expect(chat).toContain('!onlyVerdict(t.parts) && t.parts[0].role !== "user" ? [bubble(t, i)] : []');
+  });
 });

@@ -9,19 +9,18 @@ import { type ReactNode, useRef, useState } from "react";
 import {
   Box,
   Button,
-  Collapse,
   LinearProgress,
   Paper,
   Stack,
   Typography,
 } from "@mui/material";
 import WorktreeLines from "../work/WorktreeLines";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import type { PlanStep } from "../../../shared/types/index";
 import { stepLine } from "../../../shared/harness/index";
 import MarkdownRenderer from "../chat/MarkdownRenderer";
 import { PanelAction } from "../shared/Panel";
 import { PlanStepRow, type StepEdit } from "./PlanStepRow";
+import { ContextToggle } from "./ContextToggle";
 import type { Action } from "../../state/actions";
 
 // The height of a row with one small button (30.75px), kept free while the plan
@@ -101,7 +100,6 @@ export function PlanView({
   const readOnly = !onChange || steps.every((s) => s.status === "done");
   const [editing, setEditing] = useState<StepEdit | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
-  const [contextOpen, setContextOpen] = useState(false);
   const toggle = (id: string) =>
     setOpen((o) => {
       const next = new Set(o);
@@ -165,47 +163,7 @@ export function PlanView({
             {summary}
           </Typography>
         )}
-        {context && (
-          <Box>
-            <Button
-              size="small"
-              color="inherit"
-              aria-expanded={contextOpen}
-              onClick={() => setContextOpen((o) => !o)}
-              endIcon={
-                <ExpandMoreIcon
-                  sx={{
-                    transform: contextOpen ? "rotate(180deg)" : "none",
-                    transition: "transform 0.15s",
-                  }}
-                />
-              }
-              sx={{
-                ml: -0.75,
-                color: "text.secondary",
-                textTransform: "none",
-                typography: "body1",
-              }}
-            >
-              Context
-            </Button>
-            <Collapse in={contextOpen} unmountOnExit>
-              <Typography
-                variant="body1"
-                color="text.secondary"
-                sx={{
-                  whiteSpace: "pre-wrap",
-                  mt: 0.5,
-                  pl: 1.5,
-                  borderLeft: 2,
-                  borderColor: "divider",
-                }}
-              >
-                {context}
-              </Typography>
-            </Collapse>
-          </Box>
-        )}
+        {context && <ContextToggle text={context} />}
         <Box>
           <Stack direction="row" sx={{ alignItems: "center", mb: 0.75 }}>
             <Typography

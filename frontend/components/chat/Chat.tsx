@@ -2893,7 +2893,10 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     }).map((c) => c.card);
   const stepTurns = (id: string) => {
     // A reply that was only a verdict line (STEP DONE / STEP NOT DONE) draws no bubble.
-    const own = turns.flatMap((t, i) => (t.parts[0].planStep === id && !onlyVerdict(t.parts) ? [bubble(t, i)] : []));
+    // The message sent to the model at the step's start is not drawn (trial: StepPromptRow draws it as a closed row).
+    const own = turns.flatMap((t, i) =>
+      t.parts[0].planStep === id && !onlyVerdict(t.parts) && t.parts[0].role !== "user" ? [bubble(t, i)] : [],
+    );
     return own.length ? own : null;
   };
   const canClone = (!plan || plan.every((st) => st.status === "done")) && !runActive;
