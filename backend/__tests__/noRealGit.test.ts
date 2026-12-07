@@ -6,7 +6,7 @@ vi.mock("../io/exec.ts", () => ({ execFile }));
 
 const { runGit } = await import("../io/git.ts");
 const { fakeGit, UnmockedGitError } = await import("./support/fakeGit.ts");
-const { useRealGit } = await import("./support/noRealGit.ts");
+const { useRealGit } = await import("./support/noRealPrograms.ts");
 
 const opts = { why: "git.status", quiet: true, timeout: 10_000 };
 

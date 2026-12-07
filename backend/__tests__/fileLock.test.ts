@@ -1,7 +1,6 @@
 import { mkdir, readFile, readdir, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Locks live under the home folder: point it at a temp one, never the real one.
 const home = vi.hoisted(() => ({ dir: "" }));
@@ -13,10 +12,24 @@ vi.mock("node:os", async (importOriginal) => {
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
-const { STALE_MS, isStale, locksDir, processAlive, withFileLock } = await import("../platform/fileLock.ts");
+const { STALE_MS, isStale, locksDir, processAlive, resetLockSettings, setLockSettings, signalAlive, withFileLock } =
+  await import("../platform/fileLock.ts");
 const lockFile = (name: string) => path.join(locksDir(), `${name}.lock`);
 const files = async () => (await readdir(locksDir()).catch(() => [])).sort();
-const deadPid = () => spawnSync(process.execPath, ["-e", ""]).pid!;
+
+// Made-up pids for a lock's owner: the fake liveness check below says which is
+// running, so no real process has to be alive, or started to be dead.
+const LIVE_PID = 900_001;
+const DEAD_PID = 900_002;
+
+// A short wait, so a busy lock gives up in milliseconds rather than 3 s.
+beforeEach(() => {
+  setLockSettings({ waitMs: 20, retryMs: 2, isAlive: (pid) => pid === LIVE_PID });
+});
+afterEach(() => {
+  resetLockSettings();
+  vi.restoreAllMocks();
+});
 
 describe("withFileLock", () => {
   it("holds the lock only while the work runs", async () => {
@@ -34,14 +47,14 @@ describe("withFileLock", () => {
 
   it("takes over a lock whose owner process is gone (a crash)", async () => {
     await mkdir(locksDir(), { recursive: true });
-    await writeFile(lockFile("c"), JSON.stringify({ pid: deadPid(), token: "x", at: Date.now() }));
+    await writeFile(lockFile("c"), JSON.stringify({ pid: DEAD_PID, token: "x", at: Date.now() }));
     await expect(withFileLock("c", async () => "ran")).resolves.toBe("ran");
     expect(await files()).not.toContain("c.lock");
   });
 
   it("takes over a lock that is too old, even if its pid is alive", async () => {
     await mkdir(locksDir(), { recursive: true });
-    await writeFile(lockFile("d"), JSON.stringify({ pid: process.ppid, token: "x", at: Date.now() - STALE_MS - 1 }));
+    await writeFile(lockFile("d"), JSON.stringify({ pid: LIVE_PID, token: "x", at: Date.now() - STALE_MS - 1 }));
     await expect(withFileLock("d", async () => "ran")).resolves.toBe("ran");
   });
 
@@ -54,25 +67,18 @@ describe("withFileLock", () => {
   });
 
   it("says another process is updating when a live process holds it", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      await mkdir(locksDir(), { recursive: true });
-      await writeFile(lockFile("f"), JSON.stringify({ pid: process.ppid, token: "x", at: Date.now() }));
-      const result = withFileLock("f", async () => "ran").catch((e) => e);
-      await vi.advanceTimersByTimeAsync(4000);
-      const err = await result;
-      expect(err.status).toBe(503);
-      expect(err.message).toMatch(/another wicho process is updating/i);
-      // Not ours, so not deleted.
-      expect(await files()).toContain("f.lock");
-    } finally {
-      vi.useRealTimers();
-    }
+    await mkdir(locksDir(), { recursive: true });
+    await writeFile(lockFile("f"), JSON.stringify({ pid: LIVE_PID, token: "x", at: Date.now() }));
+    const err = await withFileLock("f", async () => "ran").catch((e) => e);
+    expect(err.status).toBe(503);
+    expect(err.message).toMatch(/another wicho process is updating/i);
+    // Not ours, so not deleted.
+    expect(await files()).toContain("f.lock");
   });
 
   it("doesn't delete a lock that was taken over while it ran", async () => {
     await withFileLock("g", async () => {
-      await writeFile(lockFile("g"), JSON.stringify({ pid: process.ppid, token: "someone-else", at: Date.now() }));
+      await writeFile(lockFile("g"), JSON.stringify({ pid: LIVE_PID, token: "someone-else", at: Date.now() }));
     });
     expect(JSON.parse(await readFile(lockFile("g"), "utf8")).token).toBe("someone-else");
   });
@@ -85,9 +91,20 @@ describe("withFileLock", () => {
 describe("staleness", () => {
   it("knows live and dead processes", () => {
     expect(processAlive(process.pid)).toBe(true);
-    expect(processAlive(deadPid())).toBe(false);
+    expect(processAlive(LIVE_PID)).toBe(true);
+    expect(processAlive(DEAD_PID)).toBe(false);
     expect(processAlive(undefined)).toBe(false);
     expect(processAlive(-1)).toBe(false);
+  });
+  it("by default asks with signal 0, and counts EPERM as running", () => {
+    const kill = vi.spyOn(process, "kill");
+    kill.mockImplementation(() => true);
+    expect(signalAlive(LIVE_PID)).toBe(true);
+    expect(kill).toHaveBeenCalledWith(LIVE_PID, 0);
+    kill.mockImplementation(() => { throw Object.assign(new Error("gone"), { code: "ESRCH" }); });
+    expect(signalAlive(DEAD_PID)).toBe(false);
+    kill.mockImplementation(() => { throw Object.assign(new Error("not ours"), { code: "EPERM" }); });
+    expect(signalAlive(LIVE_PID)).toBe(true);
   });
   it("counts a fresh lock of a live process as held", () => {
     expect(isStale({ pid: process.pid, token: "t", at: Date.now() }, Date.now())).toBe(false);
@@ -99,18 +116,12 @@ describe("saving a session goes through the lock", () => {
     const hub = await import("../sessions/runHub.ts");
     const session = { id: "locked-one", title: "t", updatedAt: 1, messages: [], plan: [] };
     await mkdir(locksDir(), { recursive: true });
-    // A lock held by a live process (the test runner's parent), as a second server's would be.
-    await writeFile(lockFile("session-locked-one"), JSON.stringify({ pid: process.ppid, token: "x", at: Date.now() }));
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      const attempt = hub.replace("locked-one", () => session).catch((e) => e);
-      await vi.advanceTimersByTimeAsync(4000);
-      expect((await attempt).status).toBe(503);
-    } finally {
-      vi.useRealTimers();
-    }
+    // A lock held by a live process, as a second server's would be.
+    await writeFile(lockFile("session-locked-one"), JSON.stringify({ pid: LIVE_PID, token: "x", at: Date.now() }));
+    const attempt = await hub.replace("locked-one", () => session).catch((e) => e);
+    expect(attempt.status).toBe(503);
     // The other process crashed: its lock is stale, and the save goes through.
-    await writeFile(lockFile("session-locked-one"), JSON.stringify({ pid: deadPid(), token: "x", at: Date.now() }));
+    await writeFile(lockFile("session-locked-one"), JSON.stringify({ pid: DEAD_PID, token: "x", at: Date.now() }));
     const saved = await hub.replace("locked-one", () => session);
     expect(saved.revision).toBe(1);
     expect(await files()).not.toContain("session-locked-one.lock");

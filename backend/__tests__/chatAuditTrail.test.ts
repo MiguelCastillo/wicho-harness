@@ -8,6 +8,18 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { RunnerEnv, RunnerHandle } from "../../shared/harness/index.ts";
 import { handles, makeSession, resetFakes } from "../../shared/__tests__/fakeRun.ts";
 import { putFile } from "./memorySessions.ts";
+import { useFakeChildProcess } from "./support/noRealPrograms.ts";
+
+// node's execFile and spawn are faked, so the command below goes through
+// io/exec.ts (which writes its audit line) and starts nothing.
+const childProcess = vi.hoisted(() => ({
+  execFile: vi.fn((_program: string, _args: string[], _options: unknown, done: (err: Error | null, stdout: string, stderr: string) => void) =>
+    done(null, "", ""),
+  ),
+  spawn: vi.fn(),
+}));
+vi.mock("node:child_process", async (importOriginal) => ({ ...(await importOriginal<object>()), ...childProcess }));
+useFakeChildProcess();
 
 // One search of a chat id finds everything the chat did: a tool call, a command,
 // a fetch, a file write and a batched save. Lines from outside any chat (startup,
@@ -100,6 +112,7 @@ describe("a chat's audit trail", () => {
     const mine = lines.filter((l) => String(l.why ?? "").startsWith("trail.") && l.why !== "trail.background");
     const whys = new Set(mine.map((l) => l.why));
     for (const w of ["trail.exec", "trail.fetch", "trail.mkdir", "trail.write", "trail.save", "trail.usage"]) expect(whys).toContain(w);
+    expect(childProcess.execFile).toHaveBeenCalledWith(process.execPath, ["-e", "0"], expect.anything(), expect.any(Function));
     for (const l of mine) expect(l.session, `${l.event} ${l.why}`).toBe(CHAT);
 
     // The tool call and the batch summaries for this chat's files name it too.

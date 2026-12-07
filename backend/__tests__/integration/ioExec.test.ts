@@ -1,6 +1,12 @@
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { useRealPrograms } from "../support/noRealPrograms.ts";
+
+// What the exec wrapper writes for real runs: sh, echo, sleep and a missing
+// program, with real exit codes, time limits and signals. The unit tests that
+// read audit lines (auditNoSession, chatAuditTrail) fake node's starters instead.
+useRealPrograms();
 
 // Home is a temp folder before anything loads: never the real the data folder.
 const home = vi.hoisted(() => ({ dir: "" }));
@@ -12,9 +18,9 @@ vi.mock("node:os", async (importOriginal) => {
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
-const { execFile, spawn } = await import("../io/exec.ts");
-const { runWithCause } = await import("../platform/auditContext.ts");
-const { auditDir } = await import("../platform/audit.ts");
+const { execFile, spawn } = await import("../../io/exec.ts");
+const { runWithCause } = await import("../../platform/auditContext.ts");
+const { auditDir } = await import("../../platform/audit.ts");
 
 const lines = () =>
   readdirSync(auditDir())

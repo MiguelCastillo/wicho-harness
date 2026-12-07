@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { useRealGit } from "../support/noRealGit.ts";
+import { useRealGit } from "../support/noRealPrograms.ts";
 
 // Never the real the data folder or any repo: the home folder is a temp one.
 const home = vi.hoisted(() => ({ dir: "" }));

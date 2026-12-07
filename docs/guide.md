@@ -3581,38 +3581,83 @@ and folder, so the id can be traced after the session file is deleted:
     jq -c 'select(.event=="ask.auto")' ~/.wicho/audit/audit-*.log
     jq -c 'select(.event=="api.request" and .status>=400)' ~/.wicho/audit/audit-*.log
 
-## Tests and git
+## Tests and installed programs
 
-Unit tests never rely on programs installed on the machine and never build
-git repositories. They fake git and trust the fake; checks against the real
-git are integration tests, run on their own with longer limits.
+Unit tests start no program installed on the machine (git, a shell, Chrome,
+or anything else) and never build git repositories. They fake each program
+and trust the fake; checks against the real programs are integration tests,
+run on their own with longer limits.
 
-- **One way to git.** App code runs git only through `runGit(cwd, args, opts)`
-  in `backend/io/git.ts`. It starts git with `execFile` from
-  `backend/io/exec.ts` (no shell), always sets `GIT_TERMINAL_PROMPT=0`, and
-  takes each call's `why`, `quiet`, `timeout`, `maxBuffer` and extra `env`.
-  The call goes through a replaceable runner (`setGitRunner`,
-  `resetGitRunner`), which is how tests swap it.
-  `backend/__tests__/gitWrapperOnly.test.ts` fails if any file outside
-  `backend/io/` starts git itself.
-- **Unit tests refuse git by default.** The unit project's setup file
-  (`backend/__tests__/support/noRealGit.ts`) installs a refusing runner before
-  every test. An unfaked call fails with the git arguments, the folder, the
-  test's name and the fix: give the test a fake, or move it to the
-  integration tests (`backend/__tests__/noRealGit.test.ts`).
-- **Faking git.** `fakeGit(handlers)` (`backend/__tests__/support/fakeGit.ts`)
-  answers each call from the first handler whose `args` (and `cwd`, if given)
-  match, with `stdout` or a `fail` shaped like node's execFile error (`code`,
-  `stderr`, `signal` for a timeout). It records every call in `calls` and
-  returns `restore`, which puts back the runner that was there before.
+- **One way to each program.** Every program starts in `backend/io/`, through
+  a replaceable runner tests can swap (`set…Runner` returns the one it
+  replaced, `reset…Runner` puts the real one back):
+  - **git:** `runGit(cwd, args, opts)` in `backend/io/git.ts`. It starts git
+    with `execFile` from `backend/io/exec.ts` (no shell), always sets
+    `GIT_TERMINAL_PROMPT=0`, and takes each call's `why`, `quiet`, `timeout`,
+    `maxBuffer` and extra `env` (`setGitRunner`, `resetGitRunner`).
+    `backend/__tests__/gitWrapperOnly.test.ts` fails if any file outside
+    `backend/io/` starts git itself.
+  - **A shell:** `backend/io/shell.ts`. `runShell` streams a command (folder,
+    environment, time limit, output cap, abort signal) and returns its output
+    and how it ended; `execShell` runs one to the end like `execFile`;
+    `readShellLoginEnv` reads the login shell's environment or says why it
+    couldn't (`setShellRunner`, `resetShellRunner`). The terminal tool and the
+    merge check use it. `backend/__tests__/shellWrapperOnly.test.ts` fails if
+    any file outside `backend/io/` starts `sh`, `zsh`, `bash`, `$SHELL` or a
+    variable named `shell`, or passes node's `shell: true`.
+  - **Chrome:** `visitPage` in `backend/io/browser.ts` opens a page with a
+    time limit, an optional final-address check and a list of scripts, and
+    returns the final address, status, title and one result per script; out
+    of time it throws `BrowserTimeout` (`setBrowserRunner`,
+    `resetBrowserRunner`). Page inspection uses it.
+    `backend/__tests__/browserWrapperOnly.test.ts` fails if any other file
+    loads puppeteer.
+  - **Any other program** (osascript, whisper, the build) starts through
+    `execFile` or `spawn` in `backend/io/exec.ts`, which write the audit
+    lines; `backend/__tests__/auditCoverage.test.ts` fails on raw exec
+    elsewhere.
+- **Unit tests refuse every program by default.** Before every test the unit
+  project's setup file (`backend/__tests__/support/noRealPrograms.ts`) makes
+  the git, shell and browser runners refuse, and sets a gate in
+  `backend/io/exec.ts` (`setProgramGate`, `resetProgramGate`) that refuses any
+  other program before it starts. Each refusal names what was started (the
+  program and its arguments, or the URL), the folder, the `why`, the test's
+  name and the fix: give the test a fake, or move it to the integration
+  tests. `backend/__tests__/noRealPrograms.test.ts` and
+  `backend/__tests__/noRealGit.test.ts` check each refusal and opt-in.
+- **Faking a program.** Each fake records every call in `calls` and returns
+  `restore`, which puts back the runner that was there before.
+  - `fakeGit(handlers)` (`backend/__tests__/support/fakeGit.ts`) answers from
+    the first handler whose `args` (and `cwd`, if given) match, with `stdout`
+    or a `fail` shaped like node's execFile error (`code`, `stderr`, `signal`
+    for a timeout).
+  - `fakeShell(handlers)` (`backend/__tests__/support/fakeShell.ts`) matches a
+    command by text, pattern or test (and shell and `cwd`, if given) and
+    answers with output, a failure (exit code, timeout or signal), or a run
+    that lasts until it is stopped; a `loginEnv` handler answers the login
+    environment read.
+  - `fakeBrowser(handlers)` (`backend/__tests__/support/fakeBrowser.ts`)
+    matches a visit by URL and answers with the final address, status, title
+    and script results, or fails with a timeout or an error. It still calls
+    the visit's final-address check, so the caller's own rules run.
+  - A unit test of the exec wrapper's own audit lines fakes node's starters
+    with `vi.mock("node:child_process", ...)` and calls
+    `useFakeChildProcess()`, which fails the test if they aren't faked.
 - **Integration tests** live in `backend/__tests__/integration/`, call
-  `useRealGit()` at the top of the file, and have a 30 s test and hook limit.
-  `npm run test:integration` runs them (it sets `WICHO_INTEGRATION=1`, which
-  adds the integration project in `vite.config.ts`); a plain `vitest run`
-  never lists them. `backend/__tests__/unitTestsNoRealGit.test.ts` fails if a
-  unit test file starts git (`execFileSync`, `execSync`, `spawn` with "git")
-  or calls `useRealGit`. Keep the integration tests few: one real check per
-  git behaviour the app relies on.
+  `useRealGit()`, `useRealShell()`, `useRealBrowser()` or `useRealPrograms()`
+  (all of them, and any program through the gate) at the top of the file,
+  and have a 30 s test and hook limit. `npm run test:integration` runs them
+  (it sets `WICHO_INTEGRATION=1`, which adds the integration project in
+  `vite.config.ts`); a plain `vitest run` never lists them.
+  `backend/__tests__/unitTestsNoRealGit.test.ts` fails if a unit test file
+  starts git itself, calls a `useReal…` opt-in, or loads node's
+  `child_process` (mocking it is allowed). Keep the integration tests few:
+  one real check per program behaviour the app relies on.
+- **Waits are settings, not real time.** The session file lock's wait, retry
+  and "is this process alive" check are swappable (`setLockSettings`,
+  `resetLockSettings` in `backend/platform/fileLock.ts`), so its tests use
+  short waits and made-up process ids instead of real processes and fake
+  timers.
 - Both projects share the temporary-home `globalSetup`.
 
 ### Running only the affected tests
@@ -3638,7 +3683,8 @@ listed in `scripts/guardTests.ts`, and fails if either part failed.
 - **Most server edits run everything.** A change to the config file or
   anything it imports runs every test, and `vite.config.ts` imports the `/api`
   plugin, which reaches most of `backend/`. The unit setup file also loads
-  `backend/io/git.ts` (and what it imports) in every test. So an edit there
+  `backend/io/git.ts`, `shell.ts`, `browser.ts` and `exec.ts` (and what they
+  import) in every test. So an edit there
   reruns all unit tests (about 20 s); edits to page code, `shared/` and
   server files outside that chain (for example `backend/why/`) pick only
   their own tests.

@@ -1,12 +1,13 @@
 // inspect_page: opens a URL in headless Chrome (the one already installed; no
 // browser is downloaded) and returns text for the model: the title, the
 // visible structure, and the result of a script it may give. This is how the
-// model checks layout, as a person would, without a screenshot.
+// model checks layout, as a person would, without a screenshot. Chrome itself
+// is started by backend/io/browser.ts; this file holds the host rule, the
+// scripts, the messages and the report.
 
 import { existsSync } from "node:fs";
-import * as fsio from "../io/fs.ts";
-import os from "node:os";
 import path from "node:path";
+import { BrowserTimeout, type BrowserVisit, visitPage } from "../io/browser.ts";
 import { ToolError, type ToolSpec, fn, urlFacts } from "./toolkit.ts";
 
 const TIME_LIMIT_MS = 30_000;
@@ -146,60 +147,40 @@ export function wrapScript(script: string): string {
 }
 
 async function inspect(url: URL, script: string | undefined, chrome: string): Promise<string> {
-  const puppeteer = (await import("puppeteer-core")).default;
-  const profile = await fsio.makeTempDir(path.join(os.tmpdir(), "wicho-chrome-"), { why: "inspect.profile" });
-  let browser: Awaited<ReturnType<typeof puppeteer.launch>> | undefined;
-  let timer: NodeJS.Timeout | undefined;
-  const run = async () => {
-    browser = await puppeteer.launch({
-      executablePath: chrome,
-      headless: true,
-      userDataDir: profile,
-      args: ["--no-first-run", "--no-default-browser-check", "--disable-extensions"],
-    });
-    const page = await browser.newPage();
-    await page.setViewport({ width: 1280, height: 800 });
-    const response = await page.goto(url.href, { waitUntil: "load", timeout: TIME_LIMIT_MS });
-    // Give scripts that build the page after load a moment to finish.
-    await page.waitForNetworkIdle({ idleTime: 300, timeout: 3000 }).catch(() => {});
-    const finalUrl = new URL(page.url());
-    if (isLocalHost(url) && !isLocalHost(finalUrl) && finalUrl.protocol !== "about:") {
-      throw new ToolError(
-        `${url.href} redirected to ${finalUrl.href}, a host that needs the user's approval. Call inspect_page with that URL instead.`,
-      );
-    }
-    const title = await page.title();
-    const outline = String(await page.evaluate(OUTLINE_SCRIPT));
-    let scriptResult: string | undefined;
-    if (script !== undefined) {
-      try {
-        scriptResult = String(await page.evaluate(wrapScript(script)));
-      } catch (e: any) {
-        scriptResult = `Error: the script failed: ${e.message}. It runs in the page, so it can use document and window and must return something JSON can hold.`;
-      }
-    }
-    const status = response ? ` (HTTP ${response.status()})` : "";
-    return formatReport({ url: finalUrl.href + status, title, outline, scriptResult });
-  };
+  const scripts: BrowserVisit["scripts"] = [{ source: OUTLINE_SCRIPT, onError: "throw" }];
+  if (script !== undefined) scripts.push({ source: wrapScript(script), onError: "report" });
   try {
-    return await Promise.race([
-      run(),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new ToolError(`the page didn't finish within ${TIME_LIMIT_MS / 1000} seconds. Try a simpler page, or check that the server is running.`)),
-          TIME_LIMIT_MS,
-        );
-      }),
-    ]);
+    const visit = await visitPage({
+      chrome,
+      url: url.href,
+      why: "inspect.profile",
+      timeoutMs: TIME_LIMIT_MS,
+      checkFinalUrl: (finalUrl) => {
+        if (isLocalHost(url) && !isLocalHost(finalUrl) && finalUrl.protocol !== "about:") {
+          throw new ToolError(
+            `${url.href} redirected to ${finalUrl.href}, a host that needs the user's approval. Call inspect_page with that URL instead.`,
+          );
+        }
+      },
+      scripts,
+    });
+    const [outline, given] = visit.results;
+    const scriptResult =
+      given === undefined
+        ? undefined
+        : "value" in given
+          ? given.value
+          : `Error: the script failed: ${given.error}. It runs in the page, so it can use document and window and must return something JSON can hold.`;
+    const status = visit.status === null ? "" : ` (HTTP ${visit.status})`;
+    return formatReport({ url: visit.finalUrl + status, title: visit.title, outline: "value" in outline ? outline.value : "", scriptResult });
   } catch (e: any) {
     if (e instanceof ToolError) throw e;
+    if (e instanceof BrowserTimeout) {
+      throw new ToolError(`the page didn't finish within ${TIME_LIMIT_MS / 1000} seconds. Try a simpler page, or check that the server is running.`);
+    }
     throw new ToolError(
       `couldn't open ${url.href} in Chrome: ${e.message}. Check the address and that the server is running, or use fetch_url to read the HTML.`,
     );
-  } finally {
-    clearTimeout(timer);
-    await browser?.close().catch(() => {});
-    await fsio.remove(profile, { recursive: true, force: true }, { why: "inspect.profile" }).catch(() => {});
   }
 }
 

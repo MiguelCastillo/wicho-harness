@@ -86,13 +86,19 @@ human to catch a violation is itself a failure of the principle.
   faster. A new git call per worktree needs the call-count test updated and a
   stated reason. Guards: `gitLoadGuards`, `gitCallCount`, `workRefreshGuards`,
   `worktreeStatusMoments`.
-- **Unit tests never rely on installed programs or build git repos.** App code
-  reaches git only through `runGit` in `backend/io/git.ts`; unit tests fake it
-  with `fakeGit(...)` (`backend/__tests__/support/fakeGit.ts`) and trust the
-  fake, and an unfaked call fails naming the test and the fix. Real-git checks
-  are integration tests in `backend/__tests__/integration/`, run with
+- **Unit tests start no installed program and build no git repos.** App code
+  reaches git only through `runGit` (`backend/io/git.ts`), a shell only through
+  `backend/io/shell.ts`, Chrome only through `visitPage` (`backend/io/browser.ts`),
+  and any other program only through `backend/io/exec.ts`. Unit tests fake
+  them all (`fakeGit`, `fakeShell`, `fakeBrowser` in `backend/__tests__/support/`)
+  and trust the fake; any unfaked program is refused before it starts, naming
+  it, the test and the fix. Real-program checks are integration tests in
+  `backend/__tests__/integration/` (they opt in with `useRealGit`,
+  `useRealShell`, `useRealBrowser` or `useRealPrograms`), run with
   `npm run test:integration` (30 s limit). Guards: `gitWrapperOnly`,
-  `unitTestsNoRealGit`, `noRealGit`. Details: docs/guide.md, "Tests and git".
+  `shellWrapperOnly`, `browserWrapperOnly`, `auditCoverage`,
+  `unitTestsNoRealGit`, `noRealGit`, `noRealPrograms`. Details: docs/guide.md,
+  "Tests and installed programs".
 
 **This file is loaded into every chat by the app.** When a chat's working
 directory has an `AGENTS.md`, its text goes into the model's system prompt whole

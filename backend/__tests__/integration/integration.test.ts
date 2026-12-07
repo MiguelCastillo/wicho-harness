@@ -3,7 +3,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { useRealGit } from "../support/noRealGit.ts";
+import { useRealPrograms } from "../support/noRealPrograms.ts";
 import { audit } from "../../platform/audit.ts";
 import { approveMerge, defaultMergeChecks, discardMerge, prepareMerge, runChecks } from "../../work/integration.ts";
 
@@ -31,7 +31,7 @@ function commitOn(repo: string, file: string, text: string, msg: string) {
 }
 
 // Builds real repositories, so every test here runs the real git.
-useRealGit();
+useRealPrograms();
 
 describe("prepareMerge", () => {
   it("replays the branch commits one by one on main's tip with new ids and straight history", async () => {

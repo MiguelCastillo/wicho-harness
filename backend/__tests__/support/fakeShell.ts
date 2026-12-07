@@ -1,0 +1,187 @@
+// A fake shell for unit tests. fakeShell(handlers) swaps the runner in
+// io/shell.ts for one that answers each call from a list of handlers, so no
+// test starts a real shell.
+//
+// A command (a streamed run or one run to the end) is matched against the
+// command handlers in order; the first whose command (and shell and cwd, when
+// given) match answers it. Reading the login environment is answered by the
+// first loginEnv handler (for that shell, when given). A handler answers with
+// output, fails (exit code, output, a timeout or a signal), or, for a streamed
+// run, runs until its signal aborts. A call no handler matches is refused with
+// a message naming the command, the folder, the test and the fix.
+//
+// Every call is recorded in order, matched or not, for assertions.
+
+import { expect } from "vitest";
+
+import { setShellRunner, type LoginEnvCall, type LoginEnvResult, type ShellExec, type ShellRun, type ShellRunner, type ShellRunResult } from "../../io/shell.ts";
+
+// A command matches by equality (a string), a pattern (a RegExp) or a test.
+export type ShellCommandMatch = string | RegExp | ((command: string) => boolean);
+
+// How a command fails. timedOut means the time limit killed it; killedBy
+// means a signal ended it; otherwise it exits with code (default 1).
+export interface ShellFailure {
+  code?: number;
+  stdout?: string;
+  stderr?: string;
+  timedOut?: boolean;
+  killedBy?: NodeJS.Signals;
+}
+
+export interface ShellCommandHandler {
+  command: ShellCommandMatch;
+  // Only calls through this shell, when given.
+  shell?: string;
+  // Only calls in this folder, when given.
+  cwd?: string;
+  // What the command prints (stdout and stderr together for a streamed run);
+  // a function sees the call, e.g. to answer in turn.
+  output?: string | ((call: ShellCommandCall) => string);
+  // What it prints on stderr when run to the end.
+  stderr?: string;
+  // Fail instead of answering.
+  fail?: ShellFailure;
+  // A streamed run that only ends when its signal aborts (Stop everything).
+  untilAborted?: boolean;
+}
+
+export interface ShellLoginEnvHandler {
+  // How reading the login environment ends.
+  loginEnv: LoginEnvResult;
+  // Only for this shell, when given.
+  shell?: string;
+}
+
+export type ShellHandler = ShellCommandHandler | ShellLoginEnvHandler;
+
+export type ShellCommandCall = ({ kind: "stream" } & ShellRun) | ({ kind: "exec" } & ShellExec);
+export type ShellCall = ShellCommandCall | ({ kind: "loginEnv" } & LoginEnvCall);
+
+export interface FakeShell {
+  // Every call the fake saw, in order.
+  calls: ShellCall[];
+  // Puts back the runner that was there before fakeShell.
+  restore: () => void;
+}
+
+// The message for a shell call no fake answers: what was run, where, from
+// which test, and how to fix it.
+export function unmockedShellMessage(call: ShellCall): string {
+  const test = expect.getState().currentTestName ?? "(outside a test)";
+  const what = call.kind === "loginEnv" ? `${call.shell} -lc 'env -0' (reading the login environment)` : `${call.shell} -c ${call.command}`;
+  const folder = call.kind === "loginEnv" ? "(none)" : call.cwd;
+  return (
+    `Unit tests don't run a real shell. This call has no fake:\n` +
+    `  ${what}\n` +
+    `  in folder: ${folder}\n` +
+    `  test: ${test}\n` +
+    `Give this test a fake with fakeShell(...) (backend/__tests__/support/fakeShell.ts) or move it to the integration tests.`
+  );
+}
+
+export class UnmockedShellError extends Error {
+  constructor(call: ShellCall) {
+    super(unmockedShellMessage(call));
+    this.name = "UnmockedShellError";
+  }
+}
+
+// A runner that refuses every call, for the test setup.
+export const refusingShellRunner: ShellRunner = {
+  stream: async (call) => {
+    throw new UnmockedShellError({ kind: "stream", ...call });
+  },
+  exec: async (call) => {
+    throw new UnmockedShellError({ kind: "exec", ...call });
+  },
+  loginEnv: async (call) => {
+    throw new UnmockedShellError({ kind: "loginEnv", ...call });
+  },
+};
+
+// node's execFile error for a failed run to the end. A timeout is killed with
+// SIGTERM, as execFile does.
+export function shellFailure(call: Pick<ShellExec, "shell" | "command">, fail: ShellFailure): Error {
+  const stderr = fail.stderr ?? "";
+  const signal = fail.timedOut ? "SIGTERM" : (fail.killedBy ?? null);
+  const cmd = `${call.shell} -c ${call.command}`;
+  return Object.assign(new Error(`Command failed: ${cmd}\n${stderr}`), {
+    code: signal ? null : (fail.code ?? 1),
+    killed: Boolean(signal),
+    signal,
+    cmd,
+    stdout: fail.stdout ?? "",
+    stderr,
+  });
+}
+
+function matchesCommand(handler: ShellHandler, call: ShellCommandCall): handler is ShellCommandHandler {
+  if (!("command" in handler)) return false;
+  if (handler.shell !== undefined && handler.shell !== call.shell) return false;
+  if (handler.cwd !== undefined && handler.cwd !== call.cwd) return false;
+  const want = handler.command;
+  if (typeof want === "string") return want === call.command;
+  if (want instanceof RegExp) return want.test(call.command);
+  return want(call.command);
+}
+
+function matchesLoginEnv(handler: ShellHandler, call: LoginEnvCall): handler is ShellLoginEnvHandler {
+  return "loginEnv" in handler && (handler.shell === undefined || handler.shell === call.shell);
+}
+
+function outputOf(handler: ShellCommandHandler, call: ShellCommandCall): string {
+  return typeof handler.output === "function" ? handler.output(call) : (handler.output ?? "");
+}
+
+// The streamed result, with output past the call's limit cut as the real
+// runner does. A timeout is killed with SIGKILL, as spawn's time limit does.
+function streamResult(call: ShellRun, output: string, end: Pick<ShellRunResult, "code" | "killedBy" | "timedOut" | "aborted">): ShellRunResult {
+  const cut = output.length > call.maxOutputChars;
+  return { output: cut ? output.slice(0, call.maxOutputChars) : output, cut, ...end };
+}
+
+function stream(handler: ShellCommandHandler, call: ShellRun & { kind: "stream" }): Promise<ShellRunResult> {
+  const aborted = () => streamResult(call, outputOf(handler, call), { code: null, killedBy: "SIGKILL", timedOut: false, aborted: true });
+  if (call.signal?.aborted) return Promise.resolve(aborted());
+  if (handler.untilAborted) {
+    const signal = call.signal;
+    if (!signal) return Promise.reject(new Error(`fakeShell: '${call.command}' runs until aborted, but the run has no signal to abort it.`));
+    return new Promise((resolve) => signal.addEventListener("abort", () => resolve(aborted()), { once: true }));
+  }
+  const fail = handler.fail;
+  if (!fail) return Promise.resolve(streamResult(call, outputOf(handler, call), { code: 0, killedBy: null, timedOut: false, aborted: false }));
+  const output = (fail.stdout ?? "") + (fail.stderr ?? "");
+  if (fail.timedOut) return Promise.resolve(streamResult(call, output, { code: null, killedBy: "SIGKILL", timedOut: true, aborted: false }));
+  if (fail.killedBy) return Promise.resolve(streamResult(call, output, { code: null, killedBy: fail.killedBy, timedOut: false, aborted: false }));
+  return Promise.resolve(streamResult(call, output, { code: fail.code ?? 1, killedBy: null, timedOut: false, aborted: false }));
+}
+
+export function fakeShell(handlers: readonly ShellHandler[]): FakeShell {
+  const calls: ShellCall[] = [];
+  const previous = setShellRunner({
+    stream: async (run) => {
+      const call = { kind: "stream" as const, ...run };
+      calls.push(call);
+      const handler = handlers.find((h) => matchesCommand(h, call));
+      if (!handler) throw new UnmockedShellError(call);
+      return stream(handler as ShellCommandHandler, call);
+    },
+    exec: async (run) => {
+      const call = { kind: "exec" as const, ...run };
+      calls.push(call);
+      const handler = handlers.find((h) => matchesCommand(h, call)) as ShellCommandHandler | undefined;
+      if (!handler) throw new UnmockedShellError(call);
+      if (handler.fail) throw shellFailure(call, handler.fail);
+      return { stdout: outputOf(handler, call), stderr: handler.stderr ?? "" };
+    },
+    loginEnv: async (run) => {
+      const call = { kind: "loginEnv" as const, ...run };
+      calls.push(call);
+      const handler = handlers.find((h) => matchesLoginEnv(h, call)) as ShellLoginEnvHandler | undefined;
+      if (!handler) throw new UnmockedShellError(call);
+      return handler.loginEnv;
+    },
+  });
+  return { calls, restore: () => void setShellRunner(previous) };
+}

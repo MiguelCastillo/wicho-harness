@@ -4,7 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useRealGit } from "../support/noRealGit.ts";
+import { useRealPrograms } from "../support/noRealPrograms.ts";
 
 // The modules read the home folder when they load, so it's pointed at a temp one.
 const home = vi.hoisted(() => ({ dir: "" }));
@@ -55,7 +55,7 @@ const route = async (method: string, parts: string[], opts: { body?: unknown; se
 const list = () => route("GET", ["work-in-progress"], { search: `?dir=${encodeURIComponent(repo)}` });
 
 // Builds real repositories, so every test here runs the real git.
-useRealGit();
+useRealPrograms();
 
 describe("the work event", () => {
   let runs = 0;

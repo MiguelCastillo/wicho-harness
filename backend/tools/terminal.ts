@@ -6,7 +6,7 @@
 import { stat } from "node:fs/promises";
 import { resolveAllowed } from "./disk.ts";
 import { folderProblemMessage, folderProblems } from "../sessions/folderProblems.ts";
-import { spawn } from "../io/exec.ts";
+import { readShellLoginEnv, runShell } from "../io/shell.ts";
 import { log } from "../platform/log.ts";
 import { type ToolContext, ToolError, type ToolSpec, fn, note, reasonOf, requireApproval, textFact } from "./toolkit.ts";
 
@@ -39,43 +39,16 @@ const LOGIN_ENV_TIMEOUT_MS = 5000;
 // nothing in the profile can stop to ask for input: a prompt that opens
 // /dev/tty (ssh-add asking for a passphrase) fails at once instead of waiting
 // on the terminal the server was started from, and ssh-add is told not to show
-// a window instead. A profile that still takes longer than the time limit, or
-// fails, is killed with all it started, and the server's own environment is
-// used: a command then can't find a tool at worst, and nothing hangs.
-export function readLoginEnv(shell: string, timeoutMs: number): Promise<{ env: NodeJS.ProcessEnv; fallback: string | null }> {
-  return new Promise((resolve) => {
-    let settled = false;
-    const done = (env: NodeJS.ProcessEnv, fallback: string | null) => {
-      if (settled) return;
-      settled = true;
-      resolve({ env, fallback });
-    };
-    // The wrapper kills the shell and all it started at the time limit and
-    // says so with a 'timeout' event; we don't wait for its output to close.
-    const child = spawn(
-      shell,
-      ["-lc", "env -0"],
-      {
-        stdio: ["ignore", "pipe", "ignore"],
-        detached: true,
-        env: { ...process.env, SSH_ASKPASS_REQUIRE: "never" },
-      },
-      { why: "terminal.login-env", timeoutMs },
-    );
-    child.once("timeout", () => done(process.env, `the login profile took longer than ${timeoutMs / 1000} seconds`));
-    let out = "";
-    child.stdout.on("data", (c: Buffer) => (out += c.toString("utf8")));
-    child.on("error", (e) => done(process.env, `the login shell didn't start: ${e.message}`));
-    child.on("close", (code) => {
-      if (code !== 0) return done(process.env, `the login shell exited with code ${code}`);
-      const env: NodeJS.ProcessEnv = {};
-      for (const entry of out.split("\0")) {
-        const eq = entry.indexOf("=");
-        if (eq > 0) env[entry.slice(0, eq)] = entry.slice(eq + 1);
-      }
-      done(env, null);
-    });
-  });
+// a window instead (see readShellLoginEnv). A profile that still takes longer
+// than the time limit, or fails, is killed with all it started, and the
+// server's own environment is used: a command then can't find a tool at worst,
+// and nothing hangs.
+export async function readLoginEnv(shell: string, timeoutMs: number): Promise<{ env: NodeJS.ProcessEnv; fallback: string | null }> {
+  const r = await readShellLoginEnv({ shell, why: "terminal.login-env", timeoutMs });
+  if (r.ok) return { env: r.env, fallback: null };
+  if ("timedOut" in r) return { env: process.env, fallback: `the login profile took longer than ${timeoutMs / 1000} seconds` };
+  if ("startError" in r) return { env: process.env, fallback: `the login shell didn't start: ${r.startError}` };
+  return { env: process.env, fallback: `the login shell exited with code ${r.code}` };
 }
 
 // Read once per server, starting when the server does (prepareLoginEnv), so a
@@ -86,11 +59,20 @@ let loginEnvPromise: Promise<NodeJS.ProcessEnv> | null = null;
 function loginEnv(): Promise<NodeJS.ProcessEnv> {
   if (!loginEnvPromise) {
     const started = Date.now();
-    loginEnvPromise = readLoginEnv(SHELL, LOGIN_ENV_TIMEOUT_MS).then(({ env, fallback }) => {
-      if (fallback) log("terminal.loginEnvFallback", { reason: fallback, ms: Date.now() - started });
-      else log("terminal.loginEnv", { ms: Date.now() - started });
-      return env;
-    });
+    loginEnvPromise = readLoginEnv(SHELL, LOGIN_ENV_TIMEOUT_MS).then(
+      ({ env, fallback }) => {
+        if (fallback) log("terminal.loginEnvFallback", { reason: fallback, ms: Date.now() - started });
+        else log("terminal.loginEnv", { ms: Date.now() - started });
+        return env;
+      },
+      // The real read never fails (it falls back instead); a runner that
+      // refuses it (a test with no fake) is passed on, and not kept, so the
+      // next command asks again.
+      (e) => {
+        loginEnvPromise = null;
+        throw e;
+      },
+    );
   }
   return loginEnvPromise;
 }
@@ -114,58 +96,33 @@ export async function exec(command: string, cwd: string, signal?: AbortSignal, w
   const baseEnv = await new Promise<NodeJS.ProcessEnv>((resolve, reject) => {
     const onAbort = () => reject(new ToolError(STOPPED));
     signal?.addEventListener("abort", onAbort, { once: true });
-    loginEnv().then((env) => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve(env);
-    });
+    loginEnv().then(
+      (env) => {
+        signal?.removeEventListener("abort", onAbort);
+        resolve(env);
+      },
+      (e) => {
+        signal?.removeEventListener("abort", onAbort);
+        reject(e);
+      },
+    );
   });
   if (signal?.aborted) throw new ToolError(STOPPED);
   const env = { ...baseEnv, GIT_TERMINAL_PROMPT: "0" };
-  return new Promise((resolve, reject) => {
-    const child = spawn(
-      SHELL,
-      ["-c", command],
-      {
-        cwd,
-        stdio: ["ignore", "pipe", "pipe"],
-        env,
-        // Own process group, so the timeout kills what the command started too.
-        detached: true,
-      },
-      { why, timeoutMs: TIMEOUT_MS },
-    );
-    let output = "";
-    let cut = false;
-    const take = (chunk: Buffer) => {
-      if (output.length < MAX_OUTPUT_CHARS) output += chunk.toString("utf8");
-      else cut = true;
-    };
-    child.stdout.on("data", take);
-    child.stderr.on("data", take);
-    const killGroup = () => {
-      try {
-        process.kill(-child.pid!, "SIGKILL");
-      } catch {
-        // Already gone.
-      }
-    };
-    signal?.addEventListener("abort", killGroup, { once: true });
-    child.on("error", (e) => {
-      signal?.removeEventListener("abort", killGroup);
-      reject(e);
-    });
-    child.on("close", (code, killedBy) => {
-      signal?.removeEventListener("abort", killGroup);
-      if (signal?.aborted) return reject(new ToolError(STOPPED));
-      const body = output.length > MAX_OUTPUT_CHARS || cut ? `${output.slice(0, MAX_OUTPUT_CHARS)}\n… (output cut)` : output;
-      const status = child.timedOut
-        ? `killed after ${TIMEOUT_MS / 1000} seconds`
-        : killedBy
-          ? `killed by ${killedBy}`
-          : `exit code ${code}`;
-      resolve(`$ ${command}\n${body.trimEnd() || "(no output)"}\n[${status}]`);
-    });
+  const { output, cut, code, killedBy, timedOut, aborted } = await runShell({
+    shell: SHELL,
+    command,
+    cwd,
+    env,
+    why,
+    timeoutMs: TIMEOUT_MS,
+    maxOutputChars: MAX_OUTPUT_CHARS,
+    signal,
   });
+  if (aborted) throw new ToolError(STOPPED);
+  const body = output.length > MAX_OUTPUT_CHARS || cut ? `${output.slice(0, MAX_OUTPUT_CHARS)}\n… (output cut)` : output;
+  const status = timedOut ? `killed after ${TIMEOUT_MS / 1000} seconds` : killedBy ? `killed by ${killedBy}` : `exit code ${code}`;
+  return `$ ${command}\n${body.trimEnd() || "(no output)"}\n[${status}]`;
 }
 
 const runCommand: ToolSpec = {

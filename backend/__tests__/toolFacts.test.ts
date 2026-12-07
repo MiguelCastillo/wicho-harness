@@ -4,6 +4,7 @@ import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
+import { fakeShell } from "./support/fakeShell.ts";
 
 // Home is a temp folder before anything loads: never the real the data folder.
 const home = vi.hoisted(() => ({ dir: "" }));
@@ -81,7 +82,9 @@ describe("facts a tool adds to its audit line", () => {
     const base = { chatId: "s-cmd", workingDir: dir, attachments: [] };
     const asked = await call({ name: "run_command", arguments: args, ...base });
     expect(asked.needsApproval).toBeTruthy();
-    await call({ name: "run_command", arguments: args, ...base, approved: asked.needsApproval });
+    // The approved command runs in a fake shell that prints hi and exits with 3.
+    const shell = fakeShell([{ loginEnv: { ok: true, env: {} } }, { command: "echo hi; exit 3", fail: { code: 3, stdout: "hi\n" } }]);
+    await call({ name: "run_command", arguments: args, ...base, approved: asked.needsApproval }).finally(shell.restore);
     const lines = await linesFor("s-cmd");
     expect(lines).toHaveLength(2);
     expect(lines[1].facts).toMatchObject({ command: "echo hi; exit 3", cwd: "", readOnlyClaim: true });

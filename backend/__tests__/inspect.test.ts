@@ -1,6 +1,7 @@
-import http from "node:http";
-import type { AddressInfo } from "node:net";
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   MAX_CHARS,
   NO_CHROME,
@@ -13,6 +14,26 @@ import {
   INSPECT_TOOLS,
 } from "../tools/inspect.ts";
 import { ApprovalNeeded, type ToolContext } from "../tools/toolkit.ts";
+import { type FakeBrowser, fakeBrowser } from "./support/fakeBrowser.ts";
+
+// Pages open in a fake browser (fakeBrowser), so these check the host rule,
+// the messages and the report; a real Chrome is in integration/inspect.test.ts.
+// The tool looks for Chrome first, so LLAMA_MUI_CHROME points at a file that
+// stands in for it: never run, and the same on every computer.
+const chromeFile = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), "wicho-inspect-"))), "chrome");
+writeFileSync(chromeFile, "");
+let savedChrome: string | undefined;
+beforeEach(() => {
+  savedChrome = process.env.LLAMA_MUI_CHROME;
+  process.env.LLAMA_MUI_CHROME = chromeFile;
+});
+let browser: FakeBrowser | null = null;
+afterEach(() => {
+  browser?.restore();
+  browser = null;
+  if (savedChrome === undefined) delete process.env.LLAMA_MUI_CHROME;
+  else process.env.LLAMA_MUI_CHROME = savedChrome;
+});
 
 const ctx = (approved: string | null = null) => ({ approved }) as unknown as ToolContext;
 const tool = INSPECT_TOOLS[0];
@@ -29,13 +50,25 @@ describe("inspect_page host rule", () => {
     }
   });
   it("opens another host without asking", async () => {
-    const err = await tool.run(ctx(), { url: "https://example.com/a" }).catch((e) => e);
-    // Without Chrome the tool says so first; with it, it opens straight away.
-    if (findChrome()) {
-      expect(err).not.toBeInstanceOf(ApprovalNeeded);
-    } else {
-      expect(String(err.message)).toBe(NO_CHROME);
-    }
+    browser = fakeBrowser([{ url: "https://example.com/a", title: "Example", script: () => "[h1] Example" }]);
+    const out = await tool.run(ctx(), { url: "https://example.com/a" }).catch((e) => e);
+    expect(out).not.toBeInstanceOf(ApprovalNeeded);
+    expect(out).toContain("Title: Example");
+    expect(browser.calls).toEqual([expect.objectContaining({ chrome: chromeFile, url: "https://example.com/a", why: "inspect.profile" })]);
+  });
+  it("refuses a local page that redirects to another host, and says to call with the new address", async () => {
+    browser = fakeBrowser([{ url: "http://localhost:5173/", finalUrl: "https://example.com/login" }]);
+    await expect(tool.run(ctx(), { url: "http://localhost:5173/" })).rejects.toThrow(
+      "http://localhost:5173/ redirected to https://example.com/login, a host that needs the user's approval. Call inspect_page with that URL instead.",
+    );
+  });
+  it("lets a local page redirect to another local page, and another host go anywhere", async () => {
+    browser = fakeBrowser([
+      { url: "http://localhost:5173/", finalUrl: "http://127.0.0.1:5173/home" },
+      { url: "https://example.com/", finalUrl: "https://other.example/" },
+    ]);
+    expect(await tool.run(ctx(), { url: "http://localhost:5173/" })).toContain("http://127.0.0.1:5173/home (HTTP 200)");
+    expect(await tool.run(ctx(), { url: "https://example.com/" })).toContain("https://other.example/ (HTTP 200)");
   });
   it("rejects bad input with a message that says what to do", async () => {
     await expect(tool.run(ctx(), { url: "example.com" })).rejects.toThrow(/full URL/);
@@ -81,32 +114,44 @@ describe("output shaping", () => {
   });
 });
 
-const chrome = findChrome();
-describe.skipIf(!chrome)("inspect_page in a real browser", () => {
-  it("reads a local page's title, structure and script result", async () => {
-    const server = http.createServer((_req, res) => {
-      res.setHeader("content-type", "text/html");
-      res.end(
-        `<title>Tiny</title><h1>Hello</h1><button id=b style="width:120px;height:30px">Go</button>` +
-          `<label>Name <input type=text value=Ann></label><a href="/x">More</a><p style="display:none">secret</p>`,
-      );
-    });
-    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
-    try {
-      const out = await tool.run(ctx(), { url, script: "document.querySelector('#b').getBoundingClientRect().width" });
-      expect(out).toContain("Title: Tiny");
-      expect(out).toContain("[h1] Hello");
-      expect(out).toContain("[button] Go");
-      expect(out).toContain('[text] Name = "Ann"');
-      expect(out).toContain("[link] More -> /x");
-      expect(out).not.toContain("secret");
-      expect(out).toContain("Script result:\n120");
-      const bad = await tool.run(ctx(), { url, script: "nope.x" });
-      expect(bad).toContain("the script failed");
-    } finally {
-      server.close();
-    }
-  }, 60_000);
+describe("inspect_page's report and messages", () => {
+  const url = "http://127.0.0.1:5173/";
+
+  it("reports the address, status, title, outline and the script's result", async () => {
+    browser = fakeBrowser([
+      { url, title: "Tiny", script: (source, i) => (i === 0 ? "[h1] Hello\n[button] Go" : source.includes("getBoundingClientRect") ? "120" : "") },
+    ]);
+    const out = await tool.run(ctx(), { url, script: "document.querySelector('#b').getBoundingClientRect().width" });
+    expect(out).toBe(`${url} (HTTP 200)\nTitle: Tiny\n\nPage:\n[h1] Hello\n[button] Go\n\nScript result:\n120`);
+    // The outline runs first and stops the visit if it fails; the given script only reports.
+    expect(browser.calls[0].scripts.map((s) => s.onError)).toEqual(["throw", "report"]);
+    expect(browser.calls[0].scripts[1].source).toBe(wrapScript("document.querySelector('#b').getBoundingClientRect().width"));
+  });
+
+  it("runs only the outline when there is no script, and leaves the status out when there was no response", async () => {
+    browser = fakeBrowser([{ url, status: null, script: () => "" }]);
+    const out = await tool.run(ctx(), { url });
+    expect(out).toBe(`${url}\nTitle: (none)\n\nPage:\n(nothing visible)`);
+    expect(browser.calls[0].scripts).toHaveLength(1);
+  });
+
+  it("says what to do when the given script fails", async () => {
+    browser = fakeBrowser([{ url, script: (_s, i) => (i === 0 ? "" : { error: "nope is not defined" }) }]);
+    const out = await tool.run(ctx(), { url, script: "nope.x" });
+    expect(out).toContain("Error: the script failed: nope is not defined. It runs in the page");
+  });
+
+  it("says the page took too long when the visit runs out of time", async () => {
+    browser = fakeBrowser([{ url, fail: { timeout: true } }]);
+    await expect(tool.run(ctx(), { url })).rejects.toThrow(
+      "the page didn't finish within 30 seconds. Try a simpler page, or check that the server is running.",
+    );
+  });
+
+  it("says Chrome couldn't open the page, and what to try, when the visit fails", async () => {
+    browser = fakeBrowser([{ url, fail: { error: "net::ERR_CONNECTION_REFUSED" } }]);
+    await expect(tool.run(ctx(), { url })).rejects.toThrow(
+      `couldn't open ${url} in Chrome: net::ERR_CONNECTION_REFUSED. Check the address and that the server is running, or use fetch_url to read the HTML.`,
+    );
+  });
 });
-if (!chrome) console.warn("inspect_page browser test skipped: no Chrome found (install Chrome or set LLAMA_MUI_CHROME)");

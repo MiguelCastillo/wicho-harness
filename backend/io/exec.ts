@@ -29,6 +29,36 @@ export interface Why {
 
 const clip = (s: string) => (s.length > ARG_MAX ? `${s.slice(0, ARG_MAX)}…` : s);
 
+// What is about to start, as the gate sees it.
+export interface ProgramStart {
+  program: string;
+  args: readonly string[];
+  cwd: string | undefined;
+  why: string;
+}
+
+// Called before any program starts; throwing refuses it, and nothing starts or
+// is logged. There is none in the app: only the test setup installs one, so a
+// unit test can't start a real program (backend/__tests__/support/noRealPrograms.ts).
+export type ProgramGate = (start: ProgramStart) => void;
+
+let gate: ProgramGate | null = null;
+
+// Returns the gate it replaced, so a test can put back whatever was there.
+export function setProgramGate(next: ProgramGate | null): ProgramGate | null {
+  const previous = gate;
+  gate = next;
+  return previous;
+}
+
+export function resetProgramGate(): void {
+  gate = null;
+}
+
+function checkGate(program: string, args: readonly string[], cwd: string | URL | undefined, why: string): void {
+  gate?.({ program, args, cwd: cwd === undefined ? undefined : String(cwd), why });
+}
+
 function causeFields() {
   const { session, call, request } = currentCause();
   if (session) noteSession(session);
@@ -74,6 +104,7 @@ export function execFile(
   const cause = causeFields();
   const started = Date.now();
   return new Promise((resolve, reject) => {
+    checkGate(program, args, options?.cwd, why);
     nodeExecFile(program, [...args], { ...options, encoding: "utf8" }, (err, stdout, stderr) => {
       if (!err) {
         line(why, cause, program, args, started, quiet, { exit: 0, signal: null, timedOut: false });
@@ -102,8 +133,10 @@ export interface SpawnWhy extends Why {
 export type AuditedChild = ChildProcess & { readonly timedOut: boolean; stdout: Readable; stderr: Readable };
 
 // Starts a program and hands back the child, as spawn does. The line is
-// written when it ends ('close') or fails to start ('error').
+// written when it ends ('close') or fails to start ('error'). A refusal by the
+// gate throws here, before anything starts.
 export function spawn(program: string, args: readonly string[], options: SpawnOptions, { why, timeoutMs, quiet }: SpawnWhy): AuditedChild {
+  checkGate(program, args, options.cwd, why);
   const cause = causeFields();
   const started = Date.now();
   const child = nodeSpawn(program, [...args], options) as ChildProcess;

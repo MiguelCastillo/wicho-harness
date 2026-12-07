@@ -9,8 +9,8 @@ import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { dataDir } from "../platform/dataDir.ts";
 import { audit } from "../platform/audit.ts";
-import { execFile } from "../io/exec.ts";
 import { runGit } from "../io/git.ts";
+import { execShell } from "../io/shell.ts";
 import { mkdir, remove, symlink } from "../io/fs.ts";
 import { load } from "../sessions/store.ts";
 
@@ -224,7 +224,7 @@ export async function runChecks(folder: string, checks: MergeCheck[], opts: { ma
     let ok = true;
     let out = "";
     try {
-      const r = await execFile("sh", ["-c", `(${check.command}) 2>&1`], { cwd: folder, timeout: CHECK_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 }, { why: "git.merge.check" });
+      const r = await execShell({ shell: "sh", command: `(${check.command}) 2>&1`, cwd: folder, timeout: CHECK_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024, why: "git.merge.check" });
       out = r.stdout;
     } catch (e) {
       ok = false;

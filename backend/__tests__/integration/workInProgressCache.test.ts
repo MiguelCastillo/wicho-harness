@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { useRealGit } from "../support/noRealGit.ts";
+import { useRealPrograms } from "../support/noRealPrograms.ts";
 import { workInProgress } from "../../work/workInProgress.ts";
 import { clearListCache, LIST_CACHE_MS, listSettings, mergeSettings, workInProgressRoutes } from "../../api/workInProgressRoutes.ts";
 
@@ -25,7 +25,7 @@ const call = async (method: string, parts: string[], opts: { body?: unknown; sea
 const list = (dir: string) => call("GET", ["work-in-progress"], { search: `?dir=${encodeURIComponent(dir)}` });
 
 // Builds real repositories, so every test here runs the real git.
-useRealGit();
+useRealPrograms();
 
 describe("work list cache", () => {
   let runs = 0;

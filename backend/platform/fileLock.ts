@@ -12,7 +12,7 @@
 //    it's older than STALE_MS (an update takes milliseconds, so a lock that old
 //    belongs to a stuck process or to a pid that was reused).
 //
-// When the lock stays busy for WAIT_MS the caller gets an error that says
+// When the lock stays busy for WAIT_MS (see LockSettings) the caller gets an error that says
 // another process is updating, to try again. One gap: two processes that both
 // find the same stale lock at the same instant can both take it over. It needs
 // a crash and a collision together, and only ever means the old behavior.
@@ -29,17 +29,46 @@ const RETRY_MS = 25;
 
 export const locksDir = () => path.join(dataDir(), "locks");
 
-// Whether a process with this pid is running. EPERM means it is, but isn't
-// ours to signal.
-export function processAlive(pid: unknown): boolean {
-  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return false;
-  if (pid === process.pid) return true;
+// Whether a process with this pid is running, by signal 0. EPERM means it is,
+// but isn't ours to signal.
+export function signalAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
   } catch (e: any) {
     return e?.code === "EPERM";
   }
+}
+
+// How long to wait for a busy lock, how often to look again, and how to tell
+// whether a lock's owner is still running. Tests swap these for a short wait
+// and a fake owner, so they neither sit out the real wait nor need a live or
+// dead process to point at.
+export interface LockSettings {
+  waitMs: number;
+  retryMs: number;
+  isAlive: (pid: number) => boolean;
+}
+
+const defaultSettings: LockSettings = { waitMs: WAIT_MS, retryMs: RETRY_MS, isAlive: signalAlive };
+let settings: LockSettings = defaultSettings;
+
+// Replaces some of the settings; returns the ones it replaced, to put back.
+export function setLockSettings(next: Partial<LockSettings>): LockSettings {
+  const previous = settings;
+  settings = { ...settings, ...next };
+  return previous;
+}
+
+export function resetLockSettings(): void {
+  settings = defaultSettings;
+}
+
+// Whether a lock's pid belongs to a running process. Our own is always alive.
+export function processAlive(pid: unknown): boolean {
+  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return false;
+  if (pid === process.pid) return true;
+  return settings.isAlive(pid);
 }
 
 interface LockInfo {
@@ -80,7 +109,8 @@ export async function withFileLock<T>(name: string, fn: () => Promise<T>): Promi
   const file = path.join(locksDir(), `${name}.lock`);
   const token = randomBytes(8).toString("hex");
   const mine: LockInfo = { pid: process.pid, token, at: Date.now() };
-  const deadline = Date.now() + WAIT_MS;
+  const { waitMs, retryMs } = settings;
+  const deadline = Date.now() + waitMs;
 
   for (;;) {
     try {
@@ -104,7 +134,7 @@ export async function withFileLock<T>(name: string, fn: () => Promise<T>): Promi
         reason: "busy",
       });
     }
-    await sleep(RETRY_MS);
+    await sleep(retryMs);
   }
 
   try {

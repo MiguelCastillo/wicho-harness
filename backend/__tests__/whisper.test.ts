@@ -1,8 +1,23 @@
+import { EventEmitter } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { Readable } from "node:stream";
+import { PassThrough, Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// whisper-cli is started through io/exec.ts's spawn, faked here: it prints one
+// line, whatever it is given, and exits.
+const spawn = vi.hoisted(() => vi.fn());
+vi.mock("../io/exec.ts", async (importOriginal) => ({ ...(await importOriginal<object>()), spawn }));
+beforeEach(() => {
+  spawn.mockReset();
+  spawn.mockImplementation(() => {
+    const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough() });
+    child.stdout.once("end", () => child.emit("close", 0, null));
+    setImmediate(() => child.stdout.end("[00:00.000] hello there\n"));
+    return child;
+  });
+});
 
 // The module reads the home folder when it runs, so it's pointed at a temp one
 // first: these tests must never look at the real home folder.
@@ -40,11 +55,11 @@ afterEach(async () => {
   await rm(path.join(home.dir, "elsewhere"), { recursive: true, force: true });
 });
 
-// A stand-in for whisper-cli that prints one line, whatever it is given.
+// Puts a file where whisper-cli is looked for, so the install check passes;
+// running it is the faked spawn above.
 async function writeFakeCli(file: string) {
   await mkdir(path.dirname(file), { recursive: true });
-  await writeFile(file, '#!/bin/sh\necho "[00:00.000] hello there"\n');
-  await chmod(file, 0o755);
+  await writeFile(file, "not a program\n");
 }
 
 // Posts a small audio body to a whisper route and records what the server did
@@ -156,5 +171,18 @@ describe("whisper when it is installed", () => {
     expect(streamed.error).toBeUndefined();
     expect(streamed.headers["Content-Type"]).toBe("text/event-stream");
     expect(streamed.writes).toEqual([`data: ${JSON.stringify({ text: "hello there" })}\n\n`]);
+
+    expect(spawn).toHaveBeenCalledTimes(2);
+    for (const [program, args, , why] of spawn.mock.calls) {
+      expect(program).toBe(cli);
+      expect(args).toEqual(["-f", expect.stringMatching(/input\.wav$/), "-m", defaultModel, "-t", "4", "-nt"]);
+      expect(why).toEqual({ why: "whisper.transcribe" });
+    }
+  });
+
+  it("starts nothing when it is not installed", async () => {
+    await post(false);
+    await post(true);
+    expect(spawn).not.toHaveBeenCalled();
   });
 });

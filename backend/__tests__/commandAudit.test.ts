@@ -3,6 +3,7 @@ import { mkdir, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
+import { fakeShell } from "./support/fakeShell.ts";
 
 // Home is a temp folder before anything loads: never the real the data folder.
 const home = vi.hoisted(() => ({ dir: "" }));
@@ -39,8 +40,10 @@ describe("the check command", () => {
   it("leaves a command.run line with the command, folder, exit code, duration and who", async () => {
     const folder = path.join(home.dir, "checked");
     await mkdir(folder, { recursive: true });
+    // The check runs in a fake shell, in that folder, and exits with 3.
+    const shell = fakeShell([{ loginEnv: { ok: true, env: {} } }, { command: "exit 3", cwd: folder, fail: { code: 3 } }]);
     await send("PUT", { folder, command: "exit 3" });
-    const out = await send("POST", { folder, workingDir: folder, attachments: [], chatId: "chat-check" });
+    const out = await send("POST", { folder, workingDir: folder, attachments: [], chatId: "chat-check" }).finally(shell.restore);
     expect(out.passed).toBe(false);
     const found = await lines("command.run");
     expect(found).toHaveLength(1);

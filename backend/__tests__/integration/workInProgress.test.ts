@@ -3,7 +3,7 @@ import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { useRealGit } from "../support/noRealGit.ts";
+import { useRealGit } from "../support/noRealPrograms.ts";
 import { workInProgress } from "../../work/workInProgress.ts";
 
 const git = (cwd: string, ...args: string[]) =>

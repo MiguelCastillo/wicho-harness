@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
-import { useRealGit } from "../support/noRealGit.ts";
+import { useRealGit } from "../support/noRealPrograms.ts";
 
 // The modules read the home folder when they load, so it's pointed at a temp
 // one first: these tests must never touch the real the data folder or any repo.

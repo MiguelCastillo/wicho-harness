@@ -1,6 +1,6 @@
 import { mkdirSync, realpathSync, mkdtempSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // The modules read the home folder when they load, so it's pointed at a temp
 // one first: these tests must never touch the real the data folder.
@@ -17,6 +17,13 @@ const { TERMINAL_TOOLS } = await import("../tools/terminal.ts");
 const { WRITE_TOOLS } = await import("../tools/write.ts");
 const { ApprovalNeeded } = await import("../tools/toolkit.ts");
 import type { ToolContext, ToolSpec } from "../tools/toolkit.ts";
+import { fakeShell } from "./support/fakeShell.ts";
+
+// An approved command runs in a fake shell that answers "true" with nothing.
+beforeEach(() => {
+  const shell = fakeShell([{ loginEnv: { ok: true, env: {} } }, { command: "true", output: "" }]);
+  return shell.restore;
+});
 
 const dir = realpathSync(mkdtempSync(path.join(home.dir, "work-")));
 mkdirSync(dir, { recursive: true });

@@ -1,9 +1,27 @@
+import { EventEmitter } from "node:events";
 import { readFile, readdir } from "node:fs/promises";
 import { dataDir } from "../platform/dataDir.ts";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
+import { useFakeChildProcess } from "./support/noRealPrograms.ts";
+
+// node's spawn and execFile are faked so the login environment read goes
+// through the real runner and io/exec.ts (which writes the audit line) and
+// starts nothing: a fake login shell prints one variable and exits.
+const childProcess = vi.hoisted(() => ({
+  spawn: vi.fn(),
+  execFile: vi.fn(),
+}));
+vi.mock("node:child_process", async (importOriginal) => ({ ...(await importOriginal<object>()), ...childProcess }));
+childProcess.spawn.mockImplementation(() => {
+  const child = Object.assign(new EventEmitter(), { pid: undefined, stdout: new PassThrough(), stderr: new PassThrough() });
+  child.stdout.once("end", () => child.emit("close", 0, null));
+  setImmediate(() => child.stdout.end("FROM_PROFILE=yes\0"));
+  return child;
+});
+useFakeChildProcess();
 
 // Startup and background work has no chat behind it, so its audit lines must
 // not get a session, even when a chat id is around.
@@ -31,7 +49,8 @@ const withWhy = async (why: string) => (await lines()).filter((l) => l.why === w
 
 describe("lines with no chat behind them", () => {
   it("terminal.login-env is written without a session", async () => {
-    await readLoginEnv("/bin/sh", 10_000);
+    expect(await readLoginEnv("/bin/sh", 10_000)).toEqual({ env: { FROM_PROFILE: "yes" }, fallback: null });
+    expect(childProcess.spawn).toHaveBeenCalledWith("/bin/sh", ["-lc", "env -0"], expect.anything());
     const found = await vi.waitFor(async () => {
       const f = await withWhy("terminal.login-env");
       expect(f.length).toBeGreaterThan(0);

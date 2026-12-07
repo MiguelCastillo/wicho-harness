@@ -12,6 +12,7 @@
 export const guardTests = [
   "backend/__tests__/agentsSize.test.ts",
   "backend/__tests__/auditCoverage.test.ts",
+  "backend/__tests__/browserWrapperOnly.test.ts",
   "backend/__tests__/dataDir.test.ts",
   "backend/__tests__/dataNames.test.ts",
   "backend/__tests__/dataNamesOnlyInOnePlace.test.ts",
@@ -19,6 +20,7 @@ export const guardTests = [
   "backend/__tests__/gitWrapperOnly.test.ts",
   "backend/__tests__/guardTestsListed.test.ts",
   "backend/__tests__/recoveryNeverReadsAudit.test.ts",
+  "backend/__tests__/shellWrapperOnly.test.ts",
   "backend/__tests__/unitTestsNoRealGit.test.ts",
   "frontend/__tests__/appName.test.ts",
   "frontend/__tests__/connectionProblem.test.ts",
