@@ -143,6 +143,7 @@ import FolderChip, { AttachmentIcon } from "./FolderChip";
 import ApprovalsMarker from "./ApprovalsMarker";
 import DangerousNote, { offersSessionWide } from "../settings/DangerousNote";
 import { ATTACHMENTS_LOCKED_NOTE, folderForNewChat, folderIsFrozen } from "../../state/sessionFolder";
+import { reuseOrNew } from "../../state/newSessionId";
 import SessionsPanel from "../work/SessionsPanel";
 import { useWorkInProgress } from "../../hooks/useWorkInProgress";
 import { followUpMessage } from "../../state/followUpMessage";
@@ -242,6 +243,33 @@ function saveSessionId(id: string) {
     localStorage.setItem(SESSION_KEY, id);
   } catch {
     // Not remembered; a reload starts a new chat.
+  }
+}
+
+// The id of the unsent new chat the last "New session" opened, so pressing it
+// again brings back the same box (its draft text; its attachments are already
+// in the box store). Only an empty, never-saved chat keeps one: once the chat
+// has messages, or is deleted, the next press starts a fresh one.
+const LAST_NEW_KEY = "wicho:lastNewSessionId";
+function loadLastNewId(): string {
+  try {
+    return localStorage.getItem(LAST_NEW_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+function saveLastNewId(id: string) {
+  try {
+    localStorage.setItem(LAST_NEW_KEY, id);
+  } catch {
+    // Not remembered; the next press starts a fresh chat.
+  }
+}
+function clearLastNewId() {
+  try {
+    localStorage.removeItem(LAST_NEW_KEY);
+  } catch {
+    // Nothing depends on it.
   }
 }
 
@@ -1654,8 +1682,15 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   };
   // A new session starts empty and shows what the server offers for it (its
   // connection and default model); opening a saved one shows its own.
+  // Pressing "New session" again reuses the last unsent new chat's id, so the
+  // box brings back its draft (and keeps its attachments); once it has
+  // messages or is deleted, the next press starts a fresh one.
   const newChat = () => {
-    openSession(newId());
+    const last = loadLastNewId();
+    const row = last ? sessions.find((x) => x.id === last) : undefined;
+    const id = reuseOrNew(last, row, newId());
+    saveLastNewId(id);
+    openSession(id);
     // Stopgap: the chat you were in lends its folder (see folderForNewChat).
     updateSession({ workingDir: folderForNewChat(workingDir) });
     // Nothing is chosen here: the server's offer for a new chat fills the
@@ -1734,6 +1769,8 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
         setErrors((s) => [...gone].reduce(dropSession, s));
         // The open session is one of them: start a new one.
         if (gone.has(sessionId)) openSession(newId(), false, null, "replace");
+        // A deleted chat that was remembered as the new one is not reused.
+        if (gone.has(loadLastNewId())) clearLastNewId();
       })
       .catch((e) => showGlobalError(e.message));
   };
@@ -3814,6 +3851,10 @@ function Composer({
           if (sentImages.length) box.setImages([]);
           if (sentDocuments.length) box.setDocuments([]);
           box.setTextFor(sentFrom, "");
+          // The sent chat is no longer an unsent new one; the next "New session"
+          // starts a fresh box (see newChat). Another chat's send leaves the
+          // remembered id alone.
+          if (sentFrom === loadLastNewId()) clearLastNewId();
         },
       });
     } finally {

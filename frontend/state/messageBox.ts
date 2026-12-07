@@ -63,6 +63,10 @@ export function createMessageBox(sessionId: string, drafts: Drafts = { load: loa
   // another chat is opened.
   let owner = sessionId;
   let content: BoxContent = { text: drafts.load(sessionId), images: [], documents: [] };
+  // Per-session attachments, kept in memory (blobs can't go to localStorage).
+  // When a session is shown, its attachments are restored; when it is left,
+  // its current attachments are stored here.
+  const attachmentsBySession = new Map<string, { images: PendingImage[]; documents: PendingDocument[] }>();
   const listeners = new Set<() => void>();
   const fillListeners = new Set<() => void>();
   const change = (next: Partial<BoxContent>) => {
@@ -92,8 +96,12 @@ export function createMessageBox(sessionId: string, drafts: Drafts = { load: loa
     sessionId: () => shown,
     show: (id) => {
       if (id === shown) return;
+      // Store the current session's attachments before switching.
+      attachmentsBySession.set(shown, { images: content.images, documents: content.documents });
       shown = id;
-      change({ text: drafts.load(id) });
+      // Restore the new session's attachments (or empty if none were stored).
+      const stored = attachmentsBySession.get(id) ?? { images: [], documents: [] };
+      change({ text: drafts.load(id), images: stored.images, documents: stored.documents });
       owner = id;
     },
     setText: (text) => setTextFor(shown, text),
