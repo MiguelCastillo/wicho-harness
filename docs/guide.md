@@ -1,7 +1,9 @@
 # wicho: the full guide
 
 How wicho works, in detail. The [README](../README.md) is the short version,
-and [AGENTS.md](../AGENTS.md) is for changing the code.
+and [AGENTS.md](../AGENTS.md) is for changing the code. What happens in a
+regular chat (rounds, thinking, steps and the live line), with diagrams and a
+real example, is in [A regular chat, from the inside](chat.md).
 
 ## Where things live
 
@@ -2224,7 +2226,8 @@ step that was running when the page closed comes back as pending.
   took (hover for token counts). The line itself reads like "3 steps · 12s",
   the time those steps took. Reasoning looks the same for every connection
   (Claude's summary and llama.cpp's raw thinking alike): a closed
-  **Reasoning** bar you click to read, with its time and token count. A row draws its contents only when it is
+  **Reasoning** bar you click to read, with its time (hover for the token
+  count). A row draws its contents only when it is
   opened, which keeps a long chat light; closing it removes them again. A line
   stays open only while the chat is on screen. The reply's total time is in the small
   print under the reply. A reply that is only steps (say, stopped in the
@@ -2242,7 +2245,7 @@ step that was running when the page closed comes back as pending.
   thinking (marks stripped), or "Thinking…" before any. This is the same for
   every connection: on Claude that line is from its thinking summary (usually
   one paragraph, so opening it shows the whole summary), on llama.cpp it is the
-  latest paragraph of its raw thinking, which streams as it arrives. It never repeats text already in
+  latest non-empty line of its raw thinking, which streams as it arrives. It never repeats text already in
   the chat. It holds no history, and no large content that a person could spend
   30 seconds reading and that would vanish when the reply moves into the chat:
   the

@@ -106,6 +106,8 @@ Details: docs/guide.md, "The harness".
 
 ## What's on screen stays
 
+A regular chat, round by round with diagrams and exact screen text: `docs/chat.md`.
+
 While a reply runs, nothing the page has drawn is hidden, moved or folded away
 afterward. The only thing that hides information is the **Show steps** toggle
 (Settings → Chat). Miguel set this rule; don't change it unless he is
