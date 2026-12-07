@@ -13,7 +13,7 @@ describe("the plan scenario", () => {
   it("has the chat, the plan, the checks and a turn after the plan, in the order the app sends them", () => {
     expect(reqs.map((r) => `${r.segment}|${r.kind}|${r.round}`)).toEqual([
       ...Array(8).fill(0).map((_, i) => `chat|reply|${[0, 0, 1, 0, 0, 0, 1, 0][i]}`),
-      "plan|planning|0", "plan|planning|1",
+      "plan|reply|0", "plan|reply|1",
       "plan|planStep|0", "plan|planStep|1", "check|stepCheck|0",
       "plan|planStep|0", "plan|planStep|1", "check|stepCheck|0",
       "plan|planStep|0", "check|stepCheck|0",
@@ -45,17 +45,17 @@ describe("the plan scenario", () => {
 });
 
 describe("thinking per request in the plan scenario, from the connector", () => {
-  it("mixed: planning never, a step or check on at its first request, off after a tool result", () => {
+  it("mixed: planning, a step or check on at its first request, off after a tool result", () => {
     const t = thinking("app");
-    expect(t.filter((x) => x.startsWith("planning"))).toEqual(["planning, first request:off", "planning, after the tool:off"]);
+    expect(t.filter((x) => x.startsWith("planning"))).toEqual(["planning, first request:on", "planning, after the tool:off"]);
     expect(t).toContain("step 1, first request:on");
     expect(t).toContain("step 1, after the tool:off");
     expect(t).toContain("check of step 1:on");
     expect(t).toContain("chat turn after the plan:on");
   });
-  it("on: everything thinks except planning", () => {
+  it("on: everything thinks, planning included", () => {
     const t = thinking("on");
-    expect(t.filter((x) => x.endsWith(":off"))).toEqual(["planning, first request:off", "planning, after the tool:off"]);
+    expect(t.filter((x) => x.endsWith(":off"))).toEqual([]);
   });
   it("off: nothing thinks", () => {
     expect(thinking("off").every((x) => x.endsWith(":off"))).toBe(true);

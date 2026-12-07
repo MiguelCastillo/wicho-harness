@@ -8,9 +8,23 @@ import {
   resetOnDiskChange,
   runPlan,
   checkStep,
+  turnPurpose,
   type RunPlanCallbacks,
 } from "../agent";
 import { ASIDE_TOOLS } from "../plan";
+
+// ── turnPurpose ─────────────────────────────────────────────────────────────
+
+describe("turnPurpose", () => {
+  it("treats a main-chat reply (planning on) as an ordinary reply", () => {
+    expect(turnPurpose(0, { planning: true, planStep: false, aside: false })).toEqual({ kind: "reply", round: 0 });
+  });
+
+  it("keeps plan steps and asides as their own kinds", () => {
+    expect(turnPurpose(0, { planning: false, planStep: true, aside: false })).toEqual({ kind: "planStep", round: 0 });
+    expect(turnPurpose(1, { planning: false, planStep: false, aside: true })).toEqual({ kind: "aside", round: 1 });
+  });
+});
 
 // ── shouldBlockRepeat (repeat guard) ────────────────────────────────────────
 

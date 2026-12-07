@@ -6,8 +6,8 @@ import type { Host } from "./host.ts";
 import type { Api, ModelOptions, Kind, ChatMessage, PlanStep, ToolCall } from "../types/index.ts";
 import { workPolicy } from "./workPolicy.ts";
 
-// With Plan on, a new message gets PLANNING_NOTE (no thinking, the note, the
-// plan's anchor). The model has every tool and decides by size: simple work is
+// With Plan on, a new message gets PLANNING_NOTE (the note and the plan's
+// anchor); it is an ordinary reply, so it thinks like any other when Think is on. The model has every tool and decides by size: simple work is
 // done in the chat, where writes and commands reach the normal approval prompt,
 // and involved work becomes a plan. Nothing is refused for being a write.
 // The note goes with the message, as its `note`: a different tool list or

@@ -61,7 +61,6 @@ export interface ModelOptions {
 // `round` counts the requests of one reply (or one check), from 0.
 export type Purpose =
   | { kind: "reply"; round: number } // a chat reply: round 0 is its first request, later ones follow tool calls
-  | { kind: "planning"; round: number } // a reply that writes a plan
   | { kind: "planStep"; round: number } // a reply that does one plan step
   | { kind: "stepCheck"; round: number } // the check of a finished step
   | { kind: "verification"; round: number } // the check of a finished chat reply

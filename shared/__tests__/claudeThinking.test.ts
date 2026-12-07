@@ -9,8 +9,8 @@ import { modelAnswer } from "./capabilityFixtures";
 // turn (tool rounds, planning replies, steps, checks, side questions and
 // background calls included) with the effort the message carries, when the
 // model takes it; one that doesn't (Haiku 4.5) gets neither. llama.cpp keeps
-// its rule: only the first request of a reply, a plan step, a side question
-// or a check, and none while planning or in the background. Checked on the
+// its rule: only the first request of a chat reply (planning offered or not),
+// a plan step, a side question or a check, and none in the background. Checked on the
 // request bodies the SDK sends, through the real streamChat; the model's
 // capabilities come from the Models API's real answers (capabilityFixtures).
 
@@ -208,8 +208,8 @@ describe("a llama.cpp turn, unchanged", () => {
     expect(thinkingOf(await turn("llama", { planning: false, modelOptions: {} }))).toEqual([false, false]);
   });
 
-  it("doesn't think while planning", async () => {
-    expect(thinkingOf(await turn("llama", { planning: true, modelOptions: on }))).toEqual([false, false]);
+  it("thinks on the first request of a chat reply that offers planning", async () => {
+    expect(thinkingOf(await turn("llama", { planning: true, modelOptions: on }))).toEqual([true, false]);
   });
 
   it("thinks on the first request of a plan step", async () => {

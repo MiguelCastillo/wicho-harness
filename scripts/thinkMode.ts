@@ -34,7 +34,7 @@ export function settingOf(fields: Record<string, unknown>): { thinking: boolean 
   };
 }
 
-// `kind` is why the request is made (see Purpose): the connector turns thinking off for planning and background
+// `kind` is why the request is made (see Purpose): the connector turns thinking off for background
 // calls whatever `think` says, so a scenario that mixes kinds passes it.
 export function thinkFields(think: ThinkMode, round: number, effort?: string, caps?: Capabilities, kind: Purpose["kind"] = "reply"): Record<string, unknown> {
   if (think === "off") return { chat_template_kwargs: { enable_thinking: false } };

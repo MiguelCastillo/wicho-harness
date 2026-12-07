@@ -1117,8 +1117,9 @@ vitest (`npm test`).
   that needs several steps, touches
   several files or needs checking along the way becomes a plan. If the model
   starts and finds the work bigger than it looked, it stops and makes a plan.
-  Questions need no plan. On llama.cpp a main-chat reply still skips
-  thinking, as before; Claude thinks whenever its model supports it.
+  Questions need no plan. On llama.cpp a main-chat reply thinks on its first
+  request when Think is on, like any reply; Claude thinks whenever its model
+  supports it.
 - **How "size" is judged.** It is the model's judgment, not a count: the
   rule's "a command or two" is an example, not a threshold. The model weighs
   four things. What it can foresee: does it know the whole job up front, or
@@ -2323,8 +2324,9 @@ step that was running when the page closed comes back as pending.
   small models like Qwen 9B rarely call tools, so the note under the models in
   **Settings → Models** says so.
   With it on, chat decides per request: a reply's first request thinks (where
-  the model decides what to do), later rounds after tool results don't, and
-  main-chat replies with Plan on don't. A plan step's check still thinks.
+  the model decides what to do), Plan on or not; later rounds after tool
+  results follow "Keep thinking on after tool results" (off by default);
+  background calls never think. A plan step's check still thinks.
   Qwen3.6 spent minutes per such reply thinking, nearly all of it between file reads,
   and switching thinking per request doesn't cost anything in the server's
   prompt cache.
@@ -2476,7 +2478,7 @@ Three preferences belong only to llama.cpp connections. Two are switches that ar
   effort" below). This replaces an earlier reading, from a small test with
   tiny prompts, that the server re-reads most of the chat after every tool
   result. On keeps thinking on for every reply request, so thinking does not
-  switch inside a reply (planning still never thinks), at about 2.5 s and
+  switch inside a reply, at about 2.5 s and
   65-75% more generated tokens per tool trial in that small test, with no
   measured quality gain. At medium it changes nothing for the cache. It only matters when the model's own think switch
   (Settings → Models) is on. Background calls never use it.
@@ -2499,8 +2501,8 @@ server only pass the saved value along. The rules:
 - Nothing saved and the model lists medium: medium is sent.
 - Nothing saved and the model does not list medium, or its template is unknown:
   nothing is sent, as before.
-- Only when thinking is on. Thinking off, planning, background calls and
-  Anthropic never get it. The Settings list shows its first option as
+- Only when thinking is on. Thinking off, background calls and Anthropic
+  never get it. The Settings list shows its first option as
   "Default (medium)" when the models list medium, otherwise "Not set".
 
 **Why medium.** Facts about the test model's template
@@ -2512,7 +2514,7 @@ behaves as xhigh. Low adds a short line; medium adds no line; with thinking off
 no line is added and the level is ignored.
 
 That top line matters for the server's cache. A chat switches thinking off
-after a tool result or for planning, and the server re-reads a prompt from the
+after a tool result, and the server re-reads a prompt from the
 first place it differs. At medium the thinking-on prompt is an exact prefix of
 the thinking-off prompt; at unset, low and xhigh they differ after 19
 characters (`docs/bench/effort-cache-prompt-check.md`). Cost model
@@ -2572,12 +2574,14 @@ the kind; they ask:
   settings, and the commands (`run`, `message`, `ask`) for the settings a
   message carries. A connection the server doesn't know is checked by shape only.
 - **Request fields**: the settings plus the request's **purpose** (a reply's
-  first request or a later tool round, a planning reply, a plan step, a step
-  check, a side question, a background call) become fields of the request.
+  first request or a later tool round, a plan step, a step check, a side
+  question, a background call) become fields of the request. A chat reply is
+  an ordinary reply whether or not planning is offered.
   `shared/api.ts` asks for them; `runTurn` and `reviewStep` only say why they
-  ask. llama.cpp: `chat_template_kwargs.enable_thinking` is true only on the
-  first request of a reply, plan step, side question or step check, and only
-  when Think is on; never while planning, nor in the background. Claude:
+  ask. llama.cpp: `chat_template_kwargs.enable_thinking` is true on the first
+  request of a chat reply, plan step, side question or step check when Think
+  is on; later tool rounds follow "Keep thinking on after tool results"; it is
+  never true in the background. Claude:
   adaptive thinking on every purpose if the model supports it (background
   calls too: one-shot and short, and a name with reasoning in it would be
   worse than the few tokens), and `output_config.effort` when a supported

@@ -258,8 +258,11 @@ function endsWithNoteRound(history: ChatMessage[]): boolean {
   return i < history.length - 1 && round?.role === "assistant" && !!round.toolCalls?.some((c) => isNoteTool(c.name));
 }
 
+// Why a reply's request is made. A main-chat reply (`planning` on, because it
+// may write a plan) is an ordinary reply: it gets the same settings as any
+// other, so Think applies to it. Plan steps and asides keep their own kinds.
 export function turnPurpose(round: number, how: { planning: boolean; planStep: boolean; aside: boolean }): Purpose {
-  const kind = how.planning ? "planning" : how.planStep ? "planStep" : how.aside ? "aside" : "reply";
+  const kind = how.planStep ? "planStep" : how.aside ? "aside" : "reply";
   return { kind, round };
 }
 

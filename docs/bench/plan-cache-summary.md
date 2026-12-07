@@ -15,7 +15,8 @@ and effort to send (so the thinking rule is the app's own, not mine):
 
 - a 6-turn chat with two tool results (system prompt about 24,000 characters,
   about 5,700 tokens, plus 7 tool definitions; the same text for everything);
-- a plan: two planning requests (the app never thinks while planning), then
+- a plan: two planning requests (at the time the app never thought while
+  planning; it now thinks on a chat reply's first request like any reply), then
   three steps. Each step starts a fresh context (system prompt, tools, the
   step's own messages), thinking on at its first request and off after its tool
   result, then the step's check (its own small conversation, thinking on);
@@ -71,7 +72,8 @@ run, which is the step-check noise described below. Only medium avoids it.)
   one (the effort line). From then on it does not: later switches read only what
   is new (chat turn 5: 173 against 66).
 - With "keep thinking on" and unset, nothing switches in the chat, but the
-  planning request never thinks, so the same one-time read moves there.
+  planning request never thought (the rule at the time), so the same one-time
+  read moved there.
 - The server therefore keeps both versions of a prompt and switches between
   them. This is what the numbers show; I did not look at the server's settings.
   So my earlier reading, "the server re-reads the whole prompt after the first

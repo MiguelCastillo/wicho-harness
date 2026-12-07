@@ -47,11 +47,10 @@ describe("the llama connector and the reasoning effort preference", () => {
     expect(kwargs({ think: true }, reply, undefined, { reasoningEffort: "low" })).toEqual({ enable_thinking: true });
     expect(kwargs({ think: true }, reply, readProps({}), { reasoningEffort: "low" })).toEqual({ enable_thinking: true });
   });
-  it("sends nothing when thinking is off, and for planning and background calls", () => {
+  it("sends nothing when thinking is off, and for background calls", () => {
     for (const p of [{ reasoningEffort: "low" }, {}]) {
     expect(kwargs({ think: false }, reply, caps, p)).toEqual({ enable_thinking: false });
     expect(kwargs({ think: true }, { kind: "reply", round: 1 }, caps, p)).toEqual({ enable_thinking: false });
-    expect(kwargs({ think: true }, { kind: "planning", round: 0 }, caps, p)).toEqual({ enable_thinking: false });
     expect(kwargs({ think: true }, { kind: "background" }, caps, p)).toEqual({ enable_thinking: false });
     }
   });

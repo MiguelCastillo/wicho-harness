@@ -3,8 +3,9 @@
 // prompt and tools go with it, and what history. Kept apart from the bench
 // script so a test can build it. Nothing in it is written by a model.
 //
-// What the app does (shared/harness/agent.ts, runPlan): the planning replies never
-// think; each plan step is a turn of its own with a fresh context (system
+// What the app does (shared/harness/agent.ts, runPlan): the replies that make
+// the plan are ordinary chat replies (thinking on at the first request, off
+// after a tool result); each plan step is a turn of its own with a fresh context (system
 // prompt, tools and the step's own messages), thinking on at its first request
 // and off after a tool result; the step's check is its own small conversation
 // with its own system prompt; a chat turn after the plan sees everything.
@@ -75,13 +76,13 @@ export function planRequests(runId: string, systemChars: number): PlanRequest[] 
     out.push({ segment: "chat", label: `chat turn ${r.turn} ${r.step}`, kind: "reply", round: r.round, messages: r.messages, tools: MAIN_TOOLS });
   }
 
-  // The planning replies: never thinking.
+  // The replies that make the plan: ordinary chat replies.
   const ask: ChatMessage = { role: "user", content: `Make a plan: ${REQUEST}` };
   const planCall: ChatMessage = { role: "assistant", content: "", toolCalls: call("plan1", "update_plan", { steps: STEPS.join("\n") }) };
   const planResult: ChatMessage = { role: "tool", content: "Plan saved.", toolCallId: "plan1" };
   const planDone: ChatMessage = { role: "assistant", content: "The plan has three steps. Press Run to start." };
-  add("plan", "planning, first request", "planning", 0, [system, ask]);
-  add("plan", "planning, after the tool", "planning", 1, [system, ask, planCall, planResult]);
+  add("plan", "planning, first request", "reply", 0, [system, ask]);
+  add("plan", "planning, after the tool", "reply", 1, [system, ask, planCall, planResult]);
 
   // Each step: a fresh context, then its check.
   const session: ChatMessage[] = [ask, planCall, planResult, planDone];

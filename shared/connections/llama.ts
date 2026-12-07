@@ -7,20 +7,21 @@ import type { Capabilities, ChatMessage, ModelOptions, Purpose, TemplateProfile 
 // answer (llama.cpp ignores `thinking: {type: "disabled"}`; its template takes
 // chat_template_kwargs instead). Small Qwen models can think for minutes on a
 // trivial prompt, so it's a switch, and only the first request of a reply
-// uses it: not the tool rounds after it, not a planning reply, not a
-// background call. The step check thinks on its first round only.
+// uses it: not the tool rounds after it, not a background call. A main-chat
+// reply (with or without update_plan offered), a plan step and an aside all
+// think on their first request. The step check thinks on its first round only.
 //
 // Keep thinking on (Settings → Llama, `thinkAllSteps`) turns that into every
 // request of a reply, tool rounds included, so thinking does not switch
 // inside a reply. That matters for the cache only when the effort line is
 // written (effort unset, low or xhigh; see the note below): the start of the
-// prompt then no longer changes between a reply's requests. Planning still
-// never thinks, so a plan switches once either way. At medium it makes no
-// difference to the cache and only costs tokens. Left out or false, the rule
-// above holds. Numbers: docs/guide.md, "Llama options".
+// prompt then no longer changes between a reply's requests. Background calls
+// still never think. At medium
+// it makes no difference to the cache and only costs tokens. Left out or
+// false, the rule above holds. Numbers: docs/guide.md, "Llama options".
 //
-// Why planning and background calls never think: they are short, hidden work
-// (a plan, a title, a summary) where a long reasoning phase only costs time.
+// Why background calls never think: they are short, hidden work (a title, a
+// summary) where a long reasoning phase only costs time.
 // Why the first request thinks and later ones do not: the answer to the user's
 // message is where thinking pays; tool rounds mostly pass results along.
 //
@@ -30,10 +31,10 @@ import type { Capabilities, ChatMessage, ModelOptions, Purpose, TemplateProfile 
 // start differently, and the server re-reads the system prompt and tools when
 // thinking switches. At medium the template writes no such line, so the two
 // prompts share their start and nothing is re-read. The effort is therefore
-// sent only when this function says true, and never for planning or background.
+// sent only when this function says true, and never for background calls.
 export function thinks(options: ModelOptions | undefined, purpose: Purpose, prefs?: VendorPreferences): boolean {
   if (options?.think !== true) return false;
-  if (purpose.kind === "background" || purpose.kind === "planning") return false;
+  if (purpose.kind === "background") return false;
   return prefs?.thinkAllSteps === true || purpose.round === 0;
 }
 
@@ -274,7 +275,7 @@ export const llama: Connection = {
     const saved = prefs?.reasoningEffort;
     const effort = typeof saved === "string" && saved !== "" ? saved : DEFAULT_EFFORT;
     // The effort goes only with thinking on (the template ignores it with
-    // thinking off, and planning and background calls never think), and only
+    // thinking off, and background calls never think), and only
     // when the template lists it (the server answers 500 to a level its
     // template does not know, e.g. "high" on the test model).
     const sendEffort = think && listed.includes(effort);
