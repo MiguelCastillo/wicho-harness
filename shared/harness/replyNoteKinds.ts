@@ -51,7 +51,7 @@ export const NOTE_KINDS: readonly NoteKind[] = [
     description:
       "Suggest something the user didn't ask for, only when it's worth their time, as one plain sentence",
     toolLabel: "Add an idea",
-    toolSummary: "Show the user an idea under your reply, apart from the text.",
+    toolSummary: "Show you an idea under the reply, apart from the text.",
     label: "Idea",
     max: 2,
     offers: ["todo", "plan"],
@@ -62,7 +62,7 @@ export const NOTE_KINDS: readonly NoteKind[] = [
     description:
       "Hand the user something that is left after your work, either because only they can do it, or because you could do it with their approval, in which case set can_do to true, as one plain sentence",
     toolLabel: "Add an action item",
-    toolSummary: "Show the user something left for them to do, under your reply.",
+    toolSummary: "Show you something left for you to do, under the reply.",
     extraArgs: {
       can_do: {
         type: "boolean",

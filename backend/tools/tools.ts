@@ -57,7 +57,7 @@ const GROUPS: Group[] = [
     description:
       "Before changing files, the model writes the steps as a checklist. Chat runs one step per turn and " +
       "checks each one, so a step that isn't really done shows up instead of a reply that says it is. When a " +
-      "plan runs in its own session (a thread), the chat that started it gets a short report, and the model can " +
+      "plan runs in a thread of its own, the chat that started it gets a short report, and the model can " +
       "read the thread, or ask its own model for a fuller summary, when you ask about the result.",
     instructions: `${planInstructions}\n\n${threadInstructions}`,
   },
@@ -106,7 +106,7 @@ const GROUPS: Group[] = [
     label: "Write",
     description:
       "Create and change files in what's attached to a chat. Each change shows as a diff, and nothing is " +
-      "written until you approve it. Files can't be deleted or run.",
+      "written until you approve it, unless you've chosen to approve all changes for a session. Files can't be deleted or run.",
     instructions:
       "You can create and change files with write_file and edit_file. The user sees each change and approves " +
       "it before it's written; if they don't, ask what they'd like instead. Read a file before editing it, and " +
@@ -116,9 +116,8 @@ const GROUPS: Group[] = [
     id: "worktree",
     label: "Worktrees",
     description:
-      "Turning this on lets the model create git worktrees of a repo in your home folder, in this session's own " +
-      "folder, without asking you; that also adds a branch to the repo. You approve a worktree being removed, " +
-      "not made. A worktree holds only the files git tracks.",
+      "A worktree lets the model change a repo on a branch of its own, in this session's own folder. " +
+      "You approve a worktree being removed, not made. A worktree holds only the files git tracks.",
     instructions:
       "To change a repo without touching the user's own checkout, call create_worktree with the repo's path " +
       "(it must be in their home folder). It makes the worktree on a new branch in this session's own folder " +
@@ -131,9 +130,9 @@ const GROUPS: Group[] = [
     id: "web",
     label: "Web",
     description:
-      "Search the web through DuckDuckGo or Brave Search (your choice in the search option), and open web pages, as text or in a headless Chrome to check layout. " +
+      "Search the web through DuckDuckGo or Brave Search (pick one under Search provider below), and open web pages, as text or in a headless Chrome to check layout. " +
       "Search queries go to the chosen search provider; pages are fetched from this machine, so they can include ones on your network. " +
-      "Chrome pages open at once.",
+      "Pages open in Chrome without asking you first.",
     instructions:
       "You can search the web with web_search and read a page with fetch_url. Use them for current events, recent " +
       "releases and facts you aren't sure of, and always when the user asks you to search; don't answer those " +
@@ -145,7 +144,8 @@ const GROUPS: Group[] = [
     label: "Terminal",
     description:
       "Run shell commands the model suggests, in a folder attached to a chat. You see each command and approve " +
-      "it before it runs. Commands run as you, with your network access and credentials (git, gh and so on).",
+      "it before it runs, unless you've chosen to approve all commands for a session; dangerous commands (below) " +
+      "always ask. Commands run as you, with your network access and credentials (git, gh and so on).",
     instructions:
       "You can run shell commands with run_command, for example git, gh or npm; it runs on the user's computer, " +
       "which has network access and their credentials even though you don't. The user approves each command " +

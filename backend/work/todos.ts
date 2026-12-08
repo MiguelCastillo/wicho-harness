@@ -56,7 +56,7 @@ const addTodo: ToolSpec = {
   group: "todos",
   effect: "change",
   label: "Add a todo",
-  summary: "Save something the user wants to come back to, in this session.",
+  summary: "Save something you want to come back to, in this session.",
   definition: fn(
     "add_todo",
     "Save something the user wants to come back to later. It is listed under My Todos on the empty chat.",

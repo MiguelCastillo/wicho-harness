@@ -80,9 +80,7 @@ export default function ToolsSection() {
     <Stack spacing={2}>
       <Box>
         <Typography variant="h5">Tools</Typography>
-        <Typography color="text.secondary">
-          Things the model can do while it answers. It gets every tool that is on here.
-        </Typography>
+        <Typography color="text.secondary">Things the model can do while it answers.</Typography>
       </Box>
 
       {error && (
