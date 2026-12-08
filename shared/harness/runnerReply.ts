@@ -14,7 +14,6 @@ import { summaryOf } from "./compact.ts";
 import { repeatedCalls } from "./forgottenCalls.ts";
 import { threadsUpdate } from "./planThread.ts";
 import { requestCount, turnCount } from "./toolResults.ts";
-import { stepReports } from "./planReports.ts";
 import type { RunnerHandle, TurnUsage } from "./runnerTypes.ts";
 
 // The paths of the attachments, the extra files and folders the disk tools
@@ -90,19 +89,18 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
     // here, from where the cut stood after the chat's last turn, so every
     // request of the turn starts as the one before it did. A plan step has a
     // history of its own, and its requests decide for themselves.
-    const clearCount = planStep ? undefined : turnCount([...history, { role: "user", content: text }], first.toolResultCut, start, Date.now());
+    const clearCount = planStep
+      ? undefined
+      : turnCount([...history, { role: "user", content: text }], first.toolResultCut, start, Date.now());
     if (clearCount !== undefined) {
       h.edit((s) => ({ ...s, toolResultCut: { from: start, count: clearCount, lastRequestAt: s.toolResultCut?.lastRequestAt ?? 0 } }));
     }
-    // A chat message sends one report per step in place of the steps'
-    // messages (shared/harness/planReports.ts): always for older plans (moved
-    // aside when a new plan was written), and for the current plan once it
-    // finished. Only what the requests carry changes: the saved chat keeps
-    // every step message. A compaction gets the reports too, instead of the
-    // steps' history, so a chat too full to send whole can still be
-    // compacted. Only a plan step gets none (a side question doesn't come
-    // here).
-    const reports = planStep ? [] : stepReports([...history, { role: "user", content: text }], first.plan, first.pastPlans ?? []);
+    // Mutable: a tool that saves an image mid-turn adds its bytes here, and
+    // the turn loop's next request carries them.
+    // Mutable: the turn loop adds bytes here for images a tool saves during
+    // this turn, and they reach the wire on later requests.
+    // The same object is passed to the turn loop: when a tool saves an image
+    // mid-turn, its bytes are added here, and the loop's next request carries them.
     const imageMap: Record<string, string> = {};
     const refs = [...history.flatMap((m) => m.images ?? []), ...(images ?? [])];
     const tried = new Set<string>();
@@ -307,9 +305,6 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
         history: before.slice(start),
         forgotten,
         workingDir: now.workingDir ?? null,
-        // The folder the prompt names as its working directory: the same for the
-        // whole reply, so the chat's own skills don't move under it.
-        promptDir: now.promptDir ?? null,
         attached: attachedPaths(now.attachments),
         chatId: h.sessionId,
         controller,
@@ -320,8 +315,10 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
         ...(compact ? { compact: true } : {}),
         ...(verifyAnswers ? { verifyAnswers: true } : {}),
         imagesBase64: Object.keys(imageMap).length > 0 ? imageMap : undefined,
+        // So a tool that saves an image mid-turn can add its bytes to imageMap
+        // (see the tool-result push in agent.ts).
+        readImage: h.readImage,
         ...(clearCount !== undefined ? { clearCount } : {}),
-        ...(reports.length ? { stepReports: reports } : {}),
       },
       callbacks,
     ));
@@ -365,17 +362,12 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
     // tokens were used. Nothing is written when the provider gave no counts.
     if (counted && h.recordUsage) {
       try {
-        // The step's place in the plan, so a line can be matched to the step's
-        // messages; a step the plan no longer holds has none.
-        const stepNumber = planStep ? (h.planRef.current ?? []).findIndex((s) => s.id === planStep) + 1 : 0;
         await h.recordUsage({
           sessionId: h.sessionId,
           provider: connector.name,
           model,
           ...consumed,
           ...(contextTokens > 0 ? { contextTokens } : {}),
-          round: compact ? "compaction" : planStep ? "step" : planning ? "planning" : "chat",
-          ...(stepNumber > 0 ? { step: stepNumber } : {}),
           ...(compact ? { compaction: true } : {}),
           ...(checkUsed ? { answerCheck: checkUsed } : {}),
           // Calls repeated from before the history start: a chat turn only, since a

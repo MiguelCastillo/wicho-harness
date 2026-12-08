@@ -1,8 +1,7 @@
 // Turn-loop helpers extracted from Chat.tsx.
 
 import type { Host } from "./host.ts";
-import type { VerificationResult, Api, ModelOptions, Purpose, Kind, ChatMessage, ReplyLog, ToolCall, Usage, Todo, AccessRequest, Approval, Attachment, AttachmentTarget, Picked, Connector, Model, PlanStep, ToolCallContext } from "../types/index.ts";
-import type { StepReport } from "./planReports.ts";
+import type { VerificationResult, Api, ModelOptions, Purpose, Kind, ChatMessage, ToolCall, Usage, Todo, AccessRequest, Approval, Attachment, AttachmentTarget, Picked, Connector, Model, PlanStep, ToolCallContext } from "../types/index.ts";
 import { closeOpenToolCalls } from "./closeOpenToolCalls.ts";
 import { COMPACT_REFUSAL } from "./compact.ts";
 import { callKey, shareTokens, isEmptyReply } from "./helpers.ts";
@@ -169,10 +168,6 @@ export interface RunTurnConfig {
   // How many of the oldest tool results each request of this turn leaves
   // out (turnCount in shared/harness/toolResults.ts); left out, each request decides.
   clearCount?: number;
-  // One report per step of a plan that just finished (stepReports in
-  // shared/harness/planReports.ts): each request of this turn sends them in
-  // place of the steps' messages. Left out, the history goes as it is.
-  stepReports?: StepReport[];
   kind?: Kind;
   api?: Api;
   model: string;
@@ -216,12 +211,6 @@ export interface RunTurnConfig {
   forgotten: ChatMessage[];
   // The folder relative paths and commands start in; null is none.
   workingDir: string | null;
-  // The working directory the session's system prompt names: where the
-  // session's own project skills are found (see backend/prompt/skills.ts). It
-  // is the folder the prompt was built with, so it stays the same for the
-  // whole reply. Missing or null is none, and then only the user's skills are
-  // read.
-  promptDir?: string | null;
   // The extra files and folders; the working directory is not one of them.
   attached: string[];
   chatId: string;
@@ -231,8 +220,13 @@ export interface RunTurnConfig {
   // Image refs on the user message (only meaningful on a chat turn, not a plan step).
   images?: { id: string; mediaType: string }[];
   // Image id → base64 data. Set by the server (makeReply) so every streamChat
-  // call in the loop gets the images; left out on the browser.
+  // call in the loop gets the images; left out on the browser. The loop adds
+  // to this map when a tool saves an image mid-turn (see the tool-result push).
   imagesBase64?: Record<string, string>;
+  // Reads an image file from the session's images folder, so a tool's saved
+  // screenshot can join the turn's image map. Injected by the server (see
+  // runnerTypes.ts); left out on the browser, and then tool images are skipped.
+  readImage?: (sessionId: string, imageId: string) => Promise<Buffer>;
   // The response the user is replying to: saved on the user message as
   // `replyTo` so the chat shows it, but never part of what the model gets.
   replyTo?: string;
@@ -258,11 +252,8 @@ function endsWithNoteRound(history: ChatMessage[]): boolean {
   return i < history.length - 1 && round?.role === "assistant" && !!round.toolCalls?.some((c) => isNoteTool(c.name));
 }
 
-// Why a reply's request is made. A main-chat reply (`planning` on, because it
-// may write a plan) is an ordinary reply: it gets the same settings as any
-// other, so Think applies to it. Plan steps and asides keep their own kinds.
 export function turnPurpose(round: number, how: { planning: boolean; planStep: boolean; aside: boolean }): Purpose {
-  const kind = how.planStep ? "planStep" : how.aside ? "aside" : "reply";
+  const kind = how.planning ? "planning" : how.planStep ? "planStep" : how.aside ? "aside" : "reply";
   return { kind, round };
 }
 
@@ -281,7 +272,7 @@ export async function runTurn(
     connectorId, kind, api, model, toolsOn, modelOptions, planning, planStep,
     systemPrompt, toolDefinitions, toolContextUpdate, seenUpdate,
     history: baseHistory, forgotten, attached: attachedBase,
-    chatId, controller, started, text, images, imagesBase64, replyTo, clearCount, stepReports, sendThinkingBack, thinkAllSteps, reasoningEffort,
+    chatId, controller, started, text, images, imagesBase64, readImage, replyTo, clearCount, sendThinkingBack, thinkAllSteps, reasoningEffort,
   } = config;
   const { host, setMessages, setError, setFailed, setUsage, setAbort, killSignal, refreshModels, askUser, attach, setWorkingDir, setPlanProposal, setPastPlans, setPlanAnchor, setPlanContext, setPlanSummary, changePlan, todosRef, changeTodos, planRef, planRunningRef, planAnchor, planContext, planSummary } = callbacks;
 
@@ -365,7 +356,6 @@ export async function runTurn(
           options: modelOptions,
           purpose: turnPurpose(round, { planning, planStep: !!planStep, aside: !!config.aside }),
           ...(clearCount !== undefined ? { clearCount } : {}),
-          ...(stepReports?.length ? { stepReports } : {}),
           ...(sendThinkingBack === true ? { sendThinkingBack } : {}),
           ...(thinkAllSteps === true ? { thinkAllSteps } : {}),
           ...(reasoningEffort ? { reasoningEffort } : {}),
@@ -398,7 +388,7 @@ export async function runTurn(
         }
         throw e;
       }
-      const { toolCalls: asked, usage: replyUsage, blocks, fromNote, requestId, stopReason: replyStop, thinking } = streamed;
+      const { toolCalls: asked, usage: replyUsage, blocks, fromNote } = streamed;
 
       const toolCalls: ToolCall[] = asked;
       if (replyUsage) setUsage(replyUsage);
@@ -414,10 +404,7 @@ export async function runTurn(
       }
       lastToolResults = [];
 
-      // A progress note (marked by the Messages wire) with only reasoning should
-      // show as content, not stay hidden. But plain reasoning must stay in the
-      // reasoning field, never leak to content.
-      if (!toolCalls.length && !reply.content.trim() && reply.reasoning?.trim() && fromNote) {
+      if (!toolCalls.length && !reply.content.trim() && reply.reasoning?.trim()) {
         reply.content = reply.reasoning.trim();
         reply.reasoning = "";
       }
@@ -427,15 +414,6 @@ export async function runTurn(
       // text too (see sentBlocks in shared/api.ts).
       if (blocks) reply.blocks = blocks;
       if (fromNote) reply.fromNote = true;
-      // What the request said about this reply, for tracing it later: on every
-      // round's reply, plan steps included (they come through this loop).
-      const replyLog: ReplyLog = {
-        ...(requestId ? { requestId } : {}),
-        ...(replyStop ? { stopReason: replyStop } : {}),
-        ...(replyUsage?.outputTokens !== undefined ? { outputTokens: replyUsage.outputTokens } : {}),
-        ...(thinking !== undefined ? { thinking } : {}),
-      };
-      if (Object.keys(replyLog).length) reply.replyLog = replyLog;
       if (toolCalls.length) reply.toolCalls = toolCalls;
       history = [...history, reply];
       const replyAt = history.length - 1;
@@ -462,7 +440,7 @@ export async function runTurn(
             // One correction at most: the reply stays where it streamed, and
             // the corrected answer comes after it. "unclear" asks for nothing.
             if (found.verdict === "fix" && found.fix) {
-              history = [...history, { role: "user", content: verificationCorrectionPrompt(found.fix, text), answerCheck: found, ...tag }];
+              history = [...history, { role: "user", content: verificationCorrectionPrompt(found.fix), answerCheck: found, ...tag }];
               setMessages([...forgotten, ...history]);
               continue;
             }
@@ -479,6 +457,8 @@ export async function runTurn(
         let toolStarted = performance.now();
         let result: string;
         let diff: string | undefined;
+        // Image refs the tool saved for the model to see (see the push below).
+        let outcomeImages: { id: string; mediaType: string }[] | undefined;
 
         const key = callKey(call);
         // Notes are not counted: each one is a new note.
@@ -539,7 +519,7 @@ export async function runTurn(
             );
           }
 
-          let outcome = await runRecorded({ chatId, workingDir, attachments: attached, todos: openList(), connectorId, model, promptDir: config.promptDir });
+          let outcome = await runRecorded({ chatId, workingDir, attachments: attached, todos: openList(), connectorId, model });
           while (!("result" in outcome)) {
             // Only a chat with no working directory offers to make the folder one.
             if ("needsLocation" in outcome && workingDir === null && outcome.needsLocation.kind === "folder") {
@@ -594,7 +574,7 @@ export async function runTurn(
               }
               attached = [...attached, target.path];
               attach({ path: target.path, kind: target.kind, source: "request" });
-              outcome = await runRecorded({ chatId, workingDir, attachments: attached, todos: openList(), connectorId, model, promptDir: config.promptDir });
+              outcome = await runRecorded({ chatId, workingDir, attachments: attached, todos: openList(), connectorId, model });
             } else {
               const approval = (outcome as any).needsApproval;
               if (!answer) {
@@ -609,10 +589,11 @@ export async function runTurn(
                 break;
               }
               if (approval.type === "change") diff = approval.diff;
-              outcome = await runRecorded({ chatId, workingDir, attachments: attached, todos: openList(), connectorId, model, approved: approval as Approval, promptDir: config.promptDir });
+              outcome = await runRecorded({ chatId, workingDir, attachments: attached, todos: openList(), connectorId, model, approved: approval as Approval });
             }
           }
           result = outcome.result;
+          outcomeImages = "images" in outcome ? outcome.images : undefined;
         } catch (e: any) {
           result = killSignal?.aborted
             ? "Error: the user stopped everything while this ran, so it was cut short and may have done part of its work"
@@ -695,6 +676,24 @@ export async function runTurn(
 
         watch.record(call, result);
         lastToolResults.push(history.length);
+        // A tool may have saved images for the model to see (a screenshot,
+        // say). Their bytes go into the turn's image map, so this request and
+        // the next ones carry them; the refs go on the tool message so later
+        // requests read them the same way. The base64 data is never saved.
+        let toolImages: { id: string; mediaType: string }[] | undefined;
+        if (outcomeImages?.length && imagesBase64 && readImage) {
+          toolImages = [];
+          for (const ref of outcomeImages) {
+            try {
+              const buf = await readImage(chatId, ref.id);
+              imagesBase64[ref.id] = buf.toString("base64");
+              toolImages.push(ref);
+            } catch {
+              // Missing or unreadable: the wire step adds a note for it.
+            }
+          }
+          if (toolImages.length === 0) toolImages = undefined;
+        }
         history = [
           ...history,
           {
@@ -702,6 +701,7 @@ export async function runTurn(
             content: result,
             toolCallId: call.id,
             stats: { ms: performance.now() - toolStarted },
+            ...(toolImages && { images: toolImages }),
             ...(diff && !result.startsWith("Error:") && { diff }),
             ...tag,
           },
@@ -758,7 +758,6 @@ export async function runTurn(
 // ── plan runner ──────────────────────────────────────────────────────────────
 
 import { commandSummary, failureLine } from "./helpers.ts";
-import { finalMessage } from "./planThread.ts";
 import {
   stepPrompt,
   filesChanged,
@@ -947,19 +946,8 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
       const changed = fresh ? filesChanged(msgs.filter((m) => m.planStep)) : [];
       const request = fresh ? callbacks.request : undefined;
       const ctx = fresh ? callbacks.context : undefined;
-      // Each earlier step's closing reply, whole, for the plan list: a fresh
-      // step has not seen it. A step with no reply is left out (stepPrompt says so).
-      let results: Map<number, string> | undefined;
-      if (fresh) {
-        results = new Map();
-        const stepMsgs = msgs.filter((m) => m.planStep);
-        steps.slice(0, i).forEach((s, j) => {
-          const said = finalMessage(stepMsgs.filter((m) => m.planStep === s.id));
-          if (said) results!.set(j + 1, said);
-        });
-      }
       // Without fresh steps the model has the messages in its history already.
-      let r = await reply(stepPrompt(steps, i, request, changed, ctx, fresh ? noted : [], results), msgs, { planStep: id, from });
+      let r = await reply(stepPrompt(steps, i, request, changed, ctx, fresh ? noted : []), msgs, { planStep: id, from });
       msgs = r.messages;
       // Whether the step needed any retry before it passed (a failed command
       // fixed, the dispute retry, a recovery round). Only labels the result.

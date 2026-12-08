@@ -2,8 +2,9 @@ import { NARRATION_SIGNATURE, THINKING_SIGNATURE } from "./realSignatures";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { modelAnswer } from "./capabilityFixtures";
 import { MAY_HAVE_RUN_CALL } from "../harness/index";
-import { readUsage, streamChat, toMessages } from "../api";
+import { forgetCapabilities, readUsage, streamChat, toMessages } from "../api";
 import { connection } from "../connections/index";
+import { toWire } from "../connections/wires/completions";
 import type { Effort, ChatMessage, ImageRef, StreamDelta, ToolCall } from "../types/index";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -1094,6 +1095,97 @@ describe("toWire with images via streamChat (openai)", () => {
     expect(userMsg.content).toEqual([
       { type: "image_url", image_url: { url: "data:image/png;base64,iVBORw0KGgo=" } },
     ]);
+  });
+});
+
+// ── Tool messages with images (completions wire) ─────────────────────────────
+
+describe("toWire with images on a tool message (completions wire)", () => {
+  it("builds a content array with image_url parts for a tool result that has images", () => {
+    const msg: ChatMessage = {
+      role: "tool",
+      toolCallId: "call1",
+      content: "Screenshot saved to session image abc-123 (image/png).",
+      images: [{ id: "abc-123", mediaType: "image/png" }],
+    };
+    const result = toWire(msg, { "abc-123": "iVBORw0KGgo=" }) as any;
+    expect(result.role).toBe("tool");
+    expect(result.tool_call_id).toBe("call1");
+    expect(Array.isArray(result.content)).toBe(true);
+    expect(result.content).toEqual([
+      { type: "image_url", image_url: { url: "data:image/png;base64,iVBORw0KGgo=" } },
+      { type: "text", text: "Screenshot saved to session image abc-123 (image/png)." },
+    ]);
+  });
+
+  it("posts a text note for a tool-message image whose data is missing", () => {
+    const msg: ChatMessage = {
+      role: "tool",
+      toolCallId: "call2",
+      content: "Screenshot saved.",
+      images: [{ id: "gone-1", mediaType: "image/jpeg" }],
+    };
+    const result = toWire(msg, {}) as any;
+    expect(result.content).toEqual([
+      { type: "text", text: '[Image "gone-1" missing — the file was deleted or not read]' },
+      { type: "text", text: "Screenshot saved." },
+    ]);
+  });
+
+  it("sends a plain string tool content when there are no images", () => {
+    const msg: ChatMessage = { role: "tool", toolCallId: "call3", content: "Done." };
+    const result = toWire(msg, { "abc": "data" }) as any;
+    expect(result).toEqual({ role: "tool", tool_call_id: "call3", content: "Done." });
+  });
+});
+
+describe("completions wire strips images for a model that cannot see them", () => {
+  const chunks = [{ choices: [{ delta: { content: "ok" } }] }];
+
+  it("sends text-only tool result when the llama.cpp model has images capability false", async () => {
+    forgetCapabilities();
+    // Stub /props to say this model cannot see images.
+    vi.stubGlobal("location", { origin: "http://test" });
+    const requests: { url: string; body: any }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown, init?: RequestInit) => {
+        const u = String(url);
+        if (/\/props\?/.test(u)) {
+          return new Response(JSON.stringify({ modalities: { vision: false }, chat_template: "{{ messages }}", chat_template_caps: { reasoning_effort_levels: [] } }));
+        }
+        const asked = modelAnswer(u, init?.method);
+        if (asked) return asked;
+        requests.push({ url: u, body: JSON.parse(String(init?.body ?? "{}")) });
+        const sse = chunks.map((e: any) => `data: ${JSON.stringify(e)}\n\n`).join("");
+        return new Response(sse, { headers: { "content-type": "text/event-stream" } });
+      }),
+    );
+
+    const history: ChatMessage[] = [
+      { role: "user", content: "look at the page" },
+      { role: "assistant", content: "", toolCalls: [{ id: "c1", name: "inspect_page", arguments: "{}" }] },
+      {
+        role: "tool",
+        toolCallId: "c1",
+        content: "Screenshot saved to session image img-1 (image/png).",
+        images: [{ id: "img-1", mediaType: "image/png" }],
+      },
+    ];
+
+    await streamChat(
+      { connectorId: "c1", model: "qwen", api: "openai", kind: "llama", messages: history, purpose: { kind: "reply" as const, round: 0 }, images: { "img-1": "iVBORw0KGgo=" } },
+      () => {},
+      new AbortController().signal,
+    );
+
+    const sent = requests[0].body.messages;
+    const toolMsg = sent.find((m: any) => m.role === "tool");
+    // The image is stripped; a text note replaces it.
+    expect(toolMsg.content).not.toHaveLength(expect.any(Array));
+    expect(typeof toolMsg.content).toBe("string");
+    expect(toolMsg.content).toContain("An image was attached here but not sent");
+    expect(toolMsg.content).not.toContain("image_url");
   });
 });
 

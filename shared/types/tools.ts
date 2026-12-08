@@ -36,7 +36,14 @@ export type DangerousMatch = { id: string; label: string; description: string };
 // needsLocation: the model asked (locate_path) for a file or folder the user
 // named without a path; the user picks it.
 export type ToolOutcome =
-  | { result: string }
+  | {
+      result: string;
+      // Images the tool saved for the model to see (a screenshot, e.g. from
+      // inspect_page): references to files in the session's image store. The
+      // turn loop reads their bytes per request and puts them on the tool
+      // message; the base64 data is never saved into the session.
+      images?: { id: string; mediaType: string }[];
+    }
   | { needsAccess: AccessRequest }
   | { needsLocation: { description: string; kind: AttachmentTarget["kind"]; canSetWorkingDir?: boolean } }
   | { needsApproval: Approval };

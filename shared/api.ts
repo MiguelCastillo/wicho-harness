@@ -132,7 +132,29 @@ export function toMessages(
       }
       add("user", blocks);
     } else if (m.role === "tool") {
-      add("user", [{ type: "tool_result", tool_use_id: m.toolCallId ?? "", content: m.content }]);
+      // A tool result may carry images (e.g. a saved screenshot); the Messages
+      // API accepts image blocks inside a tool_result's content array.
+      if (m.images?.length && images) {
+        const blocks: Array<Anthropic.TextBlockParam | Anthropic.ImageBlockParam> = [];
+        for (const img of m.images) {
+          const data = images[img.id];
+          if (data) {
+            blocks.push({
+              type: "image",
+              source: { type: "base64" as const, media_type: img.mediaType as "image/gif" | "image/jpeg" | "image/png" | "image/webp", data },
+            });
+          } else {
+            blocks.push({
+              type: "text",
+              text: `[Image "${img.id}" missing — the file was deleted or not read]`,
+            });
+          }
+        }
+        if (m.content) blocks.push({ type: "text", text: m.content });
+        add("user", [{ type: "tool_result", tool_use_id: m.toolCallId ?? "", content: blocks }]);
+      } else {
+        add("user", [{ type: "tool_result", tool_use_id: m.toolCallId ?? "", content: m.content }]);
+      }
     } else if (m.blocks?.length) {
       add("assistant", sentBlocks(m, kind === undefined ? undefined : connection(kind)));
     } else {

@@ -8,10 +8,20 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { BrowserTimeout, type BrowserVisit, visitPage } from "../io/browser.ts";
-import { ToolError, type ToolSpec, fn, urlFacts } from "./toolkit.ts";
+import { ToolError, type ToolSpec, type ToolContext, fn, note, urlFacts } from "./toolkit.ts";
+import { save as saveImage } from "./images.ts";
+import { connection } from "../../shared/connections/index.ts";
+import { getCapabilities } from "../../shared/api.ts";
 
 const TIME_LIMIT_MS = 30_000;
 export const MAX_CHARS = 12_000;
+
+// The facts about a screenshot the tool saved, for the audit line.
+export interface SavedScreenshot {
+  imageId: string;
+  mediaType: string;
+  bytes: number;
+}
 
 // This computer's own hosts, where the user's dev server is. The redirect
 // guard below refuses to leave them without the model calling again with the
@@ -146,7 +156,13 @@ export function wrapScript(script: string): string {
   return `(async () => { const r = await (async () => { ${body}\n})(); return r === undefined ? "undefined" : JSON.stringify(r); })()`;
 }
 
-async function inspect(url: URL, script: string | undefined, chrome: string): Promise<string> {
+async function inspect(
+  url: URL,
+  script: string | undefined,
+  chrome: string,
+  save: boolean,
+  sessionId?: string,
+): Promise<{ report: string; saved?: SavedScreenshot }> {
   const scripts: BrowserVisit["scripts"] = [{ source: OUTLINE_SCRIPT, onError: "throw" }];
   if (script !== undefined) scripts.push({ source: wrapScript(script), onError: "report" });
   try {
@@ -163,6 +179,8 @@ async function inspect(url: URL, script: string | undefined, chrome: string): Pr
         }
       },
       scripts,
+      screenshot: save,
+      screenshotMaxWidth: 1280,
     });
     const [outline, given] = visit.results;
     const scriptResult =
@@ -172,7 +190,15 @@ async function inspect(url: URL, script: string | undefined, chrome: string): Pr
           ? given.value
           : `Error: the script failed: ${given.error}. It runs in the page, so it can use document and window and must return something JSON can hold.`;
     const status = visit.status === null ? "" : ` (HTTP ${visit.status})`;
-    return formatReport({ url: visit.finalUrl + status, title: visit.title, outline: "value" in outline ? outline.value : "", scriptResult });
+    let report = formatReport({ url: visit.finalUrl + status, title: visit.title, outline: "value" in outline ? outline.value : "", scriptResult });
+    // Save screenshot if captured.
+    let saved: SavedScreenshot | undefined;
+    if (visit.screenshot && sessionId) {
+      const { id, mediaType } = await saveImage(sessionId, visit.screenshot, "image/png");
+      report = `${report}\n\nScreenshot saved to session image ${id} (${mediaType}). Use inspect_page with script to examine specific elements, or ask the user to view the file.`;
+      saved = { imageId: id, mediaType, bytes: visit.screenshot.byteLength };
+    }
+    return { report, saved };
   } catch (e: any) {
     if (e instanceof ToolError) throw e;
     if (e instanceof BrowserTimeout) {
@@ -187,8 +213,9 @@ async function inspect(url: URL, script: string | undefined, chrome: string): Pr
 const inspectPage: ToolSpec = {
   name: "inspect_page",
   group: "web",
-  // Only a script can change anything in the page or behind it.
-  effect: (args) => (typeof args?.script === "string" && args.script.trim() ? "change" : "none"),
+  // A script or a saved screenshot changes something: the page or a file.
+  effect: (args) =>
+    (typeof args?.script === "string" && args.script.trim()) || args?.save === true ? "change" : "none",
   label: "Inspect pages in a browser",
   summary: "Open a page in Chrome and read its title, visible structure and a script's result.",
   definition: fn(
@@ -203,7 +230,7 @@ const inspectPage: ToolSpec = {
       "Each call opens a fresh browser that shares nothing with the user's own: an app that remembers what was " +
       "open (a chat, a login) shows its starting screen, so an empty page is not what the user sees, and a URL " +
       "you guess may not exist. Say so when it matters, and check the app's routes before trying an address. " +
-      "No screenshot. The tool has no click or type option, but your script runs in the page and can do both: " +
+      "The tool has no click or type option, but your script runs in the page and can do both: " +
       "element.click(), set an input's value and dispatch an input event, scroll, then await a short wait and " +
       "return what changed. Do the whole sequence in one script, since the next call starts from a fresh page. " +
       "Pages open at once.",
@@ -216,12 +243,17 @@ const inspectPage: ToolSpec = {
           description:
             "Optional JavaScript to run in the page: an expression, or statements ending in return. The result must be JSON-serializable.",
         },
+        save: {
+          type: "boolean",
+          description:
+            "Set to true to capture a screenshot and save it to the session's image store. The result will say the image was saved and give its id. Only works if the model can see images.",
+        },
       },
       required: ["url"],
     },
   ),
-  // The script's size only: it can hold anything.
-  audit: (args) => ({ ...urlFacts(args.url), scriptBytes: typeof args.script === "string" ? Buffer.byteLength(args.script) : 0 }),
+  // The script's size only: it can hold anything. Also note if save was requested.
+  audit: (args) => ({ ...urlFacts(args.url), scriptBytes: typeof args.script === "string" ? Buffer.byteLength(args.script) : 0, saveRequested: args.save === true }),
   async run(ctx, args) {
     let url: URL;
     try {
@@ -231,9 +263,30 @@ const inspectPage: ToolSpec = {
     }
     if (url.protocol !== "https:" && url.protocol !== "http:") throw new ToolError("only http and https URLs");
     if (args.script !== undefined && typeof args.script !== "string") throw new ToolError("script must be a string of JavaScript");
+    const save = args.save === true;
+    
+    // If save is requested, check if the model can actually see images.
+    if (save && ctx.connectorId && ctx.model) {
+      const connector = ctx.store.connectors?.find((c) => c.id === ctx.connectorId);
+      if (connector) {
+        const conn = connection(connector.kind);
+        if (conn.needsCapabilities) {
+          const caps = await getCapabilities(ctx.connectorId, ctx.model, connector.kind);
+          if (caps?.images === false) {
+            return "This model cannot see images. Returning text and structure only.";
+          }
+        }
+      }
+    }
+    
     const chrome = findChrome();
     if (!chrome) throw new ToolError(NO_CHROME);
-    return inspect(url, args.script, chrome);
+    // Extract the session id from chatId (chatId may have a suffix after ":").
+    const sessionId = save ? ctx.chatId.split(":")[0] : undefined;
+    const { report, saved } = await inspect(url, args.script, chrome, save, sessionId);
+    // Record the file write for the audit line: the image id, type and size.
+    if (saved) note(ctx, { savedImage: saved.imageId, imageType: saved.mediaType, imageBytes: saved.bytes });
+    return report;
   },
 };
 

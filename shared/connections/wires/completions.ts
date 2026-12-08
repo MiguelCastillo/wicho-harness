@@ -13,7 +13,24 @@ import { type Wire, vendorPreferences } from "../types.ts";
 // With `sendThinking` on (default off), an assistant message that has
 // reasoning also carries it as reasoning_content, for templates that keep it.
 export function toWire(m: ChatMessage, images?: Record<string, string>, sendThinking = false) {
-  if (m.role === "tool") return { role: "tool", tool_call_id: m.toolCallId, content: m.content };
+  if (m.role === "tool") {
+    // A tool result may carry images (e.g. a saved screenshot); OpenAI wants
+    // them as a content array of parts, the same shape as user images.
+    if (m.images?.length && images) {
+      const parts: Array<{ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } }> = [];
+      for (const img of m.images) {
+        const data = images[img.id];
+        if (data) {
+          parts.push({ type: "image_url", image_url: { url: `data:${img.mediaType};base64,${data}` } });
+        } else {
+          parts.push({ type: "text", text: `[Image "${img.id}" missing — the file was deleted or not read]` });
+        }
+      }
+      if (m.content) parts.push({ type: "text", text: m.content });
+      return { role: "tool", tool_call_id: m.toolCallId, content: parts };
+    }
+    return { role: "tool", tool_call_id: m.toolCallId, content: m.content };
+  }
   const thinking = sendThinking && m.role === "assistant" && m.reasoning ? { reasoning_content: m.reasoning } : {};
   if (m.toolCalls?.length) {
     return {

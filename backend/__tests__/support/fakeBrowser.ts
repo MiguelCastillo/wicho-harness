@@ -37,6 +37,8 @@ export interface BrowserHandler {
   // What each script gives, by its source and place; a string is its value.
   // A script with no answer gives an empty value.
   script?: (source: string, index: number) => string | ScriptOutcome;
+  // When true, the visit returns a screenshot buffer (a minimal PNG).
+  screenshot?: boolean;
   // Fail the visit instead of answering.
   fail?: BrowserFailure;
 }
@@ -94,7 +96,22 @@ function answer(handler: BrowserHandler, call: BrowserVisit): BrowserVisitResult
     if ("error" in outcome && s.onError === "throw") throw new Error(outcome.error);
     results.push(outcome);
   });
-  return { finalUrl: finalUrl.href, status: handler.status === undefined ? 200 : handler.status, title: handler.title ?? "", results };
+  // Return a screenshot buffer if requested. This is a minimal valid PNG.
+  let screenshot: Buffer | undefined;
+  if (call.screenshot && handler.screenshot) {
+    screenshot = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+      0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+      0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+      0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
+      0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41,
+      0x54, 0x08, 0xd7, 0x63, 0xf8, 0xcf, 0xc0, 0x00,
+      0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xd5, 0x87,
+      0x5b, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e,
+      0x44, 0xae, 0x42, 0x60, 0x82,
+    ]);
+  }
+  return { finalUrl: finalUrl.href, status: handler.status === undefined ? 200 : handler.status, title: handler.title ?? "", results, screenshot };
 }
 
 export function fakeBrowser(handlers: readonly BrowserHandler[]): FakeBrowser {

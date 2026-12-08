@@ -120,9 +120,10 @@ export interface ChatMessage {
   // chat, so the history keeps what was answered; never sent to the model,
   // which only gets the message's own text.
   replyTo?: { text: string };
-  // On a user message: references to images uploaded to this session. The
-  // base64 data is read per request and passed to the model; never saved
-  // into the session. Only meaningful on user messages.
+  // On a user message: references to images uploaded to this session. On a
+  // tool message: images the tool returned (e.g. a saved screenshot), read
+  // the same way as on a user message. The base64 data is read per request
+  // and passed to the model; never saved into the session.
   images?: ImageRef[];
   // The verification result (shared/harness/verification.ts). On a main-chat
   // reply that ended: what verification said about it. On the user message the

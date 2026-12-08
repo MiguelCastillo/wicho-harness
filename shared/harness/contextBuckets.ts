@@ -43,6 +43,9 @@ export function breakdownRows(total: number, buckets: Buckets): BreakdownRow[] {
 }
 
 // `tools` is the definitions as sent, or undefined/empty when the request carries none.
+// Images on a message count toward the conversation bucket, same as their text:
+// they are part of the message (a tool result's images with it) and charsOf
+// counts the content length; no separate code path is needed.
 export function countBuckets(system: string, tools: unknown[] | undefined, messages: Piece[]): Buckets {
   const skillCalls = new Set<string>();
   for (const m of messages) for (const c of m.toolCalls ?? []) if (c.name === SKILL_TOOL) skillCalls.add(c.id);

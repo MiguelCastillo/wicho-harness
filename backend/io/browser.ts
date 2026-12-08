@@ -26,6 +26,12 @@ export interface BrowserVisit {
   // Run in order. A failing "throw" script ends the visit with its error; a
   // failing "report" script gives { error } and the visit goes on.
   scripts: { source: string; onError: "throw" | "report" }[];
+  // When true, capture a screenshot after scripts run. The bytes are returned
+  // in the result's screenshot field.
+  screenshot?: boolean;
+  // Maximum width for the screenshot; wider pages are scaled down by this factor.
+  // Defaults to 1280.
+  screenshotMaxWidth?: number;
 }
 
 export type ScriptOutcome = { value: string } | { error: string };
@@ -37,6 +43,8 @@ export interface BrowserVisitResult {
   title: string;
   // One per script, in order.
   results: ScriptOutcome[];
+  // The screenshot bytes, when screenshot was requested in the visit.
+  screenshot?: Buffer;
 }
 
 // The visit didn't finish within its time limit.
@@ -47,7 +55,7 @@ export interface BrowserRunner {
 }
 
 export const realBrowserRunner: BrowserRunner = {
-  async visit({ chrome, url, why, timeoutMs, checkFinalUrl, scripts }) {
+  async visit({ chrome, url, why, timeoutMs, checkFinalUrl, scripts, screenshot, screenshotMaxWidth = 1280 }) {
     const puppeteer = (await import("puppeteer-core")).default;
     const profile = await fsio.makeTempDir(path.join(os.tmpdir(), "wicho-chrome-"), { why });
     let browser: Awaited<ReturnType<typeof puppeteer.launch>> | undefined;
@@ -79,7 +87,21 @@ export const realBrowserRunner: BrowserRunner = {
           results.push({ error: e.message });
         }
       }
-      return { finalUrl: finalUrl.href, status: response ? response.status() : null, title, results };
+      // Capture screenshot if requested.
+      let screenshotBuffer: Buffer | undefined;
+      if (screenshot) {
+        let shotBytes = await page.screenshot({ type: "png" });
+        // Downscale to max width if wider.
+        const viewport = page.viewport();
+        if (viewport && viewport.width > screenshotMaxWidth) {
+          const scale = screenshotMaxWidth / viewport.width;
+          const targetHeight = Math.round(viewport.height * scale);
+          await page.setViewport({ width: screenshotMaxWidth, height: targetHeight });
+          shotBytes = await page.screenshot({ type: "png" });
+        }
+        screenshotBuffer = Buffer.from(shotBytes);
+      }
+      return { finalUrl: finalUrl.href, status: response ? response.status() : null, title, results, screenshot: screenshotBuffer };
     };
     try {
       return await Promise.race([
