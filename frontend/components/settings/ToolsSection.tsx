@@ -137,7 +137,7 @@ export default function ToolsSection() {
                 {g.tools.map((t, i) => (
                   <SettingsOption
                     key={t.name}
-                    divider={i < g.tools.length - 1}
+                    divider={i < g.tools.length - 1 || g.id === "web"}
                     label={t.name}
                     description={t.summary}
                     control={
@@ -152,9 +152,10 @@ export default function ToolsSection() {
                   />
                 ))}
                 {/* Where web_search looks first, with Brave's key: a setting of
-                    the tool, so it sits under the web group, in a panel of its own. */}
+                    the tool, so it sits under the web group, in a row like the tools'. Its top
+                    padding is a row's plus the gap a tool's name has above it, centered against the taller switch. */}
                 {g.id === "web" && (
-                  <Box sx={{ pt: 0, pb: 2 }}>
+                  <Box sx={{ px: 2, pt: 2.4, pb: 1.5 }}>
                     <SearchSettingsPanel toolsOn={state.enabled} onToolsError={setError} />
                   </Box>
                 )}
@@ -222,7 +223,7 @@ function SearchSettingsPanel({
   const hasKey = !!settings?.hasKey;
 
   return (
-    <Box sx={{ border: 1, borderColor: "divider", borderRadius: 1, bgcolor: "action.hover", p: 1.5 }}>
+    <Box>
       <Typography
         variant="caption"
         color="text.secondary"

@@ -127,6 +127,19 @@ const GROUPS: Group[] = [
       "The branch and its commits stay.",
   },
   {
+    id: "web",
+    label: "Web",
+    description:
+      "Search the web through DuckDuckGo or Brave Search (your choice in the search option), and open web pages, as text or in a headless Chrome to check layout. " +
+      "Search queries go to the chosen search provider; pages are fetched from this machine, so they can include ones on your network. " +
+      "Chrome pages open at once.",
+    instructions:
+      "You can search the web with web_search and read a page with fetch_url. Use them for current events, recent " +
+      "releases and facts you aren't sure of, and always when the user asks you to search; don't answer those " +
+      "from memory. Search first, then open the most relevant results to read them. Cite the URLs you used. To check how a page looks or is laid out, " +
+      "use inspect_page: it opens the URL in Chrome and returns its structure, and the result of a script you give it.",
+  },
+  {
     id: "terminal",
     label: "Terminal",
     description:
@@ -139,19 +152,6 @@ const GROUPS: Group[] = [
       "(rm -rf, force pushes, resets) unless the user asked for it. Whenever a tool needs the user's approval, " +
       "always fill `reason` with one plain sentence about why, in terms of what the user asked for, not a " +
       "restatement of the command or path (good: 'Checking which commit that hash is'; bad: 'Running git log').",
-  },
-  {
-    id: "web",
-    label: "Web",
-    description:
-      "Search the web through DuckDuckGo or Brave Search (your choice in the search option), and open web pages, as text or in a headless Chrome to check layout. " +
-      "Search queries go to the chosen search provider; pages are fetched from this machine, so they can include ones on your network. " +
-      "Chrome pages open at once.",
-    instructions:
-      "You can search the web with web_search and read a page with fetch_url. Use them for current events, recent " +
-      "releases and facts you aren't sure of, and always when the user asks you to search; don't answer those " +
-      "from memory. Search first, then open the most relevant results to read them. Cite the URLs you used. To check how a page looks or is laid out, " +
-      "use inspect_page: it opens the URL in Chrome and returns its structure, and the result of a script you give it.",
   },
 ];
 
