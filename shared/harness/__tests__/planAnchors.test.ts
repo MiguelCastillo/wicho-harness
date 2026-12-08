@@ -7,7 +7,7 @@ const step = (id: string, status: PlanStep["status"] = "pending"): PlanStep => (
 // Four turns; the plan was written by "call-1" in the second one.
 const full = (): ChatMessage[] => [
   { role: "user", content: "first" },
-  { role: "assistant", content: "plan", toolCalls: [{ id: "call-1", name: "update_plan", arguments: "{}" }] },
+  { role: "assistant", content: "plan", toolCalls: [{ id: "call-1", name: "create_plan", arguments: "{}" }] },
   { role: "tool", content: "ok", toolCallId: "call-1" },
   { role: "user", content: "second" },
   { role: "assistant", content: "answer" },

@@ -324,7 +324,7 @@ the models in the server's cache with their status (loaded/unloaded), and you
 can load, unload, or delete them. It also lets you search Hugging Face for GGUF
 models and download them directly to the server.
 
-The **Plan** group (`backend/tools/plan.ts`) has `update_plan`, which the model
+The **Plan** group (`backend/tools/plan.ts`) has `create_plan`, which the model
 uses to write down the steps of a task that changes files. Chat runs those
 steps one at a time and checks each one; see [How plans work](#how-plans-work).
 
@@ -335,7 +335,7 @@ a description in your words, and the model's own notes on the conversation so
 far (`context`, written in the same call, so a thread started later has it), `list_todos` answers "what's on my list?", and
 `complete_todo` marks one done. Todos are saved in the session's `session.json`
 (`todos`), so copying that file carries them; chat applies each call to the
-session, as it does for `update_plan`, since the server never writes that file.
+session, as it does for `create_plan`, since the server never writes that file.
 
 In the **My Todos** list on the new-chat page, each row has plain text (tapping it
 does nothing), then **Start**, an open-chat icon, **Done** and **Remove**. A todo starts only from the **Start** button. **Done** is a state change: the todo
@@ -361,7 +361,7 @@ flag says whether the model could do it itself with your approval. Each is one
 plain sentence (a blank or over-400-character one is refused with a message
 saying what to fix) and the tool answers "Shown to the user." The tool specs,
 their help text in Settings → Tools and that answer all come from the table.
-Like `update_plan` and `add_todo`, the server only checks the call; chat
+Like `create_plan` and `add_todo`, the server only checks the call; chat
 records it on the assistant message as one list, `notes` (each with its kind,
 its text and, for an action, `canDo`), so notes are saved with the session and
 are not parsed out of the reply text. The
@@ -490,7 +490,7 @@ only what it needs, in tiers that each cost more than the one before:
    ended thread's outcome. The report is written from the plan's real result
    (the overview below), not from the last thing said in the thread, which can
    be a check's "STEP NOT DONE" line.
-2. **`read_thread`, no request to a model:** an overview of the thread, in this
+2. **`read_plan_results`, no request to a model:** an overview of the thread, in this
    order: `Thread:` (its summary); `Outcome:` SUCCESS, DONE, NOT COMMITTED (every step done, but the worktree
    has files not committed; the Trouble line says which), FAILED or NOT FINISHED;
    one line per step with its state, how long it took and its note; `Result:`
@@ -500,11 +500,11 @@ only what it needs, in tiers that each cost more than the one before:
    fixing or answering); `Files changed:` (or "none"); and the worktree lines.
    A git read that fails leaves the worktree lines out. Verdict lines ("STEP
    DONE", "STEP NOT DONE") are dropped from the result.
-3. **`read_thread` with `step` (the step's number, from 1):** that one step in
+3. **`read_plan_results` with `step` (the step's number, from 1):** that one step in
    detail instead of the overview: its text and state, its replies, and what
    its commands and reads printed. A number out of range or missing answers
    with the valid numbers.
-4. **`summarize_thread`, costs money:** the whole thread goes to a model that
+4. **`summarize_plan_results`, costs money:** the whole thread goes to a model that
    writes a digest; `focus` says what the chat needs from it.
 
 Every answer is size-capped, so details can't flood the chat. The overview is
@@ -512,7 +512,7 @@ at most 4000 characters: the outcome, the result (its last 1500 characters),
 the `Next:` line and the note of the step that went wrong (800) come first,
 then the other steps (notes cut to 200), then the files and worktrees. When
 something is left out, the last line says how to get more: `step` for one
-step, or `summarize_thread` with a `focus`. A step's detail is at most 6000
+step, or `summarize_plan_results` with a `focus`. A step's detail is at most 6000
 characters; when it is longer the start is cut, since what the step said and
 ran last explains how it ended, and the answer says it was cut. The limits are
 named constants in `backend/work/threads.ts`.
@@ -521,12 +521,12 @@ The chat's model doesn't wait to be asked: when a thread ended failed or not
 finished, or its report hints at trouble (a step not done, a check failed or
 disputed, something unconfirmed, nothing committed), it reads the thread on its
 own, then states the outcome and what to do next (a plan, if files must
-change). It calls `read_thread` with `step` only to see why one step went
-wrong, and `summarize_thread` only when it needs a digest. It never says it
+change). It calls `read_plan_results` with `step` only to see why one step went
+wrong, and `summarize_plan_results` only when it needs a digest. It never says it
 doesn't know what a thread did without reading it. Both tools are read-only,
 so side questions can use them too.
 
-`summarize_thread`: the thread's own model is given the whole record of the thread (what was said,
+`summarize_plan_results`: the thread's own model is given the whole record of the thread (what was said,
 every tool call and its result) in one request with no tools, and asked to
 write what the chat needs: what was done and found, decided, the paths and
 branches, and what is left, ending with a "Follow-up:" line for what still has
@@ -879,9 +879,8 @@ reprocess everything after it (measured: about a minute for a 40k-token chat).
   downloaded. Asking first (trust) is not built yet; the place for it is a
   small check in the reader that for now always says yes.
 - **Your rules** tune that and govern the model; tools are only
-  helpers under them. They are a plain file, `~/.wicho/rules.md`. When
-  you ask the model to remember something it proposes one line and you
-  approve it (`add_rule`; `change_rule` edits or removes one); you can also edit the file by hand. Settings →
+  helpers under them. They are a plain file, `~/.wicho/rules.md`. You
+  edit the file by hand; the model has no tool to add or change a rule. Settings →
   Agent only says where it is. They come right after the persona,
   under a heading that says they are your standing rules, where the
   file is, that they apply in every chat, with or without tools, and that they
@@ -893,12 +892,8 @@ reprocess everything after it (measured: about a minute for a 40k-token chat).
   still running the old code keeps working).
   Unlike the working directory they aren't fixed per session, so a change
   applies from the next message and makes the model reprocess the start of
-  that chat once. The model can add a rule with `add_rule` and replace or
-  delete one existing line with `change_rule` (the Rules group in
-  Settings → Tools). `change_rule` finds the line by its text and refuses
-  with a plain error if no line or several lines match. Both show the exact
-  change as a diff and wait for your approval, "approve all changes" never
-  covers either, and neither can overwrite the whole file.
+  that chat once. The model can read the rules (they are in its prompt) but
+  cannot change the file.
 - A path the model made up, where neither it nor its folder exists, is answered with an error
   that tells it to use `locate_path` or ask you, for its first two such guesses
   in a session; only a model that keeps guessing is brought to you with the
@@ -1176,7 +1171,7 @@ vitest (`npm test`).
   offers **Allow**, **Deny** and **Make plan**, and so do the two questions
   about a path (one to allow, one to find). Make plan runs and writes nothing:
   the model's tool result says the user wants this as a plan, so it calls
-  `update_plan` with the steps, this command, change or removal included, and
+  `create_plan` with the steps, this command, change or removal included, and
   stops. It is how you turn simple work into a
   plan when the model chose to do it in the chat. The button shows while the
   open run is a chat turn (`canMakePlan` in `frontend/state/approvalWhy.ts`). Approvals
@@ -1189,18 +1184,18 @@ vitest (`npm test`).
   for a 40k-token chat, at ~700 tokens/s). The note is saved with your
   message, so later requests send the same text and keep matching.
 - What happens next is the model's choice:
-  - **It calls `update_plan`**: the steps show as a checklist with **Run**,
+  - **It calls `create_plan`**: the steps show as a checklist with **Run**,
     and nothing has changed yet. A new plan replaces an unfinished one
     before it, except that a step with exactly the same text keeps its
     status; a finished one stays (see [Where plans show](#where-plans-show)). The
     turn ends as soon as the plan lands, with no reply after it: told to go
-    on, a small model kept rewording its plan instead (16 `update_plan`
+    on, a small model kept rewording its plan instead (16 `create_plan`
     calls in one turn, each slightly different, so the repeat guard never
     fired). A call the plan tool refuses (say, over 12 steps) doesn't end
     the turn, so the model can try again.
   - **The model explains the plan in plain words first.** The tool's
     instructions (`planInstructions` in `backend/tools/plan.ts`) tell it to write two
-    or three plain sentences before calling `update_plan`, as if to someone who
+    or three plain sentences before calling `create_plan`, as if to someone who
     hasn't read the code: what is wrong or missing as you see it, what will
     look or work differently afterwards, and what stays the same, with no file
     or internal names unless you used them. That text is the chat message above
@@ -1286,7 +1281,8 @@ vitest (`npm test`).
   **Continue**, which reruns it without an answer.
 - Each step is one turn: chat sends "Do step 2 of 4: …" with the plan so far,
   and the model works on that step only, with all its tools.
-- Each step starts with a **fresh context**: the model gets the step, the
+- Each step always starts with a **fresh context**; there is no setting for
+  it: the model gets the step, the
   plan so far (earlier steps ticked, each with its title and the result it
   ended with; the current step unticked; later steps not shown), the plan's
   goal sentence (in a thread, its first message; a plan run
@@ -1297,9 +1293,9 @@ vitest (`npm test`).
   a short result (3-4 plain lines: paths, decisions, test outcome) so the
   next step knows what was done; results are passed on whole, never cut. With all of it, long
   plans filled the 64k context every step or two. Nothing is cleared: after
-  the plan, your next message sends the session as usual. **Fresh context for
-  each plan step** in Settings → Tools (under the Plan tool) turns it off, for comparing; it's meant
-  to go away once it's proven.
+  the plan, your next message sends the session as usual. (An older settings
+  file may still hold a "fresh context for each plan step" choice; it is
+  ignored.)
 - The plan may also include a `context` field: a brief description of the
   decisions, constraints, and other details from the conversation that each
   step needs (since each step starts without the chat). It shows in the plan
@@ -1740,7 +1736,7 @@ running with no server.
 ### Who marks a step done
 
 Only the check. The model writes only the steps' text: statuses it sends are
-ignored. When it calls `update_plan` again, a step keeps its status (and its
+ignored. When it calls `create_plan` again, a step keeps its status (and its
 note and history) only if it's the same step as before: the step with
 exactly the same text. A reworded or new step starts pending, except that
 while the plan runs, the step it's on may be reworded: it stays the step it
@@ -1749,7 +1745,7 @@ by position once let a plan that dropped its finished steps hand their "done"
 to the steps that took their places, which then never ran.
 
 A plan that's under way (some steps have run, some aren't done) isn't changed
-by the model outside a run, in a planning turn or not. Its `update_plan`
+by the model outside a run, in a planning turn or not. Its `create_plan`
 becomes a suggestion under the plan, with new steps marked + and dropped
 steps struck out, and **Use this plan** or **Keep the plan**; the model is
 told it only proposed. This came from asking the model about a failed step:
@@ -1941,7 +1937,7 @@ the step, not in the chat.
 - The chat's model is told how each ended thread went: its next message carries
   a "Chat update" with the outcome and report of every thread that has one, so
   you can say "go on from what the thread found" and it knows. Each report is
-  clipped to 400 characters there (ending "… (read_thread for the rest)"), so
+  clipped to 400 characters there (ending "… (read_plan_results for the rest)"), so
   older long reports don't fill the chat, and the model is told to say a done
   thread is done in one line, without recapping it. (Like the other
   parts of the update, it is only sent when tools are on, and only when it
@@ -3293,7 +3289,7 @@ the `tail -f` command that follows it, when it starts. Each line has `t` (time),
   `grep '"tokens"' ~/.wicho/logs/server-<day>.log`. Both lines carry an `id`
   that names the request; a model reply's saved message holds the same one (see
   [Finding a saved reply in the log](#finding-a-saved-reply-in-the-log)).
-- `plan.over_guideline`: a plan call (update_plan) with a step text, step summary
+- `plan.over_guideline`: a plan call (create_plan) with a step text, step summary
   or plan summary longer than its guideline (600, 80 and 200 characters). `steps`
   is how many steps the call had, `over` lists each field that went over (`step`,
   `field` as `text`, `summary` or `planSummary`, `chars`, and the guideline as

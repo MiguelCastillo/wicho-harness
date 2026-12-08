@@ -67,7 +67,7 @@ export interface ToolCallContext {
   // skills folder.
   promptDir?: string | null;
   // The connector and model the reply runs on, for a tool that has to ask a model
-  // (summarize_thread; see backend/work/threads.ts).
+  // (summarize_plan_results; see backend/work/threads.ts).
   connectorId?: string;
   model?: string;
 }

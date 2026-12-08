@@ -1,4 +1,4 @@
-// Plans: the steps of a task, from the model's update_plan calls. Small models
+// Plans: the steps of a task, from the model's create_plan calls. Small models
 // say they're done when they aren't, so chat runs a plan one step per turn and
 // checks each step with reviewStep before ticking it off.
 //

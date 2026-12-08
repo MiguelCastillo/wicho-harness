@@ -32,7 +32,7 @@ const env = {
   model: "m",
   models: [],
   toolContext: {
-    definitions: ["read_file", "write_file", "update_plan", "run_command", "grep"].map((name) => ({ function: { name } })),
+    definitions: ["read_file", "write_file", "create_plan", "run_command", "grep"].map((name) => ({ function: { name } })),
     systemPrompt: "tools",
     update: "",
     checkCommands: {},

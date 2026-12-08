@@ -63,7 +63,7 @@ export function storedModel(session: any): { connectorId: string; model: string 
 
 // What a run needs besides the session. The connection and model are the
 // session's stored ones (storedModel), never what the page sent; the options
-// carry only the other switches (tools, model settings, fresh steps).
+// carry only the other switches (tools, model settings).
 export async function buildEnv(session: any, options: RunOptions): Promise<RunnerEnv> {
   const stored = storedModel(session);
   const { connectors } = await ask("couldn't read the list of servers", getConnectors());
@@ -103,7 +103,6 @@ export async function buildEnv(session: any, options: RunOptions): Promise<Runne
     toolContext,
     toolsOn: options.toolsOn,
     modelOptions: options.modelOptions,
-    freshSteps: options.freshSteps,
     sendThinkingBack: preferences.sendThinkingBack === true,
     thinkAllSteps: preferences.thinkAllSteps === true,
     // Settings → Agent, "Verification loop": the chosen verification kind, resolved by id.

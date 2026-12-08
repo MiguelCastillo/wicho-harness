@@ -8,11 +8,11 @@ vi.mock("../platform/log.ts", () => ({ log: (event: string, fields: any) => void
 beforeEach(() => void (logged.length = 0));
 
 const ctx = { store: {}, chatId: "c", attachments: [], approved: null, todos: [] } as unknown as ToolContext;
-const updatePlan = PLAN_TOOLS.find((t) => t.name === "update_plan")!;
+const updatePlan = PLAN_TOOLS.find((t) => t.name === "create_plan")!;
 const run = (args: Record<string, unknown>) => updatePlan.run(ctx, args);
 const step = (over: Record<string, unknown> = {}) => ({ summary: "Make a stuck step retry twice", text: "Edit src/agent/agent.ts", ...over });
 
-describe("update_plan", () => {
+describe("create_plan", () => {
   it("accepts steps with a summary and text", async () => {
     const tail = "Now tell the user in plain words what the plan changes for them, then stop; they run it.";
     expect(await run({ steps: [step(), step({ summary: "Add a test" })] })).toBe(`Plan saved: 2 steps. ${tail}`);

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ChatMessage, ToolCall } from "../../shared/types/index";
 import { refusedPlan } from "../state/planRefusal";
 
-const call = (id: string, name = "update_plan"): ToolCall => ({ id, name, arguments: "{}" });
+const call = (id: string, name = "create_plan"): ToolCall => ({ id, name, arguments: "{}" });
 const round = (...calls: ToolCall[]): ChatMessage => ({ role: "assistant", content: "", toolCalls: calls });
 const REFUSED = "Error: step 2 text is 824 characters, over the 600 limit; shorten it or split the step";
 const results = (m: Record<string, string>) => (id: string) => m[id];

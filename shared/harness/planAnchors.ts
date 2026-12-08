@@ -1,6 +1,6 @@
 // Plan positions after the message list was cut (Resend, Edit last, any other
 // cut). A plan, an archived plan and a thread note each remember where they
-// show: the id of the update_plan call that wrote them, or "at:N" (after the
+// show: the id of the create_plan call that wrote them, or "at:N" (after the
 // chat's first N messages). When the cut removes that turn, the position points
 // at nothing and the page draws the card at the very end. This repairs it.
 // Pure: no React, no network. Only moves or drops plan records; never touches

@@ -13,7 +13,7 @@ vi.mock("../../shared/state/pageWatch", () => ({ startPageWatch: () => () => {} 
 
 const BACK = "Send the model's thinking back";
 const ALL = "Keep thinking on after tool results";
-const saved = { showContextMeter: true, renderMarkdown: true, freshPlanSteps: true, showModelName: false, sendThinkingBack: false, thinkAllSteps: false };
+const saved = { showContextMeter: true, renderMarkdown: true, showModelName: false, sendThinkingBack: false, thinkAllSteps: false };
 const llamaConn = { id: "a", name: "Local", url: "http://x", hasKey: false, kind: "llama", api: "openai" };
 const claudeConn = { id: "b", name: "Claude", url: "http://y", hasKey: true, kind: "anthropic", api: "anthropic" };
 

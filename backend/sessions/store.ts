@@ -51,9 +51,6 @@ export interface Preferences {
   showContextMeter: boolean;
   // Formatting in messages; off shows the raw text.
   renderMarkdown: boolean;
-  // Each plan step starts with a fresh context (see runPlan in
-  // shared/harness/agent.ts). A switch while it's tested; meant to go away.
-  freshPlanSteps: boolean;
   // The model's name in the line under a finished reply.
   showModelName: boolean;
   // Send the model's earlier thinking back with each turn (only where the
@@ -159,7 +156,7 @@ const empty = (): Store => ({
   connectors: [],
   toolsEnabled: true,
   disabledTools: [],
-  preferences: { showContextMeter: true, renderMarkdown: true, freshPlanSteps: true, showModelName: false, sendThinkingBack: false, thinkAllSteps: false, answerVerification: DEFAULT_VERIFICATION },
+  preferences: { showContextMeter: true, renderMarkdown: true, showModelName: false, sendThinkingBack: false, thinkAllSteps: false, answerVerification: DEFAULT_VERIFICATION },
   experiments: { ...EXPERIMENT_DEFAULTS },
   models: {},
   checkCommands: {},
@@ -220,8 +217,10 @@ async function loadNow(): Promise<Store> {
   const connectors: any[] = Array.isArray(raw.connectors) ? raw.connectors : [];
   // Merge preferences key by key so ones added later get their defaults. "Show
   // steps" was a preference once; an old file may still hold it, so it's dropped.
+  // So is "fresh context for each plan step", which is now how plans always run.
   const preferences: Preferences = { ...base.preferences, ...raw.preferences };
   delete (preferences as any).showSteps;
+  delete (preferences as any).freshPlanSteps;
   // The verification kind: a saved id (under its earlier name answerValidation
   // in an older file), or chosen from an even older file's checkChatAnswers
   // switch. The old keys are then dropped so they are never written again.

@@ -32,11 +32,11 @@ describe("tool effect flag", () => {
     expect(effect("inspect_page", { url: "http://localhost", script: "document.title" })).toBe("change");
   });
 
-  it("writes, rules, todos, plan and worktrees are changes; reads are not", () => {
-    for (const n of ["write_file", "edit_file", "add_rule", "change_rule", "add_todo", "complete_todo", "update_plan", "create_worktree", "remove_worktree"]) {
+  it("writes, todos, plan and worktrees are changes; reads are not", () => {
+    for (const n of ["write_file", "edit_file", "add_todo", "complete_todo", "create_plan", "create_worktree", "remove_worktree"]) {
       expect(effect(n), n).toBe("change");
     }
-    for (const n of ["read_file", "list_directory", "find_files", "grep", "locate_path", "web_search", "fetch_url", "list_todos", "read_thread", "load_skill"]) {
+    for (const n of ["read_file", "list_directory", "find_files", "grep", "locate_path", "web_search", "fetch_url", "list_todos", "read_plan_results", "load_skill"]) {
       expect(effect(n), n).toBe("none");
     }
   });

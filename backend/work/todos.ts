@@ -1,5 +1,5 @@
 // Todos: things the user wants to come back to, saved in the session (see
-// Todo in shared/api.ts). Like update_plan, the server only checks the call and
+// Todo in shared/api.ts). Like create_plan, the server only checks the call and
 // answers the model; chat applies it to the session, which it saves (see
 // shared/harness/todos.ts). The server can't write session.json itself: chat's next
 // save would overwrite it. Chat sends the session's open todos with each call
@@ -19,7 +19,7 @@ export const todoInstructions =
   "Also write the context: your own notes, about 150 words at most, of what a new thread will need from this " +
   "conversation (relevant files and paths, decisions, constraints, what was tried, what is unclear), since that " +
   "thread starts without it; leave it empty only if the todo has nothing to do with what was discussed. " +
-  "Todos are not the steps of the work being done now: those are update_plan. " +
+  "Todos are not the steps of the work being done now: those are create_plan. " +
   "When the user asks what is on their list, call list_todos; when one is finished, complete_todo.";
 
 // The cleaned arguments of an add_todo call, or a ToolError saying what to fix.

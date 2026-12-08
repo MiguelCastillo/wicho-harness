@@ -10,7 +10,7 @@ vi.mock("../../shared/state/pageWatch", () => ({ startPageWatch: () => () => {} 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const LABEL = "Reasoning effort";
-const saved: Record<string, unknown> = { showContextMeter: true, renderMarkdown: true, freshPlanSteps: true, showModelName: false, sendThinkingBack: false, thinkAllSteps: false };
+const saved: Record<string, unknown> = { showContextMeter: true, renderMarkdown: true, showModelName: false, sendThinkingBack: false, thinkAllSteps: false };
 const llamaConn = { id: "e1", name: "Local", url: "http://x", hasKey: false, kind: "llama", api: "openai" };
 const claudeConn = { id: "e2", name: "Claude", url: "http://y", hasKey: true, kind: "anthropic", api: "anthropic" };
 const props = (levels: unknown) => ({

@@ -12,7 +12,7 @@ const step = (id: string, status: PlanStep["status"] = "pending", extra: Partial
 });
 
 // A chat where the user asked twice; the plan was written after the second ask
-// (by the update_plan call "call-1"), and the user wrote once more after it.
+// (by the create_plan call "call-1"), and the user wrote once more after it.
 const chat = (): ChatMessage[] => [
   { role: "user", content: "an old question" },
   { role: "assistant", content: "an old answer" },
@@ -20,7 +20,7 @@ const chat = (): ChatMessage[] => [
   {
     role: "assistant",
     content: "Here is a plan.",
-    toolCalls: [{ id: "call-1", name: "update_plan", arguments: "{}" }],
+    toolCalls: [{ id: "call-1", name: "create_plan", arguments: "{}" }],
   },
   { role: "tool", content: "ok", toolCallId: "call-1" },
   { role: "user", content: "and something after the plan" },
@@ -361,7 +361,7 @@ describe("applyThreadEvent", () => {
 });
 
 describe("planRequestFor", () => {
-  it("finds the last request before the update_plan call with that id", () => {
+  it("finds the last request before the create_plan call with that id", () => {
     expect(planRequestFor(chat(), "call-1")).toBe("Build the thing");
   });
 
@@ -418,10 +418,10 @@ describe("threadsUpdate", () => {
     );
   });
 
-  it("clips a long report to 400 characters and points to read_thread", () => {
+  it("clips a long report to 400 characters and points to read_plan_results", () => {
     const long = "x".repeat(1000);
     const text = threadsUpdate([note({ status: "done", report: { text: long, at: 1 } })]);
-    expect(text).toContain(`  Report: ${"x".repeat(400)}… (read_thread for the rest)`);
+    expect(text).toContain(`  Report: ${"x".repeat(400)}… (read_plan_results for the rest)`);
     expect(text).not.toContain("x".repeat(401));
   });
 
@@ -429,7 +429,7 @@ describe("threadsUpdate", () => {
     const exact = "y".repeat(400);
     const text = threadsUpdate([note({ status: "done", report: { text: exact, at: 1 } })]);
     expect(text).toContain(`  Report: ${exact}`);
-    expect(text).not.toContain("read_thread");
+    expect(text).not.toContain("read_plan_results");
   });
 });
 

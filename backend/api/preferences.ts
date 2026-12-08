@@ -11,7 +11,6 @@ import type { PreferencesAnswer } from "../../shared/api.ts";
 const VALIDATORS: Record<keyof Preferences, (v: unknown) => boolean> = {
   showContextMeter: (v) => typeof v === "boolean",
   renderMarkdown: (v) => typeof v === "boolean",
-  freshPlanSteps: (v) => typeof v === "boolean",
   showModelName: (v) => typeof v === "boolean",
   sendThinkingBack: (v) => typeof v === "boolean",
   thinkAllSteps: (v) => typeof v === "boolean",

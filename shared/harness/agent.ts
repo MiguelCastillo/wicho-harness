@@ -35,15 +35,15 @@ export const CHANGES_DISK = new Set(["write_file", "edit_file", "run_command", "
 // approval with "Make plan": nothing ran or was written, and the work goes into
 // a plan instead.
 export const PLAN_INSTEAD_RESULT =
-  "The user doesn't want this run now; they want it as a plan. Call update_plan with the steps, this command included, then stop.";
+  "The user doesn't want this run now; they want it as a plan. Call create_plan with the steps, this command included, then stop.";
 export const PLAN_INSTEAD_CHANGE_RESULT =
-  "The user doesn't want this done now; they want it as a plan. Call update_plan with the steps, this change included, then stop.";
+  "The user doesn't want this done now; they want it as a plan. Call create_plan with the steps, this change included, then stop.";
 export const PLAN_INSTEAD_WORKTREE_RESULT =
-  "The user doesn't want this worktree removed now; they want it as a plan. Call update_plan with the steps, removing it included, then stop.";
+  "The user doesn't want this worktree removed now; they want it as a plan. Call create_plan with the steps, removing it included, then stop.";
 export const PLAN_INSTEAD_ACCESS_RESULT =
-  "The user doesn't want to give access to this path now; they want it as a plan. Call update_plan with the steps, using that path included, then stop.";
+  "The user doesn't want to give access to this path now; they want it as a plan. Call create_plan with the steps, using that path included, then stop.";
 export const PLAN_INSTEAD_LOCATION_RESULT =
-  "The user doesn't want to pick this now; they want it as a plan. Call update_plan with the steps, finding it included, then stop.";
+  "The user doesn't want to pick this now; they want it as a plan. Call create_plan with the steps, finding it included, then stop.";
 
 // What the model is told when "Make plan" answers a question. Every kind can
 // be turned into a plan: nothing ran, and the work goes into one. `ask` is
@@ -643,7 +643,7 @@ export async function runTurn(
           else result = NOTE_KEPT_FOR_PLAN_ANSWER;
         }
 
-        if (call.name === "update_plan" && !result.startsWith("Error:")) {
+        if (call.name === "create_plan" && !result.startsWith("Error:")) {
           const current = planRef.current ?? [];
           const finished = current.length > 0 && current.every((st: any) => st.status === "done");
           const old = finished ? [] : current;
@@ -845,8 +845,6 @@ export interface RunPlanCallbacks {
   request?: string;
   // The context for the plan, sent with each step (see stepPrompt).
   context?: string | null;
-  // Settings → Tools, "Fresh context for each plan step"; on unless false.
-  freshSteps?: boolean;
   setError: (err: string | null) => void;
   setAbort: (c: AbortController | null, kind?: "check") => void;
   modelLoaded: () => Promise<boolean>;
@@ -936,18 +934,14 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
       const start = msgs.length;
       const startedAt = performance.now();
       const took = () => performance.now() - startedAt;
-      // With freshSteps (the default), each step starts fresh: the model gets
-      // the request, the plan, the files earlier steps changed and this step's
-      // own turns, not earlier steps or the planning discussion. With all of
-      // it, long plans filled the 64k context every step or two. The session
-      // keeps everything, for chatting after the plan.
-      const fresh = callbacks.freshSteps !== false;
-      const from = fresh ? start : undefined;
-      const changed = fresh ? filesChanged(msgs.filter((m) => m.planStep)) : [];
-      const request = fresh ? callbacks.request : undefined;
-      const ctx = fresh ? callbacks.context : undefined;
-      // Without fresh steps the model has the messages in its history already.
-      let r = await reply(stepPrompt(steps, i, request, changed, ctx, fresh ? noted : []), msgs, { planStep: id, from });
+      // Each step starts fresh: the model gets the request, the plan, the
+      // files earlier steps changed and this step's own turns, not earlier
+      // steps or the planning discussion. With all of it, long plans filled
+      // the 64k context every step or two. The session keeps everything, for
+      // chatting after the plan.
+      const from = start;
+      const changed = filesChanged(msgs.filter((m) => m.planStep));
+      let r = await reply(stepPrompt(steps, i, callbacks.request, changed, callbacks.context, noted), msgs, { planStep: id, from });
       msgs = r.messages;
       // Whether the step needed any retry before it passed (a failed command
       // fixed, the dispute retry, a recovery round). Only labels the result.

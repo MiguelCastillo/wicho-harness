@@ -26,8 +26,6 @@ export interface RunnerEnv {
   toolsOn: boolean;
   // The model's settings the run's message carried (see shared/connections).
   modelOptions: ModelOptions;
-  // Settings → Tools, "Fresh context for each plan step"; on unless false.
-  freshSteps?: boolean;
   // Settings → Chat, "Send the model's thinking back"; read from the server's
   // preferences when the run starts. Off unless true.
   sendThinkingBack?: boolean;

@@ -111,8 +111,8 @@ describe("llama.cpp's Think", () => {
     expect(t({ kind: "reply", round: 1 })).toBe(false);
     expect(t({ kind: "background" })).toBe(false);
   });
-  it("thinks on a main-chat reply's first request, even with update_plan offered", () => {
-    // A main-chat reply with update_plan offered is an ordinary reply (turnPurpose
+  it("thinks on a main-chat reply's first request, even with create_plan offered", () => {
+    // A main-chat reply with create_plan offered is an ordinary reply (turnPurpose
     // gives it kind "reply"), so Think on sends enable_thinking: true at round 0.
     const fields = llama.fields({ think: true }, { kind: "reply", round: 0 }, readProps(QWEN_PROPS)) as any;
     expect(fields.chat_template_kwargs.enable_thinking).toBe(true);

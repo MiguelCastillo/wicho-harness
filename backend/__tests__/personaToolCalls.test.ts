@@ -53,7 +53,7 @@ describe("tool calls under a persona", () => {
   it("refuses a tool outside Reviewer's list, naming the persona and the tool", async () => {
     await putSession("rev1", "Reviewer");
     refused(await call("rev1", "edit_file", { path: "a.txt", old_text: "a", new_text: "b" }), "Reviewer", "edit_file");
-    refused(await call("rev1", "update_plan", { steps: [] }), "Reviewer", "update_plan");
+    refused(await call("rev1", "create_plan", { steps: [] }), "Reviewer", "create_plan");
   });
 
   it("allows Reviewer's own tools, run_command included", async () => {
@@ -71,7 +71,7 @@ describe("tool calls under a persona", () => {
   it("allows Builder every tool", async () => {
     await putSession("bld1", "Builder");
     notRefused(await call("bld1", "edit_file", { path: "nothing.txt", old_text: "a", new_text: "b" }));
-    notRefused(await call("bld1", "update_plan", { steps: [{ summary: "s", text: "t" }] }));
+    notRefused(await call("bld1", "create_plan", { steps: [{ summary: "s", text: "t" }] }));
     notRefused(await call("bld1", "run_command", { command: "ls" }));
   });
 

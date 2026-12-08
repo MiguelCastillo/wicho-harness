@@ -66,7 +66,7 @@ async function send(id: string, text = "again") {
 }
 
 const step = (id: string, status: PlanStep["status"]): PlanStep => ({ id, text: id, status });
-const turnWith = (callId: string): ChatMessage => ({ role: "assistant", content: "", toolCalls: [{ id: callId, name: "update_plan", arguments: "{}" }] } as ChatMessage);
+const turnWith = (callId: string): ChatMessage => ({ role: "assistant", content: "", toolCalls: [{ id: callId, name: "create_plan", arguments: "{}" }] } as ChatMessage);
 const user = (content: string): ChatMessage => ({ role: "user", content }) as ChatMessage;
 
 // The full chat before the cut: the plan at 00:05 was written in the turn with

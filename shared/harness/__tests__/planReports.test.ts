@@ -18,7 +18,7 @@ const stepTurn = (id: string, n: number): ChatMessage[] => [
 
 const history = (): ChatMessage[] => [
   { role: "user", content: "Make a plan" },
-  { role: "assistant", content: "", toolCalls: [{ id: "p", name: "update_plan", arguments: "{}" }] },
+  { role: "assistant", content: "", toolCalls: [{ id: "p", name: "create_plan", arguments: "{}" }] },
   { role: "tool", content: "Plan saved", toolCallId: "p" },
   { role: "assistant", content: "See the plan." },
   ...stepTurn("s1", 1),

@@ -7,7 +7,7 @@ import ChatSection from "../components/settings/ChatSection";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const LABEL = "Send the model's thinking back";
-const saved = { showContextMeter: true, renderMarkdown: true, freshPlanSteps: true, showModelName: false, sendThinkingBack: false, answerVerification: "singleCheck" };
+const saved = { showContextMeter: true, renderMarkdown: true, showModelName: false, sendThinkingBack: false, answerVerification: "singleCheck" };
 
 let root: Root | undefined;
 let host: HTMLElement | undefined;

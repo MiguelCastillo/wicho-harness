@@ -110,7 +110,7 @@ export async function reportToParent(end: RunEnd, ask: AskReport = askModel): Pr
     if (status === "missing") return;
     // Files left uncommitted in the thread's worktree are not part of how the run
     // went: a thread whose steps all finished is "done", with no warning on its card.
-    // (read_thread still shows the Trouble line to the model.)
+    // (read_plan_results still shows the Trouble line to the model.)
     if (!(await writeNote(parentId, end.id, status, undefined))) return;
 
     const steps = end.session.plan ?? [];

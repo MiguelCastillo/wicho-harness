@@ -524,7 +524,6 @@ export const updateModelSettings = (
 export interface Preferences {
   showContextMeter: boolean;
   renderMarkdown: boolean;
-  freshPlanSteps: boolean;
   showModelName: boolean;
   sendThinkingBack: boolean;
   thinkAllSteps: boolean;

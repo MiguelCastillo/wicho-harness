@@ -378,7 +378,7 @@ describe("asks", () => {
 
 describe("commands", () => {
   it("startRun sends the page's choices and answers once the run shows", async () => {
-    const p = startRun("a", { connectorId: "c1", model: "m", toolsOn: true, modelOptions: {}, freshSteps: true });
+    const p = startRun("a", { connectorId: "c1", model: "m", toolsOn: true, modelOptions: {} });
     let done = false;
     void p.then(() => (done = true));
     subscribeAll(() => {});
@@ -386,7 +386,7 @@ describe("commands", () => {
     expect(commands()[0]).toEqual({
       method: "POST",
       path: "/api/sessions/a/commands/run",
-      body: { connectorId: "c1", model: "m", toolsOn: true, modelOptions: {}, freshSteps: true },
+      body: { connectorId: "c1", model: "m", toolsOn: true, modelOptions: {} },
     });
     await flush();
     expect(done).toBe(false);

@@ -363,7 +363,7 @@ describe("toMessages", () => {
         content: "",
         toolCalls: [
           {
-            name: "update_plan",
+            name: "create_plan",
             arguments: JSON.stringify({ steps: [{ text: "Do thing", status: "pending" }] }),
             id: "call_nested",
           },

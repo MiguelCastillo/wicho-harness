@@ -44,8 +44,6 @@ export interface RunOptions {
   // llama.cpp, effort for Claude. They travel with the message; the server
   // never looks them up.
   modelOptions: ModelOptions;
-  // Settings → Tools, "Fresh context for each plan step"; on unless false.
-  freshSteps?: boolean;
 }
 
 // The kinds of event subscribeAll gets: never one per streamed piece.

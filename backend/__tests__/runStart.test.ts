@@ -29,7 +29,7 @@ const hub = await import("../sessions/runHub.ts");
 const runners = await import("../sessions/runners.ts");
 
 const KEY = "sk-test-secret-0123456789";
-const options = { connectorId: "c1", model: "m", toolsOn: true, modelOptions: {}, freshSteps: true };
+const options = { connectorId: "c1", model: "m", toolsOn: true, modelOptions: {} };
 const toolContext = { definitions: [{ name: "read_file" }], systemPrompt: "Use tools.", offered: ["read_file"], update: "", checkCommands: {} };
 
 // The server's own /api, with no network: the connector list is the real route
@@ -192,7 +192,7 @@ describe("the run command's starter", () => {
 
     const env = envs[0]!;
     expect(env.model).toBe("m");
-    expect(env).toMatchObject({ toolsOn: true, modelOptions: {}, freshSteps: true });
+    expect(env).toMatchObject({ toolsOn: true, modelOptions: {} });
     // The connector is the list's entry: that a key is set, not the key.
     expect(env.connector).toEqual({ id: "c1", name: "Studio", url: "http://127.0.0.1:1", hasKey: true, kind: "llama", api: "openai" });
     expect(env.models.map((m) => m.id)).toEqual(["m"]);
@@ -467,8 +467,8 @@ describe("a plan that hasn't started", () => {
       planMovedIn: false,
       connectorId: "c1",
       model: "m",
-      // The assistant's turn is the one whose update_plan call (call-1) wrote the plan.
-      messages: [request, { role: "assistant", content: "Here is a plan.", toolCalls: [{ id: "call-1", name: "update_plan", arguments: "{}" }] }],
+      // The assistant's turn is the one whose create_plan call (call-1) wrote the plan.
+      messages: [request, { role: "assistant", content: "Here is a plan.", toolCalls: [{ id: "call-1", name: "create_plan", arguments: "{}" }] }],
       planSummary: "Do two things",
       planAnchor: "call-1",
       workingDir: "/work/app", attachments: [{ path: "/work/notes.txt", kind: "file", source: "manual" }],
@@ -543,7 +543,7 @@ describe("a plan that hasn't started", () => {
 
     it("an older thread note and an archived plan whose turn is gone are re-pinned when a plan moves to a thread", async () => {
       fresh("p", {
-        messages: [request, { role: "assistant", content: "Here is a plan.", toolCalls: [{ id: "call-1", name: "update_plan", arguments: "{}" }] }],
+        messages: [request, { role: "assistant", content: "Here is a plan.", toolCalls: [{ id: "call-1", name: "create_plan", arguments: "{}" }] }],
         threads: [{ sessionId: "old", summary: "earlier", anchor: "call-gone", planId: "x" }],
         pastPlans: [{ steps: [{ id: "o", text: "o", status: "done" }], anchor: "at:9" }],
       });

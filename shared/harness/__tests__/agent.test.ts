@@ -170,7 +170,7 @@ describe("ASIDE_TOOLS", () => {
     expect([...ASIDE_TOOLS].sort()).toEqual(
       [
         "fetch_url", "find_files", "grep", "list_directory", "load_skill", "locate_path",
-        "read_file", "read_thread", "summarize_thread", "web_search",
+        "read_file", "read_plan_results", "summarize_plan_results", "web_search",
       ].sort(),
     );
   });
@@ -182,7 +182,7 @@ describe("ASIDE_TOOLS", () => {
   });
 
   it("has nothing that changes the plan or the todo list", () => {
-    for (const n of ["update_plan", "add_todo", "list_todos", "complete_todo"]) {
+    for (const n of ["create_plan", "add_todo", "list_todos", "complete_todo"]) {
       expect(ASIDE_TOOLS.has(n)).toBe(false);
     }
   });

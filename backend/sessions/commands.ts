@@ -8,7 +8,7 @@
 //   body is ignored; a chat with neither stored is refused (409, "no model")
 //   and nothing is sent.
 //
-//   run      { toolsOn, modelOptions?, freshSteps? }  start the
+//   run      { toolsOn, modelOptions? }  start the
 //            plan's open steps. The session must be saved first: the run reads
 //            it from the server, not from the page, and looks up the server
 //            (connector), its models and the tools itself (see runStart.ts).
@@ -108,7 +108,6 @@ export interface RunOptions {
   // against its connection. They travel with the message: the server never
   // looks them up.
   modelOptions: ModelOptions;
-  freshSteps?: boolean;
   // Image refs for a chat turn (validated refs to files in the session's images folder).
   images?: { id: string; mediaType: string }[];
 }
@@ -148,15 +147,12 @@ async function parseRunOptions(id: string, body: any): Promise<RunOptions> {
     throw new HttpError(400, "modelOptions must be an object");
   }
   const raw = given ?? { think: body.thinkOn, effort: body.effort };
-  const freshSteps = body.freshSteps;
-  if (freshSteps !== undefined && typeof freshSteps !== "boolean") throw new HttpError(400, "freshSteps must be true or false");
   if (typeof body.toolsOn !== "boolean") throw new HttpError(400, "toolsOn must be true or false");
   return {
     connectorId,
     model,
     toolsOn: body.toolsOn,
     modelOptions: await checkOptions(connectorId, model, raw),
-    ...(freshSteps === undefined ? {} : { freshSteps }),
   };
 }
 

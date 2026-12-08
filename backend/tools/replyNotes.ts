@@ -1,7 +1,7 @@
 // Notes the model attaches to its reply (ideas, action items), shown apart from
 // the reply text. What kinds there are, their tool names and descriptions come
 // from one table (shared/harness/replyNoteKinds.ts); this file turns each row into a tool.
-// Like update_plan and add_todo, the server only checks the call and answers the
+// Like create_plan and add_todo, the server only checks the call and answers the
 // model; chat records it on the reply (shared/agent). Not offered to side
 // questions (see aside.ts): they only get read-only tools.
 

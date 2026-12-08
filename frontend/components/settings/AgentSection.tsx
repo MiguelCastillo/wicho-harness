@@ -8,9 +8,8 @@ import { usePreferences } from "../../hooks/usePreferences";
 
 // Settings → Agent: the persona new chats start with, how the agent verifies its
 // own chat replies (Verification loop, from the server's list of verification kinds), and where the
-// user's own rules are kept. The rules aren't edited here: the model proposes a line to add
-// or change (add_rule, change_rule) and the user approves it, and the file is plain text for anyone who
-// wants to change it by hand.
+// user's own rules are kept. The rules aren't edited here, and the model has no tool to change them:
+// the file is plain text that the user changes by hand.
 export default function AgentSection() {
   const [personas, setPersonas] = useState<PersonaList | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -61,8 +60,8 @@ export default function AgentSection() {
       <Box>
         <Typography variant="h6">Your rules</Typography>
         <Typography color="text.secondary">
-          Rules you've kept for every chat are in <code>{dataPathText("rules.md")}</code>. When you ask the model to
-          remember something, it proposes a line and you approve it.
+          Rules for every chat are in <code>{dataPathText("rules.md")}</code>. Edit that file to change them; the
+          model can't.
         </Typography>
       </Box>
     </Stack>

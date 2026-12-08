@@ -24,8 +24,8 @@ const store = { connectors: [{ id: "k", kind: "anthropic", api: "anthropic" }] }
 const tool = (name: string) => THREAD_TOOLS.find((t) => t.name === name)!;
 const call = (name: string) => (chatId: string, args: unknown = {}, ctx: Partial<ToolContext> = { connectorId: "k", model: "parent-model" }) =>
   tool(name).run({ store, chatId, attachments: [], approved: null, todos: [], ...ctx } as unknown as ToolContext, args);
-const run = call("summarize_thread");
-const read = call("read_thread");
+const run = call("summarize_plan_results");
+const read = call("read_plan_results");
 
 // The model answers with `text`, in pieces.
 const answers = (text: string) =>
@@ -68,7 +68,7 @@ const done = (extra = {}) =>
     ...extra,
   });
 
-describe("read_thread", () => {
+describe("read_plan_results", () => {
   it("gives the outcome, steps, the plan's result and the files, without asking a model", async () => {
     mockStream.mockClear();
     await writeSession("r1", done());
@@ -130,7 +130,9 @@ describe("read_thread", () => {
     const ids = Array.from({ length: 10 }, (_, i) => String(i + 1));
     const plan = ids.map((id, i) => ({
       id,
-      text: `Step text ${i + 1}`,
+      // The last step's text is long so the notes are cut one step further and a few files still fit
+      // after the "More:" line, whose tool names set how much room the files get.
+      text: `Step text ${i + 1}${i === 9 ? ` ${"p".repeat(100)}` : ""}`,
       status: i === 8 ? "failed" : i < 8 ? "done" : "pending",
       note: i === 8 ? `FAIL-START ${"f".repeat(5000)}` : `note ${i + 1} ${"n".repeat(3000)}`,
     }));
@@ -159,7 +161,7 @@ describe("read_thread", () => {
     expect(text).toContain("7. [done] Step text 7");
     expect(text).not.toContain("note 7");
     expect(text).toContain("- …and ");
-    expect(text.trimEnd().split("\n").pop()).toMatch(/^More: read_thread with `step` \(1 to 10\).*summarize_thread with a `focus`/);
+    expect(text.trimEnd().split("\n").pop()).toMatch(/^More: read_plan_results with `step` \(1 to 10\).*summarize_plan_results with a `focus`/);
 
     // A short thread is the same answer plus the pointer line, nothing cut.
     await writeSession("c10", done());
@@ -167,7 +169,7 @@ describe("read_thread", () => {
     const short = await read("cp10");
     expect(short).toContain("1. [done, 12s] Make a worktree");
     expect(short).toContain("Files changed:\n- src/a.ts");
-    expect(short.trimEnd().split("\n").pop()).toMatch(/^More: read_thread with `step` \(1 to 2\)/);
+    expect(short.trimEnd().split("\n").pop()).toMatch(/^More: read_plan_results with `step` \(1 to 2\)/);
   });
 
   it("with `step` gives that step's detail instead of the overview", async () => {
@@ -229,7 +231,7 @@ describe("read_thread", () => {
   });
 });
 
-describe("summarize_thread", () => {
+describe("summarize_plan_results", () => {
   it("says there is nothing to summarize when the chat started no threads", async () => {
     await writeSession("p0", { messages: [] });
     await expect(run("p0")).rejects.toThrow(/hasn't started any threads/);

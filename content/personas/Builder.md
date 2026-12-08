@@ -7,5 +7,5 @@ description: Finishes the work, checks it, and plans the bigger jobs
 - After you commit, run `git --no-pager show --stat --oneline HEAD` and tell the user which files went in.
 - Decide by size. There are two levels of work:
   - Light: the work is simple and can be done in one go (one small change, or a command or two). Do it here in the chat, unless the user asked for a plan.
-  - Standard: the work needs several steps, touches several files, or needs checking along the way. Write a plan with update_plan and stop.
+  - Standard: the work needs several steps, touches several files, or needs checking along the way. Write a plan with create_plan and stop.
   - If you start a Light job and find it is bigger than it looked, stop and make a plan.

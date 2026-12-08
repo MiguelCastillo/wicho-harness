@@ -89,7 +89,8 @@ describe("run", () => {
     saved("a");
     const start = vi.fn(async () => {});
     await command("a", "run", { ...options, freshSteps: false, extra: "ignored" }, "POST", { start });
-    expect(start).toHaveBeenCalledWith("a", { connectorId: "c", model: "m", toolsOn: true, modelOptions: { think: false }, freshSteps: false });
+    // An older page may still send freshSteps; it is not passed on.
+    expect(start).toHaveBeenCalledWith("a", { connectorId: "c", model: "m", toolsOn: true, modelOptions: { think: false } });
   });
 
   it("passes the settings object on whole, and checks it", async () => {
@@ -136,7 +137,6 @@ describe("run", () => {
   it("says plainly what is wrong with the request, and when there is nothing to run", async () => {
     saved("a");
     expect((await command("a", "run", { ...options, toolsOn: "yes" })).body.error).toMatch(/toolsOn must be true or false/);
-    expect((await command("a", "run", { ...options, freshSteps: 1 })).status).toBe(400);
     expect((await command("a", "run", {})).status).toBe(400);
     putFile("done", { ...makeSession("done", 1), plan: [{ id: "s1", text: "x", status: "done" }] });
     expect(await command("done", "run", options)).toMatchObject({ status: 409, body: { reason: "nothing to run" } });

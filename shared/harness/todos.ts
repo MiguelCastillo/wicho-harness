@@ -1,6 +1,6 @@
 // Todos in the session: what the model's add_todo and complete_todo calls
 // change. The server checked the call and answered (backend/work/todos.ts); chat
-// applies it here and saves it with the session, like update_plan's plan.
+// applies it here and saves it with the session, like create_plan's plan.
 
 import type { Todo, ToolCall } from "../types/index.ts";
 

@@ -8,7 +8,7 @@ import type { Capabilities, ChatMessage, ModelOptions, Purpose, TemplateProfile 
 // chat_template_kwargs instead). Small Qwen models can think for minutes on a
 // trivial prompt, so it's a switch, and only the first request of a reply
 // uses it: not the tool rounds after it, not a background call. A main-chat
-// reply (with or without update_plan offered), a plan step and an aside all
+// reply (with or without create_plan offered), a plan step and an aside all
 // think on their first request. The step check thinks on its first round only.
 //
 // Keep thinking on (Settings → Llama, `thinkAllSteps`) turns that into every

@@ -2,9 +2,9 @@
 // more the further they go (the note's own short report, written when the
 // thread ended, comes first and is always in the chat):
 //
-//  - read_thread: the steps and the thread's own final message, whole. Nothing
+//  - read_plan_results: the steps and the thread's own final message, whole. Nothing
 //    is asked of a model, so it costs only the size of that message.
-//  - summarize_thread: asks the thread for a summary. A thread is a nested session that ran a plan on its own (see
+//  - summarize_plan_results: asks the thread for a summary. A thread is a nested session that ran a plan on its own (see
 // shared/harness/planThread.ts); the chat that started it gets a note with a one-or-two-
 // sentence report, and when the model there needs more it calls this tool. The
 // tool gives the thread's model the whole record of the thread and asks it to
@@ -30,10 +30,10 @@ import { worktreeStatuses } from "./worktreeStatus.ts";
 // How long the thread's model has to write the summary.
 export const SUMMARY_TIMEOUT_MS = 180_000;
 const NOTE_MAX = 300;
-// The most read_thread answers for one step. When it is more, the start is cut:
+// The most read_plan_results answers for one step. When it is more, the start is cut:
 // what a step said and ran last is what explains how it ended.
 export const STEP_DETAIL_MAX = 6000;
-// The most read_thread's overview answers, whatever the thread holds. What the
+// The most read_plan_results's overview answers, whatever the thread holds. What the
 // chat needs to decide comes first and is kept whole up to its own limit: the
 // outcome, the result (its end, which is what the thread said last), what to do
 // next, and the note of the step that went wrong. The other steps' notes, then
@@ -52,12 +52,12 @@ export const threadInstructions =
   "thread ended done, say so in one line and don't recap its results; for trouble, state what went wrong and the " +
   "next move. When a " +
   "thread ended failed or not finished, or its report mentions a failed or disputed check, a step not done, " +
-  "something unconfirmed, or work that was not committed, call read_thread on your own, before you answer and " +
+  "something unconfirmed, or work that was not committed, call read_plan_results on your own, before you answer and " +
   "without waiting to be asked. Also call it when the user asks what a thread did or found, or you need its result " +
   "to go on. It gives a short overview: the outcome, each step with its note, the result, the files changed and the " +
   "worktrees. State the outcome and the next move in plain words (make a plan when files must change); don't " +
-  "make the user ask. Call read_thread with `step` (the step's number) only to see why one step went wrong. Call " +
-  "summarize_thread, with in `focus` what you need, only when you need a digest the overview and a step can't " +
+  "make the user ask. Call read_plan_results with `step` (the step's number) only to see why one step went wrong. Call " +
+  "summarize_plan_results, with in `focus` what you need, only when you need a digest the overview and a step can't " +
   "give: the thread's own model reads everything and writes a summary for you, but it sends the whole thread to " +
   "a model and costs money, so don't use it first. Never say you don't know what a thread did without reading it, " +
   "and don't guess from the report alone.";
@@ -93,8 +93,8 @@ const keepEnd = (text: string, max: number) =>
 export function overview(summary: string, parts: ThreadResultParts, files: string[], worktrees: string[]): string {
   const count = parts.steps.length;
   const more = count
-    ? `More: read_thread with \`step\` (1 to ${count}) for one step in detail, or summarize_thread with a \`focus\` for a digest (it costs money).`
-    : "More: summarize_thread with a `focus` for a digest (it costs money).";
+    ? `More: read_plan_results with \`step\` (1 to ${count}) for one step in detail, or summarize_plan_results with a \`focus\` for a digest (it costs money).`
+    : "More: summarize_plan_results with a `focus` for a digest (it costs money).";
   const top = `Thread: ${clip(summary, SUMMARY_MAX)}`;
   const tail = [
     `${parts.result.head}${parts.result.text ? ` ${keepEnd(parts.result.text, RESULT_MAX)}` : ""}`,
@@ -184,7 +184,7 @@ function pick(threads: PlanThread[], which: unknown): PlanThread {
   const wanted = typeof which === "string" ? which.trim() : "";
   if (!wanted) {
     if (threads.length === 1) return threads[0];
-    throw new ToolError(`this chat started ${threads.length} threads; call summarize_thread again with one of these ids:\n${listText(threads)}`);
+    throw new ToolError(`this chat started ${threads.length} threads; call summarize_plan_results again with one of these ids:\n${listText(threads)}`);
   }
   const byId = threads.find((t) => t.sessionId === wanted);
   if (byId) return byId;
@@ -271,13 +271,13 @@ async function openThread(chatId: string, which: unknown, verb: string): Promise
 }
 
 const readThread: ToolSpec = {
-  name: "read_thread",
-  group: "threads",
+  name: "read_plan_results",
+  group: "plan",
   effect: "none",
   label: "Read a thread",
   summary: "Read how a thread's plan went: outcome, steps, result, files.",
   definition: fn(
-    "read_thread",
+    "read_plan_results",
     "Read a thread this chat started: its outcome, its steps and how each ended (with their notes), the plan's " +
       "result, the files changed and where its work lives. With `step`, read that one step in detail instead: what " +
       "the model said during it and what its commands and reads printed (the end, if it is long). Use `step` only to " +
@@ -326,13 +326,13 @@ const readThread: ToolSpec = {
 };
 
 const summarizeThread: ToolSpec = {
-  name: "summarize_thread",
-  group: "threads",
+  name: "summarize_plan_results",
+  group: "plan",
   effect: "none",
   label: "Summarize a thread",
   summary: "Ask a thread's model for a summary of how its plan went. Costs money: it sends the whole thread to a model.",
   definition: fn(
-    "summarize_thread",
+    "summarize_plan_results",
     "Ask a thread this chat started for a summary: the thread's own model reads everything it did and writes what you " +
       "need to know. Works on a thread that has finished; a running one answers that it is still running.",
     {

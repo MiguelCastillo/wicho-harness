@@ -26,6 +26,7 @@ const steps = (): PlanStep[] => [
 function setup(overrides?: Partial<RunPlanCallbacks>) {
   const prompts: string[] = [];
   const histories: ChatMessage[][] = [];
+  const froms: (number | undefined)[] = [];
   const planRef = { current: steps() as PlanStep[] | null };
   const cb: RunPlanCallbacks = {
     host: testHost,
@@ -42,6 +43,7 @@ function setup(overrides?: Partial<RunPlanCallbacks>) {
     reply: async (prompt, before, opts) => {
       prompts.push(prompt);
       histories.push(before);
+      froms.push(opts?.from);
       return {
         ok: true,
         messages: [...before, { role: "user", content: prompt, planStep: opts?.planStep }, { role: "assistant", content: "Done.", planStep: opts?.planStep }] as ChatMessage[],
@@ -60,7 +62,7 @@ function setup(overrides?: Partial<RunPlanCallbacks>) {
     toolDefinitions: [],
     ...overrides,
   };
-  return { cb, prompts, histories };
+  return { cb, prompts, histories, froms };
 }
 
 beforeEach(() => {
@@ -119,14 +121,17 @@ describe("runPlan userNotes", () => {
     expect(histories[1].at(-1)).toEqual({ role: "user", content: "Use tabs", seenByStep: 2 });
   });
 
-  it("without fresh steps the prompt doesn't repeat what the history holds", async () => {
-    const { cb, prompts, histories } = setup({
-      freshSteps: false,
+  it("starts every step fresh, with only its own turns after the point it began at", async () => {
+    const { cb, histories, froms } = setup({
       userNotes: (step) => (step.number === 2 ? [{ role: "user", content: "Use tabs", seenByStep: 2 }] : []),
     });
     await runPlan(cb);
-    expect(prompts[1]).not.toContain("Use tabs");
-    expect(histories[1].some((m) => m.content === "Use tabs")).toBe(true);
+    expect(froms).toHaveLength(3);
+    // Each step's context starts where the session stood when it began, so it
+    // sees none of the earlier steps' turns, which were all before that point.
+    froms.forEach((from, i) => expect(from).toBe(histories[i].length));
+    expect(froms[1]!).toBeGreaterThan(froms[0]!);
+    expect(froms[2]!).toBeGreaterThan(froms[1]!);
   });
 
   it("runs as before without the hook", async () => {

@@ -38,7 +38,7 @@ export const MAIN_TOOLS = [
   tool("run_command", "Run a shell command in the working directory and return its output and exit code. It runs without input and stops after two minutes. The user approves each command.", { command: "The command to run" }),
   tool("list_directory", "List the files and folders in a directory, one per line, folders first. Call it with no path to see the working directory.", { path: "The directory to list" }),
   tool("search_files", "Search file contents for a regular expression and return matching lines as path:line: text. Skips binary files and large files.", { pattern: "The regular expression to look for" }),
-  tool("update_plan", "Write or replace the plan for the current task: the whole list of steps, in order. Each step is one change you can make in one turn.", { steps: "The steps, one per line" }),
+  tool("create_plan", "Write or replace the plan for the current task: the whole list of steps, in order. Each step is one change you can make in one turn.", { steps: "The steps, one per line" }),
 ];
 const CHECK_TOOLS = MAIN_TOOLS.filter((t) => ["read_file", "list_directory", "search_files"].includes(t.function.name));
 
@@ -78,7 +78,7 @@ export function planRequests(runId: string, systemChars: number): PlanRequest[] 
 
   // The replies that make the plan: ordinary chat replies.
   const ask: ChatMessage = { role: "user", content: `Make a plan: ${REQUEST}` };
-  const planCall: ChatMessage = { role: "assistant", content: "", toolCalls: call("plan1", "update_plan", { steps: STEPS.join("\n") }) };
+  const planCall: ChatMessage = { role: "assistant", content: "", toolCalls: call("plan1", "create_plan", { steps: STEPS.join("\n") }) };
   const planResult: ChatMessage = { role: "tool", content: "Plan saved.", toolCallId: "plan1" };
   const planDone: ChatMessage = { role: "assistant", content: "The plan has three steps. Press Run to start." };
   add("plan", "planning, first request", "reply", 0, [system, ask]);

@@ -1,4 +1,4 @@
-// update_plan: the model writes down the steps of a task that changes files.
+// create_plan: the model writes down the steps of a task that changes files.
 // Small models say they're done when they aren't, so chat runs the plan one
 // step per turn and checks each step (see frontend/components/plan/Plan.tsx). The server only
 // checks the steps' shape; chat keeps the plan and shows it. The rules for
@@ -42,14 +42,14 @@ function logOver(over: Over[], steps: number, refused: boolean): void {
 // When to plan is a matter of working style, so it is the persona's to say
 // (personas/Builder.md says it); the mechanics below stay fixed.
 export const planInstructions =
-  "Before calling update_plan, write two or three plain sentences to the user, as if to someone who hasn't read the code: " +
+  "Before calling create_plan, write two or three plain sentences to the user, as if to someone who hasn't read the code: " +
   "what is wrong or missing as they see it, what will look or work differently afterwards, and what stays the same. " +
   "Use no file names or internal names unless the user used them. " +
   "After the call, reply with one plain line pointing at the plan. " +
   "Each step is one change you can make in one turn, written so " +
   "someone could check it from the diff alone. One step is one change with one check: don't combine a change, a live run and a user approval in one step. " +
   "Verify results yourself with the tools you have, and ask the user only for what only they can judge. When a message says \"Do step N\", do only that step, then " +
-  "reply with one line saying what you changed. Call update_plan again only if the plan itself has to change. " +
+  "reply with one line saying what you changed. Call create_plan again only if the plan itself has to change. " +
   "You may also include a `context` field: a brief description of the decisions, constraints, and other details from the conversation that each step needs (each step starts without the chat and does not see the user's messages). " +
   "It must carry every requirement, constraint and choice the user stated that a step would need. Keep it short. " +
   "Give every step a `summary`: a to-do line the user reads, a short imperative phrase of at most about 8 words " +
@@ -60,13 +60,13 @@ export const planInstructions =
   "Write it before the work, don't list steps in it, and it is not rewritten when the plan ends.";
 
 const updatePlan: ToolSpec = {
-  name: "update_plan",
+  name: "create_plan",
   group: "plan",
   effect: "change",
   label: "Plan tasks",
   summary: "Write a task's steps as a checklist that chat runs and checks one step at a time.",
   definition: fn(
-    "update_plan",
+    "create_plan",
     "Write or replace the plan for the current task: the whole list of steps, in order. Chat shows it as a " +
       "checklist, runs one step per turn and checks each step.",
     {

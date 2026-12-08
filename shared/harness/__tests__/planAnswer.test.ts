@@ -64,12 +64,12 @@ beforeEach(() => {
 });
 
 describe("Make plan on a command approval", () => {
-  it("runs nothing and tells the model to call update_plan", async () => {
+  it("runs nothing and tells the model to call create_plan", async () => {
     const t = setup(COMMAND, "plan");
     const r = await runTurn(t.config, t.cb);
     expect(t.ran).toEqual([]);
     expect(toolText(r.messages)).toEqual([PLAN_INSTEAD_RESULT]);
-    expect(PLAN_INSTEAD_RESULT).toMatch(/update_plan/);
+    expect(PLAN_INSTEAD_RESULT).toMatch(/create_plan/);
   });
 
   it("is not read as a yes: a no still gives the refusal, a yes still runs it", async () => {
@@ -81,13 +81,13 @@ describe("Make plan on a command approval", () => {
     expect(toolText((await runTurn(yes.config, yes.cb)).messages)).toEqual(["ran"]);
   });
 
-  it("on a file change writes nothing and tells the model to call update_plan", async () => {
+  it("on a file change writes nothing and tells the model to call create_plan", async () => {
     const t = setup({ needsApproval: { type: "change", path: "/w/a.txt", diff: "" } }, "plan", "write_file");
     const r = await runTurn(t.config, t.cb);
     expect(t.ran).toEqual([]);
     expect(toolText(r.messages)).toEqual([PLAN_INSTEAD_CHANGE_RESULT]);
     expect(PLAN_INSTEAD_CHANGE_RESULT).toBe(
-      "The user doesn't want this done now; they want it as a plan. Call update_plan with the steps, this change included, then stop.",
+      "The user doesn't want this done now; they want it as a plan. Call create_plan with the steps, this change included, then stop.",
     );
   });
 
@@ -98,12 +98,12 @@ describe("Make plan on a command approval", () => {
     expect(toolText(r.messages)[0]).toMatch(/^Error: the user didn't approve this change/);
   });
 
-  it("on a worktree removal changes nothing and tells the model to call update_plan", async () => {
+  it("on a worktree removal changes nothing and tells the model to call create_plan", async () => {
     const t = setup({ needsApproval: { type: "worktree", path: "/w/x" } }, "plan", "remove_worktree");
     const r = await runTurn(t.config, t.cb);
     expect(t.ran).toEqual([]);
     expect(toolText(r.messages)).toEqual([PLAN_INSTEAD_WORKTREE_RESULT]);
-    expect(PLAN_INSTEAD_WORKTREE_RESULT).toMatch(/update_plan/);
+    expect(PLAN_INSTEAD_WORKTREE_RESULT).toMatch(/create_plan/);
   });
 
   it("a no on a worktree removal is still a refusal", async () => {
@@ -111,12 +111,12 @@ describe("Make plan on a command approval", () => {
     expect(toolText((await runTurn(wt.config, wt.cb)).messages)[0]).toMatch(/^Error: the user didn't approve removing the worktree/);
   });
 
-  it("on an access question reads nothing and tells the model to call update_plan", async () => {
+  it("on an access question reads nothing and tells the model to call create_plan", async () => {
     const t = setup({ needsAccess: { path: "/x", kind: "folder" } }, "plan", "read_file");
     const r = await runTurn(t.config, t.cb);
     expect(t.ran).toEqual([]);
     expect(toolText(r.messages)).toEqual([PLAN_INSTEAD_ACCESS_RESULT]);
-    expect(PLAN_INSTEAD_ACCESS_RESULT).toMatch(/update_plan/);
+    expect(PLAN_INSTEAD_ACCESS_RESULT).toMatch(/create_plan/);
   });
 
   it("on a path that doesn't exist (the model guessed) tells the model to plan too", async () => {
@@ -125,12 +125,12 @@ describe("Make plan on a command approval", () => {
     expect(toolText(r.messages)).toEqual([PLAN_INSTEAD_ACCESS_RESULT]);
   });
 
-  it("on a thing to find (locate_path) tells the model to call update_plan", async () => {
+  it("on a thing to find (locate_path) tells the model to call create_plan", async () => {
     const t = setup({ needsLocation: { description: "the notes", kind: "folder" } }, "plan", "locate_path");
     const r = await runTurn(t.config, t.cb);
     expect(t.ran).toEqual([]);
     expect(toolText(r.messages)).toEqual([PLAN_INSTEAD_LOCATION_RESULT]);
-    expect(PLAN_INSTEAD_LOCATION_RESULT).toMatch(/update_plan/);
+    expect(PLAN_INSTEAD_LOCATION_RESULT).toMatch(/create_plan/);
   });
 
   it("a no on an access question is still a refusal", async () => {

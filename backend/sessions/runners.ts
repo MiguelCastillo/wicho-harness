@@ -839,7 +839,6 @@ async function launch(
       e.stopRequested ? { ok: false, messages: before } : reply(text, before, opts),
     request: planRequestFor(plain, session.planAnchor),
     context: session.planContext,
-    freshSteps: env.freshSteps,
     setError: e.handle.setError,
     setAbort: e.handle.setAbort,
     modelLoaded: async () => !e.stopRequested && resolved.modelLoaded(e.handle),

@@ -85,6 +85,16 @@ describe("the model name preference", () => {
     expect((await invoke("GET")).body).not.toHaveProperty("showSteps");
   });
 
+  it("loads a settings file that still holds freshPlanSteps, ignores it and doesn't return it", async () => {
+    const dir = dataDir(home.dir);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ preferences: { freshPlanSteps: false, renderMarkdown: false } }));
+    const prefs = (await load()).preferences;
+    expect(prefs).not.toHaveProperty("freshPlanSteps");
+    expect(prefs.renderMarkdown).toBe(false);
+    expect((await invoke("GET")).body).not.toHaveProperty("freshPlanSteps");
+  });
+
   it("can be turned on and off through the preferences route", async () => {
     expect((await invoke("PATCH", { showModelName: true })).body.showModelName).toBe(true);
     expect((await invoke("GET")).body.showModelName).toBe(true);

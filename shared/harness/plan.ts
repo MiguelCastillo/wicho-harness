@@ -1,4 +1,4 @@
-// Plans: the steps of a task, from the model's update_plan calls. Small models
+// Plans: the steps of a task, from the model's create_plan calls. Small models
 // say they're done when they aren't, so chat runs a plan one step per turn and
 // checks each step with reviewStep before ticking it off.
 
@@ -24,8 +24,8 @@ export const ASIDE_TOOLS: ReadonlySet<string> = new Set([
   "locate_path",
   "web_search",
   "fetch_url",
-  "read_thread",
-  "summarize_thread",
+  "read_plan_results",
+  "summarize_plan_results",
   "load_skill",
 ]);
 // A note: an instruction for one turn, sent after the message's text (see
@@ -42,7 +42,7 @@ export function planningNote(customPolicy?: string): string {
 }
 export const PLANNING_NOTE = planningNote();
 
-// The plan from an update_plan call's arguments, merged with the plan so far.
+// The plan from an create_plan call's arguments, merged with the plan so far.
 // Only chat's check ticks a step off, so a step keeps its id, status and note
 // only if it's the same step as before, by text, and otherwise starts pending.
 // Not by position: a step that dropped the finished steps from the plan once
@@ -99,7 +99,7 @@ export function canMarkDone(status: PlanStep["status"]): boolean {
   return status === "disputed" || status === "failed";
 }
 
-// The plan's summary from an update_plan call's arguments, alongside extractContext.
+// The plan's summary from an create_plan call's arguments, alongside extractContext.
 export function extractPlanSummary(args: string): string | null {
   try {
     const val = JSON.parse(args).summary;
@@ -111,7 +111,7 @@ export function extractPlanSummary(args: string): string | null {
   }
 }
 
-// The context from an update_plan call's arguments, alongside planFromCall.
+// The context from an create_plan call's arguments, alongside planFromCall.
 export function extractContext(args: string): string | null {
   try {
     const parsed = JSON.parse(args);

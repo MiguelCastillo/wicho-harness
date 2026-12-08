@@ -7,7 +7,7 @@ const QUESTION_START = "If this message is a question or otherwise doesn't chang
 describe("workPolicy", () => {
   it("states the size rule", () => {
     expect(DEFAULT_WORK_POLICY.startsWith("Decide by size.")).toBe(true);
-    expect(DEFAULT_WORK_POLICY).toContain("write a plan with update_plan and stop");
+    expect(DEFAULT_WORK_POLICY).toContain("write a plan with create_plan and stop");
     expect(DEFAULT_WORK_POLICY).toContain("bigger than it looked");
     expect(DEFAULT_WORK_POLICY).toContain("Questions need no plan.");
   });
@@ -30,7 +30,7 @@ describe("planningNote", () => {
   it("no longer repeats the size rule, which Builder holds", () => {
     expect(PLANNING_NOTE).not.toContain(DEFAULT_WORK_POLICY);
     expect(PLANNING_NOTE).not.toContain("Decide by size");
-    expect(PLANNING_NOTE).not.toContain("update_plan");
+    expect(PLANNING_NOTE).not.toContain("create_plan");
   });
 
   it("no longer tells the model to only plan or not to change files", () => {

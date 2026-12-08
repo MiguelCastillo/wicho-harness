@@ -32,7 +32,7 @@ export interface Session {
   // Why the last run was cut short (see shared/harness/runEnd.ts), saved apart from
   // `failed` so a reload or another device shows the same line. Older chats don't have it.
   endedBy?: EndKind | null;
-  // The task's steps from update_plan; see Plan.tsx. Older saved chats don't have it.
+  // The task's steps from create_plan; see Plan.tsx. Older saved chats don't have it.
   plan: PlanStep[] | null;
   // A change to the plan the model suggested outside planning and runs,
   // waiting for the user to accept it. Older saved chats don't have it.
@@ -43,7 +43,7 @@ export interface Session {
   // One short sentence the model wrote about what the plan does, shown at the
   // top of the plan card; archived with the plan. Older saved chats don't have it.
   planSummary?: string | null;
-  // Where `plan` shows: the id of the update_plan call that wrote it, or
+  // Where `plan` shows: the id of the create_plan call that wrote it, or
   // "at:N", after the chat's first N messages: a clone, a plan from a chat
   // saved before this field, or one whose turn was compacted away ("at:0").
   planAnchor?: string | null;

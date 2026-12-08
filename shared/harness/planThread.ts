@@ -17,7 +17,7 @@ import type { Ask } from "./runnerTypes.ts";
 import type { Host } from "./host.ts";
 
 // The message that asked for a plan: the last one the user sent (not a step's)
-// before the update_plan call that wrote it (the call whose id is `anchor`),
+// before the create_plan call that wrote it (the call whose id is `anchor`),
 // or before "at:N" for a clone or a compacted plan. With no anchor that
 // matches, the whole chat counts. Undefined when there is no such message.
 export function planRequestFor(messages: ChatMessage[], anchor: string | null | undefined): string | undefined {
@@ -170,7 +170,7 @@ const OUTCOME_WORDS: Record<ThreadOutcome, string> = {
 
 // Each report is clipped so old, long reports don't fill the main chat.
 export const UPDATE_REPORT_MAX = 400;
-const CLIP_MARK = "… (read_thread for the rest)";
+const CLIP_MARK = "… (read_plan_results for the rest)";
 
 const clipReport = (text: string): string => {
   const one = text.replace(/\s*\n\s*/g, " ").trim();
@@ -223,7 +223,7 @@ export function onlyVerdict(parts: Pick<ChatMessage, "role" | "content" | "planS
 // The thread's own last words: the last assistant message that has any text
 // besides a verdict line (withoutVerdictLines), whole and without that line;
 // "" when there is none. A message that is only a verdict is skipped, so the
-// words before it count. The note shows it on request and read_thread gives
+// words before it count. The note shows it on request and read_plan_results gives
 // it to the chat's model.
 export function finalMessage(messages: ChatMessage[] | undefined): string {
   for (const m of [...(messages ?? [])].reverse()) {
@@ -325,7 +325,7 @@ export function threadResultParts(child: Pick<Session, "plan" | "messages">, tro
 }
 
 // What a thread's plan came to, as plain text for the chat that started it
-// (read_thread and the report prompt). Built from the plan and the steps'
+// (read_plan_results and the report prompt). Built from the plan and the steps'
 // messages, never from the chat's last message:
 //   Outcome: SUCCESS | FAILED | NOT FINISHED
 //   Steps: one line each with its state, how long it took and its whole note

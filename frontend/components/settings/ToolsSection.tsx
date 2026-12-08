@@ -31,7 +31,6 @@ import {
   testSearchKey,
 } from "../../../shared/api";
 import SettingsOption from "../shared/SettingsOption";
-import { usePreferences } from "../../hooks/usePreferences";
 import DangerousCommandsSection from "./DangerousCommandsSection";
 
 // Per-group icons; groups not listed here get a generic one.
@@ -46,9 +45,6 @@ const GROUP_UI: Record<string, { icon: ReactNode }> = {
 export default function ToolsSection() {
   const [state, setState] = useState<{ enabled: boolean; groups: ToolGroup[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // For the plan's own option (see FRESH_STEPS), kept with the Preferences
-  // because it is a setting of how chat runs, not of one tool.
-  const [prefs, set] = usePreferences(setError);
 
   const reload = () =>
     getTools()
@@ -72,9 +68,6 @@ export default function ToolsSection() {
       .catch((e) => setError(e.message))
       .finally(reload);
   };
-
-  // The plan's own option only matters while plans can be made.
-  const planToolOn = !!state?.groups.some((g) => g.tools.some((t) => t.name === "update_plan" && t.enabled));
 
   const toggleAll = (enabled: boolean) => {
     setState((s) => s && { ...s, enabled });
@@ -145,19 +138,7 @@ export default function ToolsSection() {
                   <SettingsOption
                     key={t.name}
                     divider={i < g.tools.length - 1}
-                    label={
-                      <>
-                        {t.label}
-                        <Typography
-                          component="span"
-                          variant="caption"
-                          color="text.secondary"
-                          sx={{ ml: 1, fontFamily: "monospace" }}
-                        >
-                          {t.name}
-                        </Typography>
-                      </>
-                    }
+                    label={t.name}
                     description={t.summary}
                     control={
                       <Switch
@@ -165,7 +146,7 @@ export default function ToolsSection() {
                         checked={t.enabled}
                         disabled={!state.enabled}
                         onChange={(e) => toggle(t.name, e.target.checked)}
-                        slotProps={{ input: { "aria-label": `Allow ${t.label}` } }}
+                        slotProps={{ input: { "aria-label": `Allow ${t.name}` } }}
                       />
                     }
                   />
@@ -175,32 +156,6 @@ export default function ToolsSection() {
                 {g.id === "web" && (
                   <Box sx={{ pt: 0, pb: 2 }}>
                     <SearchSettingsPanel toolsOn={state.enabled} onToolsError={setError} />
-                  </Box>
-                )}
-                {/* Plan behaviour, not a tool, so it sits under the plan's tool, in a
-                    panel of its own that says whose option it is. */}
-                {g.id === "plan" && prefs && (
-                  <Box sx={{ pt: 0, pb: 2 }}>
-                    <Box sx={{ border: 1, borderColor: "divider", borderRadius: 1, bgcolor: "action.hover", p: 1.5 }}>
-                      <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 0.5, letterSpacing: "0.04em" }}>
-                        OPTION FOR PLAN TASKS
-                      </Typography>
-                      <Box sx={{ opacity: planToolOn ? 1 : 0.6 }}>
-                        <SettingsOption
-                          label="Fresh context for each plan step"
-                          description="Each step of a plan sends the model only the request, the plan, the files earlier steps changed and the step's own work, not the whole session, so long plans don't fill the context. The session keeps everything. Off sends it all, as before. Here for testing; it will become the only way."
-                          control={
-                            <Switch
-                              edge="end"
-                              checked={prefs.freshPlanSteps}
-                              disabled={!state.enabled || !planToolOn}
-                              onChange={(e) => set({ freshPlanSteps: e.target.checked })}
-                              slotProps={{ input: { "aria-label": "Fresh context for each plan step" } }}
-                            />
-                          }
-                        />
-                      </Box>
-                    </Box>
                   </Box>
                 )}
               </Stack>

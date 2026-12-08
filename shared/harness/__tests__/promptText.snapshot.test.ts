@@ -9,7 +9,7 @@ import { PLANNING_NOTE } from "../plan";
 //
 // Change log:
 // - Builder body: the line "For a task that changes files, first call
-//   update_plan..." was replaced by the size rule as two levels, Light and
+//   create_plan..." was replaced by the size rule as two levels, Light and
 //   Standard, using the wording of DEFAULT_WORK_POLICY.
 // - Planning note: no longer repeats the size rule; it is only the question
 //   line ("...just answer it, and don't mention plans.").

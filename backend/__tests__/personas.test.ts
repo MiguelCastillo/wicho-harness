@@ -106,7 +106,7 @@ describe("the app's personas folder", () => {
     expect(builder?.instructions).toMatch(/^- Finish the work the user asked for/);
     expect(builder?.instructions).toContain("Light:");
     expect(builder?.instructions).toContain("Standard:");
-    expect(builder?.instructions).toContain("update_plan");
+    expect(builder?.instructions).toContain("create_plan");
     expect(parsePersonaFile(await readFile(path.join(appPersonasDir(), "Builder.md"), "utf8"))?.fields.get("name")).toBe("Builder");
   });
 
@@ -126,7 +126,7 @@ describe("the app's personas folder", () => {
 
   it("gives Explainer the read-only tools and Reviewer the same plus run_command", async () => {
     const { personas } = await loadPersonas(appPersonasDir());
-    const readOnly = ["list_directory", "read_file", "find_files", "grep", "locate_path", "web_search", "fetch_url", "read_thread", "summarize_thread"];
+    const readOnly = ["list_directory", "read_file", "find_files", "grep", "locate_path", "web_search", "fetch_url", "read_plan_results", "summarize_plan_results"];
     expect(personas.find((p) => p.name === "Explainer")?.tools).toEqual(readOnly);
     expect(personas.find((p) => p.name === "Reviewer")?.tools).toEqual([...readOnly, "run_command"]);
   });

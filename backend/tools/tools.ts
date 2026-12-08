@@ -7,7 +7,7 @@ import { audit, noteSession, whoOf } from "../platform/audit.ts";
 import { currentCause, newId, runWithCause } from "../platform/auditContext.ts";
 import { DISK_TOOLS, checkAttachments, checkWorkingDir } from "./disk.ts";
 import { HttpError, type Route, readJson, sendJson } from "../api/http.ts";
-import { RULE_TOOLS, governingRules, readRules, ruleTools, workingRules } from "../prompt/rules.ts";
+import { governingRules, readRules, workingRules } from "../prompt/rules.ts";
 import { readRecentFolders, withFolder, writeRecentFolders } from "../sessions/recentFolders.ts";
 import { load, save } from "../sessions/store.ts";
 import {
@@ -52,20 +52,14 @@ interface Group {
 
 const GROUPS: Group[] = [
   {
-    id: "rules",
-    label: "Rules",
-    description:
-      "The model can add a rule to your standing rules (rules.md) when you ask it to remember " +
-      "something. You see the exact line and approve it; it is never approved for you.",
-    instructions: ruleTools,
-  },
-  {
     id: "plan",
     label: "Plan",
     description:
       "Before changing files, the model writes the steps as a checklist. Chat runs one step per turn and " +
-      "checks each one, so a step that isn't really done shows up instead of a reply that says it is.",
-    instructions: planInstructions,
+      "checks each one, so a step that isn't really done shows up instead of a reply that says it is. When a " +
+      "plan runs in its own session (a thread), the chat that started it gets a short report, and the model can " +
+      "read the thread, or ask its own model for a fuller summary, when you ask about the result.",
+    instructions: `${planInstructions}\n\n${threadInstructions}`,
   },
   {
     id: "todos",
@@ -82,14 +76,6 @@ const GROUPS: Group[] = [
       "Instead of writing an idea or something left for you at the end of a reply, the model hands it over as a " +
       "note shown in its own box under the reply. Not available to side questions.",
     instructions: replyNoteInstructions,
-  },
-  {
-    id: "threads",
-    label: "Threads",
-    description:
-      "When a plan runs in its own session (a thread), the chat that started it gets a short report. This lets " +
-      "the model ask the thread's own model for a fuller summary when you ask about the result.",
-    instructions: threadInstructions,
   },
   {
     id: "skills",
@@ -174,7 +160,6 @@ const wrapped = new WeakSet<ToolSpec>();
 export const isAudited = (t: ToolSpec): boolean => wrapped.has(t);
 
 const TOOLS: ToolSpec[] = withAudit([
-  ...RULE_TOOLS,
   ...PLAN_TOOLS,
   ...TODO_TOOLS,
   ...REPLY_NOTE_TOOLS,

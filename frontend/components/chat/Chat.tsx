@@ -476,10 +476,10 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // The plan's context (requirements, notes the model wrote alongside it) is
   // cleared when the plan is cancelled, moved into pastPlans when a plan is
   // archived, and kept when a plan is cloned; the plan's one-sentence summary
-  // (update_plan's top-level summary) goes where it goes. The plan's id is set
+  // (create_plan's top-level summary) goes where it goes. The plan's id is set
   // when it moved into this thread (see Session.planId); Chat only keeps it, so
   // a save doesn't lose it, and the agent archives it with the plan. A plan
-  // shows after the turn whose update_plan call wrote it (planAnchor), so it
+  // shows after the turn whose create_plan call wrote it (planAnchor), so it
   // stays in place in the history; a finished plan stays there when a new one
   // is written, and the new one shows after its own turn.
   // A finished plan never runs again; Clone starts a new one with its steps,
@@ -1977,7 +1977,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // session's view, or before this one was opened).
   const taskSince = runActive && runnerView ? runnerView.startedAt : busySince;
 
-  const canPlan = toolsOn && toolContext.offered.includes("update_plan");
+  const canPlan = toolsOn && toolContext.offered.includes("create_plan");
   const planOn = canPlan;
   // The model's settings (Settings → Models) as one object, sent with each
   // message: only the ones its connection gives this model (Think for
@@ -2313,7 +2313,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // itself, and runs what is saved, so a session never carries anything secret.
   const runOptions = (): RunOptions | null =>
     connector && model
-      ? { connectorId: connector.id, model, toolsOn, modelOptions, freshSteps: prefs?.freshPlanSteps }
+      ? { connectorId: connector.id, model, toolsOn, modelOptions }
       : null;
 
   // Sends one message as a chat turn, which the server runs (see
@@ -2870,7 +2870,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
       />
     );
   };
-  // Each update_plan call's turn, to show the plan it wrote after that turn.
+  // Each create_plan call's turn, to show the plan it wrote after that turn.
   const callTurn = new Map(turns.flatMap((t) => t.parts.flatMap((m) => (m.toolCalls ?? []).map((c) => [c.id, t.start] as const))));
   // Where a plan shows. A call's plan: after that call's turn. "at:N": before
   // the first turn shown from message N on, or after the last turn if none;
