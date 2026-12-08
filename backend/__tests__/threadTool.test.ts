@@ -24,8 +24,14 @@ const store = { connectors: [{ id: "k", kind: "anthropic", api: "anthropic" }] }
 const tool = (name: string) => THREAD_TOOLS.find((t) => t.name === name)!;
 const call = (name: string) => (chatId: string, args: unknown = {}, ctx: Partial<ToolContext> = { connectorId: "k", model: "parent-model" }) =>
   tool(name).run({ store, chatId, attachments: [], approved: null, todos: [], ...ctx } as unknown as ToolContext, args);
+// These tools answer with plain text; the shared ToolSpec type is the union
+// (a tool may also return image references), so `read` narrows to text.
 const run = call("summarize_plan_results");
-const read = call("read_plan_results");
+const read = (chatId: string, args: unknown = {}, ctx?: Partial<ToolContext>) =>
+  tool("read_plan_results").run(
+    { store, chatId, attachments: [], approved: null, todos: [], connectorId: "k", model: "parent-model", ...ctx } as unknown as ToolContext,
+    args,
+  ) as unknown as Promise<string>;
 
 // The model answers with `text`, in pieces.
 const answers = (text: string) =>

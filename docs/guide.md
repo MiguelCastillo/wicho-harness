@@ -787,6 +787,54 @@ at. Each call uses a new empty browser profile that is deleted afterwards,
 the browser is closed even on an error, and a call stops after 30 seconds.
 The reply is cut at 12,000 characters, and says so.
 
+The fourth Web tool is `page_screenshot` (`backend/tools/inspect.ts`): it
+opens a URL in the same headless Chrome and takes a picture of the final
+page. It never sends the picture to the model itself. It saves it in the
+chat's own image store (below) and returns where it is — the image id and
+its file path — so the model decides when to look, with `read_image`.
+A `script` runs in the page before the picture is taken, so the screenshot
+shows a changed state; `width`, `height` and `fullPage` shape what it
+captures.
+
+### The image store and the Images group
+
+Pictures a tool produces go into the **image store**: files in
+`~/.wicho/sessions/<id>/images/`, one folder per chat, deleted when the chat
+is. Each saved picture gets a 36-character id, and the id is the only way
+back to it — the store's read refuses anything path-shaped, so a picture can
+only ever be reached by the id it was given. `backend/tools/images.ts` owns
+the folder, the id rule and the media types (PNG, JPEG, GIF, WebP).
+
+The **Images** group (`backend/tools/inspect.ts`, `IMAGE_TOOLS`) has one
+tool today, `read_image`, which sends a picture the store already holds to
+the model. It takes the id and nothing else, and whether the picture goes to
+the model is decided on that call: a model the server knows can read images
+gets the picture in the same result; a blind or unknown model gets a plain
+note that it was not sent, and no reference. Nothing else about it changes
+per model.
+
+**The store is the only door, and this is a design rule, not an accident.**
+Every picture the model can see through a tool arrives by id, and every
+producer saves through the store rather than handing out a path:
+
+- **Producers add to the store, they don't widen the reader.** A future tool
+  that turns a PDF page into an image, renders a chart, or saves any other
+  picture calls the store's save and returns the id it got back; `read_image`
+  then works with no change. The reader stays id-only forever.
+- **Never give `read_image` a path argument.** A path argument would let the
+  model (or a prompt-injected one) ask for any file on disk. If a picture
+  genuinely has to come from a path, it gets its own tool, scoped to one
+  folder the chat owns, with the same per-call check — never a loosened
+  `read_image`.
+- **The group is deliberately not Web.** Images are not about pages: the
+  group holds pictures of whatever origin. Moving `read_image` back into Web
+  would be a step backwards; a PDF-to-image tool would find its reader
+  sitting in web search.
+
+The rule is enforced: `backend/__tests__/inspectSave.test.ts` fails when
+`read_image` grows an argument other than the id, and when the store accepts
+a path-shaped id.
+
 ### What the model is told
 
 Besides your messages and its own replies, the model is told things in three

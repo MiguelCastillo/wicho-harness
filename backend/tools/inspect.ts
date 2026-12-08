@@ -1,27 +1,38 @@
 // inspect_page: opens a URL in headless Chrome (the one already installed; no
 // browser is downloaded) and returns text for the model: the title, the
 // visible structure, and the result of a script it may give. This is how the
-// model checks layout, as a person would, without a screenshot. Chrome itself
-// is started by backend/io/browser.ts; this file holds the host rule, the
-// scripts, the messages and the report.
+// model checks layout, as a person would. page_screenshot (below) is the tool
+// that takes a picture; this one never does. Chrome itself is started by
+// backend/io/browser.ts; this file holds the host rule, the scripts, the
+// messages and the report.
 
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { BrowserTimeout, type BrowserVisit, visitPage } from "../io/browser.ts";
-import { ToolError, type ToolSpec, type ToolContext, fn, note, urlFacts } from "./toolkit.ts";
-import { save as saveImage } from "./images.ts";
-import { connection } from "../../shared/connections/index.ts";
+import { ToolError, type ToolContext, type ToolSpec, fn, note, textFact, urlFacts } from "./toolkit.ts";
+import { readImage, save as saveImage } from "./images.ts";
 import { getCapabilities } from "../../shared/api.ts";
+import type { Connector } from "../sessions/store.ts";
+import type { Kind } from "../../shared/types/chat.ts";
+import { sessionFolder } from "../sessions/sessionFile.ts";
 
 const TIME_LIMIT_MS = 30_000;
 export const MAX_CHARS = 12_000;
 
-// The facts about a screenshot the tool saved, for the audit line.
-export interface SavedScreenshot {
-  imageId: string;
-  mediaType: string;
-  bytes: number;
-}
+// The viewport the screenshot tool starts at, and the most a width or height
+// argument may ask for (the picture stays under the image store's 10 MB limit).
+const DEFAULT_VIEWPORT = { width: 1280, height: 800 };
+const MAX_VIEWPORT_SIDE = 2560;
+
+// The extension the image store saves a media type under (the store's own
+// allow list, in backend/tools/images.ts). Only for naming the saved file in
+// a result; the store keeps the file.
+const EXT_BY_MEDIA = new Map([
+  ["image/png", "png"],
+  ["image/jpeg", "jpeg"],
+  ["image/gif", "gif"],
+  ["image/webp", "webp"],
+]);
 
 // This computer's own hosts, where the user's dev server is. The redirect
 // guard below refuses to leave them without the model calling again with the
@@ -156,13 +167,13 @@ export function wrapScript(script: string): string {
   return `(async () => { const r = await (async () => { ${body}\n})(); return r === undefined ? "undefined" : JSON.stringify(r); })()`;
 }
 
+// Opens the page, runs the outline script (and the model's, if it gave one)
+// and formats the report. No screenshot is ever taken here.
 async function inspect(
   url: URL,
   script: string | undefined,
   chrome: string,
-  save: boolean,
-  sessionId?: string,
-): Promise<{ report: string; saved?: SavedScreenshot }> {
+): Promise<{ report: string }> {
   const scripts: BrowserVisit["scripts"] = [{ source: OUTLINE_SCRIPT, onError: "throw" }];
   if (script !== undefined) scripts.push({ source: wrapScript(script), onError: "report" });
   try {
@@ -179,8 +190,6 @@ async function inspect(
         }
       },
       scripts,
-      screenshot: save,
-      screenshotMaxWidth: 1280,
     });
     const [outline, given] = visit.results;
     const scriptResult =
@@ -190,15 +199,8 @@ async function inspect(
           ? given.value
           : `Error: the script failed: ${given.error}. It runs in the page, so it can use document and window and must return something JSON can hold.`;
     const status = visit.status === null ? "" : ` (HTTP ${visit.status})`;
-    let report = formatReport({ url: visit.finalUrl + status, title: visit.title, outline: "value" in outline ? outline.value : "", scriptResult });
-    // Save screenshot if captured.
-    let saved: SavedScreenshot | undefined;
-    if (visit.screenshot && sessionId) {
-      const { id, mediaType } = await saveImage(sessionId, visit.screenshot, "image/png");
-      report = `${report}\n\nScreenshot saved to session image ${id} (${mediaType}). Use inspect_page with script to examine specific elements, or ask the user to view the file.`;
-      saved = { imageId: id, mediaType, bytes: visit.screenshot.byteLength };
-    }
-    return { report, saved };
+    const report = formatReport({ url: visit.finalUrl + status, title: visit.title, outline: "value" in outline ? outline.value : "", scriptResult });
+    return { report };
   } catch (e: any) {
     if (e instanceof ToolError) throw e;
     if (e instanceof BrowserTimeout) {
@@ -210,12 +212,81 @@ async function inspect(
   }
 }
 
+async function visitForScreenshot(
+  url: URL,
+  chrome: string,
+  viewport: { width: number; height: number },
+  script: string | undefined,
+  fullPage: boolean,
+): Promise<{ finalUrl: string; status: number | null; title: string; screenshot: Buffer; scriptResult?: string }> {
+  const scripts: BrowserVisit["scripts"] = [];
+  if (script !== undefined) scripts.push({ source: wrapScript(script), onError: "report" });
+  try {
+    const visit = await visitPage({
+      chrome,
+      url: url.href,
+      why: "screenshot.profile",
+      timeoutMs: TIME_LIMIT_MS,
+      checkFinalUrl: (finalUrl) => {
+        if (isLocalHost(url) && !isLocalHost(finalUrl) && finalUrl.protocol !== "about:") {
+          throw new ToolError(
+            `${url.href} redirected to ${finalUrl.href}, a host that needs the user's approval. Call page_screenshot with that URL instead.`,
+          );
+        }
+      },
+      viewport,
+      screenshot: true,
+      screenshotMaxWidth: viewport.width,
+      fullPage,
+      scripts,
+    });
+    if (!visit.screenshot) throw new ToolError("the page opened but no picture came back; try again.");
+    const scriptResult =
+      scripts.length === 0
+        ? undefined
+        : "value" in visit.results[0]
+          ? visit.results[0].value
+          : `Error: the script failed: ${(visit.results[0] as { error: string }).error}.`;
+    return { finalUrl: visit.finalUrl, status: visit.status, title: visit.title, screenshot: visit.screenshot, scriptResult };
+  } catch (e: any) {
+    if (e instanceof ToolError) throw e;
+    if (e instanceof BrowserTimeout) {
+      throw new ToolError(`the page didn't finish within ${TIME_LIMIT_MS / 1000} seconds. Try a simpler page, or check that the server is running.`);
+    }
+    throw new ToolError(
+      `couldn't open ${url.href} in Chrome: ${e.message}. Check the address and that the server is running.`,
+    );
+  }
+}
+
+// Whether this call's model can receive images, decided per call from what the
+// server knows: the call's connector and model, and the connector's
+// capabilities for it. Only a plain yes counts; false or unknown (not known to
+// be able to) both answer no.
+async function modelReceivesImages(ctx: { connectorId?: string; model?: string; store: ToolContext["store"] }): Promise<boolean> {
+  if (!ctx.connectorId || !ctx.model) return false;
+  const connector = ctx.store.connectors.find((c: Connector) => c.id === ctx.connectorId);
+  const kind: Kind = connector?.kind ?? "llama";
+  const caps = await getCapabilities(ctx.connectorId, ctx.model, kind);
+  return caps?.images === true;
+}
+
+// A width or height argument: a whole number of pixels in 1..MAX_VIEWPORT_SIDE,
+// or undefined when not given, or a ToolError when given but wrong.
+function viewportSide(v: unknown, name: string): number | undefined {
+  if (v === undefined || v === null) return undefined;
+  const n = typeof v === "string" ? Number(v.trim()) : v;
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > MAX_VIEWPORT_SIDE) {
+    throw new ToolError(`${name} must be a whole number of pixels between 1 and ${MAX_VIEWPORT_SIDE}.`);
+  }
+  return n;
+}
+
 const inspectPage: ToolSpec = {
   name: "inspect_page",
   group: "web",
-  // A script or a saved screenshot changes something: the page or a file.
-  effect: (args) =>
-    (typeof args?.script === "string" && args.script.trim()) || args?.save === true ? "change" : "none",
+  // A script changes something: the page itself.
+  effect: (args) => (typeof args?.script === "string" && args.script.trim() ? "change" : "none"),
   label: "Inspect pages in a browser",
   summary: "Open a page in Chrome and read its title, visible structure and a script's result.",
   definition: fn(
@@ -226,7 +297,7 @@ const inspectPage: ToolSpec = {
       "[...document.querySelectorAll('button')].map(b => b.getBoundingClientRect()) to check layout. " +
       "Use it whenever the user asks you to check, look at or debug a page, or asks why a change isn't showing: " +
       "this is how you see a page, so don't say you can't. " +
-      "You get measurements and text, not a picture, so report what you found and don't say it looks right. " +
+      "It returns text and measurements, not a picture: for a screenshot of the page, call page_screenshot. " +
       "Each call opens a fresh browser that shares nothing with the user's own: an app that remembers what was " +
       "open (a chat, a login) shows its starting screen, so an empty page is not what the user sees, and a URL " +
       "you guess may not exist. Say so when it matters, and check the app's routes before trying an address. " +
@@ -243,51 +314,182 @@ const inspectPage: ToolSpec = {
           description:
             "Optional JavaScript to run in the page: an expression, or statements ending in return. The result must be JSON-serializable.",
         },
-        save: {
-          type: "boolean",
-          description:
-            "Set to true to capture a screenshot and save it to the session's image store. The result will say the image was saved and give its id. Only works if the model can see images.",
-        },
       },
-      required: ["url"],
     },
   ),
-  // The script's size only: it can hold anything. Also note if save was requested.
-  audit: (args) => ({ ...urlFacts(args.url), scriptBytes: typeof args.script === "string" ? Buffer.byteLength(args.script) : 0, saveRequested: args.save === true }),
+  // The script's size only: it can hold anything.
+  audit: (args) => ({ ...urlFacts(args.url), scriptBytes: typeof args.script === "string" ? Buffer.byteLength(args.script) : 0 }),
   async run(ctx, args) {
     let url: URL;
     try {
       url = new URL(String(args.url ?? "").trim());
     } catch {
-      throw new ToolError("url must be a full URL, like http://localhost:5173/");
+      throw new ToolError("Call inspect_page with url (a full URL, like http://localhost:5173/) to open a page.");
     }
     if (url.protocol !== "https:" && url.protocol !== "http:") throw new ToolError("only http and https URLs");
     if (args.script !== undefined && typeof args.script !== "string") throw new ToolError("script must be a string of JavaScript");
-    const save = args.save === true;
-    
-    // If save is requested, check if the model can actually see images.
-    if (save && ctx.connectorId && ctx.model) {
-      const connector = ctx.store.connectors?.find((c) => c.id === ctx.connectorId);
-      if (connector) {
-        const conn = connection(connector.kind);
-        if (conn.needsCapabilities) {
-          const caps = await getCapabilities(ctx.connectorId, ctx.model, connector.kind);
-          if (caps?.images === false) {
-            return "This model cannot see images. Returning text and structure only.";
-          }
-        }
-      }
-    }
-    
     const chrome = findChrome();
     if (!chrome) throw new ToolError(NO_CHROME);
-    // Extract the session id from chatId (chatId may have a suffix after ":").
-    const sessionId = save ? ctx.chatId.split(":")[0] : undefined;
-    const { report, saved } = await inspect(url, args.script, chrome, save, sessionId);
-    // Record the file write for the audit line: the image id, type and size.
-    if (saved) note(ctx, { savedImage: saved.imageId, imageType: saved.mediaType, imageBytes: saved.bytes });
+    const { report } = await inspect(url, args.script, chrome);
     return report;
   },
 };
 
-export const INSPECT_TOOLS = [inspectPage];
+// page_screenshot: opens a URL in a fresh headless Chrome and takes a picture
+// of the final page. The picture is saved in the session's own image store and
+// the result names where it is: the image id and its file path. The picture
+// itself never goes out in this result; a model that needs to see it fetches
+// it with read_image, in a call of its own.
+const pageScreenshot: ToolSpec = {
+  name: "page_screenshot",
+  group: "web",
+  // Only opens and reads a page; saving the picture is a file in the session's
+  // own store, which the image store handles.
+  effect: "none",
+  label: "Screenshot a page",
+  summary: "Open a page in Chrome and save a screenshot, returning its id and location.",
+  definition: fn(
+    "page_screenshot",
+    "Open a web page in a real headless Chrome and take a screenshot of the final page. The picture is " +
+      "saved in the chat's own image store and is not attached to this result: the result names where it " +
+      "is (an image id and a file path), the picture is shown to the user in the chat, and when you need to " +
+      "see it yourself, call read_image with that id to " +
+      "have the picture sent to you. With script, also run that JavaScript in the page before the picture " +
+      "is taken, so the screenshot shows the changed state. " +
+      "Width and height are optional and set the browser window the page opens in (in pixels), which changes " +
+      "how much of the page the picture shows; the default is 1280x800. Set fullPage to capture the whole " +
+      "tall page instead of just the visible window. Use inspect_page to read a page's text and structure; " +
+      "use this when a picture is what's needed. Each call opens a fresh browser that shares nothing with the " +
+      "user's own, so an app that remembers what was open (a chat, a login) shows its starting screen.",
+    {
+      type: "object",
+      properties: {
+        url: { type: "string", description: "The full URL, like http://localhost:5173/ or https://example.com." },
+        script: {
+          type: "string",
+          description:
+            "Optional JavaScript to run in the page before the screenshot is taken: an expression, or statements ending in return. " +
+            "The result must be JSON-serializable. The screenshot captures the page after the script has run.",
+        },
+        width: { type: "number", description: "Optional window width in pixels (1-2560). Default 1280." },
+        height: { type: "number", description: "Optional window height in pixels (1-2560). Default 800." },
+        fullPage: { type: "boolean", description: "When true, capture the whole tall page instead of just the visible window." },
+      },
+      required: ["url"],
+    },
+  ),
+  audit: (args) => ({
+    ...urlFacts(args.url),
+    scriptBytes: typeof args.script === "string" ? Buffer.byteLength(args.script) : 0,
+    width: viewportSide(args.width, "width") ?? null,
+    height: viewportSide(args.height, "height") ?? null,
+    fullPage: args.fullPage === true,
+  }),
+  async run(ctx, args) {
+    let url: URL;
+    try {
+      url = new URL(String(args.url ?? "").trim());
+    } catch {
+      throw new ToolError("Call page_screenshot with url (a full URL, like http://localhost:5173/) to screenshot a page.");
+    }
+    if (url.protocol !== "https:" && url.protocol !== "http:") throw new ToolError("only http and https URLs");
+    if (args.script !== undefined && typeof args.script !== "string") throw new ToolError("script must be a string of JavaScript");
+    const width = viewportSide(args.width, "width");
+    const height = viewportSide(args.height, "height");
+    const viewport = { width: width ?? DEFAULT_VIEWPORT.width, height: height ?? DEFAULT_VIEWPORT.height };
+    const fullPage = args.fullPage === true;
+    const chrome = findChrome();
+    if (!chrome) throw new ToolError(NO_CHROME);
+    const shot = await visitForScreenshot(url, chrome, viewport, args.script, fullPage);
+    const where = shot.status === null ? "" : ` (HTTP ${shot.status})`;
+    const what = `${shot.finalUrl}${where} — "${shot.title || "(no title)"}"`;
+    const scriptLine = shot.scriptResult !== undefined ? `\nScript result:\n${capText(shot.scriptResult)}` : "";
+    // Save the bytes in the session's image store and name the location in the
+    // result text. The picture itself is not attached to what the model reads;
+    // the ref goes with the result so the page draws it in the chat, and the
+    // turn loop sends its bytes on only to a model that can read images.
+    const sessionId = ctx.chatId.split(":")[0];
+    const { id, mediaType } = await saveImage(sessionId, shot.screenshot, "image/png");
+    const file = path.join(sessionFolder(sessionId), "images", `${id}.${EXT_BY_MEDIA.get(mediaType) ?? "png"}`);
+    note(ctx, { savedImage: id, imageType: mediaType, imageBytes: shot.screenshot.byteLength });
+    return {
+      images: [{ id, mediaType }],
+      text:
+        `Screenshot of ${what} (${mediaType}, ${shot.screenshot.byteLength} bytes) was saved. ` +
+        `Image id: ${id}. File: ${file}. ` +
+        `The picture is shown to the user in the chat; to see it yourself, call read_image with this id; it sends the image to the model that can read images.${scriptLine}`,
+    };
+  },
+};
+
+// read_image: sends a picture the session's image store already holds (a
+// screenshot page_screenshot saved, for example) to the model, in this call's
+// result. The picture's bytes never pass through the model's own words; the
+// result carries a reference the turn loop turns into the image. Whether the
+// model can read images is decided per call here, not by the saving tool.
+const readImageTool: ToolSpec = {
+  name: "read_image",
+  group: "images",
+  // Reads a stored file and hands it to the model; changes nothing.
+  effect: "none",
+  label: "Send a saved image to the model",
+  summary: "Send a picture the chat already saved (a screenshot's id) to the model that can read images.",
+  definition: fn(
+    "read_image",
+    "Send a picture this chat already saved to the model, in this call. Use it with the image id that " +
+      "page_screenshot named when it saved a screenshot, whenever you need to see that picture. The picture " +
+      "is attached to this call's result, so you see it in the same turn. When the model on this call can't " +
+      "read images (or the server has no answer either way), the result says the picture was not sent and " +
+      "carries no reference; then describe the page with inspect_page instead. The id must be one this chat " +
+      "saved; an unknown id is an error naming the ids this chat holds.",
+    {
+      type: "object",
+      properties: {
+        id: {
+          type: "string",
+          description: "The image id page_screenshot named when it saved the picture (the 36-character id, not a file path).",
+        },
+      },
+      required: ["id"],
+    },
+  ),
+  // The id only: plain facts, never contents or paths.
+  audit: (args) => ({ imageId: textFact(args.id, 36) }),
+  async run(ctx, args) {
+    const id = typeof args.id === "string" ? args.id.trim() : "";
+    if (!id) throw new ToolError("Call read_image with id: the image id page_screenshot named when it saved the picture.");
+    // The store's own id rule (the same one its read uses): a plain 36-char id,
+    // no path tricks. A wrong shape is the model's mistake to correct.
+    if (!/^[a-f0-9-]{36}$/.test(id)) {
+      throw new ToolError("That isn't an image id: use the 36-character id page_screenshot named, not a file path or a fragment.");
+    }
+    if (!(await modelReceivesImages(ctx))) {
+      // Unknown counts as cannot-receive: no reference, just the plain note.
+      note(ctx, { imageSent: false, reason: "model-cannot-read-images" });
+      return "The picture was not sent: this model can't read images, and the server has no answer either way. Describe the page with inspect_page instead.";
+    }
+    // The store checks the id and finds the file; a missing picture is a
+    // ToolError the model can act on, not a thrown HTTP error.
+    let image: { bytes: Buffer; mediaType: string };
+    try {
+      image = await readImage(ctx.chatId.split(":")[0], id);
+    } catch (e: any) {
+      throw new ToolError(
+        e?.status === 404 || /not found/i.test(String(e?.message))
+          ? `No picture with id ${id} is saved in this chat. Use an image id page_screenshot named in this chat; ids don't carry over between chats.`
+          : `couldn't read image ${id}: ${e?.message ?? e}`,
+      );
+    }
+    note(ctx, { imageSent: true, imageType: image.mediaType, imageBytes: image.bytes.byteLength });
+    return {
+      images: [{ id, mediaType: image.mediaType }],
+      text: `Image ${id} (${image.mediaType}, ${image.bytes.byteLength} bytes) is attached to this result.`,
+    };
+  },
+};
+
+export const INSPECT_TOOLS = [inspectPage, pageScreenshot];
+// read_image is not about pages: it sends any picture the session's image
+// store holds (a screenshot today, a page of a PDF tomorrow) to the model, so
+// it is registered under its own group, not the web tools.
+export const IMAGE_TOOLS = [readImageTool];

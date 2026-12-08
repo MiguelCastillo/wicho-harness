@@ -26,12 +26,16 @@ export interface BrowserVisit {
   // Run in order. A failing "throw" script ends the visit with its error; a
   // failing "report" script gives { error } and the visit goes on.
   scripts: { source: string; onError: "throw" | "report" }[];
+  // Viewport size for the visit. Defaults to 1280x800.
+  viewport?: { width: number; height: number };
   // When true, capture a screenshot after scripts run. The bytes are returned
   // in the result's screenshot field.
   screenshot?: boolean;
   // Maximum width for the screenshot; wider pages are scaled down by this factor.
   // Defaults to 1280.
   screenshotMaxWidth?: number;
+  // When true, capture the whole tall page instead of just the visible window.
+  fullPage?: boolean;
 }
 
 export type ScriptOutcome = { value: string } | { error: string };
@@ -55,7 +59,7 @@ export interface BrowserRunner {
 }
 
 export const realBrowserRunner: BrowserRunner = {
-  async visit({ chrome, url, why, timeoutMs, checkFinalUrl, scripts, screenshot, screenshotMaxWidth = 1280 }) {
+  async visit({ chrome, url, why, timeoutMs, checkFinalUrl, scripts, viewport, screenshot, screenshotMaxWidth = 1280, fullPage }) {
     const puppeteer = (await import("puppeteer-core")).default;
     const profile = await fsio.makeTempDir(path.join(os.tmpdir(), "wicho-chrome-"), { why });
     let browser: Awaited<ReturnType<typeof puppeteer.launch>> | undefined;
@@ -68,7 +72,7 @@ export const realBrowserRunner: BrowserRunner = {
         args: ["--no-first-run", "--no-default-browser-check", "--disable-extensions"],
       });
       const page = await browser.newPage();
-      await page.setViewport({ width: 1280, height: 800 });
+      await page.setViewport(viewport ?? { width: 1280, height: 800 });
       const response = await page.goto(url, { waitUntil: "load", timeout: timeoutMs });
       // Give scripts that build the page after load a moment to finish.
       await page.waitForNetworkIdle({ idleTime: 300, timeout: 3000 }).catch(() => {});
@@ -87,18 +91,17 @@ export const realBrowserRunner: BrowserRunner = {
           results.push({ error: e.message });
         }
       }
-      // Capture screenshot if requested.
+      // Capture screenshot if requested. With fullPage the whole tall page is
+      // captured in one shot; screenshotMaxWidth still bounds the width by
+      // narrowing the viewport and scaling the shot before capturing.
       let screenshotBuffer: Buffer | undefined;
       if (screenshot) {
-        let shotBytes = await page.screenshot({ type: "png" });
-        // Downscale to max width if wider.
-        const viewport = page.viewport();
-        if (viewport && viewport.width > screenshotMaxWidth) {
-          const scale = screenshotMaxWidth / viewport.width;
-          const targetHeight = Math.round(viewport.height * scale);
+        if (fullPage) {
+          const scale = screenshotMaxWidth / (viewport?.width ?? 1280);
+          const targetHeight = Math.round((viewport?.height ?? 800) * scale);
           await page.setViewport({ width: screenshotMaxWidth, height: targetHeight });
-          shotBytes = await page.screenshot({ type: "png" });
         }
+        let shotBytes = await page.screenshot(fullPage ? { type: "png", fullPage: true } : { type: "png" });
         screenshotBuffer = Buffer.from(shotBytes);
       }
       return { finalUrl: finalUrl.href, status: response ? response.status() : null, title, results, screenshot: screenshotBuffer };

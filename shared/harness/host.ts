@@ -17,12 +17,15 @@
 // RunnerHandle). Audit lines are written by the app around the tools, never by
 // the harness, so there is no audit member; add one here when a harness needs it.
 
-import type { ChatReply, ChatRequest, Model, Session, StreamDelta, ToolCall, ToolCallContext, ToolOutcome } from "../types/index.ts";
+import type { ChatReply, ChatRequest, Kind, Model, Session, StreamDelta, ToolCall, ToolCallContext, ToolOutcome } from "../types/index.ts";
 
 export interface Host {
   // Sends one request to the model and streams its reply; resolves with the
   // whole reply once the stream ends.
   streamChat(req: ChatRequest, onDelta: (d: StreamDelta) => void, signal: AbortSignal): Promise<ChatReply>;
+  // What the model can do (can it read images, …): the connection's own ask,
+  // asked by the app. `undefined` is no answer, and never counts as yes.
+  capabilities?(connectorId: string, model: string, kind?: Kind): Promise<{ images?: boolean } | undefined>;
   // Runs one tool call, with the approvals and limits the app applies.
   runTool(call: ToolCall, context: ToolCallContext, signal?: AbortSignal): Promise<ToolOutcome>;
   // Runs the working directory's check command; `folder` must be `workingDir`.

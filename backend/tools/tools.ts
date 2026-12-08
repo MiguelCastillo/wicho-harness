@@ -23,7 +23,7 @@ import {
   effectOf,
 } from "./toolkit.ts";
 import { FETCH_TOOLS } from "./fetch.ts";
-import { INSPECT_TOOLS } from "./inspect.ts";
+import { INSPECT_TOOLS, IMAGE_TOOLS } from "./inspect.ts";
 import { PLAN_TOOLS, planInstructions } from "./plan.ts";
 import { personaForChat } from "../prompt/personaChoice.ts";
 import { type ProjectInstructions, readProjectInstructions } from "../prompt/projectInstructions.ts";
@@ -140,6 +140,17 @@ const GROUPS: Group[] = [
       "use inspect_page: it opens the URL in Chrome and returns its structure, and the result of a script you give it.",
   },
   {
+    id: "images",
+    label: "Images",
+    description:
+      "Pictures saved for the chat itself (a page screenshot today, anything the chat saves tomorrow), kept in the chat's own folder and removed with the chat. Sending one to the model asks whether that model can read images; nothing here changes or deletes files.",
+    instructions:
+      "read_image sends a picture the chat already saved to the model, in the call it's made in. The picture " +
+      "is attached only when the model on this call can read images; otherwise the result says it was not " +
+      "sent, and there is no way to see it. Use it with the image id page_screenshot named when it saved a " +
+      "screenshot, whenever you need to look at that picture.",
+  },
+  {
     id: "terminal",
     label: "Terminal",
     description:
@@ -173,6 +184,7 @@ const TOOLS: ToolSpec[] = withAudit([
   ...WEB_TOOLS,
   ...FETCH_TOOLS,
   ...INSPECT_TOOLS,
+  ...IMAGE_TOOLS,
 ]);
 
 // The registry's (wrapped) specs, for tests that check every one is covered.
@@ -417,9 +429,11 @@ const contextFor = async (body: any): Promise<ToolContext> => ({
 });
 
 // Text for the model (errors included), a path the user must allow before
-// the call can run, or something the user must approve first.
+// the call can run, something the user must approve first, or an outcome
+// carrying images the session's store holds (references; the turn loop reads
+// their bytes per request, see ToolOutcome.images in shared/types/tools.ts).
 type Outcome =
-  | { result: string }
+  | { result: string; images?: { id: string; mediaType: string }[] }
   | { needsAccess: AccessRequest }
   | { needsLocation: { description: string; kind: AttachmentTarget["kind"]; canSetWorkingDir?: boolean } }
   | { needsApproval: Approval };
@@ -540,7 +554,12 @@ function withAudit(specs: ToolSpec[]): ToolSpec[] {
           let needs: { type: string; target: string } | null = null;
           try {
             const result = await inner(ctx, args);
-            kind = result.startsWith("Error:") ? "error" : "result";
+            kind =
+              result !== null && typeof result === "object"
+                ? "result"
+                : result.startsWith("Error:")
+                  ? "error"
+                  : "result";
             return result;
           } catch (e: any) {
             if (e instanceof AccessNeeded) {
@@ -617,6 +636,12 @@ async function runToolChecked(
   try {
     const result = await tool.run(ctx, args);
     missingPaths.delete(ctx.chatId);
+    // A tool may answer with images to put on the tool message (a saved
+    // screenshot asked back); anything else is plain text.
+    if (result !== null && typeof result === "object") {
+      const { images, text } = result as { images?: { id: string; mediaType: string }[]; text?: string };
+      return images?.length ? { result: text ?? "", images } : { result: text ?? "" };
+    }
     return text(result);
   } catch (e: any) {
     if (e instanceof AccessNeeded) {

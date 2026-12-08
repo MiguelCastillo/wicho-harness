@@ -1,22 +1,23 @@
 # wicho: notes for anyone changing it, agents included
 
 A web UI for chatting with llama.cpp servers (and Anthropic's API) where the
-model can use tools. `backend/` is a Vite plugin that serves `/api`; `frontend/` is the
-React client; `shared/` is what both import, and it imports neither (a test enforces it); `shared/harness/` is the turn loop and plan runner, with no React in it, and `shared/types/` holds the types the app and the harness share.
+model can use tools. `backend/` is a Vite plugin that serves `/api`; `frontend/`
+is the React client; `shared/` is what both import, and it imports neither (a
+test enforces it); `shared/harness/` is the turn loop and plan runner, with no
+React in it; `shared/types/` holds the types the app and the harness share.
 The README is the short front page, `docs/guide.md` has the details of how it
 works, and this file says how to change it.
 
 ## Principles are the project's, not one person's
 
-The rules in this file are **design principles of wicho itself**. They are
-not preferences of whoever is chatting with you, and they are not "how this
-user likes to work". Do not treat them as optional, do not wait to be reminded
-of them, and do not copy them into a personal rules file (`~/.wicho/rules.md`)
-as if they belonged to one person. Personal rules say how to talk and work with
-one user; principles say how the app must be built, for every user and every
-model that changes it. They apply even when the user's message doesn't mention
-them. If a user says "this is the core principle", it belongs here, in the repo,
-where every model reads it, and not in a personal file.
+The rules here are **design principles of wicho itself**, not preferences of
+whoever is chatting, and not "how this user likes to work". Don't treat them as
+optional, don't wait to be reminded, and don't copy them into a personal rules
+file (`~/.wicho/rules.md`) as if they belonged to one person. Personal rules say
+how to talk and work with one user; principles say how the app must be built,
+for every user and every model that changes it. They apply even when the
+user's message doesn't mention them. If a user says "this is the core
+principle", it belongs here, in the repo, where every model reads it.
 
 Before changing anything, read this section and the principles below. Needing a
 human to catch a violation is itself a failure of the principle.
@@ -24,87 +25,83 @@ human to catch a violation is itself a failure of the principle.
 ## Principles
 
 - **THE SERVER DECIDES WHAT A PLAN CARD CAN DO. THE PAGE ONLY DRAWS WHAT THE
-  SERVER LISTS. READ THIS BEFORE TOUCHING ANY BUTTON, MENU OR CONTROL THAT
-  DEPENDS ON A RUN.** Only the server knows who owns a run (this server,
-  another server, or nobody), so only the server can say which actions are
-  safe. This is the core principle of the app; a human must never be the one
-  who catches a wrong button.
+  SERVER LISTS.** Only the server knows who owns a run, so only it can say which
+  actions are safe; a human must never be the one who catches a wrong button.
   - **Start with nothing.** Until the server has answered, the card draws no
-    buttons at all. Not "the usual ones", not "the ones that are safe if
-    nobody runs it". Nothing.
-  - **Unknown is never "none".** If the page doesn't know who holds a run, it
-    must not treat that as "nobody holds it". Missing information removes
-    actions; it never adds them.
-  - **The page never works out an action itself.** Don't derive a button from
-    local state (a step marked running, a missing run view, a port that is
-    null). If a button is wrong, fix the server's list, or what the server
-    knows, not the page's guess. A local patch that hides one button in one
-    case is the wrong fix: it leaves every other button guessing.
+    buttons at all.
+  - **Unknown is never "none".** Missing information removes actions; it never
+    adds them.
+  - **The page never works out an action itself** — not from local state. If a
+    button is wrong, fix the server's list or what the server knows.
   - **A new button or state = a new entry in the server's list**, with a test
-    that shows it absent when the owner is another server or unknown.
-  - **Stays current.** The server sends the list again whenever the owner or
-    the plan's state changes, so a page can't keep an old button.
-  - Where the rules live: in `backend/sessions/allowedActions.ts`. The server sends the
-    list with the session answer and with the session's events; the page only
-    draws it. The page may remove an action for a reason only it knows (no
-    model chosen removes Send), never add one.
+    showing it absent when the owner is another server or unknown.
+  - **Stays current.** The server re-sends the list whenever the owner or the
+    plan's state changes.
+  - Where the rules live: `backend/sessions/allowedActions.ts`. The page may
+    remove an action for a reason only it knows, never add one.
+  Details: docs/guide.md, "Principles: full wording (from AGENTS.md)".
 - **The session environment belongs to the server and never changes by itself.**
-  It is the connection, the model, the working folder and attached folders,
-  the approvals and the persona. Once set it is constant: only an explicit user
-  choice changes it. The page, a list, a default, a reload, a restart or an
-  autosave never rewrites it. Details: docs/guide.md, "Principles: full wording (from AGENTS.md)".
+  The connection, model, folders, approvals and persona are constant once set;
+  only an explicit user choice changes them. A page, a list, a default, a reload,
+  a restart or an autosave never rewrites it.
+  Details: docs/guide.md, "Principles: full wording (from AGENTS.md)".
 - **A chat is created in one place: the server's create step
-  (`POST /api/sessions`).** It needs a connection in Settings and a model, or
-  it refuses plainly and writes nothing. A save never creates a chat (404) or
+  (`POST /api/sessions`).** It needs a connection in Settings and a model, or it
+  refuses plainly and writes nothing. A save never creates a chat (404) or
   clears a required item. Runs use the stored connection and model, never the
   page's. Tests: `newChatEnvironment`, `runStart`, `commands`, `chatOnServer`.
   Details: docs/guide.md, "Principles: full wording (from AGENTS.md)".
-- **The app never clears or cuts a chat's history by itself.** Not on its own
-  and not as a side effect of another action (starting a todo, opening a chat,
-  restarting). To begin fresh, make a new chat. Only the compaction the user
-  turns on may move a chat's history start (`contextStart`). Enforced by
-  `frontend/__tests__/noContextClear.test.ts` ("nothing but compaction moves a
-  chat's history start").
+- **The app never clears or cuts a chat's history by itself** — not on its own
+  and not as a side effect (starting a todo, opening a chat, restarting). To
+  begin fresh, make a new chat. Only the compaction the user turns on may move
+  a chat's history start (`contextStart`). Enforced by
+  `frontend/__tests__/noContextClear.test.ts`.
 - **Every piece of a chat request belongs to exactly one context bucket**
   (system, tools, skills, conversation), decided where the piece is made, never
   guessed from text. A new kind of request text must name its bucket
-  (`everyRequestPieceHasABucket`; guide, "What fills the context").
-- **Tools serve the agent's workflow.** A tool takes simple arguments and returns
-  something the model can act on. A failure says what to do next (see the
-  missing-path error in `runTool`). Ask for approval only where the user is
-  really deciding something.
+  (`everyRequestPieceHasABucket`).
+  Details: docs/guide.md, "What fills the context".
+- **Tools serve the agent's workflow.** Simple arguments, a result the model can
+  act on, a failure that says what to do next (the missing-path error in
+  `runTool`). Ask for approval only where the user is really deciding something.
+- **The image store is the only door for a picture a tool produces.** A picture
+  is saved through the store (`backend/tools/images.ts`) and handed on by its id;
+  `read_image` reads an id and nothing else — a path-shaped id is refused, and a
+  picture that must come from a path gets its own scoped tool, not a loosened
+  reader. The group is **Images**, deliberately not Web. Enforced by
+  `backend/__tests__/inspectSave.test.ts`.
+  Details: docs/guide.md, "The image store and the Images group".
 - **Vendor-specific behaviour lives in that vendor's module, and shared code
-  never guesses.** Shared code asks the connector a question and uses the
-  answer; it must not check a vendor's field itself. See "Vendors and wires".
+  never guesses.** Shared code asks the connector and uses the answer; it never
+  checks a vendor's field itself.
+  Details: docs/guide.md, "Vendors and wires (full wording)".
 - **Safety belongs to the environment, not the tools.** A sandbox, network rules
-  and where secrets live stop damage whatever a tool does. A check inside a tool
-  is a stand-in; when the environment takes over, the check goes. The list of
-  stand-ins is in the guide; don't add to it without saying so here. Details: docs/guide.md, "Principles: full wording (from AGENTS.md)".
-- **Looking at worktrees must stay cheap.** The work list and the per-chat
-  worktree checks use only read-only, quiet, lock-free git calls. They refresh
-  on the server's `work` event, with a slow (60 s) backup timer; never poll
-  faster. A new git call per worktree needs the call-count test updated and a
-  stated reason. Guards: `gitLoadGuards`, `gitCallCount`, `workRefreshGuards`,
+  and where secrets live stop damage whatever a tool does; a check inside a tool
+  is a stand-in that goes when the environment takes over. The stand-in list is
+  in the guide; don't add to it without saying so here.
+  Details: docs/guide.md, "Principles: full wording (from AGENTS.md)".
+- **Looking at worktrees must stay cheap.** The work list and per-chat checks
+  use only read-only, quiet, lock-free git calls, refreshing on the server's
+  `work` event with a slow (60 s) backup timer; never poll faster. A new git
+  call per worktree needs the call-count test updated and a stated reason.
+  Guards: `gitLoadGuards`, `gitCallCount`, `workRefreshGuards`,
   `worktreeStatusMoments`.
 - **Unit tests start no installed program and build no git repos.** App code
   reaches git only through `runGit` (`backend/io/git.ts`), a shell only through
   `backend/io/shell.ts`, Chrome only through `visitPage` (`backend/io/browser.ts`),
-  and any other program only through `backend/io/exec.ts`. Unit tests fake
-  them all (`fakeGit`, `fakeShell`, `fakeBrowser` in `backend/__tests__/support/`)
-  and trust the fake; any unfaked program is refused before it starts, naming
-  it, the test and the fix. Real-program checks are integration tests in
-  `backend/__tests__/integration/` (they opt in with `useRealGit`,
-  `useRealShell`, `useRealBrowser` or `useRealPrograms`), run with
-  `npm run test:integration` (30 s limit). Guards: `gitWrapperOnly`,
-  `shellWrapperOnly`, `browserWrapperOnly`, `auditCoverage`,
-  `unitTestsNoRealGit`, `noRealGit`, `noRealPrograms`. Details: docs/guide.md,
-  "Tests and installed programs".
+  any other program only through `backend/io/exec.ts`. Unit tests fake them all
+  (`fakeGit`, `fakeShell`, `fakeBrowser` in `backend/__tests__/support/`) and
+  trust the fake; an unfaked program is refused before it starts. Real-program
+  checks are integration tests (`useRealGit`, `useRealShell`, `useRealBrowser`,
+  `useRealPrograms`), run with `npm run test:integration` (30 s limit). Guards:
+  `gitWrapperOnly`, `shellWrapperOnly`, `browserWrapperOnly`, `auditCoverage`,
+  `unitTestsNoRealGit`, `noRealGit`, `noRealPrograms`.
+  Details: docs/guide.md, "Tests and installed programs".
 
-**This file is loaded into every chat by the app.** When a chat's working
-directory has an `AGENTS.md`, its text goes into the model's system prompt whole
-(`docs/guide.md`, "What the model is told"). Keep it short (under 20,000
-characters), most important principles first. Loading is not enforcement, so
-each principle also needs a test that fails when it is broken.
+**This file is loaded into every chat by the app**, whole, into the system
+prompt (docs/guide.md, "What the model is told"). Keep it under 20,000
+characters, most important principles first. Loading is not enforcement: each
+principle also needs a test that fails when it is broken.
 
 ## The harness
 
@@ -113,8 +110,9 @@ swappable folder. **Reach it only through `shared/harness/index.ts`**; never
 import a deeper file from outside. It imports nothing from `frontend/`,
 `backend/` or the rest of `shared/` except `shared/types/`. What only the app can
 do (ask the model, run a tool, make an id) comes in as one plain object, the
-`Host` in `shared/harness/host.ts`; the server builds it in
-`backend/sessions/harnessHost.ts`. Enforced by `shared/__tests__/harnessBoundary.test.ts`.
+`Host` (`shared/harness/host.ts`), built by the server in
+`backend/sessions/harnessHost.ts`. Enforced by
+`shared/__tests__/harnessBoundary.test.ts`.
 Details: docs/guide.md, "The harness".
 
 ## What's on screen stays
@@ -123,43 +121,39 @@ A regular chat, round by round with diagrams and exact screen text: `docs/chat.m
 
 While a reply runs, nothing the page has drawn is hidden, moved or folded away
 afterward. The only thing that hides information is the **Show steps** toggle
-(Settings → Chat). Miguel set this rule; don't change it unless he is
-discussing it with you. In the guide's words (`docs/guide.md`, "Words used
-here"):
+(Settings → Chat). The user set this rule; don't change it unless they are
+discussing it with you. In the guide's words (docs/guide.md, "Words used here"):
 
-- Each round's text before its tool calls streams into the chat and stays
-  where it streamed.
-- With Show steps on, a round's steps line appears under its text once its
-  tool calls arrive (they arrive only when the round's stream ends), and stays.
-  The final round's steps line appears above the answer when the reply ends.
-  With Show steps off, no steps lines are drawn.
-- The **live line** is a status line at the bottom: spinner, what the model is
-  doing now, the time ("Running" and the call's title, or "Working…" with Show
-  steps off; "Model is replying…" while text streams; "Verifying response…"
-  while a verification runs; otherwise the latest line of the model's
-  thinking, or "Thinking…" before any). It never
-  repeats text already in the chat and goes away when the reply ends. It holds
-  no history: never put large content in it (anything a person could spend 30
-  seconds reading) that would vanish when the reply moves into the chat. What
-  the line may do with its own status text is documented in its component.
-- Don't guess what a streaming text is (the answer, or text before tool calls)
-  by drawing something and then taking it back. If the page can't know yet,
-  draw nothing new for it until it can.
+- Each round's text before its tool calls streams into the chat and stays where
+  it streamed.
+- With Show steps on, a round's steps line appears under its text once its tool
+  calls arrive, and stays; the final round's appears above the answer when the
+  reply ends. With Show steps off, none are drawn.
+- The **live line** is a status line at the bottom: spinner plus what the model
+  is doing now ("Running" and the call's title, or "Working…" with Show steps
+  off; "Model is replying…" while text streams; "Verifying response…" while a
+  verification runs; otherwise the latest thinking line, or "Thinking…" before
+  any). It never repeats chat text, goes away when the reply ends, and holds no
+  history: never put large content in it that would vanish. What it may do with
+  its own status text is documented in its component.
+- Don't guess what a streaming text is by drawing something and then taking it
+  back. If the page can't know yet, draw nothing new until it can.
 
 ## API keys
 
-A saved key lives encrypted in `~/.wicho/.keys` and in the headers of requests
-to its own server, and nowhere else: not in `settings.json`, a browser response
-(only `hasKey`), a prompt, tool result, log or `session.json`. Code that writes
+A saved key lives encrypted in `~/.wicho/.keys` and in request headers to its
+own server, and nowhere else: not in `settings.json`, a browser response (only
+`hasKey`), a prompt, tool result, log or `session.json`. Code that writes
 session data must never be handed a key; nothing scrubs for you.
 Details: docs/guide.md, "API keys (full wording)".
 
 ## Session files
 
-Every write of a session goes through `lockSession` in `backend/sessions/sessionFile.ts`;
-don't write session files any other way. If you find a lock file in
-`~/.wicho/locks`, wait and look again; never edit that `session.json` by hand
-or delete a lock yourself. Details: docs/guide.md, "Session files (full wording)".
+Every write of a session goes through `lockSession` in
+`backend/sessions/sessionFile.ts`; don't write session files any other way. If
+you find a lock file in `~/.wicho/locks`, wait and look again; never edit that
+`session.json` by hand or delete a lock yourself.
+Details: docs/guide.md, "Session files (full wording)".
 
 ## Other devices
 
@@ -171,45 +165,44 @@ Details: docs/guide.md, "Other devices (full wording)".
 
 ## Servers, ports and protocols
 
-There are two ways to run the app, and each listens twice: https on every
-interface, and plain http on this computer only.
+Two ways to run the app, each listening twice: https on every interface, plain
+http on this computer only.
 
 | Run with | Server | https (all interfaces) | plain http (this computer only) |
 |---|---|---|---|
-| `npm run dev` | Vite (`vite.config.ts`, `/api` comes from `backend/api/plugin.ts`) | 5175 (`HTTPS_PORT`) | 5174 (`HTTP_PORT`) |
+| `npm run dev` | Vite (`vite.config.ts`, `/api` from `backend/api/plugin.ts`) | 5175 (`HTTPS_PORT`) | 5174 (`HTTP_PORT`) |
 | `npm run prod` | Node (`backend/api/main.ts`, serves `genfiles/dist`) | 5173 (`HTTPS_PORT`) | 5172 (`HTTP_PORT`) |
 | restart manager (`backend/manager/`, started by `npm run prod`) | none | none | 5170 (`MANAGER_PORT`) |
 
 5172 and 5173 are called dev-stable: no auto reload, restarted only by
-`POST /restart` on the manager. The manager never proxies traffic.
-Never stop or restart the dev-stable servers (5170-5173) to test a change: run
-a copy from a worktree on spare ports (for example `MANAGER_PORT=5160
-HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`) and stop it when done.
-
-- **Don't assume HTTP/1.1 in server code.** https is HTTP/2 with HTTP/1.1 as the
-  fallback; an HTTP/2 request has no `Host` header and an HTTP/2 socket can't be
-  closed directly.
+`POST /restart` on the manager, which never proxies traffic.
+**Never stop or restart the dev-stable servers (5170-5173)** — not to test, not
+to make a change live, never on a model's own initiative. Restarting is the
+user's call: say a restart is needed, don't do it. To test, run a copy from a
+worktree on spare ports (for example `MANAGER_PORT=5160 HTTPS_PORT=5167
+HTTP_PORT=5166 npm run prod`) and stop it when done.
+- **Don't assume HTTP/1.1 in server code.** https is HTTP/2 with HTTP/1.1 as
+  the fallback; an HTTP/2 request has no `Host` header and an HTTP/2 socket
+  can't be closed directly.
 - **Check both protocols after a server change:**
-  `curl -sk --http2 https://localhost:<port>/` and `--http1.1`, and plain
-  `curl http://127.0.0.1:<port>/`, each should answer 200.
+  `curl -sk --http2 https://localhost:<port>/`, the same with `--http1.1`, and
+  plain `curl http://127.0.0.1:<port>/`, each 200.
 
-Details: docs/guide.md, "Servers, ports and protocols: details" and
-"Servers, ports and protocols (full wording)".
+Details: docs/guide.md, "Servers, ports and protocols (full wording)".
 
 ## Styling
 
 - **A look that already exists is drawn with the shared component, never
-  re-drawn.** A settings option (name, description, a switch or picker) is
-  `SettingsOption`; a screen with a message box is `ChatLayout`; and so on.
-  Re-drawing one — or restyling a control to fix its row — breaks the app's
-  consistent look and feel. A layout problem is fixed in the shared component
-  or the row, never by changing the control itself.
+  re-drawn** (which component for which look: "Layout and the phone keyboard"
+  below). Restyling a control to fix its row breaks the app's look and feel:
+  fix the shared component or the row, never the control.
 - **Banner buttons go in `NoticeAlert`'s `actions` row at the bottom**, never
-  in MUI Alert's `action` slot. Enforced by `frontend/__tests__/noAlertActionProp.test.ts`.
-- **Container and text sizes are rem, or relative**, never px. Use MUI's text
-  styles and theme spacing, or `rem` / `em` / `%`. Chat and plan text is `body1`.
+  in MUI Alert's `action` slot. Enforced by
+  `frontend/__tests__/noAlertActionProp.test.ts`.
+- **Container and text sizes are rem, or relative**, never px: MUI text styles
+  and theme spacing, or `rem` / `em` / `%`. Chat and plan text is `body1`.
 - **Borders are px**; no need to ask.
-- **Any other px: stop and ask Miguel first**, saying what it is and why rem
+- **Any other px: stop and ask the user first**, saying what it is and why rem
   won't do. Approved exceptions: the empty-chat drawings' coordinates and MUI's
   breakpoints.
 
@@ -217,8 +210,10 @@ Details: docs/guide.md, "Styling (full wording)".
 
 ## Layout and the phone keyboard
 
-- **A screen with a message box uses the shared `ChatLayout`**, not its own boxes.
-- **Size from `useVisibleHeight`**: no `vh`, `dvh` or screen-height media queries.
+- **A screen with a message box uses the shared `ChatLayout`**, not its own
+  boxes. A settings option is `SettingsOption`; see the guide for the rest.
+- **Size from `useVisibleHeight`**: no `vh`, `dvh` or screen-height media
+  queries.
 - **Never position anything by a fraction of the chat area's height**; use the
   message box and the layout's slots. The layout's shared values live in the
   layout component only.
@@ -227,27 +222,27 @@ Details: docs/guide.md, "Layout and the phone keyboard (full wording)".
 
 ## The audit log
 
-- **Tools are logged by the framework**, so don't add a log line to a tool. A new
-  tool that touches files, commands or the network should add an `audit` describer.
-- **`backend/io/` is the only place for raw exec, fetch and file writes.** Use the
-  wrappers there and give every call a short constant `why`; never log what the
-  call carried. `backend/__tests__/auditCoverage.test.ts` fails otherwise.
-- **The audit is write-only for the app. Recovery must never read it.** Recovery
-  code works from the run record in `session.json` and must not import
-  `backend/platform/audit.ts` or read `~/.wicho/audit`;
-  `backend/__tests__/recoveryNeverReadsAudit.test.ts` fails if it does.
-- **To see everything for a chat, search for its id:**
-  `grep <id> ~/.wicho/audit/*.log`.
+- **Tools are logged by the framework**; don't add a log line to a tool. A new
+  tool touching files, commands or the network adds an `audit` describer.
+- **`backend/io/` is the only place for raw exec, fetch and file writes**, each
+  with a short constant `why`; never log what the call carried. Enforced by
+  `backend/__tests__/auditCoverage.test.ts`.
+- **The audit is write-only for the app. Recovery must never read it**: recovery
+  works from the run record in `session.json` and must not import
+  `backend/platform/audit.ts` or read `~/.wicho/audit`
+  (`backend/__tests__/recoveryNeverReadsAudit.test.ts`).
+- **To see everything for a chat:** `grep <id> ~/.wicho/audit/*.log`.
 
 Details: docs/guide.md, "The audit log (full wording)".
 
 ## Vendors and wires
 
-- **A vendor connector picks a wire.** Vendor-specific things (settings, headers,
-  errors, stream meaning) live in `shared/connections/`, one module per vendor.
+- **A vendor connector picks a wire.** Vendor-specific things (settings,
+  headers, errors, stream meaning) live in `shared/connections/`, one module
+  per vendor.
 - **A wire builds the request and reads the stream** (`shared/connections/wires/`).
-- **`shared/api.ts` is the page's shared client**, not a vendor's: it holds no
-  vendor-specific logic.
+- **`shared/api.ts` is the page's shared client**, not a vendor's: no
+  vendor-specific logic in it.
 - **To add a vendor, write one connector module** and register it in the
   connection index; reuse an existing wire if the vendor speaks that protocol.
 
@@ -255,9 +250,10 @@ Details: docs/guide.md, "Vendors and wires (full wording)".
 
 ## Before designing a change
 
-- **Asked why a chat, plan or card looks as it does? Run `npm run why -- <chat id or words> [--at HH:MM]` first**, before reading logs by hand.
-- Read the section of `docs/guide.md` for the area first, and search the code by
-  the problem, not only by the words in the request.
+- **Asked why a chat, plan or card looks as it does? Run `npm run why -- <chat
+  id or words> [--at HH:MM]` first**, before reading logs by hand.
+- Read the area's section of `docs/guide.md` first; search the code by the
+  problem, not only by the words in the request.
 - Name which vendors the change touches and which module each piece goes in.
 - Say in your first message what already exists and how the change fits it.
 
@@ -266,34 +262,36 @@ Details: docs/guide.md, "Before designing a change (full wording)".
 ## Working here
 
 - **Change code in a worktree, not in the main folder.** Call `create_worktree`
-  with base `main`, work and test there (on spare ports), and merge into `main`
-  only when the checks pass and the user asks.
-- **Squash when merging into `main`; never a merge commit.** Put a worktree
-  branch into `main` as one squashed commit (`git merge --squash <branch>`,
-  then one commit), so the history stays linear.
+  with base `main`, work and test there, and merge into `main` only when the
+  checks pass and the user asks.
+- **Squash when merging into `main`; never a merge commit** (`git merge
+  --squash <branch>`, then one commit), so the history stays linear.
 - Check with `npx tsc --noEmit -p . && npx vitest run && npm run test:integration`.
 - **After each edit, run `npm run test:affected`**: the unit tests whose files
   changed since they last ran, plus the guard tests that read files as text
   (listed in `scripts/guardTests.ts`; `guardTestsListed` fails if one is
-  missing). Run the full check above once before finishing or merging.
-- **Restart or only rebuild?** The Node server (`npm run prod`) reads the built
-  page from `genfiles/dist` on every request but loads its own code once at start.
-  A change **only inside `frontend/`** (components, styles, page tests) needs
-  just `npm run build:frontend` in the project folder, then a page reload; no
-  restart, so runs in progress are not interrupted. A change in `backend/`,
-  `shared/` (including `shared/harness/`) or the dependencies in `package.json`
-  needs the full restart through the manager (skill `restart-server`). If unsure,
-  restart.
-- **The open chat's data lives only in the session store** (`frontend/state/sessionStore.ts`);
-  don't keep a second copy in a ref (`frontend/__tests__/noSessionRefs.test.ts`).
+  missing). Run the full check once before finishing or merging.
+- **Restart or only rebuild?** The server reads the built page from
+  `genfiles/dist` on every request but loads its own code once at start. A change
+  **only inside `frontend/`** needs just `npm run build:frontend` in the project
+  folder, then a page reload; no restart, runs in progress not interrupted. A
+  change in `backend/`, `shared/` (including `shared/harness/`) or the
+  dependencies needs the full restart through the manager (skill
+  `restart-server`) — and that restart follows the rule in "Servers, ports and
+  protocols": the user's call, never the model's. If unsure, rebuild and say a
+  restart is needed.
+- **The open chat's data lives only in the session store**
+  (`frontend/state/sessionStore.ts`); don't keep a second copy in a ref
+  (`frontend/__tests__/noSessionRefs.test.ts`).
 - Tests never touch the real `~/.wicho`: the test runner starts every run in a
   temporary home (`backend/__tests__/support/globalSetup.ts`) and fails the run
   if the real settings or keys files change. A new test needs no special setup
-  but must not be written to bypass it (see `backend/__tests__/integration/worktree.test.ts`).
+  but must not bypass it (`backend/__tests__/integration/worktree.test.ts`).
 - Don't open `~/.wicho/.keys` or `~/.config/wicho/secret.key`; leave
   `settings.json` alone too.
-- Git commands that write (`commit`, `branch`, `reset`) are the user's to run in
-  some setups; give the command as one line.
+- Git write commands (`commit`, `branch`, `reset`) run in this project's
+  setups: run them yourself with `-m`, never hand the user a command to run.
+  Only if a project's own notes say otherwise, give the command as one line.
 - A command you hand the user must never wait for input: `--no-pager` right
   after `git` for `show`, `log` and `diff`, `-m` on every commit, no interactive
   flags (`-i`, `add -p`), and don't ask them to change their git config.

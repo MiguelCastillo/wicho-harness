@@ -220,8 +220,10 @@ export interface RunTurnConfig {
   // Image refs on the user message (only meaningful on a chat turn, not a plan step).
   images?: { id: string; mediaType: string }[];
   // Image id → base64 data. Set by the server (makeReply) so every streamChat
-  // call in the loop gets the images; left out on the browser. The loop adds
-  // to this map when a tool saves an image mid-turn (see the tool-result push).
+  // call in the loop gets the images; left out on the browser. When a tool
+  // saves an image mid-turn, its bytes join this map only if the model of this
+  // call can read images (see the tool-result push); the ref goes on the tool
+  // message either way, for the page to draw.
   imagesBase64?: Record<string, string>;
   // Reads an image file from the session's images folder, so a tool's saved
   // screenshot can join the turn's image map. Injected by the server (see
@@ -676,23 +678,29 @@ export async function runTurn(
 
         watch.record(call, result);
         lastToolResults.push(history.length);
-        // A tool may have saved images for the model to see (a screenshot,
-        // say). Their bytes go into the turn's image map, so this request and
-        // the next ones carry them; the refs go on the tool message so later
-        // requests read them the same way. The base64 data is never saved.
+        // A tool may have saved images (a screenshot, say). The refs go on the
+        // tool message so the page can draw the picture (the chat asks for the
+        // bytes by id from the session's image store, never the turn loop).
+        // Their bytes join the turn's image map only when the model of this
+        // call can read images, so a screenshot a vision model took is also
+        // sent to it; a text model's screenshot stays for the page alone.
+        // Unknown is never yes (no answer, no bytes). The base64 is never saved.
         let toolImages: { id: string; mediaType: string }[] | undefined;
-        if (outcomeImages?.length && imagesBase64 && readImage) {
-          toolImages = [];
-          for (const ref of outcomeImages) {
-            try {
-              const buf = await readImage(chatId, ref.id);
-              imagesBase64[ref.id] = buf.toString("base64");
-              toolImages.push(ref);
-            } catch {
-              // Missing or unreadable: the wire step adds a note for it.
+        if (outcomeImages?.length) {
+          toolImages = outcomeImages;
+          if (imagesBase64 && readImage && host.capabilities) {
+            const vision = (await host.capabilities(connectorId, model, kind).catch(() => undefined))?.images === true;
+            if (vision) {
+              for (const ref of outcomeImages) {
+                try {
+                  const buf = await readImage(chatId, ref.id);
+                  imagesBase64[ref.id] = buf.toString("base64");
+                } catch {
+                  // Missing or unreadable: the wire step adds a note for it.
+                }
+              }
             }
           }
-          if (toolImages.length === 0) toolImages = undefined;
         }
         history = [
           ...history,

@@ -4623,6 +4623,33 @@ export const MessageBubble = memo(function MessageBubble({
             </Stack>
           )}
           {shownCalls(m.toolCalls).length > 0 && stepsRowFor(m)}
+          {/* A tool that saved a picture (a screenshot, say) carries its refs
+              on the tool message: the same thumbnails, same viewer, drawn under
+              the round's steps row so they stay once shown. Their bytes come
+              from the session's image store by id, like the user's. */}
+          {!isUser && sessionId &&
+            shownCalls(m.toolCalls).flatMap((c) => {
+              const r = toolResults.get(c.id);
+              return r?.images ?? [];
+            }).map((img) => (
+              <Stack key={`${m.toolCallId ?? ""}-${img.id}`} direction="row" spacing={1} sx={{ mt: 0.5, flexWrap: "wrap" }}>
+                <Box
+                  component="img"
+                  src={`/api/sessions/${sessionId}/images/${img.id}`}
+                  alt={img.mediaType}
+                  onClick={() => setSelectedImage(`/api/sessions/${sessionId}/images/${img.id}`)}
+                  sx={{
+                    width: "100%",
+                    height: "auto",
+                    objectFit: "contain",
+                    borderRadius: 0.5,
+                    cursor: "pointer",
+                    border: "1px solid",
+                    borderColor: "divider",
+                  }}
+                />
+              </Stack>
+            ))}
         </Fragment>
         ));
         return history;

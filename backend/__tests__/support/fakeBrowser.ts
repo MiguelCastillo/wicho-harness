@@ -39,6 +39,9 @@ export interface BrowserHandler {
   script?: (source: string, index: number) => string | ScriptOutcome;
   // When true, the visit returns a screenshot buffer (a minimal PNG).
   screenshot?: boolean;
+  // When the visit asked for a full-page capture, the fake records it as a
+  // screenshot byte marker so tests can tell the two apart.
+  fullPage?: boolean;
   // Fail the visit instead of answering.
   fail?: BrowserFailure;
 }
@@ -46,6 +49,9 @@ export interface BrowserHandler {
 export interface FakeBrowser {
   // Every visit the fake saw, in order.
   calls: BrowserVisit[];
+  // Whether each call asked for a full-page capture, in the same order as
+  // calls; false when the visit did not ask for fullPage.
+  fullPageFlags: boolean[];
   // Puts back the runner that was there before fakeBrowser.
   restore: () => void;
 }
@@ -116,13 +122,15 @@ function answer(handler: BrowserHandler, call: BrowserVisit): BrowserVisitResult
 
 export function fakeBrowser(handlers: readonly BrowserHandler[]): FakeBrowser {
   const calls: BrowserVisit[] = [];
+  const fullPageFlags: boolean[] = [];
   const previous = setBrowserRunner({
     visit: async (call) => {
       calls.push(call);
+      fullPageFlags.push(call.fullPage === true);
       const handler = handlers.find((h) => matches(h, call.url));
       if (!handler) throw new UnmockedBrowserError(call);
       return answer(handler, call);
     },
   });
-  return { calls, restore: () => void setBrowserRunner(previous) };
+  return { calls, fullPageFlags, restore: () => void setBrowserRunner(previous) };
 }
