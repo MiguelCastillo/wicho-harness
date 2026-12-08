@@ -29,7 +29,7 @@ import { personaForChat } from "../prompt/personaChoice.ts";
 import { type ProjectInstructions, readProjectInstructions } from "../prompt/projectInstructions.ts";
 import { BUILDER_NAME, type Persona, loadPersonas, personaPromptText } from "../prompt/personas.ts";
 import { cleanPersona } from "../../shared/state/persona.ts";
-import { dataPathText } from "../../shared/lib/dataNames.ts";
+import { DATA_NAME, dataPathText } from "../../shared/lib/dataNames.ts";
 import { readSession, sessionFolder } from "../sessions/sessionFile.ts";
 import { SKILL_TOOLS, loadSkills, skillSources, skillsPromptText } from "../prompt/skills.ts";
 import { sessionHash } from "../../shared/state/sessionRoute.ts";
@@ -81,8 +81,9 @@ const GROUPS: Group[] = [
     id: "skills",
     label: "Skills",
     description:
-      `Lets the model open a skill (a folder of instructions in ${dataPathText("skills")}) when a task matches it. ` +
-      "Only the skill's name and description are in the prompt; this reads the rest. It changes nothing.",
+      "Skills are folders of instructions the model can use. They load from your own folder " +
+      `(${dataPathText("skills")}) first, then from the chat's project (${DATA_NAME}/skills in its working folder). ` +
+      "If two skills share a name, yours is used.",
     // The skill list, with its own sentence about load_skill, is added to the prompt by skillsPromptText.
     instructions: "",
   },
