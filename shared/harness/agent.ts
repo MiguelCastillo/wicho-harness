@@ -2,6 +2,7 @@
 
 import type { Host } from "./host.ts";
 import type { VerificationResult, Api, ModelOptions, Purpose, Kind, ChatMessage, ToolCall, Usage, Todo, AccessRequest, Approval, Attachment, AttachmentTarget, Picked, Connector, Model, PlanStep, ToolCallContext } from "../types/index.ts";
+import type { StepReport } from "./planReports.ts";
 import { closeOpenToolCalls } from "./closeOpenToolCalls.ts";
 import { COMPACT_REFUSAL } from "./compact.ts";
 import { callKey, shareTokens, isEmptyReply } from "./helpers.ts";
@@ -168,6 +169,10 @@ export interface RunTurnConfig {
   // How many of the oldest tool results each request of this turn leaves
   // out (turnCount in shared/harness/toolResults.ts); left out, each request decides.
   clearCount?: number;
+  // One report per step of a plan that just finished (stepReports in
+  // shared/harness/planReports.ts): each request of this turn sends them in
+  // place of the steps' messages. Left out, the history goes as it is.
+  stepReports?: StepReport[];
   kind?: Kind;
   api?: Api;
   model: string;
@@ -267,7 +272,7 @@ export async function runTurn(
     connectorId, kind, api, model, toolsOn, modelOptions, planning, planStep,
     systemPrompt, toolDefinitions, toolContextUpdate, seenUpdate,
     history: baseHistory, forgotten, attached: attachedBase,
-    chatId, controller, started, text, images, imagesBase64, replyTo, clearCount, sendThinkingBack, thinkAllSteps, reasoningEffort,
+    chatId, controller, started, text, images, imagesBase64, replyTo, clearCount, stepReports, sendThinkingBack, thinkAllSteps, reasoningEffort,
   } = config;
   const { host, setMessages, setError, setFailed, setUsage, setAbort, killSignal, refreshModels, askUser, attach, setWorkingDir, setPlanProposal, setPastPlans, setPlanAnchor, setPlanContext, setPlanSummary, changePlan, todosRef, changeTodos, planRef, planRunningRef, planAnchor, planContext, planSummary } = callbacks;
 
@@ -351,6 +356,7 @@ export async function runTurn(
           options: modelOptions,
           purpose: turnPurpose(round, { planning, planStep: !!planStep, aside: !!config.aside }),
           ...(clearCount !== undefined ? { clearCount } : {}),
+          ...(stepReports?.length ? { stepReports } : {}),
           ...(sendThinkingBack === true ? { sendThinkingBack } : {}),
           ...(thinkAllSteps === true ? { thinkAllSteps } : {}),
           ...(reasoningEffort ? { reasoningEffort } : {}),

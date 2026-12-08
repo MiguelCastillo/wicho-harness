@@ -214,6 +214,12 @@ export interface ChatRequest {
   // per turn from what the chat saved (turnCount in shared/harness/toolResults.ts). Left
   // out, the request decides from its history alone.
   clearCount?: number;
+  // One report per step of a plan that just finished (stepReports in
+  // shared/harness/planReports.ts): the request sends these in place of the
+  // steps' messages; the saved chat keeps them. clearCount above is counted on
+  // the full history and is moved to match. A list, so other plans' steps can
+  // be added later. Left out or empty, the messages are sent as they are.
+  stepReports?: { stepId: string; text: string }[];
   // Send earlier assistant turns' thinking back (Settings → Chat). Off when
   // left out. Only a reply sets it, never a background call; the connector
   // still has to say its template keeps thinking.

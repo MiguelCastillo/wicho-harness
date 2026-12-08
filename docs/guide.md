@@ -2763,6 +2763,50 @@ heavy chat. The 30,000-token start is an estimate from message text, so it
 ignores the system prompt and tool definitions. Compaction (below) is what
 shortens a chat for good.
 
+### After a finished plan: one report per step
+
+Each plan step runs with a fresh context of its own, so once the plan has
+finished, the steps' history (each "Do step" prompt, every tool call and its
+arguments, every result) is no use to the chat's next reply. Sent whole it can
+still pass the model's context: one 10-step plan's history came to about
+154,000 tokens against a 130,000-token limit, even with its tool results
+already replaced by the removed note.
+
+So chat messages send **one short report per step** instead of the steps'
+history, for two kinds of plan:
+
+- **Older plans** (moved aside into the chat's past plans when a new plan was
+  written) are always reported: every one of their steps whose messages are in
+  the history, whatever its saved status. Their reports start "Earlier plan
+  ("summary"), step N (status):", without the summary in brackets when the
+  plan had none, and come first, oldest plan first.
+- **The current plan** is reported only once it has finished; while it runs
+  or waits, its steps' history is sent as before. A plan counts as finished
+  when none of its steps is running or waiting and its steps' messages are in
+  the history (`justFinishedPlan` in `shared/harness/toolResults.ts`, the same
+  rule that cuts those steps' tool results right away).
+
+Each step's report is its number, its line, how it ended (its status), its
+note if it has one, and its last words (what the step's model said last). Each unbroken run of step messages becomes
+one message, worded "These plan steps ran earlier; their full history is not
+shown here:" followed by the reports of the steps in that run. Anything
+between the steps (a side question, "Notes from the plan", your own messages)
+stays where it was. The code is `shared/harness/planReports.ts`; the swap
+happens in the one place that sends chat requests (`streamChat`), before
+results are cut and the context is counted, so the counts are of what is
+really sent, and the result cut is moved to point at the same results it did
+before.
+
+- **The saved chat keeps everything.** This is a view of one request only:
+  every step message stays in the saved chat and on screen, and nothing moves
+  the history start.
+- **Only main-chat messages get it.** Plan steps, side questions and
+  compaction send their history as before.
+- **Reports are whole.** No report is cut short yet.
+
+**Later layers, not built:** a named setting to turn it off, and a size cap
+per report.
+
 ## What fills the context
 
 The context ring's popover shows, besides the total the server reports, where
@@ -2787,7 +2831,10 @@ the four estimates.
 
 - **The count is made on the request that is really sent**: in the one place
   that sends chat requests, after cut-off replies are dropped, unanswered calls
-  closed, images stripped and old tool results replaced by the removed note
+  closed, images stripped, a finished plan's steps replaced by one report per
+  step (see "After a finished plan: one report per step"; the report message
+  counts in Conversation, and the steps' history it replaces isn't counted)
+  and old tool results replaced by the removed note
   (a skill replaced by the note counts as the note's size), and before the
   vendor's wire reshapes anything. Only the main reply loop's requests reach
   the chat; plan-step checks, naming, thread reports and side questions don't.

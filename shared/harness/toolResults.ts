@@ -46,7 +46,7 @@ export const REPLY_HIGH_TOKENS = 30_000;
 export const REPLY_LOW_TOKENS = 10_000;
 export const SMALL_RESULT_CHARS = 1_000;
 
-type Message = { role: string; content: string; toolCalls?: { id: string; name: string; arguments?: string }[]; toolCallId?: string };
+type Message = { role: string; content: string; toolCalls?: { id: string; name: string; arguments?: string }[]; toolCallId?: string; planStep?: string };
 
 export const tokensOf = (chars: number) => Math.ceil(chars / 4);
 
@@ -108,6 +108,29 @@ export function turnCount(messages: Message[], saved: CutState | undefined, from
   return now - saved!.lastRequestAt >= IDLE_MS || pending >= WARM_MOVE_TOKENS ? proposal : stored;
 }
 
+// A plan that just finished: none of its steps is still running or waiting,
+// and a step's messages are in the history. Its steps' tool results are cuttable
+// right away (see `cutAfterFinishedPlan`): the steps ran with fresh contexts
+// (see runPlan), so no later step re-reads them, and the plan's summary,
+// step texts and reply text all stay whole. A plan that only started, or one
+// whose messages aren't in this history, doesn't count.
+export function justFinishedPlan(messages: Message[], steps: { id: string; status: string }[] | null | undefined): boolean {
+  if (!steps || steps.length === 0) return false;
+  if (steps.some((s) => s.status === "running" || s.status === "waiting")) return false;
+  return messages.some((m) => m.planStep && steps.some((s) => s.id === m.planStep));
+}
+
+// How many of the oldest results one request leaves out right after a plan
+// finished: its steps' results, then the cut the turn's rules would make
+// (turnCount), whichever covers more. The step results are all before the plan
+// ran, so listing them first keeps the prefix the later rules would cut.
+export function cutAfterFinishedPlan(messages: Message[], steps: { id: string; status: string }[] | null | undefined, turn: number): number {
+  if (!justFinishedPlan(messages, steps)) return turn;
+  const results = resultIndices(messages);
+  const inPlan = results.filter((i) => messages[i].planStep);
+  return inPlan.length >= turn ? inPlan.length : turn;
+}
+
 // How many of the oldest results one request leaves out: the turn's count
 // (turnCount), or more when the turn is heavy on its own. Without a turn's
 // count (a plan step, a side question, a page's own request), it is decided
@@ -118,7 +141,7 @@ export function requestCount(messages: Message[], turn?: number): number {
 }
 
 export const toolResultStub = (name: string, chars: number) =>
-  `[Removed to save space: the result of ${name} (${chars} characters). Call the tool again if you need it.]`;
+  `[Removed to save space: the result of ${name} (${chars} characters). It is not recoverable here; a new call returns current content, not what was here before.]`;
 
 // The indices of the `count` oldest tool results: the ones a request leaves
 // out, and the set Anthropic clears when told to keep the rest.

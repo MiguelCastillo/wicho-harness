@@ -13,7 +13,8 @@ import { splitAsides, weaveAsides } from "./asides.ts";
 import { summaryOf } from "./compact.ts";
 import { repeatedCalls } from "./forgottenCalls.ts";
 import { threadsUpdate } from "./planThread.ts";
-import { requestCount, turnCount } from "./toolResults.ts";
+import { cutAfterFinishedPlan, requestCount, turnCount } from "./toolResults.ts";
+import { stepReports } from "./planReports.ts";
 import type { RunnerHandle, TurnUsage } from "./runnerTypes.ts";
 
 // The paths of the attachments, the extra files and folders the disk tools
@@ -91,10 +92,22 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
     // history of its own, and its requests decide for themselves.
     const clearCount = planStep
       ? undefined
-      : turnCount([...history, { role: "user", content: text }], first.toolResultCut, start, Date.now());
+      : cutAfterFinishedPlan(
+          [...history, { role: "user", content: text }],
+          first.plan,
+          turnCount([...history, { role: "user", content: text }], first.toolResultCut, start, Date.now()),
+        );
     if (clearCount !== undefined) {
       h.edit((s) => ({ ...s, toolResultCut: { from: start, count: clearCount, lastRequestAt: s.toolResultCut?.lastRequestAt ?? 0 } }));
     }
+    // A chat message sends one report per step in place of the steps'
+    // messages (shared/harness/planReports.ts): always for older plans (moved
+    // aside when a new plan was written), and for the current plan once it
+    // finished. Only what the requests carry changes: the saved chat keeps
+    // every step message. A plan step and a compaction get none (a side
+    // question doesn't come here).
+    const reports =
+      planStep || compact ? [] : stepReports([...history, { role: "user", content: text }], first.plan, first.pastPlans ?? []);
     const imageMap: Record<string, string> = {};
     const refs = [...history.flatMap((m) => m.images ?? []), ...(images ?? [])];
     const tried = new Set<string>();
@@ -310,6 +323,7 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
         ...(verifyAnswers ? { verifyAnswers: true } : {}),
         imagesBase64: Object.keys(imageMap).length > 0 ? imageMap : undefined,
         ...(clearCount !== undefined ? { clearCount } : {}),
+        ...(reports.length ? { stepReports: reports } : {}),
       },
       callbacks,
     ));

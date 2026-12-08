@@ -20,7 +20,7 @@ export { closeOpenToolCalls } from "./harness/index.ts";
 // Wording that failureLine (shared/harness/helpers.ts) recognises.
 export { EMPTY_REPLY, STREAM_ERROR } from "./connections/wires/messages.ts";
 export { readUsage } from "./connections/wires/completions.ts";
-import { closeOpenToolCalls, countBuckets, scaleBuckets, toolResultSizes, clearOldToolResults, clearedBy, requestCount, rereads, resultCount } from "./harness/index.ts";
+import { closeOpenToolCalls, countBuckets, scaleBuckets, toolResultSizes, clearOldToolResults, clearedBy, requestCount, rereads, resultCount, withStepReports } from "./harness/index.ts";
 import { type Connection, type Experiments, type VendorPreferences, capabilitiesFromList, connection } from "./connections/index.ts";
 import { installedDetails } from "./models/modelCapabilities.ts";
 import type { ToolCall, ChatMessage, StreamDelta, ChatRequest, ChatReply, Kind, Api, Buckets, ToolResultSize, Cleared, Model, Connector, ModelDetails, ModelOptions, Purpose, Capabilities, ToolOutcome, ToolCallContext, ToolContext, ProjectInstructionsFixed, Attachment, AttachmentTarget, Session, FolderProblem, SessionSummary, Todo, WorktreeStatus, Effort } from "./types/index.ts";
@@ -961,10 +961,20 @@ export async function streamChat(req: ChatRequest, onDelta: (d: StreamDelta) => 
   // A reply cut off by a stop of the app stays in the chat but is not sent:
   // the model writes the whole reply again.
   let repaired = { ...req, messages: closeOpenToolCalls(req.messages.filter((m) => !m.cutOff)) };
+  // A finished plan's steps are sent as one report each, not their history
+  // (planReports.ts), before anything is counted, so the counts are of what is
+  // sent. The turn's cut was counted on the full history: the step results it
+  // covered are gone, so it shrinks by those and still ends at the same result.
+  let clearCount = req.clearCount;
+  if (req.stepReports?.length) {
+    const { messages, removedResults } = withStepReports(repaired.messages, req.stepReports);
+    repaired = { ...repaired, messages };
+    if (clearCount !== undefined) clearCount -= removedResults.filter((i) => i < clearCount!).length;
+  }
   // Old tool results aren't sent again (toolResults.ts): left out here, or by
   // the server where it does that itself. The saved chat keeps them.
   const here = connection(req.kind).clearsToolResultsHere;
-  const count = requestCount(repaired.messages, req.clearCount);
+  const count = requestCount(repaired.messages, clearCount);
   const cleared = clearedBy(repaired.messages, count, { skipSmall: here });
   if (here) repaired = { ...repaired, messages: clearOldToolResults(repaired.messages, count) };
   const keep = count > 0 ? resultCount(repaired.messages) - count : undefined;

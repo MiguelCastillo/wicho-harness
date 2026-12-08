@@ -3,7 +3,7 @@
 // If a new kind of text is added to the request (a new message role, a new
 // bucket) without being assigned, this fails.
 import { describe, expect, it } from "vitest";
-import { VERIFICATION_PROMPT, verificationCorrectionPrompt, breakdownRows, verifyAnswer, countBuckets, scaleBuckets, SKILL_TOOL } from "../harness/index";
+import { VERIFICATION_PROMPT, verificationCorrectionPrompt, breakdownRows, verifyAnswer, countBuckets, scaleBuckets, SKILL_TOOL, STEP_REPORTS_INTRO, withStepReports } from "../harness/index";
 import type { Buckets, ChatMessage } from "../types/index";
 import { countRequest } from "../api";
 import { connection } from "../connections/index";
@@ -104,6 +104,21 @@ describe("every request piece has a bucket", () => {
     const msg: ChatMessage = { role: "user", content: verificationCorrectionPrompt(fix.fix), answerCheck: fix };
     const after = countBuckets("", undefined, [msg]);
     expect(BUCKETS.filter((k) => after[k] > before[k])).toEqual(["conversation"]);
+  });
+
+  it("the plan step reports message is conversation, and nothing else", () => {
+    const steps: ChatMessage[] = [
+      { role: "user", content: "Do step 1", planStep: "s1" },
+      { role: "assistant", content: "done", planStep: "s1" },
+    ];
+    const reports = [{ stepId: "s1", text: "Step 1 (done): r".padEnd(400, "r") }];
+    const [msg] = withStepReports(steps, reports).messages;
+    expect(msg.content.startsWith(STEP_REPORTS_INTRO)).toBe(true);
+    for (const conn of [connection("llama"), connection("anthropic")]) {
+      const before = countRequest([], undefined, undefined, conn);
+      const after = countRequest([msg], undefined, undefined, conn);
+      expect(BUCKETS.filter((k) => after[k] > before[k])).toEqual(["conversation"]);
+    }
   });
 
   it("scaled rows add up to the real prompt, and the rows plus the leftover equal the server's total", () => {

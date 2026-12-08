@@ -312,6 +312,144 @@ describe("makeReply", () => {
     expect(idle.session().toolResultCut).toMatchObject({ from: 0, count: 10 });
   });
 
+  it("after a plan finishes, cuts its steps' results at once even while warm; a running plan keeps them", async () => {
+    // A finished plan: two steps of ten 6k-character reads each, then the user asks on.
+    const planChat: ChatMessage[] = [user("plan please")];
+    let id = 0;
+    for (const step of ["s1", "s2"]) {
+      planChat.push({ ...user(`Do step ${step}`), planStep: step });
+      for (let i = 0; i < 10; i++, id++) {
+        const callId = `c${id}`;
+        planChat.push({ role: "assistant", content: "", toolCalls: [{ id: callId, name: "read_file", arguments: "{}" }], planStep: step });
+        planChat.push({ role: "tool", content: "x".repeat(6_000), toolCallId: callId, planStep: step });
+      }
+      planChat.push({ role: "assistant", content: `done ${step}`, planStep: step });
+    }
+    planChat.push(assistant("The plan is done."));
+    let passed: number | undefined;
+    mockRunTurn.mockImplementation(async (config: RunTurnConfig, cb: RunTurnCallbacks) => {
+      passed = config.clearCount;
+      cb.setUsage({ contextTokens: 10, inputTokens: 10 });
+      return { ok: true, messages: [...config.history, user(config.text)], attached: [] };
+    });
+    // Warm: answered a minute ago, the cut stood at 0. The turn's own rules
+    // would keep everything; the finished plan's results are cut anyway.
+    const warm = (plan: any) =>
+      makeHandle({ messages: planChat, plan, toolResultCut: { from: 0, count: 0, lastRequestAt: Date.now() - 60_000 } });
+    const done = warm([{ id: "s1", text: "One", status: "done" }, { id: "s2", text: "Two", status: "done" }]);
+    await makeReply(done.handle)("what next?", planChat);
+    expect(passed).toBe(20);
+    expect(done.session().toolResultCut).toMatchObject({ from: 0, count: 20 });
+
+    // A running plan: its results are untouched, and the warm rules stand.
+    const running = warm([{ id: "s1", text: "One", status: "running" }, { id: "s2", text: "Two", status: "done" }]);
+    await makeReply(running.handle)("what next?", planChat);
+    expect(passed).toBe(0);
+    expect(running.session().toolResultCut).toMatchObject({ from: 0, count: 0 });
+  });
+
+  it("after a plan finishes, a chat message carries one report per step and the saved chat keeps every step message", async () => {
+    const planChat: ChatMessage[] = [user("plan please")];
+    for (const step of ["s1", "s2"]) {
+      planChat.push({ ...user(`Do step ${step}`), planStep: step });
+      planChat.push({ role: "assistant", content: "", toolCalls: [{ id: `c-${step}`, name: "read_file", arguments: "{}" }], planStep: step });
+      planChat.push({ role: "tool", content: "x".repeat(100), toolCallId: `c-${step}`, planStep: step });
+      planChat.push({ role: "assistant", content: `done ${step}`, planStep: step });
+    }
+    planChat.push(assistant("The plan is done."));
+    const configs: RunTurnConfig[] = [];
+    mockRunTurn.mockImplementation(async (config: RunTurnConfig, cb: RunTurnCallbacks) => {
+      configs.push(config);
+      const messages = [...config.history, user(config.text)];
+      cb.setMessages(messages);
+      return { ok: true, messages, attached: [] };
+    });
+    const plan = [
+      { id: "s1", text: "One", summary: "First thing", status: "done", note: "went fine" },
+      { id: "s2", text: "Two", status: "done" },
+    ] as any;
+    const h = makeHandle({ messages: planChat, plan });
+    await makeReply(h.handle)("what next?", planChat);
+    const reports = configs[0].stepReports!;
+    expect(reports.map((r) => r.stepId)).toEqual(["s1", "s2"]);
+    expect(reports[0].text).toContain("First thing");
+    expect(reports[0].text).toContain("went fine");
+    expect(reports[0].text).toContain("done s1");
+    expect(reports[1].text).toContain("done s2");
+    // The turn's history and the saved chat still hold every step message.
+    expect(configs[0].history).toEqual(planChat);
+    const saved = h.session().messages;
+    for (const m of planChat) expect(saved).toContainEqual(m);
+    expect(saved.filter((m) => m.planStep)).toHaveLength(8);
+
+    // A plan step and a compaction get none, nor does a chat while the plan runs.
+    await makeReply(makeHandle({ messages: planChat, plan }).handle)("Do step s2", planChat, { planStep: "s2" });
+    expect(configs[1].stepReports).toBeUndefined();
+    await makeReply(makeHandle({ messages: planChat, plan }).handle)("summarize", planChat, { compact: true });
+    expect(configs[2].stepReports).toBeUndefined();
+    const running = [{ id: "s1", text: "One", status: "done" }, { id: "s2", text: "Two", status: "running" }] as any;
+    await makeReply(makeHandle({ messages: planChat, plan: running }).handle)("what next?", planChat);
+    expect(configs[3].stepReports).toBeUndefined();
+  });
+
+  it("an older plan's steps go as reports while a new plan is pending or running, and the saved chat keeps them", async () => {
+    const planChat: ChatMessage[] = [user("plan please")];
+    for (const step of ["s1", "s2"]) {
+      planChat.push({ ...user(`Do step ${step}`), planStep: step });
+      planChat.push({ role: "assistant", content: "", toolCalls: [{ id: `c-${step}`, name: "read_file", arguments: "{}" }], planStep: step });
+      planChat.push({ role: "tool", content: "x".repeat(100), toolCallId: `c-${step}`, planStep: step });
+      planChat.push({ role: "assistant", content: `done ${step}`, planStep: step });
+    }
+    planChat.push(assistant("The plan is done."), user("now another plan"), assistant("Here it is."));
+    const configs: RunTurnConfig[] = [];
+    mockRunTurn.mockImplementation(async (config: RunTurnConfig, cb: RunTurnCallbacks) => {
+      configs.push(config);
+      const messages = [...config.history, user(config.text)];
+      cb.setMessages(messages);
+      return { ok: true, messages, attached: [] };
+    });
+    const pastPlans = [
+      {
+        steps: [
+          { id: "s1", text: "One", status: "done", note: "went fine" },
+          { id: "s2", text: "Two", status: "done" },
+        ],
+        anchor: null,
+        summary: "Fix the bug",
+      },
+    ] as any;
+    const pending = [{ id: "n1", text: "New one", status: "pending" }, { id: "n2", text: "New two", status: "pending" }] as any;
+    const h = makeHandle({ messages: planChat, plan: pending, pastPlans });
+    await makeReply(h.handle)("what next?", planChat);
+    const reports = configs[0].stepReports!;
+    expect(reports.map((r) => r.stepId)).toEqual(["s1", "s2"]);
+    expect(reports[0].text).toContain('Earlier plan ("Fix the bug")');
+    expect(reports[0].text).toContain("went fine");
+    expect(reports[1].text).toContain("done s2");
+    // The turn's history and the saved chat still hold every step message.
+    expect(configs[0].history).toEqual(planChat);
+    const saved = h.session().messages;
+    for (const m of planChat) expect(saved).toContainEqual(m);
+    expect(saved.filter((m) => m.planStep)).toHaveLength(8);
+
+    // The new plan running, with its first step's messages in the history:
+    // the older plan is still reported, the running plan's steps are not.
+    const runningChat: ChatMessage[] = [
+      ...planChat,
+      { ...user("Do step n1"), planStep: "n1" },
+      { role: "assistant", content: "done n1", planStep: "n1" },
+    ];
+    const running = [{ id: "n1", text: "New one", status: "done" }, { id: "n2", text: "New two", status: "running" }] as any;
+    await makeReply(makeHandle({ messages: runningChat, plan: running, pastPlans }).handle)("how is it going?", runningChat);
+    expect(configs[1].stepReports!.map((r) => r.stepId)).toEqual(["s1", "s2"]);
+
+    // A plan step and a compaction still get none.
+    await makeReply(makeHandle({ messages: runningChat, plan: running, pastPlans }).handle)("Do step n2", runningChat, { planStep: "n2" });
+    expect(configs[2].stepReports).toBeUndefined();
+    await makeReply(makeHandle({ messages: runningChat, plan: running, pastPlans }).handle)("summarize", runningChat, { compact: true });
+    expect(configs[3].stepReports).toBeUndefined();
+  });
+
   it("only sends a context update the model hasn't seen", async () => {
     const h = makeHandle();
     okTurn();
