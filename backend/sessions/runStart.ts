@@ -93,6 +93,7 @@ export async function buildEnv(session: any, options: RunOptions): Promise<Runne
       typeof session.personaText === "string" ? session.personaText : undefined,
       session.projectInstructions === null || typeof session.projectInstructions === "object" ? session.projectInstructions : undefined,
       await modelWithholdsTools(connector.id, stored.model, connector.kind),
+      true,
     ),
   );
   return {

@@ -29,6 +29,7 @@ export type Action =
   | "send" // type and send a message
   | "approve" // answer an approval prompt: Approve, Deny, and both "Approve all ... in this session"
   | "changeEnvironment" // the user changes the model, connection, folders or approvals (only while nothing runs the chat)
+  | "answerProposal" // accept or reject the model's proposed plan change (only while nothing runs the chat)
   | "takeOver";
 
 export type Holder = "unknown" | "none" | "here" | "elsewhere";
@@ -59,9 +60,11 @@ export interface Situation {
   // The server has no say on whether a model is chosen; it always lists 'send'
   // where sending is possible and the page may remove it. Tests may pass false.
   hasModel?: boolean;
+  // The chat holds a plan change the model proposed and the user hasn't answered.
+  proposal?: boolean;
 }
 
-export function allowedActions({ loaded, holder, plan, canClone, hasModel = true }: Situation): ReadonlySet<Action> {
+export function allowedActions({ loaded, holder, plan, canClone, hasModel = true, proposal = false }: Situation): ReadonlySet<Action> {
   const allowed = new Set<Action>();
   if (!loaded || holder === "unknown") return allowed;
   if (holder === "elsewhere") return allowed.add("takeOver");
@@ -71,6 +74,9 @@ export function allowedActions({ loaded, holder, plan, canClone, hasModel = true
   allowed.add("approve");
   // Only when nobody runs the chat: a run uses the environment it started with.
   if (holder === "none") allowed.add("changeEnvironment");
+  // A running plan never changes mid run: the proposal waits until no run (of
+  // any kind) holds the chat, then the user decides.
+  if (holder === "none" && proposal && !plan?.running) allowed.add("answerProposal");
   if (!plan) return allowed;
 
   if (plan.unfinished && !plan.running) allowed.add(plan.started ? "continue" : "run");
@@ -96,7 +102,7 @@ export function holderKind(run: RunRecord | null | undefined, now: number = Date
 // The list is sorted so equal situations give equal lists. `now` and `me` are
 // passed in so tests can stand in for another server or a fake clock.
 export function sessionActions(
-  session: { plan?: unknown } | null | undefined,
+  session: { plan?: unknown; planProposal?: unknown } | null | undefined,
   run: RunRecord | null | undefined,
   now: number = Date.now(),
   me: string = serverId,
@@ -108,5 +114,6 @@ export function sessionActions(
   const running = holder === "here" && !!run && run.kind !== "turn";
   const plan = hasPlan ? planState(steps!, running) : null;
   const canClone = !!plan?.finished && holder === "none";
-  return [...allowedActions({ loaded: true, holder, plan, canClone })].sort();
+  const proposal = Array.isArray(session.planProposal) && session.planProposal.length > 0;
+  return [...allowedActions({ loaded: true, holder, plan, canClone, proposal })].sort();
 }

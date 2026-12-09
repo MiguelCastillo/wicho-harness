@@ -251,7 +251,8 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
         h.edit((s) => (s.attachments.some((x) => x.path === a.path) ? s : { ...s, attachments: [...s.attachments, a] })),
       // Only a chat with none; one that has a working directory keeps it.
       setWorkingDir: (path) => h.edit((s) => (s.workingDir ? s : { ...s, workingDir: path })),
-      setPlanProposal: (planProposal) => h.edit((s) => ({ ...s, planProposal })),
+      // Replaces any earlier proposal and its note together.
+      setPlanProposal: (planProposal, planProposalNote) => h.edit((s) => ({ ...s, planProposal, planProposalNote })),
       setPastPlans: (fn) => h.edit((s) => ({ ...s, pastPlans: fn(s.pastPlans ?? []) })),
       setPlanAnchor: (planAnchor) => h.edit((s) => ({ ...s, planAnchor })),
       setPlanContext: (planContext) => h.edit((s) => ({ ...s, planContext })),
@@ -293,6 +294,11 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
       }
     };
 
+    // A plan step's request has no create_plan and no text about it: a running
+    // plan never changes. Without `step` (a context built for the page) a step
+    // gets the main chat's.
+    const sent = planStep && toolContext.step ? toolContext.step : toolContext;
+
     const result = await guarded(() => runTurn(
       {
         connectorId: connector.id,
@@ -306,8 +312,8 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
         ...(h.env.reasoningEffort ? { reasoningEffort: h.env.reasoningEffort } : {}),
         planning,
         planStep,
-        systemPrompt: toolContext.systemPrompt,
-        toolDefinitions: toolContext.definitions,
+        systemPrompt: sent.systemPrompt,
+        toolDefinitions: sent.definitions,
         // How the chat's threads ended goes the same way: when one ends, the next
         // message carries it.
         toolContextUpdate: [toolContext.update, threadsUpdate(now.threads)].filter(Boolean).join("\n\n"),

@@ -657,6 +657,9 @@ export const getToolContext = (
   // True when the model's connector says it withholds tools (withholdsTools):
   // the server then offers none and leaves the tool text out of the prompt.
   withoutTools?: boolean,
+  // True for a run: the answer then also carries `step`, the tools and prompt
+  // a plan step's request uses (no create_plan, no text about it).
+  forSteps?: boolean,
 ) =>
   call<ToolContext>("POST", "/api/tools/context", {
     workingDir,
@@ -668,6 +671,7 @@ export const getToolContext = (
     // null is a fixed "no file"; left out, the server reads the file.
     ...(projectInstructions !== undefined ? { projectInstructions } : {}),
     ...(withoutTools ? { withoutTools: true } : {}),
+    ...(forSteps ? { forSteps: true } : {}),
   });
 
 // Whether this model gets no tools: the connection's answer on the model's

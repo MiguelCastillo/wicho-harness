@@ -24,7 +24,7 @@ import {
 } from "./toolkit.ts";
 import { FETCH_TOOLS } from "./fetch.ts";
 import { INSPECT_TOOLS, IMAGE_TOOLS } from "./inspect.ts";
-import { PLAN_TOOLS, planInstructions } from "./plan.ts";
+import { PLAN_TOOL, PLAN_TOOLS, planInstructions } from "./plan.ts";
 import { personaForChat } from "../prompt/personaChoice.ts";
 import { type ProjectInstructions, readProjectInstructions } from "../prompt/projectInstructions.ts";
 import { BUILDER_NAME, type Persona, loadPersonas, personaPromptText } from "../prompt/personas.ts";
@@ -48,6 +48,9 @@ interface Group {
   // What the model should know to use this group's tools well. Part of the
   // system prompt, which never changes (see toolsSystemPrompt).
   instructions: string;
+  // What a plan step's request has in its place, when it differs: a step is
+  // not offered create_plan, so it must not be told how to use it.
+  stepInstructions?: string;
 }
 
 const GROUPS: Group[] = [
@@ -60,6 +63,7 @@ const GROUPS: Group[] = [
       "plan runs in a thread of its own, the chat that started it gets a short report, and the model can " +
       "read the thread, or ask its own model for a fuller summary, when you ask about the result.",
     instructions: `${planInstructions}\n\n${threadInstructions}`,
+    stepInstructions: threadInstructions,
   },
   {
     id: "todos",
@@ -240,6 +244,7 @@ function toolsSystemPrompt(
   personaText = "",
   skillsText = "",
   project: ProjectInstructions | null = null,
+  forStep = false,
 ): string {
   // The built-in way of working comes first (the same for everyone), then the
   // user's rules, which tune it; the tools' help, the home folder and the
@@ -255,7 +260,7 @@ function toolsSystemPrompt(
     ...start,
     "You have tools. Use one when it helps answer the question; otherwise answer directly. " +
       "When you use a tool, call it with the tool-calling channel; never write a tool call as text in your reply.",
-    ...GROUPS.map((g) => g.instructions).filter(Boolean),
+    ...GROUPS.map((g) => (forStep ? (g.stepInstructions ?? g.instructions) : g.instructions)).filter(Boolean),
     ...(skillsText ? [skillsText] : []),
     `The user's home folder is ${os.homedir()}.`,
     ...projectPart,
@@ -376,23 +381,37 @@ export async function toolContextAnswer(body: any, host: unknown) {
       : sent && typeof sent === "object" && typeof sent.file === "string" && typeof sent.text === "string"
         ? { file: sent.file, text: sent.text }
         : await readProjectInstructions(promptDir);
+  // The user's rules go out with or without tools; the rest only with them.
+  // The prompt's pieces, read once, so the main chat's prompt and a plan
+  // step's are built from the same ones.
+  const promptPieces = [
+    promptDir,
+    (await readRules()).text,
+    offered.length > 0,
+    offered.includes("inspect_page") ? sessionNote(ctx.chatId, host) : null,
+    personaText,
+    // The chat's skills: its project folder (its prompt's working
+    // directory) after the user's (see skillSources). The folder comes from
+    // the chat's turn context, not the server's own folder, and it travels
+    // with every tool call (promptDir in contextFor), so a skill the model
+    // opens mid-run reads the same project folder the prompt was built with.
+    skillsPromptText((await loadSkills(skillSources(promptDir))).skills),
+    project,
+  ] as const;
   return {
     definitions: withoutTools ? [] : TOOLS.map((t) => t.definition),
-    // The user's rules go out with or without tools; the rest only with them.
-    systemPrompt: toolsSystemPrompt(
-      promptDir,
-      (await readRules()).text,
-      offered.length > 0,
-      offered.includes("inspect_page") ? sessionNote(ctx.chatId, host) : null,
-      personaText,
-      // The chat's skills: its project folder (its prompt's working
-      // directory) after the user's (see skillSources). The folder comes from
-      // the chat's turn context, not the server's own folder, and it travels
-      // with every tool call (promptDir in contextFor), so a skill the model
-      // opens mid-run reads the same project folder the prompt was built with.
-      skillsPromptText((await loadSkills(skillSources(promptDir))).skills),
-      project,
-    ),
+    systemPrompt: toolsSystemPrompt(...promptPieces),
+    // A plan step is not offered create_plan (a running plan never changes),
+    // so its request has neither the definition nor the text that explains
+    // it. Built only when the caller asks (a run does; the page doesn't).
+    ...(body.forSteps === true
+      ? {
+          step: {
+            definitions: withoutTools ? [] : TOOLS.filter((t) => t.name !== PLAN_TOOL).map((t) => t.definition),
+            systemPrompt: toolsSystemPrompt(...promptPieces, true),
+          },
+        }
+      : {}),
     offered,
     // What the prompt was built with, for the chat to fix at its first reply.
     projectInstructions: project,

@@ -1,7 +1,7 @@
 // Turn-loop helpers extracted from Chat.tsx.
 
 import type { Host } from "./host.ts";
-import type { VerificationResult, Api, ModelOptions, Purpose, Kind, ChatMessage, ReplyLog, ToolCall, Usage, Todo, AccessRequest, Approval, Attachment, AttachmentTarget, Picked, Connector, Model, PlanStep, ToolCallContext } from "../types/index.ts";
+import type { VerificationResult, Api, ModelOptions, Purpose, Kind, ChatMessage, ReplyLog, ToolCall, Usage, Todo, AccessRequest, Approval, Attachment, AttachmentTarget, Picked, Connector, Model, PlanStep, PlanProposalNote, ToolCallContext } from "../types/index.ts";
 import type { StepReport } from "./planReports.ts";
 import { closeOpenToolCalls } from "./closeOpenToolCalls.ts";
 import { COMPACT_REFUSAL } from "./compact.ts";
@@ -26,7 +26,7 @@ export const STOPPED_ROUNDS = 2;
 // A backstop only: the real check for a reply that is stuck is ProgressWatch
 // (progress.ts), which looks at what the calls did, not how many there were.
 // Maximum number of tool-call rounds before the loop gives up.
-export const MAX_TOOL_ROUNDS = 200;
+export const MAX_TOOL_ROUNDS = 2000;
 
 // Tool names that mutate disk; a successful run of one resets the repeat
 // counter, because the same read/search may now find different content.
@@ -45,6 +45,13 @@ export const PLAN_INSTEAD_ACCESS_RESULT =
   "The user doesn't want to give access to this path now; they want it as a plan. Call create_plan with the steps, using that path included, then stop.";
 export const PLAN_INSTEAD_LOCATION_RESULT =
   "The user doesn't want to pick this now; they want it as a plan. Call create_plan with the steps, finding it included, then stop.";
+
+// What create_plan answers while a plan runs: a plan that is running cannot be
+// changed by the model, and a step is not offered the tool. The call changes
+// nothing and keeps no proposal; the plan changes only when the user talks to
+// the model in the chat.
+export const PLAN_RUNNING_REFUSED =
+  "a running plan can't be changed, so create_plan did nothing. If you can't do your step as written, say why and stop (or ask the user); the user changes the plan in the chat.";
 
 // What the model is told when "Make plan" answers a question. Every kind can
 // be turned into a plan: nothing ran, and the work goes into one. `ask` is
@@ -136,7 +143,8 @@ export interface RunTurnCallbacks {
   attach: (a: Attachment) => void;
   // The user chose this folder as the chat's working directory (see Picked).
   setWorkingDir: (path: string) => void;
-  setPlanProposal: (p: any[]) => void;
+  // Replaces any earlier proposal, with why and which plan step made it.
+  setPlanProposal: (p: any[], note: PlanProposalNote) => void;
   setPastPlans: (fn: (p: any[]) => any[]) => void;
   setPlanAnchor: (a: string | null) => void;
   setPlanContext: (c: string | null) => void;
@@ -534,6 +542,9 @@ export async function runTurn(
               `${call.name} isn't available here: this reply can only read, and can't change files or the plan. Say what you found, and what the user could tell the plan to do.`,
             );
           }
+          // A running plan is frozen and a plan step isn't offered create_plan;
+          // a call that comes anyway is refused before the tool runs.
+          if (call.name === "create_plan" && planRunningRef.current) throw new Error(PLAN_RUNNING_REFUSED);
           if (stopReason) {
             // The reply is stopped: nothing runs. The model is told why and
             // can answer; the loop ends after STOPPED_ROUNDS of refusals.
@@ -672,16 +683,18 @@ export async function runTurn(
           else result = NOTE_KEPT_FOR_PLAN_ANSWER;
         }
 
+        // A create_plan call during a run never gets here: it was refused above
+        // and nothing in the plan changed.
         if (call.name === "create_plan" && !result.startsWith("Error:")) {
           const current = planRef.current ?? [];
           const finished = current.length > 0 && current.every((st: any) => st.status === "done");
           const old = finished ? [] : current;
-          const steps = planFromCall(host, call.arguments, old, planRunningRef.current);
+          const steps = planFromCall(host, call.arguments, old);
           const ctx = extractContext(call.arguments);
           const planSum = extractPlanSummary(call.arguments);
           const underway = old.some((st: any) => st.status !== "pending") && old.some((st: any) => st.status !== "done");
-          if (steps && underway && !planRunningRef.current) {
-            setPlanProposal(steps);
+          if (steps && underway) {
+            setPlanProposal(steps, { reason: reply.content.trim(), stepId: planStep ?? null });
             result = "Proposed, not made: the user sees your change next to the plan and decides. Tell them what you changed and why.";
           } else if (steps) {
             if (finished) {
@@ -691,12 +704,10 @@ export async function runTurn(
               ]);
               callbacks.setPlanId?.(null);
             }
-            if (!planRunningRef.current) setPlanAnchor(call.id);
+            setPlanAnchor(call.id);
             changePlan(steps);
-            // A step revising the plan mid-run usually leaves context out; the
-            // plan's context and summary still hold.
-            if (ctx !== null || !planRunningRef.current) setPlanContext(ctx);
-            if (planSum !== null || !planRunningRef.current) setPlanSummary(planSum);
+            setPlanContext(ctx);
+            setPlanSummary(planSum);
           }
           // In a main-chat reply a saved plan ends the turn: told to go on,
           // a small model kept rewording the plan instead of stopping.

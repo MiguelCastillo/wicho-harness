@@ -40,6 +40,30 @@ describe("allowedActions", () => {
     }
   });
 
+  describe("answerProposal", () => {
+    const answers = (over: object) => list(allowedActions({ ...base, proposal: true, holder: "none", plan: plan({ started: true }), ...over })).includes("answerProposal");
+    it("is offered when a proposal waits, nothing runs and no one else holds the chat", () => {
+      expect(answers({})).toBe(true);
+      expect(answers({ plan: null })).toBe(true);
+      expect(answers({ plan: plan({ finished: true, unfinished: false }) })).toBe(true);
+    });
+    it("is absent when there is no proposal", () => {
+      expect(answers({ proposal: false })).toBe(false);
+      expect(list(allowedActions({ ...base, holder: "none", plan: plan({}) }))).not.toContain("answerProposal");
+    });
+    it("is absent while a run goes: the plan never changes mid run", () => {
+      expect(answers({ holder: "here", plan: plan({ running: true, started: true }) })).toBe(false);
+      expect(answers({ holder: "here", plan: plan({ started: true }) })).toBe(false); // a chat turn runs
+      expect(answers({ holder: "none", plan: plan({ running: true }) })).toBe(false);
+    });
+    it("is absent when another server holds the chat or the owner is unknown", () => {
+      for (const holder of ["elsewhere", "unknown"] as Holder[]) expect(answers({ holder })).toBe(false);
+    });
+    it("is absent until the chat is loaded", () => {
+      expect(answers({ loaded: false })).toBe(false);
+    });
+  });
+
   for (const holder of ["none", "here"] as Holder[]) {
     describe(`when ${holder === "none" ? "no one runs it" : "this server runs it"}`, () => {
       // changeEnvironment is checked on its own below; the lists here are about the plan.
@@ -130,6 +154,21 @@ describe("sessionActions: the holder is decided from the run record", () => {
     expect(actions(finished, record({ owner: owner({ serverId: "other" }) }))).toEqual(["takeOver"]);
     expect(actions(finished, { startedAt: 1 })).toEqual([]);
     expect(actions(finished, "garbage")).toEqual([]);
+  });
+
+  it("a saved proposal is answerable only when no run holds the chat and the owner is known and this server's", () => {
+    const withProposal = { plan: [step("pending")], planProposal: [step("pending")] };
+    expect(actions(withProposal, null)).toContain("answerProposal");
+    expect(actions({ ...withProposal, planProposal: [] }, null)).not.toContain("answerProposal");
+    expect(actions({ ...withProposal, planProposal: null }, null)).not.toContain("answerProposal");
+    expect(actions({ plan: [step("pending")] }, null)).not.toContain("answerProposal");
+    expect(actions(withProposal, record())).not.toContain("answerProposal"); // this server's plan run
+    expect(actions(withProposal, record({ kind: "turn" }))).not.toContain("answerProposal");
+    expect(actions(withProposal, record({ owner: owner({ serverId: "other" }) }))).toEqual(["takeOver"]);
+    expect(actions(withProposal, { startedAt: 1 })).toEqual([]);
+    expect(actions(withProposal, "garbage")).toEqual([]);
+    // A dead owner counts as no run.
+    expect(actions(withProposal, record({ owner: owner({ serverId: "other", checkedAt: now - 60_000 }) }))).toContain("answerProposal");
   });
 
   it("a finished plan can be cloned only when no run is active", () => {

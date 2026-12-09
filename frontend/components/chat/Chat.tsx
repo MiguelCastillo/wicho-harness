@@ -425,6 +425,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     endedBy,
     plan,
     planProposal,
+    planProposalNote,
     planContext,
     planSummary,
     planId,
@@ -516,7 +517,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
       const o = old.find((x) => x.text === p.text);
       return o ? (o.summary || !p.summary ? o : { ...o, summary: p.summary }) : p;
     };
-    updateSession({ planProposal: null, ...(accept && planProposal ? { plan: planProposal.map(keep) } : {}) });
+    updateSession({ planProposal: null, planProposalNote: null, ...(accept && planProposal ? { plan: planProposal.map(keep) } : {}) });
   };
   // Plans and chat replies run on the server, not here (see frontend/state/runClient.ts):
   // every session has one owner. `runnerView` is what this open session's run
@@ -1708,7 +1709,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // removes the plan; that is saved like any other change.
   const [confirmCancelPlan, setConfirmCancelPlan] = useState(false);
   const clearPlan = () => {
-    updateSession({ plan: null, planProposal: null, planContext: null, planSummary: null, planId: null, planAnchor: null });
+    updateSession({ plan: null, planProposal: null, planProposalNote: null, planContext: null, planSummary: null, planId: null, planAnchor: null });
   };
   const cancelPlanConfirmed = async () => {
     setConfirmCancelPlan(false);
@@ -3003,6 +3004,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
                   onRun={allowed.has("run") || allowed.has("continue") ? runFromCard : undefined}
                   onChange={allowed.has("edit") ? (steps) => updateSession({ plan: steps }) : undefined}
                   proposal={planProposal}
+                  proposalNote={planProposalNote}
                   onProposal={answerProposal}
                   details={stepTurns}
                   formatTime={formatSeconds}

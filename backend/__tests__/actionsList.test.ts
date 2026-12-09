@@ -130,6 +130,44 @@ describe("a run owned by another server", () => {
   });
 });
 
+describe("a plan change the model proposed", () => {
+  const proposal = [{ id: "1", status: "pending", text: "new" }];
+  const statuses = (stream: { events: { type: string; data: any }[] }) => stream.events.filter((e) => e.type === "status");
+
+  it("is offered once saved while nothing runs, and withdrawn once answered, without a reload", async () => {
+    await put("q-idle");
+    const stream = await firstEvents("/sessions/q-idle/events", 1);
+    expect(stream.events[0].data.actions).not.toContain("answerProposal");
+
+    await put("q-idle", { planProposal: proposal });
+    await vi.waitFor(() => expect(statuses(stream)).toHaveLength(1));
+    expect(statuses(stream)[0].data.actions).toContain("answerProposal");
+    expect((await get("q-idle")).actions).toContain("answerProposal");
+
+    await put("q-idle", { planProposal: null });
+    await vi.waitFor(() => expect(statuses(stream)).toHaveLength(2));
+    expect(statuses(stream)[1].data.actions).not.toContain("answerProposal");
+    stream.close();
+  });
+
+  it("saved during a run, is not offered until the run ends, and then the page is told", async () => {
+    await put("q-run");
+    const stream = await firstEvents("/sessions/q-run/events", 1);
+    const live: any = { id: "q-run", title: "Chat", messages: [], plan };
+    await hub.beginRun("q-run", { session: () => live });
+    await vi.waitFor(() => expect(statuses(stream)).toHaveLength(1));
+    // The run saves it through its own copy, as the harness's setter does.
+    await hub.edit("q-run", (s) => void (s.planProposal = proposal));
+    expect((await get("q-run")).actions).not.toContain("answerProposal");
+    expect(statuses(stream).every((e) => !e.data.actions.includes("answerProposal"))).toBe(true);
+
+    await hub.endRun("q-run");
+    await vi.waitFor(() => expect(statuses(stream).some((e) => e.data.run === null)).toBe(true));
+    expect(statuses(stream).pop()!.data.actions).toContain("answerProposal");
+    stream.close();
+  });
+});
+
 describe("the list of actions in the session's event stream", () => {
   it("is in the snapshot", async () => {
     await put("e-idle");

@@ -13,6 +13,7 @@ import {
   reviewStep,
   planFromCall,
   stepPrompt,
+  STEP_STUCK_NOTE,
   filesChanged,
   weighDispute,
   disputeNote,
@@ -37,31 +38,25 @@ describe("planFromCall summaries", () => {
         { text: "Do B", summary: "Make B" },
       ],
     });
-    const result = planFromCall(testHost, args, [], false);
+    const result = planFromCall(testHost, args, []);
     expect(result!.map((s) => s.summary)).toEqual(["Make A", "Make B"]);
   });
 
   it("leaves the summary out when the step has none", () => {
-    const result = planFromCall(testHost, JSON.stringify({ steps: ["Do A", { text: "Do B", summary: "  " }] }), [], false);
+    const result = planFromCall(testHost, JSON.stringify({ steps: ["Do A", { text: "Do B", summary: "  " }] }), []);
     expect(result!.every((s) => !("summary" in s))).toBe(true);
   });
 
   it("takes the new summary for a step that matches by text", () => {
     const old: PlanStep[] = [{ id: "s1", text: "Do A", summary: "Old line", status: "done" }];
-    const result = planFromCall(testHost, JSON.stringify({ steps: [{ text: "Do A", summary: "New line" }] }), old, false);
+    const result = planFromCall(testHost, JSON.stringify({ steps: [{ text: "Do A", summary: "New line" }] }), old);
     expect(result).toEqual([{ id: "s1", text: "Do A", summary: "New line", status: "done" }]);
   });
 
   it("keeps the old summary when the call gives none", () => {
     const old: PlanStep[] = [{ id: "s1", text: "Do A", summary: "Old line", status: "done" }];
-    const result = planFromCall(testHost, JSON.stringify({ steps: ["Do A"] }), old, false);
+    const result = planFromCall(testHost, JSON.stringify({ steps: ["Do A"] }), old);
     expect(result![0].summary).toBe("Old line");
-  });
-
-  it("gives a reworded running step its new summary and keeps its id", () => {
-    const old: PlanStep[] = [{ id: "s1", text: "Do A", summary: "Old line", status: "running" }];
-    const result = planFromCall(testHost, JSON.stringify({ steps: [{ text: "Do A better", summary: "Better line" }] }), old, true);
-    expect(result).toEqual([{ id: "s1", text: "Do A better", summary: "Better line", status: "running" }]);
   });
 });
 
@@ -107,46 +102,46 @@ describe("extractPlanSummary", () => {
 
 describe("planFromCall", () => {
   it("returns null when args is not valid JSON", () => {
-    expect(planFromCall(testHost, "not json", [], false)).toBeNull();
+    expect(planFromCall(testHost, "not json", [])).toBeNull();
   });
 
   it("returns null when parsed JSON has no steps array", () => {
-    expect(planFromCall(testHost, '{"foo": "bar"}', [], false)).toBeNull();
+    expect(planFromCall(testHost, '{"foo": "bar"}', [])).toBeNull();
   });
 
   it("returns null when steps is not an array", () => {
-    expect(planFromCall(testHost, '{"steps": "not an array"}', [], false)).toBeNull();
+    expect(planFromCall(testHost, '{"steps": "not an array"}', [])).toBeNull();
   });
 
   it("converts string steps to PlanStep objects", () => {
     const args = JSON.stringify({ steps: ["Do A", "Do B"] });
-    const result = planFromCall(testHost, args, [], false);
+    const result = planFromCall(testHost, args, []);
     expect(result).toEqual([
       { id: expect.any(String), text: "Do A", status: "pending" },
       { id: expect.any(String), text: "Do B", status: "pending" },
     ]);
   });
 
-  it("preserves existing step id and status when running and same position", () => {
+  it("keeps a running step's id and status when its text is unchanged", () => {
     const old: PlanStep[] = [
       { id: "step-1", text: "Do A", status: "running" },
       { id: "step-2", text: "Do B", status: "pending" },
     ];
     const args = JSON.stringify({ steps: ["Do A", "Do B"] });
-    const result = planFromCall(testHost, args, old, true);
+    const result = planFromCall(testHost, args, old);
     expect(result).toEqual([
       { id: "step-1", text: "Do A", status: "running" },
       { id: "step-2", text: "Do B", status: "pending" },
     ]);
   });
 
-  it("finds matching step by text when not running", () => {
+  it("finds a matching step by text", () => {
     const old: PlanStep[] = [
       { id: "step-1", text: "Do A", status: "done" },
       { id: "step-2", text: "Do B", status: "pending" },
     ];
     const args = JSON.stringify({ steps: ["Do B", "Do C"] });
-    const result = planFromCall(testHost, args, old, false);
+    const result = planFromCall(testHost, args, old);
     expect(result).toEqual([
       { id: "step-2", text: "Do B", status: "pending" },
       { id: expect.any(String), text: "Do C", status: "pending" },
@@ -155,13 +150,13 @@ describe("planFromCall", () => {
 
   it("trims whitespace from step text", () => {
     const args = JSON.stringify({ steps: ["  Do A  "] });
-    const result = planFromCall(testHost, args, [], false);
+    const result = planFromCall(testHost, args, []);
     expect(result![0].text).toBe("Do A");
   });
 
   it("handles object steps with text property", () => {
     const args = JSON.stringify({ steps: [{ text: "Do A" }, "Do B"] });
-    const result = planFromCall(testHost, args, [], false);
+    const result = planFromCall(testHost, args, []);
     expect(result).toEqual([
       { id: expect.any(String), text: "Do A", status: "pending" },
       { id: expect.any(String), text: "Do B", status: "pending" },
@@ -170,55 +165,26 @@ describe("planFromCall", () => {
 
   it("generates unique ids for each step", () => {
     const args = JSON.stringify({ steps: ["A", "B", "C"] });
-    const result = planFromCall(testHost, args, [], false);
+    const result = planFromCall(testHost, args, []);
     const ids = result!.map((s) => s.id);
     expect(new Set(ids).size).toBe(3);
   });
 
-  it("gives a plan that drops its done steps the running step first, then pending steps", () => {
-    // Old plan: 9 steps, 3 done, step 4 running, steps 5-9 pending. The model
-    // sends the work left, its first step the running one reworded.
-    const old: PlanStep[] = [
-      { id: "s1", text: "Old step 1", status: "done" },
-      { id: "s2", text: "Old step 2", status: "done" },
-      { id: "s3", text: "Old step 3", status: "done" },
-      { id: "s4", text: "Old step 4", status: "running" },
-      { id: "s5", text: "Old step 5", status: "pending" },
-      { id: "s6", text: "Old step 6", status: "pending" },
-      { id: "s7", text: "Old step 7", status: "pending" },
-      { id: "s8", text: "Old step 8", status: "pending" },
-      { id: "s9", text: "Old step 9", status: "pending" },
-    ];
-    const args = JSON.stringify({
-      steps: ["New remaining 1", "New remaining 2", "New remaining 3"],
-    });
-    const result = planFromCall(testHost, args, old, true);
-    expect(result!.map((s) => [s.id === "s4" ? "s4" : "new", s.status])).toEqual([
-      ["s4", "running"],
-      ["new", "pending"],
-      ["new", "pending"],
-    ]);
-    expect(new Set(result!.map((s) => s.id)).size).toBe(3);
-  });
-
-  it("preserves running step id and status when it is reworded and at its old position", () => {
-    // The running step is at index 2 in both old and new; text changed.
+  it("gives a reworded step a new id and pending status, even if it was running", () => {
+    // Steps match by text only. planFromCall is never reached for a running
+    // plan (the call is refused first), so a reworded step is simply new.
     const old: PlanStep[] = [
       { id: "s1", text: "Step one", status: "done" },
-      { id: "s2", text: "Step two", status: "done" },
-      { id: "s3", text: "Do the hard part", status: "running" },
-      { id: "s4", text: "After that", status: "pending" },
+      { id: "s2", text: "Do the hard part", status: "running" },
+      { id: "s3", text: "After that", status: "pending" },
     ];
-    const args = JSON.stringify({
-      steps: ["Step one", "Step two", "Tweaked the hard part", "After that"],
-    });
-    const result = planFromCall(testHost, args, old, true);
-    // The reworded running step keeps its id and status.
-    expect(result![2].id).toBe("s3");
-    expect(result![2].status).toBe("running");
-    // The step matching "After that" by text keeps its id/status.
-    expect(result![3].id).toBe("s4");
-    expect(result![3].status).toBe("pending");
+    const args = JSON.stringify({ steps: ["Step one", "Tweaked the hard part", "After that"] });
+    const result = planFromCall(testHost, args, old);
+    expect(result!.map((s) => [s.id, s.status])).toEqual([
+      ["s1", "done"],
+      [expect.not.stringMatching(/^s[123]$/), "pending"],
+      ["s3", "pending"],
+    ]);
   });
 });
 
@@ -833,6 +799,19 @@ describe("stepPrompt note line", () => {
       const prompt = stepPrompt(steps, i);
       expect(prompt).toContain("Ideas, action items and todos are kept until the plan ends");
       expect(prompt).toContain("Always finish the step with a text reply");
+    }
+  });
+
+  it("tells every step to say why and stop or ask when it can't be done, and that the plan isn't its to change", () => {
+    const steps: PlanStep[] = [
+      { id: "a", text: "A", status: "pending" },
+      { id: "b", text: "B", status: "pending" },
+    ];
+    for (const i of [0, 1]) {
+      const prompt = stepPrompt(steps, i);
+      expect(prompt).toContain(STEP_STUCK_NOTE);
+      expect(prompt).toContain("say why in your reply and stop, or ask the user");
+      expect(prompt).toContain("The plan is not yours to change.");
     }
   });
 });

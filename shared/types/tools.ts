@@ -91,6 +91,10 @@ export interface ToolContext {
   update: string;
   // The working directory's check command, by folder; empty if it has none.
   checkCommands: Record<string, string>;
+  // What a plan step's request carries instead of `definitions` and
+  // `systemPrompt`: no create_plan, and no text about it. Only when the
+  // caller asked for it (forSteps in getToolContext).
+  step?: { definitions: unknown[]; systemPrompt: string | null };
 }
 
 // The definitions and system prompt are the same in every chat; see

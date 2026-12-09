@@ -1152,6 +1152,11 @@ for `runPlan` and the turn loop), the plan card in `frontend/components/plan/Pla
 step's row is `frontend/components/plan/PlanStepRow.tsx`), and `backend/tools/plan.ts`. The logic in `shared/harness/` has no React and is tested with
 vitest (`npm test`).
 
+A plan never changes while it runs: a plan step is not given `create_plan` at
+all, a stray call during a run is refused with an "Error:" result, and the plan
+changes only when the user talks to the model in the chat (see "Running a plan"
+and "Principles: full wording").
+
 ### When a plan is made
 
 - Planning is on whenever the **Plan tasks** tool is on in **Settings →
@@ -1332,7 +1337,16 @@ vitest (`npm test`).
   stops the plan, but it counts as unfinished: answer it (below) or press
   **Continue**, which reruns it without an answer.
 - Each step is one turn: chat sends "Do step 2 of 4: …" with the plan so far,
-  and the model works on that step only, with all its tools.
+  and the model works on that step only, with its tools except the plan
+  tool: a step's request has neither the `create_plan` definition nor the
+  plan instructions text, since a running plan can't be changed (see "Who marks
+  a step done"). The server builds that step list only when asked (`forSteps`
+  in the tool context request, sent when a run starts; the answer's `step`
+  field), and the page's own request doesn't ask.
+  The step list differs from the chat's, so a llama.cpp prompt cache is shared
+  between steps but not between a step and the chat. Every step's prompt also
+  ends with: "If you can't do this step as written, say why in your reply and
+  stop, or ask the user what to do. The plan is not yours to change."
 - Each step always starts with a **fresh context**; there is no setting for
   it: the model gets the step, the
   plan so far (earlier steps ticked, each with its title and the result it
@@ -1669,7 +1683,7 @@ its calls did (`shared/harness/progress.ts`), in plain words in the error:
 
 The reply then gets one last request with no tools, to say what it has; in a
 plan the step goes back to pending and **Continue** runs it again. A plain
-count of 200 rounds in one reply stays as a last backstop. It looks only at the
+count of 2000 rounds in one reply stays as a last backstop. It looks only at the
 calls and results, and nothing about a language or a tool's output format.
 
 ### Chat replies run on the server too
@@ -1790,18 +1804,44 @@ running with no server.
 Only the check. The model writes only the steps' text: statuses it sends are
 ignored. When it calls `create_plan` again, a step keeps its status (and its
 note and history) only if it's the same step as before: the step with
-exactly the same text. A reworded or new step starts pending, except that
-while the plan runs, the step it's on may be reworded: it stays the step it
-was, as the first new step whose text matches none of the old ones. Matching
+exactly the same text. A reworded or new step starts pending. Matching
 by position once let a plan that dropped its finished steps hand their "done"
 to the steps that took their places, which then never ran.
 
+While a plan runs, the model cannot change it at all, not even to reword the
+step it's on, and a step is not even given the means: a plan step's request
+has no `create_plan` tool and no text explaining it. A plan changes only when
+you talk to the model in the chat: the model writes a new plan and you press
+**Run**. Never mid-run, never by a step.
+
+If a step still calls `create_plan` (a model that remembers the tool from
+elsewhere), the call is a safety net: it does nothing and the model gets an
+"Error:" result (`PLAN_RUNNING_REFUSED`) saying a running plan can't be
+changed, to say why and stop or ask the user, and that you change the plan in
+the chat. The plan, its step ids and statuses stay exactly as they were, and no
+proposal is saved. The same goes for a message or side question during the run
+and for a call with bad arguments. Letting a running step be reworded once
+reset a whole plan: the reworded steps lost their "done" and the running step's
+id moved to the new first step.
+
+A step that can't do its work as written says why in its reply and stops, or
+asks you. It has no ask tool: a step that stops without finishing goes to the
+recovery round (below), which lets it end with a `QUESTION:` line, and the step
+then shows as **waiting** with your answer box.
+
 A plan that's under way (some steps have run, some aren't done) isn't changed
 by the model outside a run, in a planning turn or not. Its `create_plan`
-becomes a suggestion under the plan, with new steps marked + and dropped
-steps struck out, and **Use this plan** or **Keep the plan**; the model is
-told it only proposed. This came from asking the model about a failed step:
-it "proposed" a fix by sending only that step, which deleted the other 7.
+becomes a **proposal**: the plan card shows "Llama suggests a change to the
+plan", with the step it came from if any, "Why:" and the reason (the model's
+own text from that round), new steps marked + and dropped steps struck out.
+The model is told "Proposed, not made" and that you decide. Only when no run is
+going does the server list the action `answerProposal`, and only then does the
+card draw **Use this plan** and **Keep the plan**. The page never works the
+buttons out itself: if the owner is another server or can't be read, the action
+is absent. Using the proposal applies its steps (steps that match keep their
+status); keeping the plan drops the proposal. This came from asking the model
+about a failed step: it "proposed" a fix by sending only that step, which
+deleted the other 7.
 
 ### What the check sees of a step's output
 
@@ -3936,6 +3976,33 @@ form and points here by the subsection names below.
 Every principle after the plan-card one stays in `AGENTS.md` with its headline
 and core sentence; this is the whole text as it was.
 
+- **A plan never changes while it runs.** While a plan runs (a plan step, or
+  a message or side question during the run), the model's `create_plan` call
+  changes nothing in the plan. **A plan step is not given the plan tool**: its
+  request has neither the `create_plan` definition nor the plan instructions
+  text (the server builds a step variant of the tool context, `forSteps`).
+  A stray call is refused before it runs, with an "Error:" result
+  (`PLAN_RUNNING_REFUSED`) that says a running plan can't be changed, to say why
+  and stop or ask the user, and that the user changes the plan in the chat. No
+  proposal is saved, and no anchor, context, summary or plan change happens;
+  every step keeps its id, text and status. A plan changes only when the user
+  talks to the model in the chat (the model writes a new plan, the user presses
+  Run), never mid-run and never by a step. A step that can't do its work says
+  why and stops, or asks the user (every step's prompt says so; the recovery
+  round takes the `QUESTION:` line and the step becomes waiting). Reason: one
+  reworded step list once made the step matching lose the done steps and reset
+  the whole plan, and the user had no idea why the plan changed. Not covered: a
+  plan that is not running (a new plan is saved as usual; a change to an
+  underway plan becomes a proposal the user decides, with buttons that exist
+  only while the server's list has `answerProposal`,
+  `backend/sessions/allowedActions.ts`: absent while a run holds the chat, when
+  another server owns it, when the owner can't be read, and before the chat has
+  loaded), and the user's own edits in the plan card. Enforced by
+  `shared/harness/__tests__/planFrozenWhileRunning.test.ts` (the refusal and
+  the frozen plan), `backend/__tests__/stepContext.test.ts` and
+  `shared/harness/__tests__/runnerReply.test.ts` (a step's request has no
+  `create_plan` and no text about it), `shared/harness/__tests__/plan.test.ts`
+  (the stuck-step line) and `backend/__tests__/allowedActions.test.ts`.
 - **The session environment belongs to the server and never changes by itself.**
   It is the connection, the model, the working folder and attached folders,
   the approvals and the persona. The chat's answer from the server carries all

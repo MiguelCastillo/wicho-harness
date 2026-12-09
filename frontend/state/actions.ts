@@ -18,6 +18,7 @@ export type Action =
   | "resend" // send the failed message again
   | "send" // type and send a message
   | "changeEnvironment" // change the model, connection, folders or approvals
+  | "answerProposal" // accept or reject the model's proposed plan change
   | "takeOver";
 
 // What the page draws: nothing until the chat has loaded and the server has

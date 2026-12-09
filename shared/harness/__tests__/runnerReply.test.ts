@@ -516,7 +516,9 @@ describe("makeReply", () => {
       cb.attach({ path: "/new", kind: "file", source: "request" });
       cb.attach({ path: "/new", kind: "file", source: "request" });
       cb.setPastPlans((p) => [...p, { steps: [], anchor: null }]);
-      cb.setPlanProposal([{ id: "p", text: "P", status: "pending" }]);
+      cb.setPlanProposal([{ id: "old", text: "Old", status: "pending" }], { reason: "first", stepId: null });
+      // A newer proposal replaces the older one, and its note goes with it.
+      cb.setPlanProposal([{ id: "p", text: "P", status: "pending" }], { reason: "Needs a test", stepId: "s1" });
       cb.setPlanAnchor("call_1");
       cb.setPlanContext("ctx");
       cb.setPlanSummary("sum");
@@ -529,6 +531,7 @@ describe("makeReply", () => {
     expect(s.attachments.filter((a) => a.path === "/new")).toHaveLength(1);
     expect(s.pastPlans).toHaveLength(1);
     expect(s.planProposal?.map((p) => p.id)).toEqual(["p"]);
+    expect(s.planProposalNote).toEqual({ reason: "Needs a test", stepId: "s1" });
     expect([s.planAnchor, s.planContext, s.planSummary]).toEqual(["call_1", "ctx", "sum"]);
     expect(s.plan?.[0].status).toBe("done");
   });
@@ -930,5 +933,40 @@ describe("makeReply for a compaction", () => {
     expect(config.history.map((m) => m.content)).toEqual(["summarize", "Summary one."]);
     expect(config.forgotten.map((m) => m.content)).toEqual(["a", "b", "c", "d"]);
     expect(h.session().contextStart).toBe(first.length);
+  });
+});
+
+// A plan step is not offered create_plan (a running plan never changes), and
+// is not told how to use it; a main-chat reply still has both.
+describe("which tools and prompt a reply sends", () => {
+  const withStep = {
+    ...env,
+    toolContext: {
+      ...env.toolContext,
+      definitions: [{ function: { name: "create_plan" } }, { function: { name: "read_file" } }],
+      systemPrompt: "main prompt",
+      step: { definitions: [{ function: { name: "read_file" } }], systemPrompt: "step prompt" },
+    },
+  } as RunnerEnv;
+  const sentBy = async (opts: { planStep?: string }, e: RunnerEnv = withStep) => {
+    const h = makeHandle();
+    h.handle.env = e;
+    okTurn();
+    await makeReply(h.handle)("Go", [], opts);
+    const config = mockRunTurn.mock.calls[0][0] as RunTurnConfig;
+    return { names: (config.toolDefinitions as any[]).map((d) => d.function.name), prompt: config.systemPrompt };
+  };
+
+  it("a plan step's request has no create_plan and the step's prompt", async () => {
+    expect(await sentBy({ planStep: "s1" })).toEqual({ names: ["read_file"], prompt: "step prompt" });
+  });
+
+  it("a main-chat request still has create_plan and the main prompt", async () => {
+    expect(await sentBy({})).toEqual({ names: ["create_plan", "read_file"], prompt: "main prompt" });
+  });
+
+  it("a step with no step variant to use gets the main chat's", async () => {
+    const plain = { ...withStep, toolContext: { ...withStep.toolContext, step: undefined } } as RunnerEnv;
+    expect((await sentBy({ planStep: "s1" }, plain)).prompt).toBe("main prompt");
   });
 });

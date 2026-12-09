@@ -165,6 +165,7 @@ describe("sessionState", () => {
       modelName: "Named",
       plan: planOf("pending"),
       planProposal: planOf("pending"),
+      planProposalNote: { reason: "why", stepId: "s1" },
       planContext: "ctx",
       planSummary: "sum",
       planId: "p1",
@@ -217,7 +218,7 @@ describe("sessionState", () => {
     // Typed as a record of every key, so a field added to Session fails to compile here until it is placed.
     const all: Record<keyof Session, true> = {
       id: true, title: true, model: true, connectorId: true, messages: true, contextStart: true, attachments: true,
-      workingDir: true, usage: true, failed: true, endedBy: true, plan: true, planProposal: true, planContext: true,
+      workingDir: true, usage: true, failed: true, endedBy: true, plan: true, planProposal: true, planProposalNote: true, planContext: true,
       planSummary: true, planAnchor: true, planId: true, pastPlans: true, promptDir: true, persona: true, personaText: true, projectInstructions: true, toolResultCut: true, modelName: true,
       userName: true, group: true, todos: true, parentId: true, threads: true, autoApprove: true,
       titleHint: true, planMovedIn: true, revision: true, run: true, holder: true, actions: true, folderProblems: true, queue: true, queuePaused: true, draft: true,

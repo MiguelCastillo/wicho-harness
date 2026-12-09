@@ -34,9 +34,14 @@ export interface Session {
   endedBy?: EndKind | null;
   // The task's steps from create_plan; see Plan.tsx. Older saved chats don't have it.
   plan: PlanStep[] | null;
-  // A change to the plan the model suggested outside planning and runs,
-  // waiting for the user to accept it. Older saved chats don't have it.
+  // A change to the plan the model suggested, waiting for the user to accept
+  // it: outside a run, or while the plan runs (then the plan itself is never
+  // changed). A newer proposal replaces an older one. Older saved chats don't
+  // have it.
   planProposal?: PlanStep[] | null;
+  // Why and by which step the proposal was made; set together with
+  // planProposal. Older saved chats don't have it.
+  planProposalNote?: PlanProposalNote | null;
   // Context the model wrote alongside the plan (e.g. requirements, notes),
   // kept when the plan is approved and moved into pastPlans when archived.
   planContext?: string | null;
@@ -217,6 +222,14 @@ export interface Todo {
   context: string;
   status: "open" | "done";
   createdAt: number;
+}
+
+// What goes with a proposed plan change.
+export interface PlanProposalNote {
+  // The model's own text in the round that made the proposal. May be empty.
+  reason: string;
+  // The id of the plan step that was running then; null outside a plan step.
+  stepId: string | null;
 }
 
 export interface PastPlan {

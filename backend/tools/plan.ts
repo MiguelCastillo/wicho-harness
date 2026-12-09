@@ -41,6 +41,9 @@ function logOver(over: Over[], steps: number, refused: boolean): void {
 
 // When to plan is a matter of working style, so it is the persona's to say
 // (personas/Builder.md says it); the mechanics below stay fixed.
+// The tool that writes a plan. A plan step's request is built without it.
+export const PLAN_TOOL = "create_plan";
+
 export const planInstructions =
   "Before calling create_plan, write two or three plain sentences to the user, as if to someone who hasn't read the code: " +
   "what is wrong or missing as they see it, what will look or work differently afterwards, and what stays the same. " +
@@ -49,7 +52,7 @@ export const planInstructions =
   "Each step is one change you can make in one turn, written so " +
   "someone could check it from the diff alone. One step is one change with one check: don't combine a change, a live run and a user approval in one step. " +
   "Verify results yourself with the tools you have, and ask the user only for what only they can judge. When a message says \"Do step N\", do only that step, then " +
-  "reply with one line saying what you changed. Call create_plan again only if the plan itself has to change. " +
+  "reply with one line saying what you changed. A change to an underway plan is a proposal the user decides on. " +
   "You may also include a `context` field: a brief description of the decisions, constraints, and other details from the conversation that each step needs (each step starts without the chat and does not see the user's messages). " +
   "It must carry every requirement, constraint and choice the user stated that a step would need. Keep it short. " +
   "Give every step a `summary`: a to-do line the user reads, a short imperative phrase of at most about 8 words " +
@@ -61,7 +64,7 @@ export const planInstructions =
   "Write it before the work, don't list steps in it, and it is not rewritten when the plan ends.";
 
 const updatePlan: ToolSpec = {
-  name: "create_plan",
+  name: PLAN_TOOL,
   group: "plan",
   effect: "change",
   label: "Plan tasks",

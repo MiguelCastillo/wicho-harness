@@ -46,13 +46,13 @@ export const PLANNING_NOTE = planningNote();
 // Only chat's check ticks a step off, so a step keeps its id, status and note
 // only if it's the same step as before, by text, and otherwise starts pending.
 // Not by position: a step that dropped the finished steps from the plan once
-// gave their "done" to the steps that took their places. The step running may
-// be reworded, so it keeps its id (its messages and runPlan use it) as the
-// first new step with no match. See docs/guide.md, "How plans work".
+// gave their "done" to the steps that took their places. It is never called
+// for a plan that is running: that plan is frozen and the call is refused
+// before it gets here. See docs/guide.md, "How plans work".
 //
 // Each step's summary comes from the call. A step that arrives without one (a
 // string step, or a model that left it out) keeps the summary it had.
-export function planFromCall(host: Pick<Host, "newId">, args: string, old: PlanStep[], running: boolean): PlanStep[] | null {
+export function planFromCall(host: Pick<Host, "newId">, args: string, old: PlanStep[]): PlanStep[] | null {
   try {
     const steps = JSON.parse(args).steps;
     if (!Array.isArray(steps)) return null;
@@ -60,9 +60,6 @@ export function planFromCall(host: Pick<Host, "newId">, args: string, old: PlanS
       text: String(typeof s === "string" ? s : s.text).trim(),
       summary: typeof s?.summary === "string" && s.summary.trim() ? s.summary.trim() : undefined,
     }));
-    const texts = items.map((i) => i.text);
-    const current = running ? old.find((o) => o.status === "running") : undefined;
-    let reworded = current && !texts.includes(current.text) ? current : undefined;
     return items.map(({ text, summary }) => {
       const same = old.find((o) => o.text === text);
       // The summary key is left out when there is none, so old plans stay as they were.
@@ -72,11 +69,6 @@ export function planFromCall(host: Pick<Host, "newId">, args: string, old: PlanS
         return s ? { ...rest, summary: s } : rest;
       };
       if (same) return withSummary({ ...same, text });
-      if (reworded) {
-        const step = withSummary({ ...reworded, text });
-        reworded = undefined;
-        return step;
-      }
       return withSummary({ id: host.newId(), text, status: "pending" });
     });
   } catch {
@@ -137,6 +129,11 @@ export const STEP_NOTES_NOTE =
   "a short result of 3-4 plain lines naming the paths, decisions and test outcome the next step needs, " +
   "without restating details it doesn't need.";
 
+// Added to every step: a step can't change the plan, so one it can't do says so.
+// The unfinished step is checked and, if blocked, recoveryPrompt lets it ask.
+export const STEP_STUCK_NOTE =
+  "If you can't do this step as written, say why in your reply and stop, or ask the user what to do. The plan is not yours to change.";
+
 // The message that runs step i: just that step, with the plan for context.
 // Steps start with a fresh context (see runPlan), so the prompt carries what
 // a step needs from before it: the context (background the model should
@@ -190,6 +187,7 @@ export function stepPrompt(
     parts.push(`The user sent these messages while the plan was running:\n${userNotes.map((n) => `- ${n}`).join("\n")}`);
   }
   parts.push(STEP_NOTES_NOTE);
+  parts.push(STEP_STUCK_NOTE);
   parts.push(`Do step ${i + 1} of ${steps.length}: ${steps[i].text}`);
   // The last step's reply is the plan's result: the card shows it under the
   // checkmarks. It ends with what is left to do, so nobody has to dig for it.

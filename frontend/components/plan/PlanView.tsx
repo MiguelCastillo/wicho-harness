@@ -8,14 +8,13 @@
 import { type ReactNode, useRef, useState } from "react";
 import {
   Box,
-  Button,
   LinearProgress,
   Paper,
   Stack,
   Typography,
 } from "@mui/material";
 import WorktreeLines from "../work/WorktreeLines";
-import type { PlanStep } from "../../../shared/types/index";
+import type { PlanProposalNote, PlanStep } from "../../../shared/types/index";
 import { stepLine } from "../../../shared/harness/index";
 import MarkdownRenderer from "../chat/MarkdownRenderer";
 import { PanelAction } from "../shared/Panel";
@@ -38,6 +37,7 @@ export function PlanView({
   since,
   counter,
   proposal,
+  proposalNote,
   onProposal,
   formatTime,
   onCancel,
@@ -66,7 +66,11 @@ export function PlanView({
   // Draws that counter; passed in so the plan shares chat's.
   counter?: (since: number) => ReactNode;
   // A change the model suggested (see Chat.tsx), and the user's answer to it.
+  // It is always drawn (also while the plan runs, when it changes nothing);
+  // its buttons only when the server lists "answerProposal" and `onProposal` is here.
   proposal?: PlanStep[] | null;
+  // The model's reason for it and the step that made it.
+  proposalNote?: PlanProposalNote | null;
   onProposal?: (accept: boolean) => void;
   // Formats a step's time like chat's reply times; passed in, like `counter`.
   formatTime: (ms: number) => string;
@@ -270,11 +274,13 @@ export function PlanView({
             </Box>
           </Box>
         )}
-        {proposal && onProposal && (
+        {proposal && proposal.length > 0 && (
           <ProposalView
             steps={steps}
             proposal={proposal}
-            onAnswer={onProposal}
+            note={proposalNote}
+            running={!!running}
+            onAnswer={can("answerProposal") ? onProposal : undefined}
           />
         )}
         {footer}
@@ -288,20 +294,37 @@ export function PlanView({
 function ProposalView({
   steps,
   proposal,
+  note,
+  running,
   onAnswer,
 }: {
   steps: PlanStep[];
   proposal: PlanStep[];
-  onAnswer: (accept: boolean) => void;
+  note?: PlanProposalNote | null;
+  running: boolean;
+  // Absent unless the server lists the action: then no buttons are drawn.
+  onAnswer?: (accept: boolean) => void;
 }) {
   const kept = new Set(proposal.map((s) => s.text));
   const old = new Set(steps.map((s) => s.text));
   const removed = steps.filter((s) => !kept.has(s.text));
+  const from = note?.stepId ? steps.find((s) => s.id === note.stepId) : undefined;
   return (
     <Box sx={{ pt: 1.5, borderTop: 1, borderColor: "divider" }}>
       <Typography variant="body1" sx={{ mb: 0.5, fontWeight: 500 }}>
         Llama suggests a change to the plan
+        {from && ` (while doing: ${stepLine(from)})`}
       </Typography>
+      {note?.reason && (
+        <Typography variant="body1" color="text.secondary" sx={{ mb: 0.5, whiteSpace: "pre-wrap" }}>
+          Why: {note.reason}
+        </Typography>
+      )}
+      {running && (
+        <Typography variant="body1" sx={{ mb: 0.5 }}>
+          The running plan is unchanged. You can decide after pausing it or when the run ends.
+        </Typography>
+      )}
       <Stack spacing={0.25} sx={{ mb: 1 }}>
         {proposal.map((s, i) => (
           <Typography
@@ -323,14 +346,12 @@ function ProposalView({
           </Typography>
         ))}
       </Stack>
-      <Stack direction="row" spacing={1} sx={{ justifyContent: "flex-end" }}>
-        <Button size="small" onClick={() => onAnswer(false)}>
-          Keep the plan
-        </Button>
-        <Button size="small" variant="contained" onClick={() => onAnswer(true)}>
-          Use this plan
-        </Button>
-      </Stack>
+      {onAnswer && (
+        <Stack direction="row" spacing={1} sx={{ justifyContent: "flex-end" }}>
+          <PanelAction label="Keep the plan" variant="outlined" color="inherit" onClick={() => onAnswer(false)} />
+          <PanelAction label="Use this plan" variant="contained" color="primary" onClick={() => onAnswer(true)} />
+        </Stack>
+      )}
     </Box>
   );
 }

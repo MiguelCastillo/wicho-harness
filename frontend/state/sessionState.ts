@@ -1,4 +1,4 @@
-import type { Attachment, AutoApprove, ChatMessage, PastPlan, PlanStep, PlanThread, ProjectInstructionsFixed, QueuedMessage, Todo, Usage, Session, EndKind, CutState } from "../../shared/types/index.ts";
+import type { Attachment, AutoApprove, ChatMessage, PastPlan, PlanProposalNote, PlanStep, PlanThread, ProjectInstructionsFixed, QueuedMessage, Todo, Usage, Session, EndKind, CutState } from "../../shared/types/index.ts";
 import { shownFailure } from "../../shared/harness/index.ts";
 import { cleanPersona } from "../../shared/state/persona.ts";
 import { withSessionDefaults } from "../../shared/state/sessionDefaults.ts";
@@ -39,10 +39,11 @@ export interface SessionState {
   endedBy: EndKind | null;
   // The name the model gave the session (the user's own is never held here).
   modelName: string | null;
-  // The task's steps, a change the model suggested to them, and the plan's
-  // context, one-sentence summary and id.
+  // The task's steps, a change the model suggested to them (with why and which
+  // step it came from), and the plan's context, one-sentence summary and id.
   plan: PlanStep[] | null;
   planProposal: PlanStep[] | null;
+  planProposalNote: PlanProposalNote | null;
   planContext: string | null;
   planSummary: string | null;
   planId: string | null;
@@ -85,6 +86,7 @@ export function emptySessionState(): SessionState {
     modelName: null,
     plan: null,
     planProposal: null,
+    planProposalNote: null,
     planContext: null,
     planSummary: null,
     planId: null,
@@ -177,6 +179,7 @@ export function fromSession(
         status: st.status === "running" && !live ? "pending" : st.status,
       })) ?? null,
     planProposal: s.planProposal ?? null,
+    planProposalNote: s.planProposalNote ?? null,
     planContext: s.planContext ?? null,
     planSummary: s.planSummary ?? null,
     planId: s.planId ?? null,

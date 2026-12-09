@@ -40,6 +40,17 @@ human to catch a violation is itself a failure of the principle.
   - Where the rules live: `backend/sessions/allowedActions.ts`. The page may
     remove an action for a reason only it knows, never add one.
   Details: docs/guide.md, "Principles: full wording (from AGENTS.md)".
+- **A plan never changes while it runs.** A plan step is not given
+  `create_plan` (no tool definition, no text about it); a stray call is refused
+  with an `Error:` (`PLAN_RUNNING_REFUSED`) and changes nothing. A plan changes
+  only when the user talks to the model in the chat and presses Run, never by a
+  step; a step that can't do its work says why and stops or asks the user. An
+  underway plan outside a run still gets a proposal, answered only while the
+  server's list has `answerProposal`. Enforced by
+  `shared/harness/__tests__/planFrozenWhileRunning.test.ts`,
+  `backend/__tests__/stepContext.test.ts` and
+  `shared/harness/__tests__/runnerReply.test.ts`.
+  Details: docs/guide.md, "Principles: full wording (from AGENTS.md)".
 - **The session environment belongs to the server and never changes by itself.**
   The connection, model, folders, approvals and persona are constant once set;
   only an explicit user choice changes them. A page, a list, a default, a reload,
