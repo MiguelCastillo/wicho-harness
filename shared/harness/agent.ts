@@ -1,7 +1,8 @@
 // Turn-loop helpers extracted from Chat.tsx.
 
 import type { Host } from "./host.ts";
-import type { VerificationResult, Api, ModelOptions, Purpose, Kind, ChatMessage, ToolCall, Usage, Todo, AccessRequest, Approval, Attachment, AttachmentTarget, Picked, Connector, Model, PlanStep, ToolCallContext } from "../types/index.ts";
+import type { VerificationResult, Api, ModelOptions, Purpose, Kind, ChatMessage, ReplyLog, ToolCall, Usage, Todo, AccessRequest, Approval, Attachment, AttachmentTarget, Picked, Connector, Model, PlanStep, ToolCallContext } from "../types/index.ts";
+import type { StepReport } from "./planReports.ts";
 import { closeOpenToolCalls } from "./closeOpenToolCalls.ts";
 import { COMPACT_REFUSAL } from "./compact.ts";
 import { callKey, shareTokens, isEmptyReply } from "./helpers.ts";
@@ -168,6 +169,10 @@ export interface RunTurnConfig {
   // How many of the oldest tool results each request of this turn leaves
   // out (turnCount in shared/harness/toolResults.ts); left out, each request decides.
   clearCount?: number;
+  // One report per step of a plan that just finished (stepReports in
+  // shared/harness/planReports.ts): each request of this turn sends them in
+  // place of the steps' messages. Left out, the history goes as it is.
+  stepReports?: StepReport[];
   kind?: Kind;
   api?: Api;
   model: string;
@@ -211,6 +216,12 @@ export interface RunTurnConfig {
   forgotten: ChatMessage[];
   // The folder relative paths and commands start in; null is none.
   workingDir: string | null;
+  // The working directory the session's system prompt names: where the
+  // session's own project skills are found (see backend/prompt/skills.ts). It
+  // is the folder the prompt was built with, so it stays the same for the
+  // whole reply. Missing or null is none, and then only the user's skills are
+  // read.
+  promptDir?: string | null;
   // The extra files and folders; the working directory is not one of them.
   attached: string[];
   chatId: string;
@@ -254,8 +265,11 @@ function endsWithNoteRound(history: ChatMessage[]): boolean {
   return i < history.length - 1 && round?.role === "assistant" && !!round.toolCalls?.some((c) => isNoteTool(c.name));
 }
 
+// Why a reply's request is made. A main-chat reply (`planning` on, because it
+// may write a plan) is an ordinary reply: it gets the same settings as any
+// other, so Think applies to it. Plan steps and asides keep their own kinds.
 export function turnPurpose(round: number, how: { planning: boolean; planStep: boolean; aside: boolean }): Purpose {
-  const kind = how.planning ? "planning" : how.planStep ? "planStep" : how.aside ? "aside" : "reply";
+  const kind = how.planStep ? "planStep" : how.aside ? "aside" : "reply";
   return { kind, round };
 }
 
@@ -274,7 +288,7 @@ export async function runTurn(
     connectorId, kind, api, model, toolsOn, modelOptions, planning, planStep,
     systemPrompt, toolDefinitions, toolContextUpdate, seenUpdate,
     history: baseHistory, forgotten, attached: attachedBase,
-    chatId, controller, started, text, images, imagesBase64, readImage, replyTo, clearCount, sendThinkingBack, thinkAllSteps, reasoningEffort,
+    chatId, controller, started, text, images, imagesBase64, readImage, replyTo, clearCount, stepReports, sendThinkingBack, thinkAllSteps, reasoningEffort,
   } = config;
   const { host, setMessages, setError, setFailed, setUsage, setAbort, killSignal, refreshModels, askUser, attach, setWorkingDir, setPlanProposal, setPastPlans, setPlanAnchor, setPlanContext, setPlanSummary, changePlan, todosRef, changeTodos, planRef, planRunningRef, planAnchor, planContext, planSummary } = callbacks;
 
@@ -358,6 +372,7 @@ export async function runTurn(
           options: modelOptions,
           purpose: turnPurpose(round, { planning, planStep: !!planStep, aside: !!config.aside }),
           ...(clearCount !== undefined ? { clearCount } : {}),
+          ...(stepReports?.length ? { stepReports } : {}),
           ...(sendThinkingBack === true ? { sendThinkingBack } : {}),
           ...(thinkAllSteps === true ? { thinkAllSteps } : {}),
           ...(reasoningEffort ? { reasoningEffort } : {}),
@@ -390,7 +405,7 @@ export async function runTurn(
         }
         throw e;
       }
-      const { toolCalls: asked, usage: replyUsage, blocks, fromNote } = streamed;
+      const { toolCalls: asked, usage: replyUsage, blocks, fromNote, requestId, stopReason: replyStop, thinking } = streamed;
 
       const toolCalls: ToolCall[] = asked;
       if (replyUsage) setUsage(replyUsage);
@@ -406,7 +421,10 @@ export async function runTurn(
       }
       lastToolResults = [];
 
-      if (!toolCalls.length && !reply.content.trim() && reply.reasoning?.trim()) {
+      // A progress note (marked by the Messages wire) with only reasoning should
+      // show as content, not stay hidden. But plain reasoning must stay in the
+      // reasoning field, never leak to content.
+      if (!toolCalls.length && !reply.content.trim() && reply.reasoning?.trim() && fromNote) {
         reply.content = reply.reasoning.trim();
         reply.reasoning = "";
       }
@@ -416,6 +434,15 @@ export async function runTurn(
       // text too (see sentBlocks in shared/api.ts).
       if (blocks) reply.blocks = blocks;
       if (fromNote) reply.fromNote = true;
+      // What the request said about this reply, for tracing it later: on every
+      // round's reply, plan steps included (they come through this loop).
+      const replyLog: ReplyLog = {
+        ...(requestId ? { requestId } : {}),
+        ...(replyStop ? { stopReason: replyStop } : {}),
+        ...(replyUsage?.outputTokens !== undefined ? { outputTokens: replyUsage.outputTokens } : {}),
+        ...(thinking !== undefined ? { thinking } : {}),
+      };
+      if (Object.keys(replyLog).length) reply.replyLog = replyLog;
       if (toolCalls.length) reply.toolCalls = toolCalls;
       history = [...history, reply];
       const replyAt = history.length - 1;
@@ -442,7 +469,7 @@ export async function runTurn(
             // One correction at most: the reply stays where it streamed, and
             // the corrected answer comes after it. "unclear" asks for nothing.
             if (found.verdict === "fix" && found.fix) {
-              history = [...history, { role: "user", content: verificationCorrectionPrompt(found.fix), answerCheck: found, ...tag }];
+              history = [...history, { role: "user", content: verificationCorrectionPrompt(found.fix, text), answerCheck: found, ...tag }];
               setMessages([...forgotten, ...history]);
               continue;
             }
@@ -521,7 +548,7 @@ export async function runTurn(
             );
           }
 
-          let outcome = await runRecorded({ chatId, workingDir, attachments: attached, todos: openList(), connectorId, model });
+          let outcome = await runRecorded({ chatId, workingDir, attachments: attached, todos: openList(), connectorId, model, promptDir: config.promptDir });
           while (!("result" in outcome)) {
             // Only a chat with no working directory offers to make the folder one.
             if ("needsLocation" in outcome && workingDir === null && outcome.needsLocation.kind === "folder") {
@@ -576,7 +603,7 @@ export async function runTurn(
               }
               attached = [...attached, target.path];
               attach({ path: target.path, kind: target.kind, source: "request" });
-              outcome = await runRecorded({ chatId, workingDir, attachments: attached, todos: openList(), connectorId, model });
+              outcome = await runRecorded({ chatId, workingDir, attachments: attached, todos: openList(), connectorId, model, promptDir: config.promptDir });
             } else {
               const approval = (outcome as any).needsApproval;
               if (!answer) {
@@ -591,7 +618,7 @@ export async function runTurn(
                 break;
               }
               if (approval.type === "change") diff = approval.diff;
-              outcome = await runRecorded({ chatId, workingDir, attachments: attached, todos: openList(), connectorId, model, approved: approval as Approval });
+              outcome = await runRecorded({ chatId, workingDir, attachments: attached, todos: openList(), connectorId, model, approved: approval as Approval, promptDir: config.promptDir });
             }
           }
           result = outcome.result;
@@ -766,6 +793,7 @@ export async function runTurn(
 // ── plan runner ──────────────────────────────────────────────────────────────
 
 import { commandSummary, failureLine } from "./helpers.ts";
+import { finalMessage } from "./planThread.ts";
 import {
   stepPrompt,
   filesChanged,
@@ -949,7 +977,15 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
       // chatting after the plan.
       const from = start;
       const changed = filesChanged(msgs.filter((m) => m.planStep));
-      let r = await reply(stepPrompt(steps, i, callbacks.request, changed, callbacks.context, noted), msgs, { planStep: id, from });
+      // Each earlier step's closing reply, whole, for the plan list: a fresh
+      // step has not seen it. A step with no reply is left out (stepPrompt says so).
+      const results = new Map<number, string>();
+      const stepMsgs = msgs.filter((m) => m.planStep);
+      steps.slice(0, i).forEach((s, j) => {
+        const said = finalMessage(stepMsgs.filter((m) => m.planStep === s.id));
+        if (said) results.set(j + 1, said);
+      });
+      let r = await reply(stepPrompt(steps, i, callbacks.request, changed, callbacks.context, noted, results), msgs, { planStep: id, from });
       msgs = r.messages;
       // Whether the step needed any retry before it passed (a failed command
       // fixed, the dispute retry, a recovery round). Only labels the result.
