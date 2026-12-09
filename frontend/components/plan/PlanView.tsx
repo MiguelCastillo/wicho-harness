@@ -19,7 +19,7 @@ import type { PlanStep } from "../../../shared/types/index";
 import { stepLine } from "../../../shared/harness/index";
 import MarkdownRenderer from "../chat/MarkdownRenderer";
 import { PanelAction } from "../shared/Panel";
-import { PlanStepRow, type StepEdit } from "./PlanStepRow";
+import { PlanStepRow, STEP_GAP, type StepEdit } from "./PlanStepRow";
 import { ContextToggle } from "./ContextToggle";
 import type { Action } from "../../state/actions";
 
@@ -185,7 +185,7 @@ export function PlanView({
             sx={{ height: "0.375rem", borderRadius: 1 }}
           />
         </Box>
-        <Stack spacing={0.5}>
+        <Stack spacing={STEP_GAP}>
           {steps.map((s, i) => (
             <PlanStepRow
               key={s.id}

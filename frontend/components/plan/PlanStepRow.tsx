@@ -20,6 +20,11 @@ import { canMarkDone, stepLine } from "../../../shared/harness/index";
 
 export type StepEdit = { i: number; text: string; summary: string };
 
+// The one gap in the plan list, in spacing units. The list puts it between
+// steps and a step puts it between its own parts (title, notes, answer form),
+// so no part adds a margin of its own and a new part can't unbalance a step.
+export const STEP_GAP = 0.75;
+
 // The looks come from StatusIcon. A disputed step and a waiting one both need
 // the user, so they share a look. The spinner is 1rem with a small margin, so
 // it takes the same room as an icon at fontSize small and rows don't shift.
@@ -149,7 +154,7 @@ export function PlanStepRow({
         >
           {STATUS_ICON[s.status]}
         </Box>
-        <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+        <Stack spacing={STEP_GAP} sx={{ flexGrow: 1, minWidth: 0 }}>
           {editing?.i === i ? (
             // Two fields, so the edit ends only when focus leaves both.
             <Stack
@@ -236,7 +241,7 @@ export function PlanStepRow({
               An earlier step changed; this may need a rerun.
             </Typography>
           )}
-        </Box>
+        </Stack>
         {hasTools && (
           // Shown on hover so the list stays quiet.
           <PanelToolbar shown={reveal.shown}>
@@ -301,11 +306,11 @@ function AnswerForm({ onAnswer }: { onAnswer: (answer: string) => void }) {
   const answer = text.trim();
   return (
     <Stack
-      direction="row"
       spacing={1}
       // The form is not part of the row that opens the details.
       onClick={(e) => e.stopPropagation()}
-      sx={{ mt: 0.75, alignItems: "flex-start", cursor: "auto" }}
+      // No margins: the step's column and the list space it.
+      sx={{ alignItems: "flex-start", cursor: "auto" }}
     >
       <TextField
         size="small"
@@ -321,7 +326,7 @@ function AnswerForm({ onAnswer }: { onAnswer: (answer: string) => void }) {
         variant="contained"
         disabled={!answer}
         onClick={() => onAnswer(answer)}
-        sx={{ flexShrink: 0, whiteSpace: "nowrap", mt: 0.5 }}
+        sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
       >
         Answer and continue
       </Button>
