@@ -15,7 +15,7 @@ export type { WholeFile, Dispute } from "./plan.ts";
 export { repairPlanAnchors } from "./planAnchors.ts";
 export { STEP_REPORTS_INTRO, stepReports, withStepReports } from "./planReports.ts";
 export type { StepReport } from "./planReports.ts";
-export { isFreshPlan, planToThread, planRequestFor, threadStatus, threadResultParts, worktreeLines, worktreeTrouble, applyThreadEvent, noteAskKind, noteView, planResult, reportParts, threadStatusWord, withoutVerdictLines, shownText, onlyVerdict } from "./planThread.ts";
+export { isFreshPlan, planToThread, threadStatus, threadResultParts, worktreeLines, worktreeTrouble, applyThreadEvent, noteAskKind, noteView, planResult, reportParts, threadStatusWord, withoutVerdictLines, shownText, onlyVerdict } from "./planThread.ts";
 export type { ThreadResultParts, NoteView, ThreadStatus, ThreadEvent } from "./planThread.ts";
 export { NOTE_KINDS, NOTE_SHOWN_ANSWER, noteDescription, MAX_NOTE_CHARS } from "./replyNoteKinds.ts";
 export type { NoteKind, NoteKindId } from "./replyNoteKinds.ts";

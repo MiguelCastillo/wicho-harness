@@ -1,9 +1,6 @@
 // Plan threads: a plan that has not started runs in its own nested session, so
 // the session it was written in stays free. Pure: no React, no network.
 //
-// - planRequestFor: the user's request that led to a plan (what a plain run
-//   tells every step the task is, and the child's first message when the
-//   plan has no goal sentence).
 // - isFreshPlan: whether a plan has not started, so it may move.
 // - planToThread: builds the child session and the parent without the plan.
 // - threadStatus / threadLabel: what the parent's note says about the thread,
@@ -15,16 +12,6 @@ import type { ChatMessage, PlanStep, PlanThread, Session, ThreadOutcome, Worktre
 import { stepLine } from "./plan.ts";
 import type { Ask } from "./runnerTypes.ts";
 import type { Host } from "./host.ts";
-
-// The message that asked for a plan: the last one the user sent (not a step's)
-// before the create_plan call that wrote it (the call whose id is `anchor`),
-// or before "at:N" for a clone or a compacted plan. With no anchor that
-// matches, the whole chat counts. Undefined when there is no such message.
-export function planRequestFor(messages: ChatMessage[], anchor: string | null | undefined): string | undefined {
-  const call = messages.findIndex((m) => m.toolCalls?.some((c) => c.id === anchor));
-  const end = call >= 0 ? call : anchor?.startsWith("at:") ? Number(anchor.slice(3)) : messages.length;
-  return [...messages.slice(0, end)].reverse().find((m) => m.role === "user" && !m.planStep)?.content;
-}
 
 // A plan that has not started: it has steps, every step is pending, and no
 // message belongs to a step's turn. Only such a plan moves to a thread; one
@@ -38,10 +25,11 @@ const TITLE_MAX = 80;
 // Moves the parent's fresh plan into a new nested session with id `childId`.
 // The child starts from the parent's model, connection, folders and persona (nestedSessionFrom),
 // not its history: its first message is the plan's goal sentence (the plan
-// summary, trimmed), else the user's last message before the plan, else "Run
-// the plan below." It holds a copy of the plan, its context and summary,
-// anchored after that message, so every step is told that first message as its
-// task; the user's own requirements reach the steps through the plan context.
+// summary, trimmed), else "Run the plan below." The user's last message is
+// never used. It holds a copy of the plan, its context and summary, anchored
+// after that message; steps are told no task line (neither the goal nor the
+// user's message), and the user's own requirements reach them through the
+// plan context.
 // planMovedIn tells the child that Run there runs the plan in place
 // instead of moving it again. It is titled from the plan's summary (or its
 // first step) until the model names it.
@@ -57,8 +45,7 @@ export function planToThread(
 ): { parent: Session; child: Session } | null {
   if (!parent.plan || !isFreshPlan(parent.plan, parent.messages)) return null;
 
-  const request =
-    parent.planSummary?.trim() || planRequestFor(parent.messages, parent.planAnchor) || "Run the plan below.";
+  const request = parent.planSummary?.trim() || "Run the plan below.";
   const summary = parent.planSummary?.trim() || stepLine(parent.plan[0]);
   const title = summary.slice(0, TITLE_MAX);
 

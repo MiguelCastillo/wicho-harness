@@ -308,18 +308,18 @@ describe("runPlan", () => {
 });
 
 describe("runPlan context", () => {
-  it("starts each step's history at the step, with the plan's request", async () => {
+  it("starts each step's history at the step, with no task line", async () => {
     const steps: PlanStep[] = [{ id: "s1", text: "Step 1", status: "pending" }];
     const earlier: ChatMessage[] = [
       { role: "user", content: "the request" },
       { role: "assistant", content: "planning chatter" },
     ];
     const reply = vi.fn().mockResolvedValue({ ok: false, messages: earlier });
-    await runPlan(mockCallbacks({ planRef: { current: steps }, messages: earlier, reply, request: "the request" }));
+    await runPlan(mockCallbacks({ planRef: { current: steps }, messages: earlier, reply }));
     const [text, before, opts] = reply.mock.calls[0];
     expect(before).toBe(earlier);
     expect(opts).toMatchObject({ planStep: "s1", from: earlier.length });
-    expect(text).toContain("The task the plan is for:\nthe request");
+    expect(text).not.toContain("The task the plan is for");
   });
 });
 

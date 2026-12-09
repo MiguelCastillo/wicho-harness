@@ -49,7 +49,7 @@ import { type RunPlanCallbacks, runPlan } from "../../shared/harness/index.ts";
 import type { ChatMessage, PlanStep, QueuedMessage, Session, EndKind } from "../../shared/types/index.ts";
 import { type AsideGroup, plainCount, splitAsides, weaveAsides, withoutAsides } from "../../shared/harness/index.ts";
 import { COMPACT_FAILED, MAX_COMPACT_TRIES, mustCompactFirst, needsCompaction, summaryOf } from "../../shared/harness/index.ts";
-import { planRequestFor, repairPlanAnchors } from "../../shared/harness/index.ts";
+import { repairPlanAnchors } from "../../shared/harness/index.ts";
 import { attachedPaths, makeReply, modelLoaded } from "../../shared/harness/index.ts";
 import type { Answer, Ask, RunnerEnv, RunnerHandle } from "../../shared/harness/index.ts";
 import { autoApproves } from "../../shared/state/autoApprove.ts";
@@ -837,7 +837,6 @@ async function launch(
     // After Stop nothing more is sent.
     reply: async (text, before, opts) =>
       e.stopRequested ? { ok: false, messages: before } : reply(text, before, opts),
-    request: planRequestFor(plain, session.planAnchor),
     context: session.planContext,
     setError: e.handle.setError,
     setAbort: e.handle.setAbort,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { testHost } from "../../__tests__/testHost.ts";
 import type { Attachment, ChatMessage, PlanStep, PlanThread, Session } from "../../types/index";
-import { applyThreadEvent, isFreshPlan, noteView, planRequestFor, planToThread, threadLabel, threadStatus, threadsUpdate, planResult, finalMessage, threadResult, noteAskKind, worktreeTrouble, worktreeLine, worktreeLines, reportParts, withWorktreeTrouble } from "../planThread";
+import { applyThreadEvent, isFreshPlan, noteView, planToThread, threadLabel, threadStatus, threadsUpdate, planResult, finalMessage, threadResult, noteAskKind, worktreeTrouble, worktreeLine, worktreeLines, reportParts, withWorktreeTrouble } from "../planThread";
 
 const step = (id: string, status: PlanStep["status"] = "pending", extra: Partial<PlanStep> = {}): PlanStep => ({
   id,
@@ -127,28 +127,30 @@ describe("planToThread: the child", () => {
     expect(child.titleHint).toBe("x".repeat(80));
   });
 
-  it("without a goal sentence, uses the user's last message before the plan", () => {
+  it("without a goal sentence, never uses the user's last message: says to run the plan below", () => {
     const { child } = planToThread(testHost, parentSession({ planSummary: null }), "child")!;
-    expect(child.messages).toEqual([{ role: "user", content: "Build the thing" }]);
+    expect(child.messages).toEqual([{ role: "user", content: "Run the plan below." }]);
   });
 
   it("treats a blank goal sentence as missing", () => {
     const { child } = planToThread(testHost, parentSession({ planSummary: "   " }), "child")!;
-    expect(child.messages).toEqual([{ role: "user", content: "Build the thing" }]);
+    expect(child.messages).toEqual([{ role: "user", content: "Run the plan below." }]);
   });
 
-  it("without a goal sentence, follows an 'at:N' anchor to the request before that point", () => {
+  it("without a goal sentence, ignores the chat whatever the anchor", () => {
     const messages: ChatMessage[] = [
       { role: "user", content: "first" },
       { role: "assistant", content: "ok" },
       { role: "user", content: "second" },
       { role: "assistant", content: "ok" },
     ];
-    const { child } = planToThread(testHost, parentSession({ messages, planSummary: null, planAnchor: "at:2" }), "child")!;
-    expect(child.messages).toEqual([{ role: "user", content: "first" }]);
+    for (const planAnchor of ["at:2", "at:0", "nope", null]) {
+      const { child } = planToThread(testHost, parentSession({ messages, planSummary: null, planAnchor }), "child")!;
+      expect(child.messages).toEqual([{ role: "user", content: "Run the plan below." }]);
+    }
   });
 
-  it("with neither a goal sentence nor a request, says to run the plan below", () => {
+  it("with no goal sentence and an empty chat, says to run the plan below", () => {
     const bare = parentSession({ messages: [], planAnchor: "at:0", planSummary: null });
     expect(planToThread(testHost, bare, "child")!.child.messages[0].content).toBe("Run the plan below.");
     const blank = parentSession({ messages: [], planAnchor: "at:0", planSummary: "  " });
@@ -357,39 +359,6 @@ describe("applyThreadEvent", () => {
   it("changes nothing for a thread or plan it has no note for", () => {
     expect(applyThreadEvent(notes, { sessionId: "nope", status: "done", report: null })).toBe(notes);
     expect(applyThreadEvent(notes, { sessionId: "kid", planId: "p2", status: "done", report: null })).toBe(notes);
-  });
-});
-
-describe("planRequestFor", () => {
-  it("finds the last request before the create_plan call with that id", () => {
-    expect(planRequestFor(chat(), "call-1")).toBe("Build the thing");
-  });
-
-  it("finds the last request before 'at:N'", () => {
-    expect(planRequestFor(chat(), "at:2")).toBe("an old question");
-    expect(planRequestFor(chat(), "at:3")).toBe("Build the thing");
-  });
-
-  it("skips messages that belong to a plan step", () => {
-    const messages: ChatMessage[] = [
-      { role: "user", content: "the real request" },
-      { role: "user", content: "Do step 1", planStep: "1" },
-      { role: "assistant", content: "done" },
-    ];
-    expect(planRequestFor(messages, "at:3")).toBe("the real request");
-  });
-
-  it("gives undefined when no user message comes before the plan", () => {
-    expect(planRequestFor([], "at:0")).toBeUndefined();
-    expect(planRequestFor(chat(), "at:1")).toBe("an old question");
-    expect(planRequestFor(chat(), "at:0")).toBeUndefined();
-    const onlySteps: ChatMessage[] = [{ role: "user", content: "Do step 1", planStep: "1" }];
-    expect(planRequestFor(onlySteps, "at:1")).toBeUndefined();
-  });
-
-  it("looks at the whole chat when the anchor matches nothing", () => {
-    expect(planRequestFor(chat(), "nope")).toBe("and something after the plan");
-    expect(planRequestFor(chat(), null)).toBe("and something after the plan");
   });
 });
 

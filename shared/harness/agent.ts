@@ -877,8 +877,6 @@ export interface RunPlanCallbacks {
   planRef: { current: PlanStep[] | null };
   setStep: (id: string, patch: Omit<PlanStep, "id" | "text">) => void;
   reply: (text: string, before: ChatMessage[], opts?: { planning?: boolean; planStep?: string; from?: number; images?: { id: string; mediaType: string }[]; replyTo?: string; compact?: boolean }) => Promise<{ ok: boolean; messages: ChatMessage[]; error?: string }>;
-  // The message that asked for the plan, sent with each step (see stepPrompt).
-  request?: string;
   // The context for the plan, sent with each step (see stepPrompt).
   context?: string | null;
   setError: (err: string | null) => void;
@@ -970,7 +968,7 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
       const start = msgs.length;
       const startedAt = performance.now();
       const took = () => performance.now() - startedAt;
-      // Each step starts fresh: the model gets the request, the plan, the
+      // Each step starts fresh: the model gets the plan, the
       // files earlier steps changed and this step's own turns, not earlier
       // steps or the planning discussion. With all of it, long plans filled
       // the 64k context every step or two. The session keeps everything, for
@@ -985,7 +983,7 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
         const said = finalMessage(stepMsgs.filter((m) => m.planStep === s.id));
         if (said) results.set(j + 1, said);
       });
-      let r = await reply(stepPrompt(steps, i, callbacks.request, changed, callbacks.context, noted, results), msgs, { planStep: id, from });
+      let r = await reply(stepPrompt(steps, i, changed, callbacks.context, noted, results), msgs, { planStep: id, from });
       msgs = r.messages;
       // Whether the step needed any retry before it passed (a failed command
       // fixed, the dispute retry, a recovery round). Only labels the result.

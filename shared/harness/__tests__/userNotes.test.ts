@@ -76,11 +76,10 @@ beforeEach(() => {
 describe("stepPrompt with messages from the user", () => {
   it("lists them just before the step to do, and leaves the prompt alone without any", () => {
     const list = steps();
-    expect(stepPrompt(list, 1, undefined, [], null, [])).toBe(stepPrompt(list, 1));
-    const prompt = stepPrompt(list, 1, "the request", [], null, ["Use tabs", "No tests"]);
+    expect(stepPrompt(list, 1, [], null, [])).toBe(stepPrompt(list, 1));
+    const prompt = stepPrompt(list, 1, [], null, ["Use tabs", "No tests"]);
     expect(prompt).toContain("The user sent these messages while the plan was running:\n- Use tabs\n- No tests");
     expect(prompt.indexOf("- Use tabs")).toBeLessThan(prompt.indexOf("Do step 2 of 3"));
-    expect(prompt.indexOf("The task the plan is for")).toBeLessThan(prompt.indexOf("- Use tabs"));
   });
 });
 

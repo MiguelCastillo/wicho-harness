@@ -71,7 +71,7 @@ describe("tool calls under a persona", () => {
   it("allows Builder every tool", async () => {
     await putSession("bld1", "Builder");
     notRefused(await call("bld1", "edit_file", { path: "nothing.txt", old_text: "a", new_text: "b" }));
-    notRefused(await call("bld1", "create_plan", { steps: [{ summary: "s", text: "t" }] }));
+    notRefused(await call("bld1", "create_plan", { steps: [{ summary: "s", text: "t" }], summary: "g" }));
     notRefused(await call("bld1", "run_command", { command: "ls" }));
   });
 

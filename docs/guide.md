@@ -1284,8 +1284,9 @@ vitest (`npm test`).
   model doesn't fix shows under the reply as "The plan wasn't saved: …".
 - **Summaries**: every step also has a short `summary`, a to-do line of about
   8 words (aim for 80 characters at most) such as "Make a stuck step retry twice", in
-  everyday words, and the plan can have a one-sentence summary of its own that
-  says what will be different for you. The card shows the
+  everyday words, and the plan must have a one-sentence summary of its own, its
+  goal, that says what will be different for you; a plan without one is refused
+  with an error telling the model to write it, and nothing is saved. The card shows the
   summary as the step's main line, with the full instruction at the top of the
   step's details (click the step to open them; they also show what happened);
   the model still gets the instruction when the step runs. Plans saved before
@@ -1303,10 +1304,13 @@ vitest (`npm test`).
   in this chat. It moves it into a new nested session and runs it there (a
   thread); you stay in the chat, and the note appears where the plan was. Click
   the note to watch the thread. The thread's first message is the plan's goal
-  sentence (the plan summary); if the plan has none, it is the last message you
-  sent before the plan, and if there is none either, "Run the plan below."
-  Every step is told that same sentence as its task. Because your own messages
-  don't reach the steps, the plan context must carry what you asked for: the
+  sentence (the plan summary); if the plan has none (a plan saved before
+  goals were required), it is "Run the plan below." Your own messages never
+  reach the steps, not even the last one, and neither does the goal: a step is
+  told no task line, because a plan-wide goal lets a step drift to the whole
+  job instead of doing its own instruction. The goal is still required, shown on
+  the plan card, and used for the thread's title and first message. So the plan
+  context must carry what you asked for: the
   requirements, constraints and choices a step would need. The thread gets that
   first message, the plan context and the plan, but not the rest of the chat.
   It has the same working
@@ -1333,8 +1337,8 @@ vitest (`npm test`).
   it: the model gets the step, the
   plan so far (earlier steps ticked, each with its title and the result it
   ended with; the current step unticked; later steps not shown), the plan's
-  goal sentence (in a thread, its first message; a plan run
-  in the chat where it was written uses your last message before the plan),
+  background note (`context`), with no task line (neither the plan's goal
+  nor your last message),
   the files earlier steps changed (to
   read what it builds on), and the step's own turns, retries included, but
   not earlier steps' turns or the planning discussion. Every step ends with

@@ -56,7 +56,8 @@ export const planInstructions =
   "saying what gets done in everyday words, with no file paths unless the step is about one. " +
   "Examples: \"Make a stuck step retry twice\", \"Stop asking before making a worktree\", \"Repair chats with unfinished calls\". " +
   "The step's `text` is the instruction for you, and can be longer. " +
-  "You may also include a plan-level `summary`: the goal, one plain sentence saying what will be different for the user once the plan is done. " +
+  "Every plan needs a plan-level `summary`: the goal, one plain sentence saying what will be different for the user once the plan is done. " +
+  "A call without it is refused. The goal is shown on the plan card and titles the thread; steps are not told it, so each step's text and the plan's `context` must stand on their own. " +
   "Write it before the work, don't list steps in it, and it is not rewritten when the plan ends.";
 
 const updatePlan: ToolSpec = {
@@ -96,7 +97,7 @@ const updatePlan: ToolSpec = {
         summary: {
           type: "string",
           description:
-            "Optional. The goal: one plain sentence saying what will be different for the user once the plan is done. Written before the work; don't list steps in it.",
+            "Required. The goal: one plain sentence saying what will be different for the user once the plan is done. Written before the work; don't list steps in it. It is shown on the plan card and titles the thread; steps are not told it.",
         },
         context: {
           type: "string",
@@ -104,7 +105,7 @@ const updatePlan: ToolSpec = {
             "Brief description of the decisions, constraints, and other details from the conversation that each step needs. Each step starts without the chat and does not see the user's messages, so this must carry every requirement, constraint and choice the user stated that a step would need.",
         },
       },
-      required: ["steps"],
+      required: ["steps", "summary"],
     },
   ),
   async run(_ctx, args) {
@@ -135,12 +136,15 @@ const updatePlan: ToolSpec = {
       }
     }
     const planSummary = args.summary;
-    if (planSummary !== undefined && planSummary !== null) {
-      if (typeof planSummary !== "string") throw new ToolError("summary must be a short sentence (string)");
-      if (planSummary.length > MAX_PLAN_SUMMARY_CHARS) over.push({ field: "planSummary", chars: planSummary.length, limit: MAX_PLAN_SUMMARY_CHARS });
-      if (planSummary.length > REFUSE_PLAN_SUMMARY_CHARS) {
-        refusal ??= `plan summary is ${planSummary.length} characters; use one short sentence`;
-      }
+    // The goal is shown on the plan card and titles the thread (steps are not told it), so a plan without one is not saved.
+    if (typeof planSummary !== "string" || !planSummary.trim()) {
+      throw new ToolError(
+        "the plan has no goal; add a plan-level `summary`: write one plain sentence saying what will be different for the user once the plan is done, then call create_plan again",
+      );
+    }
+    if (planSummary.length > MAX_PLAN_SUMMARY_CHARS) over.push({ field: "planSummary", chars: planSummary.length, limit: MAX_PLAN_SUMMARY_CHARS });
+    if (planSummary.length > REFUSE_PLAN_SUMMARY_CHARS) {
+      refusal ??= `plan summary is ${planSummary.length} characters; use one short sentence`;
     }
     logOver(over, steps.length, !!refusal);
     if (refusal) throw new ToolError(refusal);

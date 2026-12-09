@@ -9,7 +9,8 @@ beforeEach(() => void (logged.length = 0));
 
 const ctx = { store: {}, chatId: "c", attachments: [], approved: null, todos: [] } as unknown as ToolContext;
 const updatePlan = PLAN_TOOLS.find((t) => t.name === "create_plan")!;
-const run = (args: Record<string, unknown>) => updatePlan.run(ctx, args);
+// Every plan needs a goal, so the helper adds one unless the test sets `summary` itself.
+const run = (args: Record<string, unknown>) => updatePlan.run(ctx, { summary: "Stuck steps retry on their own.", ...args });
 const step = (over: Record<string, unknown> = {}) => ({ summary: "Make a stuck step retry twice", text: "Edit src/agent/agent.ts", ...over });
 
 describe("create_plan", () => {
@@ -19,13 +20,22 @@ describe("create_plan", () => {
     expect(await run({ steps: [step()] })).toBe(`Plan saved: 1 step. ${tail}`);
   });
 
-  it("accepts an optional plan summary and context", async () => {
+  it("saves a plan that has a goal sentence, with or without context", async () => {
     await expect(run({ steps: [step()], summary: "Retry stuck steps.", context: "see agent.ts" })).resolves.toMatch(/Plan saved/);
-    await expect(run({ steps: [step()], summary: null })).resolves.toMatch(/Plan saved/);
+    await expect(run({ steps: [step()], summary: "Retry stuck steps." })).resolves.toMatch(/Plan saved/);
   });
 
-  it("refuses a plan summary that is not text, and one far over its guideline", async () => {
-    await expect(run({ steps: [step()], summary: 5 })).rejects.toThrow(/summary must be a short sentence/);
+  it("refuses a plan with no goal (missing, blank, null or not text) and says what to write", async () => {
+    for (const args of [{ steps: [step()] }, { steps: [step()], summary: undefined }, { steps: [step()], summary: null }, { steps: [step()], summary: "" }, { steps: [step()], summary: "   " }, { steps: [step()], summary: 5 }]) {
+      const err = await updatePlan.run(ctx, args).catch((e) => e);
+      expect(err).toBeInstanceOf(ToolError);
+      expect(err.message).toMatch(/the plan has no goal/);
+      expect(err.message).toMatch(/one plain sentence saying what will be different for the user once the plan is done/);
+    }
+    expect(logged).toEqual([]);
+  });
+
+  it("refuses a plan summary far over its guideline", async () => {
     await expect(run({ steps: [step()], summary: "x".repeat(REFUSE_PLAN_SUMMARY_CHARS + 1) })).rejects.toThrow(/one short sentence/);
   });
 
@@ -104,9 +114,14 @@ describe("create_plan", () => {
 
   it("asks for summary and text in the tool definition", () => {
     const params = (updatePlan.definition as any).function.parameters;
-    expect(params.required).toEqual(["steps"]);
+    expect(params.required).toEqual(["steps", "summary"]);
     expect(params.properties.steps.items.required).toEqual(["summary", "text"]);
     expect(params.properties.summary).toBeDefined();
+  });
+
+  it("tells the model every plan needs a goal sentence", () => {
+    expect(planInstructions).toContain("Every plan needs a plan-level `summary`");
+    expect(planInstructions).toContain("A call without it is refused");
   });
 
   it("tells the model how to write summaries", () => {

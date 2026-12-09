@@ -140,9 +140,10 @@ export const STEP_NOTES_NOTE =
 // The message that runs step i: just that step, with the plan for context.
 // Steps start with a fresh context (see runPlan), so the prompt carries what
 // a step needs from before it: the context (background the model should
-// remember), the request (requirements live there, not just in the step
-// text), and the files earlier steps changed, to read before building on
-// them (step 7 has to use the fields step 1 added).
+// remember), and the files earlier steps changed, to read before building on
+// them (step 7 has to use the fields step 1 added). A step is never sent the
+// plan's goal or the user's last message: a plan-wide task line lets a step
+// drift to the whole job instead of doing its own step.
 //
 // `results` (step number from 1 to that step's closing reply) is passed only
 // for a fresh step. The plan then shows the steps before this one, ticked,
@@ -150,13 +151,12 @@ export const STEP_NOTES_NOTE =
 // left out and the full text of this step comes once, in the last line. Without
 // `results` the list holds every step with its whole text.
 //
-// The context and request are the same for every step, so they come first:
+// The context is the same for every step, so it comes first:
 // llama.cpp reuses a cached prompt only up to its first change. The plan's
 // checkmarks, the files changed and which step to do differ, so they follow.
 export function stepPrompt(
   steps: PlanStep[],
   i: number,
-  request?: string,
   changed: string[] = [],
   context?: string | null,
   userNotes: string[] = [],
@@ -175,7 +175,6 @@ export function stepPrompt(
     : steps.map((s, j) => `${s.status === "done" ? "[x]" : "[ ]"} ${j + 1}. ${s.text}`).join("\n");
   const parts: string[] = [];
   if (context) parts.push(`What the steps need from the conversation:\n${context}`);
-  if (request) parts.push(`The task the plan is for:\n${request}`);
   parts.push(`${results ? "The plan so far" : "The plan"}:\n${list}`);
   if (changed.length) parts.push(`Files earlier steps changed; read what this step builds on:\n${changed.join("\n")}`);
   // A step the model asked about (status waiting) reruns with a fresh context,
