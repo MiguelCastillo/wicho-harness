@@ -7,6 +7,9 @@ import { modelReady, setWelcomeHidden, settingsHash, welcomeDone, welcomeSteps }
 import { openChatHash } from "../../../shared/state/sessionRoute";
 import { StatusIcon } from "../plan/StatusMark";
 import { getSavedModelsConnectorId, pickModelsConnector } from "../../models/modelsConnector";
+import { useModelLoad } from "../../hooks/useModelLoad";
+import { loadBarFor, loadChipLabel } from "../../../shared/lib/loadProgress";
+import { LoadingBar } from "../models/LoadingBar";
 
 function Step({ done, title, children }: { done: boolean; title: string; children: React.ReactNode }) {
   return (
@@ -76,6 +79,25 @@ export default function Welcome() {
     };
   }, []);
 
+  // The server's live word on loads, for the models' bars: followed only while
+  // a load started here is under way or the list says one is loading. When one
+  // ends the list is read again (and, as a backup for a missed event, every
+  // second while the list says loading and no load here is polling already).
+  const liveId = snap?.connector?.kind === "llama" ? snap.connector.id : undefined;
+  const anyLoading = !!snap?.models.some((m) => m.status === "loading");
+  const readModels = () => {
+    if (!liveId) return;
+    listModels(liveId)
+      .then((ms) => setSnap((s) => (s && s.connector?.id === liveId ? { ...s, models: ms } : s)))
+      .catch(() => {});
+  };
+  const liveLoads = useModelLoad(liveId, readModels, busy !== null || anyLoading);
+  useEffect(() => {
+    if (!liveId || !anyLoading || busy !== null) return;
+    const poll = setInterval(readModels, 1000);
+    return () => clearInterval(poll);
+  }, [liveId, anyLoading, busy]);
+
   if (!snap) return <CircularProgress sx={{ display: "block", mx: "auto", mt: 12 }} />;
   const { connector, connection, models } = snap;
   const steps = welcomeSteps({ connector, connection, models });
@@ -142,6 +164,7 @@ export default function Welcome() {
           )}
           {models.map((m) => {
             const selected = connector!.defaultModel === m.id;
+            const loadBar = kind === "llama" && m.status ? loadBarFor(m.status, liveLoads[m.id]) : null;
             return (
               <Stack
                 key={m.id}
@@ -154,7 +177,12 @@ export default function Welcome() {
                   {m.name ?? m.id}
                 </Typography>
                 {kind === "llama" && m.status && (
-                  <Chip size="small" variant="outlined" label={m.status} color={m.status === "loaded" ? "success" : "default"} />
+                  <Chip size="small" variant="outlined" label={loadChipLabel(m.status, loadBar)} color={m.status === "loaded" ? "success" : "default"} />
+                )}
+                {loadBar && (
+                  <Box sx={{ width: "7rem" }}>
+                    <LoadingBar id={m.id} percent={loadBar.percent} />
+                  </Box>
                 )}
                 {kind === "llama" && m.status === "unloaded" && busy !== m.id && (
                   <Tooltip title="Load model">

@@ -2238,8 +2238,11 @@ step that was running when the page closed comes back as pending.
   drop-downs are disabled while a run is going.
 - Model picker from the chat's connection's `/v1/models`, laid out like the Models
   page: each model's status, context and source, with ▶ / ■ to load or unload
-  it. **Manage models** at the bottom opens Settings → Models, where models
-  are also deleted.
+  it. A model that is loading shows the same live loading bar as the Models
+  page (its status reads "loading" with the percent when the server sends one);
+  the picker listens for the live events only while it is open or a load
+  started from the chat is going. **Manage models** at the bottom opens
+  Settings → Models, where models are also deleted.
   The picker is in the toolbar at the top right, which starts expanded on a
   wide screen and folded on a phone, so the chat is what you see first; the
   arrow on it folds or unfolds it, and the browser remembers what you chose.
@@ -2403,6 +2406,19 @@ Each model row displays:
   has to be unloaded first.
 - ▶ / ■ to load or unload it. The server does it in the background, so the
   page asks again each second until the status changes.
+- **A live loading bar** while a model loads: a thin bar with "Loading 42%" in
+  the place of the ▶ / ■ button (`LoadingBar`). It also shows for a model the
+  server already lists as loading when the page opens, or one loaded from
+  another page or device. The percent comes from the server's live events
+  (`GET /models/sse`, the `model_status` events, read by
+  `shared/lib/loadProgress.ts` and kept by `useModelLoad`): it is the whole
+  percent over every stage the server lists (main model, draft model,
+  vision part), the finished stages plus how far the current one is. Only newer
+  llama.cpp builds send progress; without it the bar has no percent and just
+  shows "Loading…". The percent is the server's own and a memory-mapped load
+  can report it inaccurately. When an event says loaded, unloaded or sleeping,
+  the page reads the list again. The one-second polling stays as the backup
+  when no live events arrive.
 - The model's settings, as the connection kind gives that model (see
   [Connection kinds](#connection-kinds)): a **Think** switch for a llama.cpp
   model, explained right under the list. A Claude connection's models have an

@@ -46,7 +46,10 @@ import { applyProgressEvent, elapsedText, type ProgressMap } from "../../../shar
 import { appliedStopEvent, clearedDownload, isStoppedEvent, downloadFailure, failedDownload, finishedDownload, startedDownload, type DownloadStates } from "../../lib/downloadStates";
 import { contextSummary, detailLine, isDownloaded, mergeInstalledDetails, modelCapabilities, modelCreated, modelLicense, modelPageUrl } from "../../../shared/models/modelCapabilities";
 import type { ModelDetails, Connector, Effort, Model } from "../../../shared/types/index";
+import { loadBarFor } from "../../../shared/lib/loadProgress";
+import { useModelLoad } from "../../hooks/useModelLoad";
 import AnthropicModels from "./AnthropicModels";
+import { LoadingBar } from "./LoadingBar";
 import ModelKnobs from "./ModelKnobs";
 import ModelHeader from "./ModelHeader";
 import DefaultButton from "../shared/DefaultButton";
@@ -322,6 +325,28 @@ export default function ModelsSection() {
       stale = true;
     };
   }, [connectorId, connectorKind]);
+
+  // The server's live word on loads: which models are loading and how far
+  // along. When one ends (loaded, unloaded, sleeping) the list is read again.
+  // As a backup for a missed event, the list is also read every second while
+  // any row says "loading" (a load started elsewhere, or before this page opened).
+  const readList = () => {
+    const cid = connectorId;
+    if (!cid) return;
+    listModelsAdmin(cid)
+      .then((list) => {
+        if (shownId.current === cid) setModels(list);
+      })
+      .catch(() => {});
+  };
+  const llamaId = connectorKind === "llama" ? connectorId : undefined;
+  const liveLoads = useModelLoad(llamaId, readList);
+  const anyListLoading = (models ?? []).some((m) => m.status === "loading");
+  useEffect(() => {
+    if (!llamaId || !anyListLoading) return;
+    const poll = setInterval(readList, 1000);
+    return () => clearInterval(poll);
+  }, [llamaId, anyListLoading]);
 
   // What Hugging Face says about the downloaded models, asked once the list is
   // on screen. The list draws first and the rows fill in when this arrives; a
@@ -626,6 +651,7 @@ export default function ModelsSection() {
                 // "unsloth/Qwen3.8-27B Q4_K_M" (the user chose the full size).
                 const title = author ? `${author}/${family}` : family;
                 const open = !!expanded[m.id];
+                const loadBar = loadBarFor(m.status, liveLoads[m.id]);
                 return (
                 // On a phone each model is a small card: the name on top, the
                 // buttons and Think, and the details below the name once the
@@ -734,9 +760,14 @@ export default function ModelsSection() {
                       </Tooltip>
                     ) : null}
                     {/* The span keeps the tooltip working while the button is disabled. */}
-                    {loading[m.id] ? (
-                      <Box sx={{ width: "2.125rem", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                        <CircularProgress size="1rem" />
+                    {loading[m.id] || loadBar ? (
+                      <Box sx={{ minWidth: "2.125rem", display: "flex", alignItems: "center", justifyContent: "center", gap: 1 }}>
+                        {loading[m.id] && <CircularProgress size="1rem" />}
+                        {loadBar && (
+                          <Box sx={{ width: "7rem" }}>
+                            <LoadingBar id={m.id} percent={loadBar.percent} />
+                          </Box>
+                        )}
                       </Box>
                     ) : m.status === "loaded" ? (
                       <Tooltip title="Unload model">

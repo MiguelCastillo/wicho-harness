@@ -111,6 +111,9 @@ import VerificationLine from "./VerificationLine";
 import { isVerificationCorrection } from "../../state/verificationCorrection";
 import { createMessageBox, type MessageBox, type PendingDocument, type PendingImage } from "../../state/messageBox";
 import { useVoiceRecorder } from "../../hooks/useVoiceRecorder";
+import { useModelLoad } from "../../hooks/useModelLoad";
+import { loadBarFor, loadChipLabel } from "../../../shared/lib/loadProgress";
+import { LoadingBar } from "../models/LoadingBar";
 import { ChatLayout } from "./ChatLayout";
 import { holdPin, pinSpacer } from "../../scroll/pinSent";
 import { pinsOnSend, readScrollMode } from "../../scroll/scrollMode";
@@ -1830,6 +1833,40 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // Picking another model answers the note.
   useEffect(() => setNotLoaded(null), [model]);
 
+  // The server's live word on loads, for the menu's bars: followed only while
+  // the menu is open or a load started here is under way (a closed menu shows
+  // no bar). When a model's load ends the list is read again. Nothing here
+  // loads a model; this only watches.
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const liveLoads = useModelLoad(
+    connector?.kind === "llama" ? connector.id : undefined,
+    () => {
+      const cid = connector?.id;
+      if (!cid) return;
+      listModels(cid)
+        .then((ms) => {
+          if (connectorNow.current === cid) setModels(ms);
+        })
+        .catch(() => {});
+    },
+    modelMenuOpen || modelBusy !== null,
+  );
+  // Backup for a missed event: while the menu is open and the list says a model
+  // is loading, read the list each second (a load started elsewhere).
+  const anyListLoading = models.some((m) => m.status === "loading");
+  useEffect(() => {
+    const cid = connector?.id;
+    if (!cid || !modelMenuOpen || !anyListLoading || modelBusy !== null) return;
+    const poll = setInterval(() => {
+      listModels(cid)
+        .then((ms) => {
+          if (connectorNow.current === cid) setModels(ms);
+        })
+        .catch(() => {});
+    }, 1000);
+    return () => clearInterval(poll);
+  }, [connector?.id, modelMenuOpen, anyListLoading, modelBusy]);
+
   // The chat's connection as of the latest render: a model list that arrives
   // after the chat moved to another connection is not for it, and is dropped.
   const modelNow = useRef("");
@@ -3187,10 +3224,14 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
                     ),
                   SelectDisplayProps: { "aria-label": "Model", title: "Model" },
                   MenuProps: MENU_PROPS,
+                  onOpen: () => setModelMenuOpen(true),
+                  onClose: () => setModelMenuOpen(false),
                 },
               }}
             >
-              {models.map((m) => (
+              {models.map((m) => {
+                const loadBar = loadBarFor(m.status, liveLoads[m.id]);
+                return (
                 <MenuItem key={m.id} value={m.id}>
                   {/* Laid out like a row on the Models page. */}
                   <Stack direction="row" spacing={2} sx={{ alignItems: "center", width: "100%" }}>
@@ -3200,7 +3241,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
                         {m.status !== "unknown" && (
                           <Chip
                             size="small"
-                            label={m.status}
+                            label={loadChipLabel(m.status, loadBar)}
                             color={m.status === "loaded" ? "success" : "default"}
                             variant="outlined"
                           />
@@ -3223,9 +3264,14 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
                         the icons lined up. */}
                     {m.status !== "unknown" && (
                       <Box onClick={(e) => e.stopPropagation()} sx={{ flexShrink: 0 }}>
-                        {modelBusy === m.id ? (
-                          <Box sx={{ width: "2.125rem", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                            <CircularProgress size="1rem" />
+                        {modelBusy === m.id || loadBar ? (
+                          <Box sx={{ minWidth: "2.125rem", display: "flex", alignItems: "center", justifyContent: "center", gap: 1 }}>
+                            {modelBusy === m.id && <CircularProgress size="1rem" />}
+                            {loadBar && (
+                              <Box sx={{ width: "7rem" }}>
+                                <LoadingBar id={m.id} percent={loadBar.percent} />
+                              </Box>
+                            )}
                           </Box>
                         ) : m.status === "loaded" || m.status === "unloaded" ? (
                           <Tooltip title={m.status === "loaded" ? "Unload model" : "Load model"}>
@@ -3245,7 +3291,8 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
                     )}
                   </Stack>
                 </MenuItem>
-              ))}
+                );
+              })}
               {/* A Select item picks a value, so this one has its own (see onChange).
                   The icon is the Models page's, from Settings. */}
               <MenuItem value={MANAGE_MODELS} sx={manageItemSx}>
