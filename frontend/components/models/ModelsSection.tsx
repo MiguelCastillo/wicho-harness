@@ -4,6 +4,7 @@ import {
   Box,
   Button,
   Chip,
+  Collapse,
   CircularProgress,
   Dialog,
   DialogActions,
@@ -27,6 +28,8 @@ import {
 import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
 import DownloadIcon from "@mui/icons-material/Download";
 import CheckIcon from "@mui/icons-material/Check";
+import ExpandLessIcon from "@mui/icons-material/ExpandLess";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import StopIcon from "@mui/icons-material/Stop";
 import { alpha, useTheme } from "@mui/material/styles";
@@ -41,7 +44,7 @@ import LabelOutlinedIcon from "@mui/icons-material/LabelOutlined";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import { applyProgressEvent, elapsedText, type ProgressMap } from "../../../shared/lib/downloadProgress";
 import { appliedStopEvent, clearedDownload, isStoppedEvent, downloadFailure, failedDownload, finishedDownload, startedDownload, type DownloadStates } from "../../lib/downloadStates";
-import { contextSummary, detailLine, formatQuantizations, isDownloaded, mergeInstalledDetails, modelCapabilities, modelCreated, modelLicense, modelPageUrl } from "../../../shared/models/modelCapabilities";
+import { contextSummary, detailLine, isDownloaded, mergeInstalledDetails, modelCapabilities, modelCreated, modelLicense, modelPageUrl } from "../../../shared/models/modelCapabilities";
 import type { ModelDetails, Connector, Effort, Model } from "../../../shared/types/index";
 import AnthropicModels from "./AnthropicModels";
 import ModelKnobs from "./ModelKnobs";
@@ -201,6 +204,8 @@ export default function ModelsSection() {
   const [loading, setLoading] = useState<Record<string, boolean>>({});
   // Model to delete (null when no dialog open)
   const [deleting, setDeleting] = useState<string | null>(null);
+  // The models whose details are open; each row's title toggles it.
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   // The download whose Cancel confirmation is open (its tracking key), and a
   // failed cancel's message per key.
   const [cancelling, setCancelling] = useState<string | null>(null);
@@ -616,10 +621,15 @@ export default function ModelsSection() {
                 const { family, quant } = modelNameParts(m.id);
                 const author = m.id.split(":")[0].includes("/") ? m.id.split(":")[0].split("/")[0] : "";
                 const merged = mergeInstalledDetails(m.details, hfDetails[m.id], m.status === "loaded");
+                // The id's author (e.g. "unsloth") as a prefix on the name, and
+                // the quant next to it at the same size, so the title reads
+                // "unsloth/Qwen3.8-27B Q4_K_M" (the user chose the full size).
+                const title = author ? `${author}/${family}` : family;
+                const open = !!expanded[m.id];
                 return (
-                // On a phone each model is a small card: the name and status on
-                // top, one grey details line, then the buttons and Think. On a
-                // wider screen it's one row, as before.
+                // On a phone each model is a small card: the name on top, the
+                // buttons and Think, and the details below the name once the
+                // title is tapped. On a wider screen it's one row, as before.
                 <ListItem
                   key={m.id}
                   divider={i < models.length - 1}
@@ -632,42 +642,76 @@ export default function ModelsSection() {
                   <ListItemText
                     sx={{ minWidth: 0, m: 0 }}
                     primary={
-                      <ModelHeader capabilities={m.capabilities}>
-                        <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
-                          <Typography sx={{ overflowWrap: "anywhere" }}>{family}</Typography>
-                          <Chip
-                            size="small"
-                            variant="outlined"
-                            label={m.status}
-                            color={m.status === "loaded" ? "success" : "default"}
-                          />
-                          {connector?.defaultModel === m.id && <Chip size="small" color="primary" label="default" />}
+                      <ModelHeader
+                        // The capability chips below are the labels now, so
+                        // the row's right end carries no icons of its own.
+                        // The chevron sits there, at the row's right end on
+                        // the name's first line; the name wraps under itself
+                        // and never pushes the chevron down.
+                        end={
+                          <Box
+                            sx={{ display: "flex", alignItems: "center", cursor: "pointer" }}
+                            onClick={() => setExpanded((s) => ({ ...s, [m.id]: !open }))}
+                          >
+                            {open ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
+                          </Box>
+                        }
+                      >
+                        {/* The name toggles the details below it. */}
+                        <Stack
+                          component="button"
+                          type="button"
+                          direction="row"
+                          spacing={1}
+                          useFlexGap
+                          sx={{
+                            alignItems: "center",
+                            flexWrap: "wrap",
+                            border: 0,
+                            bgcolor: "transparent",
+                            p: 0,
+                            m: 0,
+                            font: "inherit",
+                            color: "inherit",
+                            textAlign: "left",
+                            cursor: "pointer",
+                          }}
+                          aria-expanded={open}
+                          aria-label={`${open ? "Hide" : "Show"} details of ${title}`}
+                          onClick={() => setExpanded((s) => ({ ...s, [m.id]: !open }))}
+                        >
+                          <Typography sx={{ overflowWrap: "anywhere" }}>{title}</Typography>
+                          {/* The quant at the same size and color as the name,
+                              by the user's choice. */}
+                          {quant && <Typography sx={{ overflowWrap: "anywhere" }}>{quant}</Typography>}
                         </Stack>
+                        <Collapse in={open} unmountOnExit>
+                          {/* Context and source on one wrapping line.
+                              n/a: unloaded and started without --ctx-size, so
+                              the server doesn't say until it's loaded (see
+                              contextSize).
+                              "preset": defined in the server's preset file; "cache": downloaded. */}
+                          <Box sx={{ overflowWrap: "anywhere", mt: 0.5 }}>
+                            {[
+                              contextSummary(m.contextSize, merged.contextLength) ??
+                                (m.contextSize ? `${m.contextSize.toLocaleString()}-token context` : "Context n/a"),
+                              m.source,
+                              // Parameters and size: the server's when it says, else Hugging Face's.
+                              merged.parameters && `${merged.parameters} parameters`,
+                              // No list of the repo's other quantizations: the
+                              // quant the user downloaded is in the title, and
+                              // Hugging Face models' section covers the rest.
+                              detailLine({ sizeBytes: merged.sizeBytes }),
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </Box>
+                        </Collapse>
+                        {/* The capability chips stay visible: below the name
+                            when collapsed, below the details when expanded. */}
+                        <CapabilityChips result={{ id: m.id, details: merged }} />
                       </ModelHeader>
                     }
-                    // Author, quant, context and source on one wrapping line.
-                    // n/a: unloaded and started without --ctx-size, so the
-                    // server doesn't say until it's loaded (see contextSize).
-                    // "preset": defined in the server's preset file; "cache": downloaded.
-                    secondary={
-                      <>
-                        {[
-                          author,
-                          quant,
-                          contextSummary(m.contextSize, merged.contextLength) ??
-                            (m.contextSize ? `${m.contextSize.toLocaleString()}-token context` : "Context n/a"),
-                          m.source,
-                          // Parameters and size: the server's when it says, else Hugging Face's.
-                          merged.parameters && `${merged.parameters} parameters`,
-                          formatQuantizations(merged.quantizations) && `quantizations ${formatQuantizations(merged.quantizations)}`,
-                          detailLine({ sizeBytes: merged.sizeBytes }),
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                        <CapabilityChips result={{ id: m.id, details: merged }} />
-                      </>
-                    }
-                    slotProps={{ secondary: { component: "div", sx: { overflowWrap: "anywhere", mt: "0.5rem" } } }}
                   />
                   {/* The buttons on the left, Think on the right. */}
                   <Stack
