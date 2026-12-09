@@ -1,0 +1,19 @@
+#!/bin/sh
+# Runs the full checks before a commit on main, so main never gets code that
+# fails the type check or the tests. Other branches commit freely.
+# Skip once with git's own --no-verify (a person's call, never a model's).
+branch=$(git symbolic-ref --short HEAD 2>/dev/null)
+[ "$branch" = "main" ] || exit 0
+
+cd "$(git rev-parse --show-toplevel)" || exit 1
+# git sets these while a hook runs; the tests build their own repos and must not inherit them.
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX
+echo "pre-commit: this is main, running the checks (npm run check)..."
+if npm run check; then
+  exit 0
+fi
+echo "" >&2
+echo "The commit was refused: the checks failed (type check, unit tests or integration tests)." >&2
+echo "Main must stay green. Fix what failed above, or commit on another branch." >&2
+echo "Only git's own --no-verify skips this check, and that is the user's call." >&2
+exit 1

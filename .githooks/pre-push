@@ -1,0 +1,16 @@
+#!/bin/sh
+# Runs the full checks before anything is pushed, on any branch, so a broken
+# state is not shared. Skip once with git's own --no-verify (a person's call,
+# never a model's).
+cd "$(git rev-parse --show-toplevel)" || exit 1
+# git sets these while a hook runs; the tests build their own repos and must not inherit them.
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX
+echo "pre-push: running the checks (npm run check)..."
+if npm run check; then
+  exit 0
+fi
+echo "" >&2
+echo "The push was refused: the checks failed (type check, unit tests or integration tests)." >&2
+echo "Main must stay green. Fix what failed above before pushing." >&2
+echo "Only git's own --no-verify skips this check, and that is the user's call." >&2
+exit 1

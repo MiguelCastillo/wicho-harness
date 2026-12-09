@@ -271,6 +271,10 @@ Details: docs/guide.md, "Before designing a change (full wording)".
   changed since they last ran, plus the guard tests that read files as text
   (listed in `scripts/guardTests.ts`; `guardTestsListed` fails if one is
   missing). Run the full check once before finishing or merging.
+- **A git hook runs `npm run check` before any commit on `main` and any push**
+  (`.githooks/`, switched on by `npm run hooks:install`, also run by `npm
+  install`). A failing check refuses the commit. Only git's own `--no-verify`
+  skips it, and a model must never use it.
 - **Restart or only rebuild?** The server reads the built page from
   `genfiles/dist` on every request but loads its own code once at start. A change
   **only inside `frontend/`** needs just `npm run build:frontend` in the project

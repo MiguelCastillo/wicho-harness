@@ -4189,6 +4189,17 @@ HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`) and stop it when done.
   (listed in `scripts/guardTests.ts`; `guardTestsListed` fails if one is
   missing). Run the full check above once before finishing or merging
   ("Running only the affected tests").
+- **A git hook keeps `main` green.** The repo's tracked hooks (`.githooks/`)
+  run `npm run check` (the full check above: type check, unit tests, integration
+  tests) before a commit **on `main`** (other branches commit freely) and before
+  any push. A failing check refuses the commit or push and prints what failed.
+  `npm run hooks:install` points this repo's `core.hooksPath` at `.githooks`; it
+  also runs on every `npm install` (`prepare`) and never fails outside a git
+  repo. Git's own `--no-verify` is the only way past it, and that is the user's
+  call: a model must never use it. Why it exists: a commit landed on `main` with
+  failing tests and a failing type check because nothing enforced them.
+  Tests: `backend/__tests__/checkScript.test.ts`, `backend/__tests__/gitHooks.test.ts`,
+  `backend/__tests__/integration/gitHooks.test.ts`.
 - **The open chat's data lives only in the session store** (`frontend/state/sessionStore.ts`):
   draw from its subscription, read `store.get()` in code that runs across waits,
   change it with `store.update`. Don't keep a second copy in a ref

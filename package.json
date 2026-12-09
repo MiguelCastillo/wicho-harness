@@ -18,7 +18,10 @@
     "wire:chats": "node scripts/wireChats.ts",
     "test": "vitest run",
     "test:integration": "WICHO_INTEGRATION=1 vitest run --project integration",
-    "test:affected": "node scripts/testAffected.ts"
+    "test:affected": "node scripts/testAffected.ts",
+    "check": "tsc --noEmit -p . && vitest run && npm run test:integration",
+    "hooks:install": "node scripts/installHooks.ts",
+    "prepare": "node scripts/installHooks.ts"
   },
   "type": "module",
   "private": true,
