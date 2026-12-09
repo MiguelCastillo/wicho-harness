@@ -32,9 +32,11 @@ export default function Pair({ token }: { token: string }) {
         (request = pairByScan(token).then(
           (): Result => ({ kind: "scan" }),
           (e) => {
-            // Not a pending id (or this device isn't signed in, in which case
-            // the token path fails the same way): try the old pairing.
-            if (e.status !== 403) throw e;
+            // Not a pending id (403), or this device isn't signed in yet (401:
+            // the server's gate turns an unsigned device away from the scan
+            // before the route runs). A device that isn't signed in is exactly
+            // the one the computer's QR is for, so try the old pairing.
+            if (e.status !== 403 && e.status !== 401) throw e;
             return pairDevice(token).then((r): Result => ({ kind: "token", name: r.name }));
           },
         )),

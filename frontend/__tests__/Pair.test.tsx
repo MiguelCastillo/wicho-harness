@@ -63,6 +63,13 @@ describe("the page a signed-in device opens from a QR", () => {
     expect(document.body.textContent).toContain("Paired Android phone");
   });
 
+  it("falls back to the old token on a device that isn't signed in, where the server's gate answers the scan 401", async () => {
+    calls = [];
+    await mount("unsigned-token", { fail: 401 }, { name: "iPhone" });
+    expect(calls.some((c) => c.url === "/api/pair" && c.body === JSON.stringify({ token: "unsigned-token" }))).toBe(true);
+    expect(document.body.textContent).toContain("Paired iPhone");
+  });
+
   it("shows the server's sentence when neither works", async () => {
     calls = [];
     await mount("nope", { fail: 403 }, { fail: 403 });
