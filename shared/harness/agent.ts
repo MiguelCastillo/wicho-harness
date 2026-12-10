@@ -5,33 +5,39 @@ import type { VerificationResult, Api, ModelOptions, Purpose, Kind, ChatMessage,
 import type { StepReport } from "./planReports.ts";
 import { closeOpenToolCalls } from "./closeOpenToolCalls.ts";
 import { COMPACT_REFUSAL } from "./compact.ts";
-import { callKey, shareTokens, isEmptyReply, windowFullError } from "./helpers.ts";
-import { ProgressWatch } from "./progress.ts";
-import { nextResultsWindow, windowIsFull, type ReplyWindow } from "./toolResults.ts";
+import { callKey, CHANGES_DISK, shareTokens, isEmptyReply, windowFullError } from "./helpers.ts";
+import { ProgressWatch, resultUnusable } from "./progress.ts";
+import { nextResultsWindow, oldResults, replyWindow, requestCount, windowIsFull, type ReplyWindow } from "./toolResults.ts";
 import { applyTodoCall, openTodos } from "./todos.ts";
 import { addNote, isNoteTool, noteFromCall, planNotesMessage } from "./replyNotes.ts";
 import { NOTE_KEPT_FOR_PLAN_ANSWER } from "./replyNoteKinds.ts";
 import { PLANNING_NOTE, planFromCall, extractContext, extractPlanSummary } from "./plan.ts";
 import { verificationCorrectionPrompt, chatSoFar } from "./verification.ts";
+import { checkInPrompt, CHECKIN_REFUSAL, CHECKIN_RESUME } from "./checkIn.ts";
 
 // After this many identical tool calls (same name + arguments) the repeat guard
 // hands the model an error result and the reply goes on. It does not stop the
-// reply: ProgressWatch (progress.ts) does, by looking at what the calls did.
+// reply; ProgressWatch (progress.ts) gives feedback by looking at what the calls did.
 export const MAX_REPEATS = 2;
 
-// Once the reply is stopped (stuck, or out of rounds) the tools stay in the
-// request, but every call is refused with the reason. The model gets this many
-// rounds to answer; if it still calls tools after that, the reply ends.
+// Whether progress check-ins (checkIn.ts) are asked. On: a check-in only gives
+// feedback and never stops a step. Set it false to switch them off; the notes
+// on a repeat still go.
+export const CHECK_INS = { on: true };
+
+// Once the reply is stopped (out of rounds) the tools stay in the request, but
+// every call is refused with the reason. The model gets this many rounds to
+// answer; if it still calls tools after that, the reply ends.
 export const STOPPED_ROUNDS = 2;
 
-// A backstop only: the real check for a reply that is stuck is ProgressWatch
-// (progress.ts), which looks at what the calls did, not how many there were.
-// Maximum number of tool-call rounds before the loop gives up.
+// A hard limit, and with the window-full guard the only thing that ends a
+// reply that keeps calling tools: ProgressWatch (progress.ts) only gives
+// feedback. Maximum number of tool-call rounds before the loop gives up.
 export const MAX_TOOL_ROUNDS = 2000;
 
-// Tool names that mutate disk; a successful run of one resets the repeat
-// counter, because the same read/search may now find different content.
-export const CHANGES_DISK = new Set(["write_file", "edit_file", "run_command", "create_worktree", "remove_worktree"]);
+// Tool names that mutate disk (helpers.ts); a successful run of one resets the
+// repeat counter, because the same read/search may now find different content.
+export { CHANGES_DISK };
 
 // What the model is told when the user answers a command's or a file change's
 // approval with "Make plan": nothing ran or was written, and the work goes into
@@ -287,6 +293,24 @@ export interface RunTurnResult {
 // What a plan step is told when its reply came back empty after a note.
 export const STEP_REPLY_NUDGE = "Write your step reply as text now: say what you did in this step.";
 
+// The results a request leaves out (toolResults.ts) are no longer in front of
+// the model, so reading one of those files again is not a re-read: the watch
+// forgets each dropped read_file. Counted as the request is (requestCount in
+// shared/api.ts), on what is sent; every left-out result is taken as dropped,
+// even a short one a connection keeps, so a doubt removes a reminder and
+// never adds one.
+export function forgetDropped(watch: ProgressWatch, sent: ChatMessage[], clearCount: number | undefined, window: ReplyWindow): void {
+  const messages = sent.filter((m) => !m.cutOff);
+  const count = requestCount(messages, clearCount, window);
+  if (!count) return;
+  const calls = new Map<string, ToolCall>();
+  for (const m of messages) for (const c of m.toolCalls ?? []) calls.set(c.id, c);
+  for (const i of oldResults(messages, count)) {
+    const call = calls.get(messages[i].toolCallId ?? "");
+    if (call) watch.forgetCall(call);
+  }
+}
+
 // True when the last round of calls in the history included a note tool.
 function endsWithNoteRound(history: ChatMessage[]): boolean {
   let i = history.length - 1;
@@ -371,6 +395,21 @@ export async function runTurn(
     const watch = new ProgressWatch();
     let stopReason: string | null = null;
     let stoppedRounds = 0;
+    // True from the check-in message until the end of the round that answers it.
+    let checkInPending = false;
+    // The pending check-in was answered (checkIn.ts) with `answer`, the
+    // answering round's text. Whatever it says, it never stops the reply: the
+    // watch's counts start again, it keeps the answer for the next check-in
+    // about the same signal, and the work goes on.
+    const takeCheckIn = (answer: string) => {
+      checkInPending = false;
+      watch.markCheckIn(answer);
+    };
+    const askCheckIn = () => {
+      history = [...history, { role: "user", content: checkInPrompt(watch.startCheckIn()), checkIn: true, ...tag }];
+      setMessages([...forgotten, ...history]);
+      checkInPending = true;
+    };
     let planned = false;
     // True when a call put a note on the reply this round.
     let noted = false;
@@ -386,6 +425,12 @@ export async function runTurn(
       const streamRate = { pieces: 0, first: 0 };
 
       show();
+      // The system prompt goes with every request, the last one included:
+      // the working directory and the way to answer are in it. The tools
+      // go with it too, on every round: when a call repeats, the model
+      // gets the error result and decides what to do next.
+      const sent: ChatMessage[] = systemPrompt ? [{ role: "system" as const, content: systemPrompt }, ...history] : history;
+      forgetDropped(watch, sent, clearCount, resultsWindow ?? replyWindow(contextSize));
       let streamed: Awaited<ReturnType<Host["streamChat"]>>;
       try {
       streamed = await host.streamChat(
@@ -394,14 +439,7 @@ export async function runTurn(
           kind,
           api,
           model,
-          // The system prompt goes with every request, the last one included:
-          // the working directory and the way to answer are in it. The tools
-          // go with it too, on every round: when a call repeats, the model
-          // gets the error result and decides what to do next.
-          messages:
-            systemPrompt
-              ? [{ role: "system" as const, content: systemPrompt }, ...history]
-              : history,
+          messages: sent,
           // What the settings turn into is the connection's call (see
           // shared/connections): it is told why the request is made.
           options: modelOptions,
@@ -490,8 +528,19 @@ export async function runTurn(
       history = [...history, reply];
       const replyAt = history.length - 1;
       setMessages([...forgotten, ...history]);
+      // The model's text answers the notes of the last round that asked why
+      // it repeated a call (its "Reason:" line), before this round's calls.
+      watch.reason(reply.content);
 
       if (!toolCalls.length) {
+        // A text-only answer to a check-in is not the reply's end: the reply
+        // goes on after it, whatever it says.
+        if (checkInPending && !stopReason && !controller.signal.aborted) {
+          takeCheckIn(reply.content);
+          history = [...history, { role: "user", content: CHECKIN_RESUME, checkIn: true, ...tag }];
+          setMessages([...forgotten, ...history]);
+          continue;
+        }
         if (checks && !checked && !stopReason && reply.content.trim() && !controller.signal.aborted) {
           checked = true;
           // While the check runs the reply is marked, so the live line can
@@ -562,7 +611,12 @@ export async function runTurn(
           setMessages([...forgotten, ...history]);
           await callbacks.flush!();
         };
+        // Whether the tool was asked to run: a call refused before that (a
+        // check-in's round, the repeat guard, a stopped reply) failed for the
+        // app's reason, not the work's, and is no failure to the watch.
+        let ranTool = false;
         const runRecorded = async (context: ToolCallContext) => {
+          ranTool = true;
           if (!records) return host.runTool(call, context, killSignal);
           await setStarted(true);
           const out = await host.runTool(call, context, killSignal);
@@ -587,11 +641,18 @@ export async function runTurn(
             // can answer; the loop ends after STOPPED_ROUNDS of refusals.
             throw new Error(`${stopReason} No more tools will run in this reply: say what you found and what is stuck.`);
           }
-          if (times >= MAX_REPEATS) {
+          // The round that answers a check-in runs nothing; the model is told why.
+          if (checkInPending) throw new Error(CHECKIN_REFUSAL);
+          // Only a repeat of a call whose last run gave the model something
+          // whole is refused: after one that was cut off, empty or failed
+          // (resultUnusable), or whose result the request has dropped
+          // (watch.canUse), asking again is no repeat.
+          const earlier = lastResult.get(key);
+          if (times >= MAX_REPEATS && earlier !== undefined && !resultUnusable(call, earlier) && watch.canUse(key)) {
             // The error result goes back to the model and the reply goes on:
             // it still has the tools, so it decides what to do next. A reply
             // that keeps repeating is caught by ProgressWatch, not here.
-            throw new Error(repeatRefusal(times, lastResult.get(key)));
+            throw new Error(repeatRefusal(times, earlier));
           }
 
           let outcome = await runRecorded({ chatId, workingDir, attachments: attached, todos: openList(), connectorId, model, promptDir: config.promptDir });
@@ -668,7 +729,6 @@ export async function runTurn(
             }
           }
           result = outcome.result;
-          if (!isNoteTool(call.name)) lastResult.set(key, result);
           outcomeImages = "images" in outcome ? outcome.images : undefined;
           outcomeOutline = "outline" in outcome ? outcome.outline : undefined;
         } catch (e: any) {
@@ -676,6 +736,9 @@ export async function runTurn(
             ? "Error: the user stopped everything while this ran, so it was cut short and may have done part of its work"
             : `Error: ${e.message}`;
         }
+        // The last result of a call that ran, failed ones included, for the
+        // repeat guard to quote and to judge (a refused call keeps the one before).
+        if (ranTool && !isNoteTool(call.name)) lastResult.set(key, result);
 
         if (CHANGES_DISK.has(call.name) && !result.startsWith("Error:")) {
           ran.clear();
@@ -754,7 +817,11 @@ export async function runTurn(
           if (steps && planning) planned = true;
         }
 
-        watch.record(call, result);
+        // A signal (violations.ts) gets its kind's note with its result,
+        // until that kind's score makes a check-in due.
+        const violation = watch.record(call, result, { ran: ranTool });
+        const note = violation && watch.noteFor(violation);
+        if (note) result = `${result}\n\n${note}`;
         lastToolResults.push(history.length);
         // A tool may have saved images (a screenshot, say). The refs go on the
         // tool message so the page can draw the picture (the chat asks for the
@@ -802,10 +869,19 @@ export async function runTurn(
         ok = true;
         break;
       }
-      // Stuck is what the calls did (the same failure again, nothing new), not how many there were.
-      const stuck = watch.endRound();
-      if (stuck) stopReason ??= `Stopped: ${stuck}`;
-      if (round === MAX_TOOL_ROUNDS - 1) stopReason ??= `Stopped after ${MAX_TOOL_ROUNDS} rounds of tool calls.`;
+      // A signal (the same failure again, nothing new, ...) is feedback through
+      // its note or a check-in (checkInDue below), never a stop. Only the hard
+      // limits end a reply.
+      watch.endRound();
+      // At least, not equal: a round that answers a check-in in text skips
+      // this line, and must not carry the reply past the cap.
+      if (round >= MAX_TOOL_ROUNDS - 1) stopReason ??= `Stopped after ${MAX_TOOL_ROUNDS} rounds of tool calls.`;
+      // This round answered a check-in (its calls were refused): its text is
+      // the answer, kept where it streamed, and the work goes on.
+      if (checkInPending) {
+        if (stopReason) checkInPending = false;
+        else takeCheckIn(reply.content);
+      }
       // Stopped, and the model still calls tools: the refusals did not move it, so the reply ends here.
       if (stopReason && ++stoppedRounds > STOPPED_ROUNDS) {
         setError(stopReason);
@@ -819,6 +895,12 @@ export async function runTurn(
         const made = (planStep ? history.filter((m) => m.planStep === planStep) : history.slice(questionAt + 1)).reduce((n, m) => n + (m.toolCalls?.length ?? 0), 0);
         throw new Error(windowFullError(made, !!planStep));
       }
+      // A check-in: the model is asked how it is doing, with the facts the
+      // watch recorded (checkIn.ts). It goes in as a user message, kept in the
+      // chat like the verification correction, and the next round's calls are
+      // refused until it is answered. A stopped reply is not asked, nor any
+      // while CHECK_INS.on is false.
+      if (CHECK_INS.on && !checkInPending && !stopReason && watch.checkInDue()) askCheckIn();
     }
   } catch (e) {
     if (!controller.signal.aborted) {
@@ -1116,20 +1198,11 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
       // The step waits for an answer, or failed on a command: the plan stops.
       if (asking) break;
       if (!check) {
-        // !check with r.error is where a step's reply ended because the loop
-        // detection (ProgressWatch) fired: the model kept calling after being
-        // refused, and the reply was ended. Today the step just goes back to
-        // "pending" and the plan halts.
-        //
-        // TODO: this is the loop-detection path, and the place to consider a
-        // human-in-the-loop circuit breaker. When the loop check fires because
-        // the model keeps making the same call, pause the step into its
-        // "waiting" state (see the recovery path above) with a clear action
-        // item — "the model keeps asking for the same data; do X or Y?" — so a
-        // person can intervene, instead of the step silently going pending.
-        // The stop reason would have to be passed through from the reply, and
-        // this branch also catches other failures. Deliberately deferred: it
-        // adds UX and code complexity.
+        // !check with r.error is where a step's reply failed or was ended by a
+        // hard limit (MAX_TOOL_ROUNDS; the window-full guard ends it before
+        // this). Loop detection (ProgressWatch) never ends a reply: it only
+        // adds notes and check-ins. The step goes back to "pending" and the
+        // plan halts.
         setStep(id, r.error
           ? { status: "pending", note: `The reply failed: ${failureLine(r.error, connector.name || connector.kind)}`, ...keep }
           : { status: "pending", ...keep });

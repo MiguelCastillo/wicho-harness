@@ -26,6 +26,11 @@ export function callKey(call: ToolCall): string {
   }
 }
 
+// Tool names that mutate disk; a successful run of one resets the repeat
+// counter, because the same read/search may now find different content. The
+// repeat guard (agent.ts) and the same-call violation (violations.ts) share it.
+export const CHANGES_DISK = new Set(["write_file", "edit_file", "run_command", "create_worktree", "remove_worktree"]);
+
 // The first lines of a check command's output, for a step's note: past its
 // "$ command" line, without the "[exit code N]" line.
 export function commandSummary(output: string): string {

@@ -1681,30 +1681,190 @@ a small switch, **Ask** (the default) and **Tell the plan**.
   message. A local model server that handles one request at a time may make
   the answer wait behind the run's request (see above).
 
-### When a reply is stopped for being stuck
+### When a reply looks stuck
 
 A model that is stuck keeps calling tools without getting anywhere, which costs
-time on your llama server (or money on a paid one). A count of rounds can't tell
-that from a long job that is getting somewhere, so a reply is stopped for what
-its calls did (`shared/harness/progress.ts`), in plain words in the error:
+time on your llama server (or money on a paid one). Plans must run unattended,
+so the app's job is to help the model get back to the right work, not to end
+it. A count of rounds can't tell a loop from a long job that is getting
+somewhere, so the app watches what the calls did (`shared/harness/progress.ts`)
+and feeds back what it sees, like a control loop: a small nudge first, a
+stronger one if the loop goes on, and never a stop.
 
-- **The same output again and again.** Commands gave the same output 4 times in
-  a row, whatever the commands were and whatever the model edited in between
-  ("the last 4 commands all gave the same output (the last: `npx vitest run …`)").
-  Colours and timings don't count as a difference, but a count does: 3 failed,
-  then 2 failed, then 1 failed is progress.
-- **Rounds with nothing new.** 6 rounds in a row where every call was a repeat,
-  a read of a file that hasn't been changed since it was last read, or an error
-  it had already got. A successful write or edit, a read after an edit, and
-  anything it hasn't seen before count as news.
-- **The same call three times.** The model asking for the exact same call (same
-  tool, same arguments) a third time is refused, until something succeeds in
-  changing a file or running a command, which starts the count again.
+**Detectors never stop a reply or a plan step.** Only the hard limits end one,
+and this work left them as they were:
 
-The reply then gets one last request with no tools, to say what it has; in a
-plan the step goes back to pending and **Continue** runs it again. A plain
-count of 2000 rounds in one reply stays as a last backstop. It looks only at the
-calls and results, and nothing about a language or a tool's output format.
+- `MAX_TOOL_ROUNDS` (2000) rounds in one reply (`shared/harness/agent.ts`);
+- the window-full guard: a request past `WINDOW_FULL_SHARE` (92%) of the
+  model's context window (`shared/harness/toolResults.ts`).
+
+A step that hits neither runs until the model ends it, so a loop sign never
+sends a step back to pending or halts the plan. Clarifying questions to the
+user work as before. The watch looks only at calls and results, with nothing
+about a language or a tool's output format.
+
+The repeat guard (`MAX_REPEATS` in `agent.ts`) still refuses the third
+identical call (same tool, same arguments) until something succeeds in
+changing a file or running a command. A refusal is one failed call, not a
+stop. It refuses only when the earlier result was whole and still in the
+request: after a result that was cut off, empty or failed, or one the
+results window dropped, the call runs again.
+
+#### Progress check-ins
+
+A model going round in circles (add a debug print, re-run one test, repeat)
+often finds its own bug when asked from outside. So the watch scores each sign
+of a loop, puts a one-line note on the call's result at first, and asks a
+check-in when the sign keeps coming (`shared/harness/checkIn.ts`, the signals
+in `shared/harness/violations.ts`). This works the same for plan steps and for
+ordinary chat replies, since both run the same turn loop. Check-ins can be
+switched off with `CHECK_INS.on` in the turn loop (the notes still go); they
+are on, since a check-in only gives feedback and never stops a step.
+
+**The signals.** One list, `VIOLATIONS` in `shared/harness/violations.ts`.
+Each kind has a name, a `detect` that looks at the call, its result and what
+the watch recorded *before* the call (so a call never matches itself), a
+`note` (the line added to the call's result), a `subject` (the path or the
+shortened call, for the check-in's facts), a `fact` (the check-in's line about
+it) and a `request` (what the check-in asks the model to do about it). One call
+is at most one hit: the first kind in the list that matches wins. In order:
+
+- **`reread`:** a successful `read_file` of a path nothing has written since
+  the model last read it, any line range, while that earlier result is still
+  in the request. Not a reread: a failed read, a read after a successful write
+  or edit of that file, a read whose earlier result was cut off or empty, or
+  one whose earlier result the results window dropped from the request
+  (`forgetDropped` in `agent.ts` counts the cut as the request will, and a
+  doubtful case counts as dropped, so unknown removes a note rather than
+  adding one). An exact repeat `read_file` is a `reread`, not a `same-call`.
+  It asks why (below). Request: say what the earlier reads didn't show and
+  where to look for it instead.
+- **`same-call`:** the same tool with the same arguments as an earlier call,
+  with no successful disk-changing call since (the repeat guard's key and
+  reset), when the earlier run gave a usable result. Notes never count. A
+  command that ran counts as a disk change even with a non-zero exit, as it
+  does for the guard. It asks why (below), also under the guard's refusal of
+  the third identical call. Request: say what the repeat was expected to give
+  that the first didn't, and what comes instead.
+- **`same-failure`:** a call that ran and failed (an `Error:` result, or a
+  command with a non-zero exit or killed) with the same output as an earlier
+  failure, compared by `failurePrint` (`progress.ts`): colours, timings and
+  clock times out, every number that stands on its own replaced by `#`
+  (digits inside a word, such as `part3`, stay: they name a thing), and a
+  command's `$ <command>` header left out, so a changed flag or pipe that
+  fails the same way still matches (a command that printed nothing keeps its
+  header, so two different silent failures don't). A later success of the
+  call that gave the failure clears it; a call refused before it ran never
+  counts. Note: change something that could change the result before running
+  it again. Request: write one guess at the cause and the result that would
+  disprove it before running again.
+- **`edit-churn`:** a successful write or edit of a path whose earlier edits
+  were followed by a failed command `CHURN_FAILED_BATCHES` (2) times with no
+  command that succeeded since (edit, fail, edit, fail, edit). Edits with no
+  command between them are one planned batch and count once; a passing
+  command starts every path over, so write, test fails, fix, test passes is
+  never a hit. Also a hit whenever it comes: an `edit_file` whose new text
+  equals the old text of an earlier edit of that path (an undo, such as a
+  debug line added and then removed). Request: read the whole function once,
+  remove any debug lines added, then make one change.
+- **`nothing-new`:** `NOTHING_NEW_CALLS` (6) calls in a row whose results all
+  matched earlier ones, compared by `resultPrint` (`progress.ts`) with the same
+  normalising: the same output again from any command, a read that gave what
+  it gave before, an error already seen. A successful edit alone is not news
+  (edit, re-run, same output is the loop this catches): it neither adds to the
+  stretch nor breaks it. The stretch starts again after a hit. It comes last,
+  so a call that is also a more specific kind is that kind. Request: try a
+  different way of finding out, and say which.
+
+**Adding a signal.** Add one entry to the list, in the right place in the order,
+with its detect, note, subject, fact and request (and `asksWhy` if it should ask
+why), plus a test in `shared/harness/__tests__/violations.test.ts`. If its
+detect needs something the watch doesn't record yet, add that field to
+`ViolationState` and record it in `progress.ts`. Scores, notes and check-ins
+need no change.
+
+**Scores, decay and levels** (`progress.ts`). Each kind keeps its own score:
++1 per hit, back to 0 once `FEEDBACK_DECAY_CALLS` (15) calls in a row bring no
+hit of that kind.
+
+- **Hits 1 and 2** (up to `FEEDBACK_NOTE_HITS`): the kind's note is added to
+  that call's result, so it is part of the result, in the conversation bucket,
+  and stays on screen with the call.
+- **Hit 3:** no note; a check-in is due. It lists, under "What made this
+  check-in due", the kind's fact, its score, the paths or calls involved since
+  it was last 0, and the kind's own request.
+- **Later check-ins for the same kind** quote the model's answer to the
+  previous one and ask "Did that happen?".
+
+Answering a check-in sets the kinds it was about back to 0; other kinds keep
+their scores. A score never stops anything: far past the check-in level it
+only keeps a check-in due.
+
+**Asking why on re-reads and repeats.** A `reread` or `same-call` note (kinds
+with `asksWhy`) doesn't tell the model to use what it read; it asks: "Say in
+one line why you need it again, starting with "Reason:": missing or cut off, a
+different part, checking something, or other." The app checks its own facts
+first: if the earlier result was cut off for length (a tool's line starting
+with "… "), empty, or failed (`resultUnusable` in `progress.ts`), the repeat
+gets no note, no count and no refusal. Otherwise the hit waits for the model's
+next text, and its `Reason:` line decides (`repeatReason`):
+
+- "missing" or "cut off": not counted, and kept as the app's miss; the next
+  check-in lists it as "Asked again because the earlier result was missing or
+  cut off (the app's miss, not counted)";
+- "different part" or "checking": not counted;
+- anything else, or no `Reason:` line: counted.
+
+One `Reason:` line answers every waiting hit; several answer them in order.
+
+**What the model is shown.** A check-in is a user-role message in the
+conversation bucket. It lists plain facts since the last check-in, all counted
+by the app from the calls and results it recorded, never from what the model
+said about itself: rounds, files edited with counts, commands run and how many
+distinct outputs they gave, failed calls, re-reads of unchanged files, the
+app's misses, and the signals that made it due with their requests and the
+last answer about them. It asks, in free text, for the current guess, what the
+last attempts showed, whether the step's own assumption or a test could be
+wrong, and what comes next. Tools stay in the request (so the llama.cpp prompt
+cache holds), but any tool call in that answering round is refused with a
+reason. In the chat the check-in shows as one quiet "Progress check-in" line
+that stays; the model's answer is the bubble under it. It isn't treated as
+your message: no Edit, no up arrow, not pinned.
+
+**What the answer does.** Nothing in it is parsed and no answer stops the
+reply, not even an empty one or one that says it is blocked: the watch's
+counts start again, the kinds the check-in was about go back to 0 and keep the
+answer to quote next time, and the work goes on. After a text-only answer the
+loop adds a short "go on" user message (not drawn), because a request can't
+end with the model's own message.
+
+**What was removed, and why.** Each of these ended or interrupted healthy work,
+or stopped a plan step, which halted an unattended plan until someone pressed
+Continue:
+
+- **The stuck stops:** 4 identical command outputs in a row, and 6 rounds with
+  nothing new (where any successful edit counted as new). They are now the
+  `same-failure` and `nothing-new` signals; a loop of edit, re-run, same
+  failure with only timings changed slipped past both.
+- **The status question** ("STATUS: on track | changing approach | blocked")
+  and its three stops (blocked, no status, on track twice). In a real looping
+  step the model wrote "on track" 13 times out of 13, so the answer carried no
+  information; check-ins now ask for free text and specific facts.
+- **The round timer** (every 20 rounds, halved after each "on track" down to 5)
+  and **the 8-commands trigger.** They asked healthy work to stop and report;
+  check-ins now come only from signals.
+- **The check-in after 5 edits of one file**, replaced by `edit-churn`, which
+  counts failed tries, not edits.
+
+**Later layers, not built yet:**
+
+- a fresh restart of a step with a summary, as the top feedback level above a
+  check-in;
+- narrowing: noticing that a few subjects dominate the recent calls;
+- checking "tests pass" claims against the runs the app recorded;
+- compacting a step whose window is full instead of ending it;
+- sending the digest to a second, stronger model for the check-in;
+- the chat proposing a split of a stopped step.
 
 ### Chat replies run on the server too
 

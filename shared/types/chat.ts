@@ -137,6 +137,11 @@ export interface ChatMessage {
   // correction's text is sent to the model like any user message
   // (conversation); this field itself never is.
   answerCheck?: VerificationResult;
+  // On the user message the turn loop adds when a check-in is due
+  // (shared/harness/checkIn.ts): marks it as the check-in, not something the
+  // user wrote. Its text is sent like any user message (conversation); this
+  // field itself never is.
+  checkIn?: true;
   // The "verifying" mark. On a main-chat reply: present only while
   // verification runs on it, so the page's live line can say so; taken off
   // when verification ends

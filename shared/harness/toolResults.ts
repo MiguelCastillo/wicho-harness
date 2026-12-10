@@ -161,7 +161,7 @@ export function windowIsFull({ contextSize, usage, resultSizes }: { contextSize?
   return split.rest + atFloor > WINDOW_FULL_SHARE * contextSize!;
 }
 
-type Message = { role: string; content: string; toolCalls?: { id: string; name: string; arguments?: string }[]; toolCallId?: string; planStep?: string; outline?: string };
+type Message = { role: string; content: string; toolCalls?: { id: string; name: string; arguments?: string }[]; toolCallId?: string; planStep?: string; outline?: string; checkIn?: true };
 
 export const tokensOf = (chars: number) => Math.ceil(chars / 4);
 
@@ -189,7 +189,9 @@ const roughTokens = (messages: { content?: string }[]) => Math.ceil(messages.red
 export const isLong = (messages: { content?: string }[], afterTokens = CLEAR_AFTER_TOKENS) => roughTokens(messages) > afterTokens;
 
 const resultIndices = (messages: Message[]) => messages.flatMap((m, i) => (m.role === "tool" ? [i] : []));
-const userIndices = (messages: Message[]) => messages.flatMap((m, i) => (m.role === "user" ? [i] : []));
+// Where replies start. A check-in (checkIn.ts) is a user message inside a
+// reply, not the start of a new one: the reply's results keep being cut as one.
+const userIndices = (messages: Message[]) => messages.flatMap((m, i) => (m.role === "user" && !m.checkIn ? [i] : []));
 const resultsBefore = (messages: Message[], index: number) => resultIndices(messages).filter((i) => i < index).length;
 
 // How many of the oldest tool results the replies before the last one hold:

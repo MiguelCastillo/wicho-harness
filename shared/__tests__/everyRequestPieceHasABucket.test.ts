@@ -3,7 +3,7 @@
 // If a new kind of text is added to the request (a new message role, a new
 // bucket) without being assigned, this fails.
 import { describe, expect, it } from "vitest";
-import { VERIFICATION_PROMPT, verificationCorrectionPrompt, breakdownRows, verifyAnswer, countBuckets, scaleBuckets, SKILL_TOOL, STEP_REPORTS_INTRO, withStepReports } from "../harness/index";
+import { VERIFICATION_PROMPT, verificationCorrectionPrompt, checkInPrompt, CHECKIN_RESUME, breakdownRows, verifyAnswer, countBuckets, scaleBuckets, SKILL_TOOL, STEP_REPORTS_INTRO, withStepReports } from "../harness/index";
 import type { Buckets, ChatMessage } from "../types/index";
 import { countRequest } from "../api";
 import { connection } from "../connections/index";
@@ -104,6 +104,20 @@ describe("every request piece has a bucket", () => {
     const msg: ChatMessage = { role: "user", content: verificationCorrectionPrompt(fix.fix, "q".repeat(200)), answerCheck: fix };
     const after = countBuckets("", undefined, [msg]);
     expect(BUCKETS.filter((k) => after[k] > before[k])).toEqual(["conversation"]);
+  });
+
+  it("the check-in is conversation, and nothing else", () => {
+    const digest = { rounds: 20, edits: { "a.ts": 5 }, commands: 8, distinctOutputs: 3, failed: 2, rereads: 1, violations: {}, due: [], misses: [] };
+    // The check-in, and the message that lets the reply go on after a
+    // text-only answer.
+    for (const content of [checkInPrompt(digest), CHECKIN_RESUME]) {
+      const msg: ChatMessage = { role: "user", content, checkIn: true };
+      for (const conn of [connection("llama"), connection("anthropic")]) {
+        const before = countRequest([], undefined, undefined, conn);
+        const after = countRequest([msg], undefined, undefined, conn);
+        expect(BUCKETS.filter((k) => after[k] > before[k])).toEqual(["conversation"]);
+      }
+    }
   });
 
   it("the plan step reports message is conversation, and nothing else", () => {

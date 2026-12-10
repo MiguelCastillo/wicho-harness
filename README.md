@@ -162,9 +162,8 @@ STEP 2, from start to finish
 │  │  ROUND 4                                                       │   │
 │  │    model answers with no tool calls → the reply ends           │   │
 │  │                                                                │   │
-│  │  (stuck stop, watching every round: same output 4×,            │   │
-│  │   6 rounds with nothing new, or same call 3× → reply stopped,  │   │
-│  │   step goes back to pending)                                   │   │
+│  │  (watching every round: the same failure again, nothing new,   │   │
+│  │   re-reads, same call → a note, then a check-in; never a stop) │   │
 │  └────────────────────────────────────────────────────────────────┘   │
 └───────────────────────────────────────────────────────────────────────┘
                                 │

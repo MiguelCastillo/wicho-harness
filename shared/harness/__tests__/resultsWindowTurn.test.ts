@@ -31,11 +31,18 @@ beforeEach(() => {
 
 // A model that makes one tool call a round for ROUNDS rounds, then answers.
 // Every request is kept. `scale` is how many real tokens one estimated token
-// is; undefined makes it report no usage at all.
+// is; undefined makes it report no usage at all. A request that answers a
+// check-in (checkIn.ts) gets one more call, which is refused; it is kept in
+// `all` only, so `requests` are the ROUNDS rounds of work and their answer,
+// and its reply adds only the short status line (a new approach, so the
+// reply goes on).
 async function run({ scale, contextSize = WINDOW, fixed = () => FIXED, cut = false, planStep, failed, resultChars = 4_000, rounds = ROUNDS, argChars = 0, text = "go" }: { scale?: number; contextSize?: number; fixed?: (round: number) => number; cut?: boolean; planStep?: string; failed?: (e: string | null) => void; resultChars?: number; rounds?: number; argChars?: number; text?: string }) {
   const requests: ChatRequest[] = [];
-  mockStream.mockImplementation(async (req: ChatRequest) => {
-    requests.push(req);
+  const all: ChatRequest[] = [];
+  mockStream.mockImplementation(async (req: ChatRequest, onDelta: (d: { content?: string }) => void) => {
+    const answering = !!(req.messages.at(-1) as ChatMessage | undefined)?.checkIn;
+    all.push(req);
+    if (!answering) requests.push(req);
     const n = requests.length - 1;
     // The count is the request's prompt, fixed(n) and its results, plus the reply it
     // got (the model's text grows by fixed(n + 1) - fixed(n)), as a server reports it.
@@ -44,10 +51,16 @@ async function run({ scale, contextSize = WINDOW, fixed = () => FIXED, cut = fal
     const kept = results.slice(cut ? requestCount(req.messages as ChatMessage[], undefined, req.resultsWindow) : 0).reduce((t, m) => t + tokensOf(m.content.length), 0);
     const usage =
       scale === undefined ? undefined : { contextTokens: Math.round(fixed(n + 1) + kept * scale), scale, keptResultTokens: kept };
+    if (answering) onDelta({ content: "STATUS: changing approach" });
+    if (answering) return { toolCalls: [{ id: `k${all.length}`, name: "run_command", arguments: JSON.stringify({ command: "echo again" }) }], usage };
     return { toolCalls: n < rounds ? [{ id: `c${n}`, name: "run_command", arguments: JSON.stringify({ command: `echo ${n}`.padEnd(argChars, " ") }) }] : [], usage };
   });
+  // Each result starts with a new word: a number alone would read as the same
+  // output (numbers are taken out when results are compared) and bring
+  // nothing-new check-ins this fake run is not about.
   let k = 0;
-  mockRunTool.mockImplementation(async () => ({ result: `${k++}:`.padEnd(resultChars, "x") }));
+  const word = (i: number): string => (i < 26 ? "" : word(Math.floor(i / 26) - 1)) + String.fromCharCode(97 + (i % 26));
+  mockRunTool.mockImplementation(async () => ({ result: `${word(k++)}:`.padEnd(resultChars, "x") }));
   const cb: Partial<RunTurnCallbacks> = {
     host: testHost,
     setMessages: () => {}, setError: () => {}, setFailed: (e: string | null) => failed?.(e), setUsage: () => {}, setAbort: () => {},
@@ -63,7 +76,7 @@ async function run({ scale, contextSize = WINDOW, fixed = () => FIXED, cut = fal
     ...(planStep ? { planStep } : {}),
   };
   const result = await runTurn(config, cb as RunTurnCallbacks);
-  return { requests, result };
+  return { requests, all, result };
 }
 
 // How many results the last request of a reply leaves out, as the request decides it.
@@ -129,10 +142,11 @@ describe("the guard against a request that cannot fit", () => {
 
   it("stops a main-chat reply before the request that would not fit, with the failure line", async () => {
     const failures: (string | null)[] = [];
-    const { requests, result } = await run({ scale: 1.4, fixed: growing, cut: true, resultChars: 12_000, failed: (e) => failures.push(e) });
+    const { requests, all, result } = await run({ scale: 1.4, fixed: growing, cut: true, resultChars: 12_000, failed: (e) => failures.push(e) });
     expect(requests.length).toBeLessThan(ROUNDS + 1);
     expect(result.ok).toBe(false);
-    const made = requests.length;
+    // Every call counts, the refused one in a check-in's answer too.
+    const made = all.length;
     expect(result.error).toContain(`window is full after ${made} tool calls`);
     expect(failureLine(result.error!)).toBe(
       `This reply has used the model's whole window after ${made} tool calls, so no more requests were sent. Nothing was cut from the chat.`,
@@ -143,18 +157,18 @@ describe("the guard against a request that cannot fit", () => {
   });
 
   it("keeps the whole history: every call and result is still in the saved chat", async () => {
-    const { requests, result } = await run({ scale: 1.4, fixed: growing, cut: true, resultChars: 12_000 });
+    const { all, result } = await run({ scale: 1.4, fixed: growing, cut: true, resultChars: 12_000 });
     const tools = result.messages.filter((m) => m.role === "tool");
-    expect(tools.length).toBe(requests.length);
+    expect(tools.length).toBe(all.length);
     expect(tools.every((m) => !m.content.startsWith("[Removed"))).toBe(true);
   });
 
   it("ends a plan step with the step's line, which says Continue starts it again with an empty window", async () => {
     const failures: (string | null)[] = [];
-    const { requests, result } = await run({ scale: 1.4, fixed: growing, cut: true, resultChars: 12_000, planStep: "s1", failed: (e) => failures.push(e) });
+    const { all, result } = await run({ scale: 1.4, fixed: growing, cut: true, resultChars: 12_000, planStep: "s1", failed: (e) => failures.push(e) });
     expect(result.ok).toBe(false);
     expect(failureLine(result.error!)).toBe(
-      `This step has used the model's whole window after ${requests.length} tool calls, so no more requests were sent. Continue starts the step again with an empty window; work saved in files stays.`,
+      `This step has used the model's whole window after ${all.length} tool calls, so no more requests were sent. Continue starts the step again with an empty window; work saved in files stays.`,
     );
     // A step's failure goes to the plan's step note, not the chat's failed mark.
     expect(failures.filter(Boolean)).toEqual([]);
@@ -199,10 +213,23 @@ describe("the run that was refused, replayed", () => {
     fixed(n) + req.messages.filter((m) => m.role === "tool").slice(left).reduce((t, m) => t + tokensOf(m.content.length), 0) * SCALE;
   const replay = () => run({ scale: SCALE, fixed, cut: true, planStep: "s1", rounds: CALLS, resultChars: RESULT_CHARS, argChars: Math.round((TEXT_EST * 4) / CALLS), text: "p".repeat(PROMPT_CHARS) });
 
+  // The refused run had no check-ins: its requests are these without them (the
+  // check-in messages, and the refused call answering each, with its result).
+  const withoutCheckIns = (req: ChatRequest): ChatRequest => {
+    const refused = new Set(req.messages.flatMap((m) => ((m as ChatMessage).toolCalls ?? []).filter((c) => c.id.startsWith("k")).map((c) => c.id)));
+    const messages = req.messages.filter((m) => {
+      const c = m as ChatMessage;
+      if (c.checkIn) return false;
+      if (c.role === "tool" && refused.has(c.toolCallId ?? "")) return false;
+      return !(c.toolCalls?.length && c.toolCalls.every((t) => refused.has(t.id)));
+    });
+    return { ...req, messages };
+  };
+
   it("under the fixed marks the projected real request passes the window", async () => {
     const { requests } = await replay();
     expect(requests.length).toBe(CALLS + 1);
-    const old = requests.map((req, n) => real(req, n, requestCount(req.messages as ChatMessage[], undefined, replyWindow(WINDOW))));
+    const old = requests.map(withoutCheckIns).map((req, n) => real(req, n, requestCount(req.messages as ChatMessage[], undefined, replyWindow(WINDOW))));
     const last = old[old.length - 1];
     expect(last).toBeGreaterThan(WINDOW);
     expect(Math.abs(last - 196_772)).toBeLessThan(0.03 * 196_772);

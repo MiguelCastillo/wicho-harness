@@ -27,13 +27,19 @@ describe("the tool-round cap", () => {
 
   it("stops a reply that never stops calling tools, and names the cap from the constant", async () => {
     let n = 0;
-    // Every call is different and every result is new, so only the cap can stop it.
-    mockStream.mockImplementation(async () => ({
-      toolCalls: [{ id: `c${n}`, name: "run_command", arguments: JSON.stringify({ command: `echo ${n++}` }) }],
-      usage: undefined,
-    }));
+    // Every call is different and every result is new, so only the cap can stop it
+    // (and no check-in is ever due: the amount of work alone never asks).
+    mockStream.mockImplementation(async () => {
+      return {
+        toolCalls: [{ id: `c${n}`, name: "run_command", arguments: JSON.stringify({ command: `echo ${n++}` }) }],
+        usage: undefined,
+      };
+    });
+    // A new word each time: a number alone would read as the same output
+    // (numbers are taken out when results are compared).
     let k = 0;
-    mockRunTool.mockImplementation(async () => ({ result: `out ${k++}` }));
+    const word = (i: number): string => (i < 26 ? "" : word(Math.floor(i / 26) - 1)) + String.fromCharCode(97 + (i % 26));
+    mockRunTool.mockImplementation(async () => ({ result: `out ${word(k++)}` }));
     const setError = vi.fn();
     const cb: Partial<RunTurnCallbacks> = {
       host: testHost,
@@ -51,8 +57,9 @@ describe("the tool-round cap", () => {
 
     expect(r.ok).toBe(false);
     expect(setError).toHaveBeenCalledWith(`Stopped after ${MAX_TOOL_ROUNDS} rounds of tool calls.`);
-    // Only the rounds up to the cap ran tools; the model is then refused
+    // Every round up to the cap ran its tool; the model is then refused
     // STOPPED_ROUNDS times and the reply ends on the refusal after that.
+    expect(r.messages.some((m) => m.checkIn)).toBe(false);
     expect(mockRunTool).toHaveBeenCalledTimes(MAX_TOOL_ROUNDS);
     expect(mockStream).toHaveBeenCalledTimes(MAX_TOOL_ROUNDS + STOPPED_ROUNDS);
   }, 30000);

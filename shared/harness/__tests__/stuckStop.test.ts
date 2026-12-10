@@ -9,11 +9,17 @@ vi.mock("../../api", async (importOriginal) => {
   return { ...actual, streamChat: mockStream, runTool: mockRunTool };
 });
 
-import { runTurn, STOPPED_ROUNDS } from "../agent";
-import { SAME_OUTPUT_LIMIT } from "../progress";
+import { runTurn, MAX_TOOL_ROUNDS } from "../agent";
+import { FEEDBACK_NOTE_HITS } from "../progress";
+import { NOTHING_NEW_CALLS } from "../violations";
 
-// The model and the tool server are mocks. What's checked is when a reply is
-// stopped for being stuck, and when a long reply is left alone.
+// A failing command's run until the same-failure signal makes a check-in due:
+// the first failure, its noted repeats, then one more.
+const SAME_FAILURES = FEEDBACK_NOTE_HITS + 2;
+
+// The model and the tool server are mocks. What's checked is that a stuck
+// reply gets feedback (a check-in) and keeps running, that only the hard
+// limits end it, and that a long reply is left alone.
 
 function setup() {
   const errors: (string | null)[] = [];
@@ -51,54 +57,87 @@ beforeEach(() => {
   mockRunTool.mockReset();
 });
 
+// A model that answers a check-in in text (no calls) and otherwise makes the
+// calls `next` gives it, until `next` returns null; then it says "done".
+function model(next: () => ReturnType<typeof runCall> | null) {
+  mockStream.mockImplementation(async (req: any, onDelta: (d: { content?: string }) => void) => {
+    if (req.messages.at(-1)?.checkIn && req.messages.at(-1)?.content.startsWith("Check-in:")) {
+      onDelta({ content: "My guess was wrong; I will try another way." });
+      return { toolCalls: [], usage: undefined };
+    }
+    const call = next();
+    if (call) return { toolCalls: [call], usage: undefined };
+    onDelta({ content: "done" });
+    return { toolCalls: [], usage: undefined };
+  });
+}
+
+// A failing run as the server prints it, with its timing (which changes each run).
+let ms = 0;
+const sameFailure = () => `FAIL x\nError: expected undefined to be defined (${++ms}ms)\n[exit code 1]`;
+const checkInsOf = (r: { messages: { checkIn?: boolean; content: string }[] }) =>
+  r.messages.filter((m) => m.checkIn && m.content.startsWith("Check-in:"));
+
 describe("a reply that is stuck", () => {
-  it("stops when the same output keeps coming back whatever the command, with a last request that still has the tools", async () => {
+  it("keeps running when the same failure keeps coming back whatever the command, and gets a check-in each time it loops", async () => {
     let i = 0;
+    // The first failure, then three rounds of FEEDBACK_NOTE_HITS + 1 repeats:
+    // each round of repeats brings one check-in.
+    const calls = 1 + 3 * (FEEDBACK_NOTE_HITS + 1);
     // A different command each time (a comment on the end), the same failure each time.
-    // The model keeps calling while it has tools; the stop comes from the watch, not from the tools going away.
-    mockStream.mockImplementation(async () => {
-      if (i < SAME_OUTPUT_LIMIT) return { toolCalls: [runCall(++i, `npx vitest run # ${i}`)], usage: undefined };
-      return { toolCalls: [], usage: undefined };
-    });
-    mockRunTool.mockResolvedValue({ result: "FAIL x\nError: expected undefined to be defined" });
+    model(() => (i < calls ? runCall(++i, `npx vitest run # ${i}`) : null));
+    mockRunTool.mockImplementation(async () => ({ result: sameFailure() }));
     const t = setup();
     const r = await runTurn(t.config, t.cb);
-    expect(r.ok).toBe(false);
-    expect(t.errors.at(-1)).toMatch(/^Stopped: the last 4 commands all gave the same output/);
-    // Four rounds of the same output, then the model stops on its own.
-    expect(i).toBe(SAME_OUTPUT_LIMIT);
+    expect(r.ok).toBe(true);
+    expect(t.errors.filter(Boolean)).toEqual([]);
+    // Every call ran: a hit is feedback, never a refusal.
+    expect(mockRunTool).toHaveBeenCalledTimes(calls);
+    expect(r.messages.some((m) => m.role === "tool" && /No more tools will run/.test(m.content))).toBe(false);
+    // One check-in naming the failure per round of repeats (other triggers
+    // may add check-ins of their own), each with its request; the later ones
+    // quote the answer before and ask whether it happened.
+    const named = checkInsOf(r).filter((c) => /Calls that failed again with the same output/.test(c.content));
+    expect(named).toHaveLength(3);
+    for (const c of named) expect(c.content).toContain("write one guess at the cause and the result that would disprove it");
+    expect(named[0].content).not.toContain("Did that happen?");
+    expect(named[1].content).toContain('you wrote: "My guess was wrong; I will try another way." Did that happen?');
   });
 
-  it("ends the reply when a stuck model never stops calling, refusing its calls with the reason", async () => {
+  it("gives the same feedback when the results are what the server really prints, with the command on top", async () => {
     let i = 0;
-    // The model calls a tool in every round, whatever it is told.
-    mockStream.mockImplementation(async () => ({ toolCalls: [runCall(++i, `npx vitest run # ${i}`)], usage: undefined }));
-    mockRunTool.mockResolvedValue({ result: "FAIL x\nError: expected undefined to be defined" });
+    model(() => (i < SAME_FAILURES ? runCall(++i, `npx vitest run # ${i}`) : null));
+    mockRunTool.mockImplementation(async (call: any) => ({ result: `$ ${JSON.parse(call.arguments).command}\n${sameFailure()}` }));
     const t = setup();
     const r = await runTurn(t.config, t.cb);
-    expect(r.ok).toBe(false);
-    expect(t.errors.at(-1)).toMatch(/^Stopped: the last 4 commands all gave the same output/);
-    // Four rounds to find it stuck, then STOPPED_ROUNDS rounds of refusals, then the reply ends.
-    expect(i).toBe(SAME_OUTPUT_LIMIT + STOPPED_ROUNDS);
-    // The refused calls never ran, and each refusal names what is stuck.
-    expect(mockRunTool).toHaveBeenCalledTimes(SAME_OUTPUT_LIMIT);
-    const refusals = r.messages.filter((m) => m.role === "tool").slice(SAME_OUTPUT_LIMIT);
-    expect(refusals).toHaveLength(STOPPED_ROUNDS);
-    for (const m of refusals) expect(m.content).toMatch(/the last 4 commands all gave the same output.*No more tools will run/s);
+    expect(r.ok).toBe(true);
+    expect(t.errors.filter(Boolean)).toEqual([]);
+    expect(checkInsOf(r)[0].content).toMatch(/Calls that failed again with the same output/);
   });
 
-  it("stops the same way when the results are what the server really prints, with the command on top", async () => {
+  it("keeps running when nothing new comes back, with a check-in that asks for a different way of finding out", async () => {
     let i = 0;
-    mockStream.mockImplementation(async () => {
-      if (i < SAME_OUTPUT_LIMIT) return { toolCalls: [runCall(++i, `npx vitest run # ${i}`)], usage: undefined };
-      return { toolCalls: [], usage: undefined };
+    // A different command each time that passes and prints the same thing
+    // (timings and line numbers aside), with an edit before each run: an edit
+    // alone is not news.
+    const calls = 1 + NOTHING_NEW_CALLS * (FEEDBACK_NOTE_HITS + 1);
+    model(() => {
+      if (i >= calls * 2) return null;
+      i++;
+      return i % 2
+        ? { id: `e${i}`, name: "edit_file", arguments: JSON.stringify({ path: "/w/a.ts", old_text: `o${i}`, new_text: `n${i}` }) }
+        : runCall(i, `node probe.js # ${i}`);
     });
-    mockRunTool.mockImplementation(async (call: any) => ({ result: `$ ${JSON.parse(call.arguments).command}\nFAIL x\nError: expected undefined to be defined\n[exit code 1]` }));
+    mockRunTool.mockImplementation(async (call: any) =>
+      call.name === "edit_file" ? { result: "Edited." } : { result: `value: undefined at probe.js:${++ms}:3 (${ms}ms)\n[exit code 0]` },
+    );
     const t = setup();
     const r = await runTurn(t.config, t.cb);
-    expect(r.ok).toBe(false);
-    expect(t.errors.at(-1)).toMatch(/^Stopped: the last 4 commands all gave the same output/);
-    expect(i).toBe(SAME_OUTPUT_LIMIT);
+    expect(r.ok).toBe(true);
+    expect(t.errors.filter(Boolean)).toEqual([]);
+    const named = checkInsOf(r).filter((c) => /calls in a row that brought nothing new/.test(c.content));
+    expect(named.length).toBeGreaterThan(0);
+    expect(named[0].content).toContain("try a different way of finding out");
   });
 
   it("keeps the system prompt and the tools on the last request", async () => {
@@ -135,26 +174,27 @@ describe("a reply that is stuck", () => {
     expect(requests[0].messages[0]).toEqual({ role: "system", content: "Standing rules from the user. ..." });
   });
 
-  it("stops on the same command giving the same output", async () => {
+  it("is ended only by the round limit when it never stops repeating the same failure", async () => {
     let i = 0;
-    mockStream.mockImplementation(async () => {
-      if (i < SAME_OUTPUT_LIMIT) return { toolCalls: [runCall(++i, "npx vitest run")], usage: undefined };
-      return { toolCalls: [], usage: undefined };
-    });
-    mockRunTool.mockImplementation(async () => ({ result: "FAIL x\nError: expected undefined to be defined" }));
+    // Check-ins come every few rounds and are answered in text, so some of the
+    // rounds near the cap answer one: the cap holds all the same.
+    model(() => runCall(++i, `npx vitest run # ${i}`));
+    mockRunTool.mockImplementation(async () => ({ result: sameFailure() }));
     const t = setup();
     const r = await runTurn(t.config, t.cb);
     expect(r.ok).toBe(false);
-    expect(t.errors.at(-1)).toMatch(/Stopped/);
-    expect(i).toBe(SAME_OUTPUT_LIMIT);
-  });
+    expect(t.errors.filter(Boolean)).toEqual([`Stopped after ${MAX_TOOL_ROUNDS} rounds of tool calls.`]);
+    expect(checkInsOf(r).length).toBeGreaterThan(1);
+  }, 30000);
 });
 
 describe("a long reply that keeps getting somewhere", () => {
   it("is not stopped after 50 rounds", async () => {
     let i = 0;
-    mockStream.mockImplementation(async () => {
+    // Check-ins are answered with a new approach (with a call, refused), so they never stop it.
+    mockStream.mockImplementation(async (req: any, onDelta: (d: { content?: string }) => void) => {
       i++;
+      if (req.messages.at(-1)?.checkIn) onDelta({ content: "STATUS: changing approach" });
       return i > 80 ? { toolCalls: [], usage: undefined } : { toolCalls: [runCall(i, `npx vitest run # ${i}`)], usage: undefined };
     });
     // Every result is different: the number of failures goes down, then it passes.

@@ -108,7 +108,7 @@ import { groupRounds } from "../../state/stepGroups";
 import { approvalWhy, canMakePlan, readOnlyLabel } from "../../state/approvalWhy";
 import CutOffNote from "./CutOffNote";
 import VerificationLine from "./VerificationLine";
-import { isVerificationCorrection } from "../../state/verificationCorrection";
+import { isAppWritten, isCheckIn, isCheckInResume } from "../../state/verificationCorrection";
 import { createMessageBox, type MessageBox, type PendingDocument, type PendingImage } from "../../state/messageBox";
 import { useVoiceRecorder } from "../../hooks/useVoiceRecorder";
 import { useModelLoad } from "../../hooks/useModelLoad";
@@ -307,9 +307,10 @@ type Answer = boolean | "plan" | Picked[];
 
 // A model stuck in a loop repeats itself: the third identical call (same tool,
 // same arguments) in one reply isn't run, and the model answers with what it
-// has. ProgressWatch (agent/progress.ts) catches the loops whose arguments
-// keep changing: commands giving the same output again and again, or rounds
-// that bring nothing new. MAX_TOOL_ROUNDS is only the last backstop.
+// has. ProgressWatch (shared/harness/progress.ts) notices the loops whose
+// arguments keep changing: the same failure coming back, or rounds that bring
+// nothing new, and gives the model feedback. MAX_TOOL_ROUNDS is only the last
+// backstop.
 
 // The model menu's "Manage models" item: its value opens Settings → Models
 // instead of picking a model.
@@ -2765,7 +2766,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // turn, as before. Its images are sent again as the refs it already has.
   const retry = async () => {
     // The check's correction is the app's, not the user's: Resend sends the user's question again.
-    const userMsg = [...messages].reverse().find((m) => m.role === "user" && !m.aside && !m.compaction && !isVerificationCorrection(m));
+    const userMsg = [...messages].reverse().find((m) => m.role === "user" && !m.aside && !m.compaction && !isAppWritten(m));
     if (!userMsg || runActive || starting.current) return;
     if (!model || !connector) return;
     const index = messages.indexOf(userMsg);
@@ -2860,7 +2861,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   };
   // The last turn that's a user message (not a side question: it has no Resend);
   // only its reply can fail.
-  const lastUserTurn = turns.map((t) => t.parts[0].role === "user" && !t.parts[0].aside && !t.parts[0].compaction && !isVerificationCorrection(t.parts[0])).lastIndexOf(true);
+  const lastUserTurn = turns.map((t) => t.parts[0].role === "user" && !t.parts[0].aside && !t.parts[0].compaction && !isAppWritten(t.parts[0])).lastIndexOf(true);
   // The turns that are streaming: the plan's reply is the last turn that isn't
   // a side question; a side question's, the last one that is (while one runs).
   const lastPlainTurn = turns.map((t) => !t.parts[0].aside).lastIndexOf(true);
@@ -2893,7 +2894,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
         connectorName={connector ? connector.name || connector.kind : undefined}
         onResend={i === lastFailedTurnIndex && allowed.has("resend") ? bubbleActions.retry : undefined}
         resendDisabled={i === lastFailedTurnIndex ? runActive : undefined}
-        onEdit={t.parts[0].role === "user" && !t.parts[0].aside && !t.parts[0].planStep && !t.parts[0].compaction && !isVerificationCorrection(t.parts[0]) ? bubbleActions.edit : undefined}
+        onEdit={t.parts[0].role === "user" && !t.parts[0].aside && !t.parts[0].planStep && !t.parts[0].compaction && !isAppWritten(t.parts[0]) ? bubbleActions.edit : undefined}
         box={box}
         sessionId={sessionId}
         // Only the note boxes' buttons use these.
@@ -2933,8 +2934,13 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   const stepTurns = (id: string) => {
     // A reply that was only a verdict line (STEP DONE / STEP NOT DONE) draws no bubble.
     // The message sent to the model at the step's start is not drawn (trial: StepPromptRow draws it as a closed row).
+    // A progress check-in in the step is drawn as its one line, like in the chat.
     const own = turns.flatMap((t, i) =>
-      t.parts[0].planStep === id && !onlyVerdict(t.parts) && t.parts[0].role !== "user" ? [bubble(t, i)] : [],
+      t.parts[0].planStep === id && isCheckIn(t.parts[0])
+        ? isCheckInResume(t.parts[0])
+          ? []
+          : [<VerificationLine key={t.start} message={t.parts[0]} />]
+        : t.parts[0].planStep === id && !onlyVerdict(t.parts) && t.parts[0].role !== "user" ? [bubble(t, i)] : [],
     );
     return own.length ? own : null;
   };
@@ -3430,14 +3436,16 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
                         {cardsBefore(t.start, true)}
                         <CompactionLine done={contextStart >= t.start} />
                       </>
-                    ) : isVerificationCorrection(t.parts[0]) ? (
+                    ) : isAppWritten(t.parts[0]) ? (
                       // The verification correction is one line between the
                       // reply it verified and the corrected reply; the
-                      // instruction sent to the model is not drawn.
+                      // instruction sent to the model is not drawn. A progress
+                      // check-in is the same line; the loop's "go on" after a
+                      // check-in answer draws nothing.
                       <>
                         {t.start === contextStart && contextStart > 0 && <ContextDivider summarized={false} />}
                         {cardsBefore(t.start, true)}
-                        <VerificationLine message={t.parts[0]} />
+                        {!isCheckInResume(t.parts[0]) && <VerificationLine message={t.parts[0]} />}
                       </>
                     ) : (
                       <>
