@@ -484,7 +484,7 @@ describe("threadResult", () => {
     expect(text).toContain("3. [pending] Step 3");
     expect(text).toContain("Result: none yet. Step 2 last said: I changed the limit.");
     expect(text).not.toContain("STEP NOT DONE");
-    expect(text).toMatch(/Next: step 2 failed\. Open the thread.*Continue/);
+    expect(text).toMatch(/Next: step 2 failed\. Open the thread.*Rerun step 2 at the bottom of the plan, or Continue/);
   });
 
   it("a disputed step asks the user to decide", () => {
@@ -495,7 +495,7 @@ describe("threadResult", () => {
     expect(text).toContain("Outcome: FAILED");
     expect(text).toContain("1. [disputed] Step 1 - check says no");
     expect(text).toContain("Step 1 last said: It is done, see the file.");
-    expect(text).toMatch(/Next: the check said step 1 is not done, but the model showed it is\. Open the thread and decide/);
+    expect(text).toMatch(/Next: the check said step 1 is not done, but the model showed it is\. Open the thread and use Mark step 1 done or Rerun step 1 at the bottom of the plan, then Continue\./);
   });
 
   it("a waiting step shows its question and asks for an answer", () => {

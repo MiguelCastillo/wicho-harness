@@ -217,7 +217,9 @@ describe("a thread reports to its parent when its run ends", () => {
     await finished;
     expect(thread()).toMatchObject({
       status: "failed",
-      report: { text: "Step 2 failed. The build broke. Open the thread to see what happened." },
+      report: {
+        text: "Step 2 failed. The build broke. Open the thread to see what happened, then use Rerun step 2 at the bottom of the plan, or Continue.",
+      },
     });
   });
 

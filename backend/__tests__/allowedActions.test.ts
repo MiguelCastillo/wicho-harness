@@ -9,7 +9,9 @@ const base = { loaded: true, canClone: true, hasModel: true };
 
 describe("planState", () => {
   it("reads a plan's steps", () => {
-    expect(planState([step("pending"), step("pending")], false)).toEqual({ finished: false, unfinished: true, started: false, running: false });
+    expect(planState([step("pending"), step("pending")], false)).toEqual({ finished: false, unfinished: true, started: false, running: false, next: "pending" });
+    expect(planState([step("done"), step("disputed"), step("pending")], false)).toMatchObject({ next: "disputed", unfinished: false });
+    expect(planState([step("done"), step("done")], false)).toMatchObject({ next: null });
     expect(planState([step("done"), step("pending")], false)).toMatchObject({ unfinished: true, started: true });
     expect(planState([step("pending", "stopped")], false)).toMatchObject({ started: true });
     expect(planState([step("done"), step("done")], false)).toMatchObject({ finished: true, unfinished: false });
@@ -18,7 +20,7 @@ describe("planState", () => {
 });
 
 describe("allowedActions", () => {
-  const plan = (p: Partial<PlanState>): PlanState => ({ finished: false, unfinished: true, started: false, running: false, ...p });
+  const plan = (p: Partial<PlanState>): PlanState => ({ finished: false, unfinished: true, started: false, running: false, next: "pending", ...p });
 
   it("offers nothing until the chat is loaded and the holder is known", () => {
     expect(list(allowedActions({ ...base, loaded: false, holder: "none", plan: plan({}) }))).toEqual([]);
@@ -61,6 +63,59 @@ describe("allowedActions", () => {
     });
     it("is absent until the chat is loaded", () => {
       expect(answers({ loaded: false })).toBe(false);
+    });
+  });
+
+  describe("markStepDone and rerunStep", () => {
+    const stuck = (next: PlanState["next"], over: Partial<PlanState> = {}) => plan({ next, unfinished: next === "failed" || next === "waiting", started: true, ...over });
+    const has = (p: PlanState | null, holder: Holder, name: string, extra: object = {}) =>
+      list(allowedActions({ ...base, holder, plan: p, ...extra })).includes(name);
+
+    it("a disputed next step: both, and no Run or Continue", () => {
+      const got = list(allowedActions({ ...base, holder: "none", plan: stuck("disputed") }));
+      expect(got).toEqual(["approve", "changeEnvironment", "discard", "edit", "markStepDone", "rerunStep", "resend", "send"]);
+    });
+    it("a failed next step: both, next to Continue", () => {
+      const got = list(allowedActions({ ...base, holder: "none", plan: stuck("failed") }));
+      expect(got).toContain("markStepDone");
+      expect(got).toContain("rerunStep");
+      expect(got).toContain("continue");
+    });
+    it("a waiting next step: only Rerun", () => {
+      expect(has(stuck("waiting"), "none", "rerunStep")).toBe(true);
+      expect(has(stuck("waiting"), "none", "markStepDone")).toBe(false);
+    });
+    it("a pending or done next step, or no next step: neither", () => {
+      for (const next of ["pending", "running", "done", null] as PlanState["next"][]) {
+        expect(has(stuck(next), "none", "markStepDone")).toBe(false);
+        expect(has(stuck(next), "none", "rerunStep")).toBe(false);
+      }
+    });
+    it("a finished plan or no plan: neither", () => {
+      const done = plan({ finished: true, unfinished: false, next: null });
+      expect(has(done, "none", "markStepDone")).toBe(false);
+      expect(has(done, "none", "rerunStep")).toBe(false);
+      expect(has(stuck("disputed", { finished: true }), "none", "markStepDone")).toBe(false);
+      expect(has(null, "none", "markStepDone")).toBe(false);
+      expect(has(null, "none", "rerunStep")).toBe(false);
+    });
+    it("a run holds the chat: neither (a plan run, or a chat turn by this server)", () => {
+      for (const next of ["disputed", "failed", "waiting"] as PlanState["next"][]) {
+        expect(has(stuck(next, { running: true }), "here", "markStepDone")).toBe(false);
+        expect(has(stuck(next, { running: true }), "here", "rerunStep")).toBe(false);
+        expect(has(stuck(next, { running: true }), "none", "rerunStep")).toBe(false);
+        expect(has(stuck(next), "here", "markStepDone")).toBe(false); // a chat turn: edit is listed, these are not
+        expect(has(stuck(next), "here", "rerunStep")).toBe(false);
+      }
+    });
+    it("another server holds the chat or the owner is unknown: neither", () => {
+      for (const holder of ["elsewhere", "unknown"] as Holder[]) {
+        for (const next of ["disputed", "failed", "waiting"] as PlanState["next"][]) {
+          expect(has(stuck(next), holder, "markStepDone")).toBe(false);
+          expect(has(stuck(next), holder, "rerunStep")).toBe(false);
+        }
+      }
+      expect(has(stuck("disputed"), "none", "markStepDone", { loaded: false })).toBe(false);
     });
   });
 
@@ -169,6 +224,25 @@ describe("sessionActions: the holder is decided from the run record", () => {
     expect(actions(withProposal, "garbage")).toEqual([]);
     // A dead owner counts as no run.
     expect(actions(withProposal, record({ owner: owner({ serverId: "other", checkedAt: now - 60_000 }) }))).toContain("answerProposal");
+  });
+
+  it("a disputed next step: Mark done and Rerun only when no run holds the chat and the owner is known", () => {
+    const disputed = session("done", "disputed", "pending");
+    const own = (a: string[]) => a.filter((x) => x === "markStepDone" || x === "rerunStep");
+    expect(own(actions(disputed, null))).toEqual(["markStepDone", "rerunStep"]);
+    expect(actions(disputed, null)).not.toContain("continue"); // the start still refuses it
+    expect(actions(disputed, null)).not.toContain("run");
+    expect(own(actions(disputed, record()))).toEqual([]); // this server's plan run
+    expect(own(actions(disputed, record({ kind: "turn" })))).toEqual([]);
+    expect(actions(disputed, record({ owner: owner({ serverId: "other" }) }))).toEqual(["takeOver"]);
+    expect(actions(disputed, { startedAt: 1 })).toEqual([]);
+    expect(actions(disputed, "garbage")).toEqual([]);
+    // A dead owner counts as no run.
+    expect(own(actions(disputed, record({ owner: owner({ serverId: "other", checkedAt: now - 60_000 }) })))).toEqual(["markStepDone", "rerunStep"]);
+    expect(own(actions(session("done", "pending"), null))).toEqual([]);
+    expect(own(actions(session("done", "done"), null))).toEqual([]);
+    expect(own(actions(session("failed"), null))).toEqual(["markStepDone", "rerunStep"]);
+    expect(own(actions(session("waiting"), null))).toEqual(["rerunStep"]);
   });
 
   it("a finished plan can be cloned only when no run is active", () => {

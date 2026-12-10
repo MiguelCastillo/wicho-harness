@@ -452,7 +452,9 @@ and outlined for the rest, by default. It is not an icon in the corner. Icons
 are for tools on the content, in the hover toolbar. The plan follows it: Run
 (Continue once it has started) is the filled button, and Pause (while the plan
 runs), Clone (on a plan you are only reading) and Discard are outlined buttons
-in the same row under the steps. A step's own tools (mark done, rerun, edit,
+in the same row under the steps. For a stuck step (disputed or failed) the
+same row also has **Mark step N done** and **Rerun step N**, since nobody
+finds an unlabelled icon. A step's own tools (mark done, rerun, edit,
 remove) are the hover toolbar of its row. Every such toolbar (messages, tables,
 plan steps) works the same way on a touch screen: hidden until its box is
 tapped. The shared logic is in tapReveal.ts: useToolbarReveal on the box's
@@ -1345,7 +1347,9 @@ and "Principles: full wording").
   [Running in the background](#running-in-the-background)).
 - **Run** (or **Continue**) runs the first step that's pending or not done,
   then the next, until every step is done or one stops. A disputed step (**?**)
-  waits for you, so there's no **Continue** until you mark it done or rerun it.
+  waits for you, so there's no **Continue** until you press **Mark step N
+  done** or **Rerun step N** at the bottom of the plan (the step's hover
+  toolbar does the same).
   A step that asked you something (**waiting**, shown with a help icon) also
   stops the plan, but it counts as unfinished: answer it (below) or press
   **Continue**, which reruns it without an answer.
@@ -1455,8 +1459,10 @@ and "Principles: full wording").
     under 12 characters doesn't count, since any name is found somewhere).
     The step gets **?** with both sides under it, and its note starts with
     "Check disputed. Needs your input." (then "The check said: … Llama says
-    the check is wrong: …"). The plan stops for you: hover the step and mark
-    it done, or rerun it.
+    the check is wrong: …"). The plan stops for you: the card says "The check
+    and the model disagree about step N. Your call." and offers **Mark step N
+    done** (filled) and **Rerun step N** at the bottom. **Continue** appears
+    once you have pressed one.
   - **Check wrong**, without evidence (no read, no quotes, or quotes that
     aren't in the files): the step gets ✗, with a note saying what was
     missing. It's the model's word against the check's, so it doesn't count.
@@ -1492,9 +1498,10 @@ and "Principles: full wording").
     turns.
   - **Rounds used up**: the step gets ✗ with the check's own note,
     in its own words and never cut, and the plan stops.
-  - **You can overrule a ✗ too**: the check is a model, so hover a failed
-    step, as a disputed one, and press **The check is wrong: mark it done**
-    when the work is there. The plan can then go on.
+  - **You can overrule a ✗ too**: the check is a model, so when the work is
+    there, press **Mark step N done** at the bottom of the plan (as for a
+    disputed step; the step's hover toolbar has the same tool, **The check is
+    wrong: mark it done**). The plan can then go on.
   - No round starts if the reply failed or the run was stopped.
 - **Paused or failed**: if you press **Pause** on the card, or the reply
   fails, the step
@@ -1984,7 +1991,10 @@ the step, not in the chat.
   whether they are open); hovering it shows its tools in the usual hover
   toolbar. The buttons appear only when they apply: **Run** or **Continue**
   and **Discard** on a plan that isn't running or finished, **Pause** while it
-  runs, **Clone** on a plan you can only read.
+  runs, **Clone** on a plan you can only read. When the next open step is
+  disputed or failed, **Mark step N done** and **Rerun step N** join them
+  (**Rerun step N** also for a waiting step), and a disputed step adds the line
+  "The check and the model disagree about step N. Your call." above the row.
 
 - Once every step is done, the plan is finished and read-only: no step
   buttons (rerun, edit, remove) and no **Discard plan**. Nothing in it runs
@@ -2126,6 +2136,31 @@ server's `backend/sessions/allowedActions.ts`; the server sends the list with th
 answer and again whenever the owner or the plan's state changes. The page may
 remove Send when no model is chosen, and nothing else.
 
+**Two actions for a stuck step.** When the first step that isn't done is
+disputed or failed, the plan can't go on by itself and Run / Continue are not
+listed. The server then lists two actions of its own, which the card draws as
+labelled buttons in the bottom row, with the step's number in the label:
+
+- `markStepDone`, drawn as **Mark step N done**: the user overrules the check.
+  Listed for a disputed or failed next step (the statuses `canMarkDone` in
+  `shared/harness/plan.ts` allows). It is the filled button for a disputed
+  step, outlined for a failed one.
+- `rerunStep`, drawn as **Rerun step N**: the step goes back to pending.
+  Listed for a disputed, failed or waiting next step. Outlined.
+
+Both are listed only when nothing holds the chat (no plan run and no chat
+turn by this server), the plan exists and is neither running nor finished,
+and the next open step has one of those statuses. They are never listed when
+another server owns the chat or the owner is unknown, for a pending, running
+or done next step, for a finished plan, or when there is no plan; the tests
+for each case are in `backend/__tests__/allowedActions.test.ts`. Once the step
+is marked done or rerun, the server lists **Continue** or **Run** as usual.
+For a disputed step the card also shows one line above the buttons, "The check
+and the model disagree about step N. Your call.", only while one of the two is
+listed. The buttons and the step's hover toolbar call the same functions
+(`markStepDone` and `rerunStep` in `PlanStepRow.tsx`), so they can't diverge;
+the toolbar stays as it was, the buttons are the clear way to it.
+
 ### Pausing and discarding a plan
 
 **Pause** on the card ends a running plan at once and keeps it: the step in
@@ -2154,7 +2189,8 @@ done · 13m 21s") once two or more steps have a time.
 ### Rerunning and editing
 
 - **Rerun** a done or not-done step to run it again on the files as they are
-  now. The done steps after it are marked "An earlier step changed; this may
+  now. For the next open step, when it is disputed, failed or waiting, **Rerun
+  step N** is also a button at the bottom of the plan. The done steps after it are marked "An earlier step changed; this may
   need a rerun", since they were built on the old version.
 - **Editing** a step's text makes it pending again.
 - The step's earlier messages stay with it, so its history shows every run.

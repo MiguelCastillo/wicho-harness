@@ -129,14 +129,16 @@ describe("fallbackReport", () => {
 
   it("names the first step that failed, with its note", () => {
     expect(fallbackReport({ steps: [step(1, "done"), step(2, "failed", { note: "The build broke" }), step(3, "pending")] })).toBe(
-      "Step 2 failed. The build broke. Open the thread to see what happened.",
+      "Step 2 failed. The build broke. Open the thread to see what happened, then use Rerun step 2 at the bottom of the plan, or Continue.",
     );
-    expect(fallbackReport({ steps: [step(1, "failed")] })).toBe("Step 1 failed. Open the thread to see what happened.");
+    expect(fallbackReport({ steps: [step(1, "failed")] })).toBe(
+      "Step 1 failed. Open the thread to see what happened, then use Rerun step 1 at the bottom of the plan, or Continue.",
+    );
   });
 
   it("says a disputed step waits for the user, and a waiting one asked a question", () => {
     expect(fallbackReport({ steps: [step(1, "disputed")] })).toBe(
-      "Step 1 didn't pass its check, and it is waiting for you to decide. Open the thread to look at it.",
+      "Step 1 didn't pass its check, and it is waiting for you to decide. Open the thread and use Mark step 1 done or Rerun step 1 at the bottom of the plan.",
     );
     expect(fallbackReport({ steps: [step(1, "done"), step(2, "waiting", { note: "Which database?" })] })).toBe(
       "Step 2 stopped to ask you a question. Which database? Answer it in the thread to go on.",

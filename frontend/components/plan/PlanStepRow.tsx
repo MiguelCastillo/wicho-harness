@@ -54,6 +54,22 @@ export const pending = (s: PlanStep, patch: Partial<PlanStep> = {}): PlanStep =>
   ...patch,
 });
 
+// The two changes a user can make to a step the check got wrong. The step's
+// hover toolbar and the plan card's bottom buttons both call these, so they
+// cannot diverge. Each returns the whole new list of steps.
+export const markStepDone = (steps: PlanStep[], i: number): PlanStep[] =>
+  steps.map((st, j) => (j === i ? pending(st, { status: "done" }) : st));
+
+// Rerunning a step leaves the ones after it done, but built on the old version.
+export const rerunStep = (steps: PlanStep[], i: number): PlanStep[] =>
+  steps.map((st, j) =>
+    j === i
+      ? pending(st)
+      : j > i && st.status === "done"
+        ? { ...st, stale: true }
+        : st,
+  );
+
 export function PlanStepRow({
   step: s,
   index: i,
@@ -100,17 +116,7 @@ export function PlanStepRow({
   // The row takes focus when it unfolds or has tools, so Tab reaches them.
   const reveal = useToolbarReveal({ focusable: expandable || hasTools });
 
-  // Rerunning a step leaves the ones after it done, but built on the old version.
-  const rerun = () =>
-    onChange?.(
-      steps.map((st, j) =>
-        j === i
-          ? pending(st)
-          : j > i && st.status === "done"
-            ? { ...st, stale: true }
-            : st,
-      ),
-    );
+  const rerun = () => onChange?.(rerunStep(steps, i));
 
   return (
     <Box>
@@ -249,7 +255,7 @@ export function PlanStepRow({
               <PanelButton
                 label="The check is wrong: mark it done"
                 icon={<MarkDoneIcon />}
-                onClick={() => onChange?.(steps.map((st, j) => (j === i ? pending(st, { status: "done" }) : st)))}
+                onClick={() => onChange?.(markStepDone(steps, i))}
               />
             )}
             {(s.status === "done" || s.status === "failed" || s.status === "disputed" || s.status === "waiting") && (

@@ -297,10 +297,10 @@ export function threadResultParts(child: Pick<Session, "plan" | "messages">, tro
   parts.steps[pn - 1].problem = true;
   switch (problem.status) {
     case "failed":
-      parts.next = `Next: step ${pn} failed. Open the thread, fix what its note says, then Continue.`;
+      parts.next = `Next: step ${pn} failed. Open the thread, fix what its note says, then use Rerun step ${pn} at the bottom of the plan, or Continue.`;
       break;
     case "disputed":
-      parts.next = `Next: the check said step ${pn} is not done, but the model showed it is. Open the thread and decide; Continue after.`;
+      parts.next = `Next: the check said step ${pn} is not done, but the model showed it is. Open the thread and use Mark step ${pn} done or Rerun step ${pn} at the bottom of the plan, then Continue.`;
       break;
     case "waiting":
       parts.next = `Next: step ${pn} is waiting for an answer. Open the thread and answer it, then Continue.`;

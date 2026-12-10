@@ -19,6 +19,8 @@ export type Action =
   | "send" // type and send a message
   | "changeEnvironment" // change the model, connection, folders or approvals
   | "answerProposal" // accept or reject the model's proposed plan change
+  | "markStepDone" // the check is wrong about the next open step: accept it as done
+  | "rerunStep" // send the next open step back to pending
   | "takeOver";
 
 // What the page draws: nothing until the chat has loaded and the server has

@@ -18,7 +18,7 @@ import type { PlanProposalNote, PlanStep } from "../../../shared/types/index";
 import { stepLine } from "../../../shared/harness/index";
 import MarkdownRenderer from "../chat/MarkdownRenderer";
 import { PanelAction } from "../shared/Panel";
-import { PlanStepRow, STEP_GAP, type StepEdit } from "./PlanStepRow";
+import { PlanStepRow, STEP_GAP, markStepDone, rerunStep, type StepEdit } from "./PlanStepRow";
 import { ContextToggle } from "./ContextToggle";
 import type { Action } from "../../state/actions";
 
@@ -123,13 +123,22 @@ export function PlanView({
   const showPause = can("pause") && !!onPause;
   const showClone = can("clone") && !!onClone;
   const showDiscard = can("discard") && !!onCancel;
+  // The next open step is the first one not done. The server lists markStepDone
+  // and rerunStep only when it is one the check got wrong; the page only
+  // says which step the buttons name, and what each one changes.
+  const nextIndex = steps.findIndex((s) => s.status !== "done");
+  const next = steps[nextIndex];
+  const showMarkDone = can("markStepDone") && !!onChange && !!next;
+  const showRerun = can("rerunStep") && !!onChange && !!next;
+  // Only a disputed step has two sides to explain; a failed one just says so.
+  const showDisagree = (showMarkDone || showRerun) && next?.status === "disputed";
   // A plan that can still run keeps the row's room, so buttons coming and going
   // don't make the card jump.
   // Once the row has been drawn it keeps its room too, even for a finished
   // plan whose only button (Clone) goes away while a reply runs: otherwise
   // every finished card above a sent message shrinks as the reply starts and
   // the message jumps. The row stays empty; no button is drawn that isn't allowed.
-  const anyButton = showRun || showPause || showClone || showDiscard;
+  const anyButton = showRun || showMarkDone || showRerun || showPause || showClone || showDiscard;
   const rowDrawn = useRef(false);
   if (anyButton) rowDrawn.current = true;
   const keepRow = !steps.every((s) => s.status === "done") || rowDrawn.current;
@@ -214,7 +223,12 @@ export function PlanView({
         {/* The plan's actions are buttons at the bottom, as in the approval
           prompts: the main one filled (Run), the rest outlined (Pause, Clone,
           Discard). Removing the plan is for a plan that isn't running: pause it first. */}
-        {(keepRow || showRun || showPause || showClone || showDiscard) && (
+        {showDisagree && (
+          <Typography variant="body1">
+            The check and the model disagree about step {nextIndex + 1}. Your call.
+          </Typography>
+        )}
+        {(keepRow || anyButton) && (
           <Stack data-plan-actions direction="row" spacing={1} sx={keepRow ? { minHeight: ACTION_ROW_HEIGHT } : undefined}>
             {showRun && (
               <PanelAction
@@ -222,6 +236,24 @@ export function PlanView({
                 variant="contained"
                 color="primary"
                 onClick={onRun}
+              />
+            )}
+            {showMarkDone && (
+              <PanelAction
+                label={`Mark step ${nextIndex + 1} done`}
+                variant={next?.status === "disputed" ? "contained" : "outlined"}
+                color={next?.status === "disputed" ? "primary" : "inherit"}
+                title="The check is wrong: accept this step as done"
+                onClick={() => onChange?.(markStepDone(steps, nextIndex))}
+              />
+            )}
+            {showRerun && (
+              <PanelAction
+                label={`Rerun step ${nextIndex + 1}`}
+                variant="outlined"
+                color="inherit"
+                title="Run this step again"
+                onClick={() => onChange?.(rerunStep(steps, nextIndex))}
               />
             )}
             {showPause && (

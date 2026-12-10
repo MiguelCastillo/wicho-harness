@@ -135,10 +135,10 @@ export function fallbackReport(input: Pick<ReportInput, "steps" | "error" | "sto
   const note = (s: PlanStep) => (s.note ? ` ${sentence(clip(s.note, NOTE_MAX))}` : "");
 
   const failed = steps.find((s) => s.status === "failed");
-  if (failed) return `Step ${at(failed)} failed.${note(failed)} Open the thread to see what happened.`;
+  if (failed) return `Step ${at(failed)} failed.${note(failed)} Open the thread to see what happened, then use Rerun step ${at(failed)} at the bottom of the plan, or Continue.`;
   const disputed = steps.find((s) => s.status === "disputed");
   if (disputed) {
-    return `Step ${at(disputed)} didn't pass its check, and it is waiting for you to decide.${note(disputed)} Open the thread to look at it.`;
+    return `Step ${at(disputed)} didn't pass its check, and it is waiting for you to decide.${note(disputed)} Open the thread and use Mark step ${at(disputed)} done or Rerun step ${at(disputed)} at the bottom of the plan.`;
   }
   const waiting = steps.find((s) => s.status === "waiting");
   if (waiting) return `Step ${at(waiting)} stopped to ask you a question.${note(waiting)} Answer it in the thread to go on.`;

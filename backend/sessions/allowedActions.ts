@@ -15,6 +15,7 @@
 // only thing offered is Take over: this server must not touch what that one
 // writes.
 
+import { canMarkDone } from "../../shared/harness/index.ts";
 import type { PlanStep } from "../../shared/types/index.ts";
 import { holderOf, ownerOf, serverId, type RunRecord } from "./runRecord.ts";
 
@@ -25,6 +26,8 @@ export type Action =
   | "discard"
   | "clone"
   | "edit" // change the plan's steps
+  | "markStepDone" // the user overrides the check for the next open step (disputed or failed); only while nothing runs the chat
+  | "rerunStep" // the user sends the next open step back to pending (disputed, failed or waiting); only while nothing runs the chat
   | "resend" // send the failed message again
   | "send" // type and send a message
   | "approve" // answer an approval prompt: Approve, Deny, and both "Approve all ... in this session"
@@ -40,11 +43,13 @@ export interface PlanState {
   unfinished: boolean; // the next step is pending, failed or waiting: Run or Continue has something to do
   started: boolean; // a step has run, or was stopped with a note: the button says Continue
   running: boolean;
+  next: PlanStep["status"] | null; // the status of the first step that isn't done; null when every step is done
 }
 
 export function planState(steps: PlanStep[], running: boolean): PlanState {
   const next = steps.find((s) => s.status !== "done");
   return {
+    next: next?.status ?? null,
     finished: steps.every((s) => s.status === "done"),
     unfinished: next?.status === "pending" || next?.status === "failed" || next?.status === "waiting",
     started: steps.some((s) => s.status !== "pending" || !!s.note),
@@ -83,6 +88,12 @@ export function allowedActions({ loaded, holder, plan, canClone, hasModel = true
   if (plan.running) allowed.add("pause");
   if (!plan.finished) allowed.add("edit"); // the step rows decide what is editable while it runs
   if (!plan.finished && !plan.running) allowed.add("discard");
+  // Only when no run of any kind holds the chat ('edit' also shows during a turn, so it can't stand in).
+  // A disputed next step has no Run or Continue: these two are its way out.
+  if (holder === "none" && !plan.running && !plan.finished && plan.next) {
+    if (canMarkDone(plan.next)) allowed.add("markStepDone");
+    if (canMarkDone(plan.next) || plan.next === "waiting") allowed.add("rerunStep");
+  }
   if (plan.finished && canClone) allowed.add("clone");
   return allowed;
 }
