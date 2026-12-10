@@ -23,7 +23,9 @@ import { loadOtherDevices } from "../platform/lan.ts";
 import { logServing } from "../platform/lifecycle.ts";
 import { log } from "../platform/log.ts";
 import { handler, whenServing } from "./plugin.ts";
-import { liveRunIds, stopAllRuns } from "../sessions/runners.ts";
+import { liveRunIds, runOptionsOf, stopAllRuns } from "../sessions/runners.ts";
+import { drainAllRuns } from "../sessions/runHub.ts";
+import * as restartState from "../sessions/restartState.ts";
 import { prepareLoginEnv } from "../tools/terminal.ts";
 import { openRequests } from "../platform/upstreamLog.ts";
 
@@ -112,6 +114,45 @@ function makeApp(dist: string): RequestListener {
   const root = path.resolve(dist);
   return (req, res) => {
     const url = req.url ?? "/";
+    // The restart request, loopback only (the restart manager is the only
+    // caller, and it never proxies): the server marks itself restart-pending
+    // and tells the pages through their event streams, before it goes down.
+    if (url === "/api/restart") {
+      const peer = req.socket.remoteAddress ?? "";
+      const loopback = peer === "127.0.0.1" || peer === "::1" || peer.startsWith("127.") || peer === "::ffff:127.0.0.1";
+      const proxied = ["x-forwarded-for", "forwarded", "x-real-ip"].some((h) => req.headers[h] !== undefined);
+      if (!loopback || proxied) return plain(res, 403, "The restart route only answers calls made directly from this computer.");
+      if (req.method !== "POST") return plain(res, 405, "The restart route is a POST.");
+      log("server.restart-requested", { runs: liveRunIds() });
+      restartState.begin(); // the pages hear the state go pending right away
+      res.statusCode = 202;
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.end(JSON.stringify({ restarting: true }));
+      return;
+    }
+    // The drain, loopback only, and only once a restart was asked for: every
+    // run this process owns is marked cut by the restart in its record (saved
+    // with the sync write) and dropped, so a chat this server cannot finish
+    // settles as "The server restarted during this reply." when the next server
+    // opens it. The manager asks, waits for the answer, then signals.
+    if (url === "/api/restart/drain") {
+      const peer = req.socket.remoteAddress ?? "";
+      const loopback = peer === "127.0.0.1" || peer === "::1" || peer.startsWith("127.") || peer === "::ffff:127.0.0.1";
+      const proxied = ["x-forwarded-for", "forwarded", "x-real-ip"].some((h) => req.headers[h] !== undefined);
+      if (!loopback || proxied) return plain(res, 403, "The drain route only answers calls made directly from this computer.");
+      if (req.method !== "POST") return plain(res, 405, "The drain route is a POST.");
+      if (!restartState.isAsked()) return plain(res, 409, "No restart was asked for, so there is nothing to drain.");
+      // Awaited so the route answers once the records are on the disk: the
+      // manager may kill the server the moment it gets the answer. The handler
+      // is synchronous, so the waiting happens here and the answer follows.
+      void drainAllRuns(runOptionsOf).then((drained) => {
+        log("server.drained", { runs: drained });
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.end(JSON.stringify({ drained }));
+      });
+      return;
+    }
     if (url === "/api" || url.startsWith("/api/") || url.startsWith("/api?")) {
       // Mounted at /api the way connect does it, so the handler sees the path under it.
       req.url = url.slice("/api".length) || "/";
@@ -225,10 +266,28 @@ function main() {
       process.exit(1);
     }
     closing = true;
+    // A restart was asked for: mark the runs cut by the restart in their
+    // records, saved with the sync write, before anything else happens. If the
+    // kill still beats the last save, the record keeps the reason and the chat
+    // settles as "The server restarted during this reply." when the next server
+    // opens it. A stop that was not a restart leaves the runs to the graceful
+    // path below (stopAllRuns ends them with their last save).
+    const restart = restartState.isAsked();
+    // Awaited in finish: the record must be on the disk before the process
+    // exits, or the next server has nothing to settle or resume from.
+    const drained = restart ? drainAllRuns(runOptionsOf) : Promise.resolve([] as string[]);
+    // The last word of the restart state, before the runs are cut: pages hear
+    // the state go back to idle and then the server go, through their dropped
+    // event streams. The state dies with this process; a fresh start begins
+    // idle, and the page connecting to the server that comes back is told so.
+    restartState.end();
     log("server.shutdown", { signal, open, upstream: openRequests(), runs: liveRunIds(), reason: "restart", graceMs: GRACE_MS });
     console.log(`wicho shutting down (${signal}): ${open} request${open === 1 ? "" : "s"} still open, ${GRACE_MS / 1000}s to finish`);
     const finish = async () => {
       await stopAllRuns().catch(() => {});
+      // The drain's sync writes are on the disk before the process exits: the
+      // next server settles and resumes from them.
+      await drained.catch(() => {});
       process.exit(0);
     };
     server.close(() => void finish());

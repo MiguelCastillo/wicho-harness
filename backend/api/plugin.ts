@@ -216,9 +216,10 @@ function serve(req: Connect.IncomingMessage, res: Parameters<Connect.NextHandleF
 // handles them. If `httpPort` is taken, the listener uses a free port instead
 // and the log and console say so.
 export function whenServing(httpServer: Server | null, app?: RequestListener, httpPort = 0) {
-  // Starting a server never rewrites a session: another server may own a live
-  // run in it. A run whose owner is gone is settled when its session is opened
-  // (see restart.ts). This server's own runs end if it is closed meanwhile.
+  // Starting a server never rewrites a session another server runs: a record
+  // whose owner is alive is left alone, now and at start-up. A run whose owner
+  // is gone is settled (marked interrupted) and what can go on goes on again
+  // (see resume.ts); this server's own runs end if it is closed meanwhile.
   httpServer?.once("close", () => void stopAllRuns());
   if (!httpServer) return;
   guardNetwork(httpServer);
@@ -227,6 +228,13 @@ export function whenServing(httpServer: Server | null, app?: RequestListener, ht
     const address = httpServer.address();
     setListenAddress(address);
     if (address && typeof address === "object") setOwnerPort(address.port);
+    // The port is set, so a run resumed here checks in on the right one: the
+    // chats a restart left cut off are settled as interrupted and what can go
+    // on goes on again (see resume.ts). A failure is a warning only; the chats
+    // are settled when they are opened either way.
+    void import("../sessions/resume.ts")
+      .then((m) => m.recoverAndResume())
+      .catch((e) => console.warn(`Couldn't resume interrupted chats at start-up: ${e}`));
     // Changes the other server writes to the shared session files reach this
     // server's pages too (see sessionWatch.ts).
     httpServer.once("close", startSessionWatch());

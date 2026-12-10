@@ -133,6 +133,10 @@ interface Entry {
   controller: AbortController | null;
   // What the request in flight is, while there is one.
   requestKind: "reply" | "check" | null;
+  // The turn's own details, for a run started as one chat reply (startTurn):
+  // what the drain saves in the record so a cut-off reply can be sent again
+  // with its own switches (see runOptionsOf, resume.ts). Null for a plan.
+  turn: { text: string; planning: boolean; replyTo?: string } | null;
   stopRequested: boolean;
   // Why it was stopped (the kind passed as the abort reason); null until then.
   endKind: EndKind | null;
@@ -704,6 +708,7 @@ async function launch(
     discarded: false,
     runningStep: null,
     stepAtStop: null,
+    turn: turn ? { text: turn.text, planning: turn.planning, ...(turn.replyTo ? { replyTo: turn.replyTo } : {}) } : null,
     dirty: false,
     saving: null,
     saveAgain: false,
@@ -1041,6 +1046,27 @@ export async function answerAsk(id: string, askId: string, answer: Answer) {
 // The chats whose runs are still going in this process, for the log lines a
 // shutdown or restart writes (ids only, no reply text).
 export const liveRunIds = (): string[] => [...store.values()].filter((e) => !e.ended).map((e) => e.id).sort();
+
+// The choices a run was started with, as plain data: what the drain saves in
+// the run record so the server that comes back can resume what can go on with
+// the very choices the cut run had (see resume.ts). The connection and model
+// are the run's own (the session's stored ones); the switches are what the run
+// was given. For a cut-off reply, its planning switch and replyTo go with it.
+export function runOptionsOf(id: string): Record<string, unknown> | null {
+  const e = store.get(id);
+  if (!e || e.ended) return null;
+  const base: Record<string, unknown> = {
+    connectorId: e.env.connector!.id,
+    model: e.env.model,
+    toolsOn: e.env.toolsOn,
+    modelOptions: e.env.modelOptions,
+  };
+  if (e.turn) {
+    base.planning = e.turn.planning;
+    if (e.turn.replyTo) base.replyTo = e.turn.replyTo;
+  }
+  return base;
+}
 
 // Stops every run in this process and waits until each is over. For a server
 // that is closing in a process that goes on (the dev server restarting after a

@@ -16,7 +16,7 @@ vi.mock("node:os", async (importOriginal) => {
 });
 
 const hub = await import("../sessions/runHub.ts");
-const { INTERRUPTED_NOTE, markInterrupted, recoverInterruptedRuns } = await import("../platform/restart.ts");
+const { INTERRUPTED_NOTE, markInterrupted, recoverInterruptedRuns, settleSession } = await import("../platform/restart.ts");
 const { NOT_STARTED_CALL, MAY_HAVE_RUN_CALL, SAFE_TO_REPEAT_CALL, UNFINISHED_CALL } = await import("../../shared/harness/index.ts");
 
 const file = (id: string) => path.join(dataDir(home.dir), "sessions", id, "session.json");
@@ -287,6 +287,63 @@ describe("an approved call that never got the started mark", () => {
     expect(hub.liveRun("flag-a")).toMatchObject({ marksCalls: true });
     expect((await get("flag-a")).run).toMatchObject({ marksCalls: true });
     await hub.endRun("flag-a");
+  });
+});
+
+describe("a run the drain marked before the server went", () => {
+  // The drain (runHub.drainAllRuns) marks a live run cut by the restart in its
+  // record with the sync write, then drops it; the process may go any moment
+  // after. The next server settles the chat from that record: the reply shows
+  // "The server restarted during this reply." with Continue, not a cut-off line
+  // with no reason.
+
+  it("a chat reply cut mid-stream keeps the restart reason and shows the line", async () => {
+    const session = { id: "drained", title: "t", messages: [{ role: "user", content: "Go" }, { role: "assistant", content: "Half of an ans" }], revision: 1 };
+    await put("drained", session);
+    await hub.beginRun("drained", { kind: "turn", session: () => ({ ...session, revision: 1 }) });
+    await hub.updateRun("drained", { streaming: true, request: "reply" });
+    // What the drain does, in the order it does it: mark, save with the sync
+    // write, drop. The record on disk is what a kill leaves behind. Awaited:
+    // the shutdown waits for the drain before the process exits.
+    expect(await hub.drainAllRuns()).toEqual(["drained"]);
+    await vi.waitFor(async () => {
+      const run = (await get("drained")).run;
+      expect(run?.endedBy).toBe("restart");
+      // A record that could never look dead is given an owner from long ago,
+      // so the next server settles it at once.
+      expect(run?.owner).toMatchObject({ pid: process.pid });
+    });
+    expect(hub.liveRun("drained")).toBeNull();
+
+    // The next server opens the chat: the record's owner is this dead process's,
+    // so the run settles from it.
+    expect(await settleSession("drained")).toBe(true);
+    const after = await get("drained");
+    expect(after.run).toBeUndefined();
+    expect(after.failed).toBe("interrupted");
+    expect(after.endedBy).toBe("restart");
+    expect(after.messages).toEqual([{ role: "user", content: "Go" }, { role: "assistant", content: "Half of an ans", cutOff: true }]);
+  });
+
+  it("a plan step cut mid-run goes back to pending with the interrupted note", async () => {
+    await put("drained-plan", {
+      plan: [step("s1", "done"), step("s2", "running")],
+      messages: midStep,
+      revision: 2,
+    });
+    const session = { plan: [step("s1", "done"), step("s2", "running")], messages: midStep };
+    await hub.beginRun("drained-plan", { session: () => session });
+    await hub.updateRun("drained-plan", { streaming: true, request: "check" });
+    expect(await hub.drainAllRuns()).toEqual(["drained-plan"]);
+    await vi.waitFor(async () => expect((await get("drained-plan")).run?.endedBy).toBe("restart"));
+
+    expect(await settleSession("drained-plan")).toBe(true);
+    const after = await get("drained-plan");
+    expect(after.run).toBeUndefined();
+    expect(after.failed).toBe("interrupted");
+    expect(after.endedBy).toBe("restart");
+    expect(after.plan.map((s: any) => s.status)).toEqual(["done", "pending"]);
+    expect(after.plan[1].note).toBe(INTERRUPTED_NOTE);
   });
 });
 

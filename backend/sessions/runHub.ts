@@ -25,12 +25,18 @@ import { setChangedFileSink } from "../work/changedFiles.ts";
 import { HttpError } from "../api/http.ts";
 import { lockSession, readSession, revisionOf, summaryOf, writeSession } from "./sessionFile.ts";
 import { copyForEvents, diffSession } from "../../shared/sessions/sessionPatch.ts";
-import { CHECK_IN_MS, fileRunStore, holderOf, ownerAlive, ownerNow, serverId, type RunOwner } from "./runRecord.ts";
+import { CHECK_IN_MS, DEAD_AFTER_MS, fileRunStore, holderOf, ownerAlive, ownerNow, serverId, type RunOwner } from "./runRecord.ts";
 
 // The port this server listens on, put in the owner field of every run it
 // begins. 0 until the server says (setOwnerPort).
 let ownerPort = 0;
 export const setOwnerPort = (port: number) => void (ownerPort = port);
+
+// A record whose owner never checked in (a run begun before the server said
+// which port it listens on) has no way to look dead. The drain gives it the
+// owner fields of a check-in from long ago, so the next server settles it at
+// once instead of waiting out the dead window.
+const longAgo = (): RunOwner => ({ ...ownerNow(ownerPort), checkedAt: Date.now() - DEAD_AFTER_MS - 1_000 });
 
 export type RunStatus = "running" | "waiting" | "stopped";
 
@@ -83,6 +89,10 @@ export interface RunState {
   // Why the run was cut short (see shared/harness/runEnd.ts), written when it is, so
   // another server that settles or takes over the run can show the same line.
   endedBy?: EndKind;
+  // The choices of the run, saved by the drain when a restart cuts it (see
+  // drainAllRuns and resume.ts): the connection and model, the switches, and
+  // for a cut-off reply its own. Missing in every other record.
+  options?: Record<string, unknown>;
   // Paths of the files this run changed, oldest first, each once (see
   // changedFiles.ts). Read by the note a restart leaves on an interrupted step.
   changed?: string[];
@@ -111,7 +121,7 @@ export function noteChanged(id: string, path: string): Promise<void> {
 
 setChangedFileSink((session, path) => void noteChanged(session, path).catch(() => {}));
 
-export type HubEventType = "status" | "step" | "ask" | "session" | "saved" | "removed" | "thread" | "ack" | "work";
+export type HubEventType = "status" | "step" | "ask" | "session" | "saved" | "removed" | "thread" | "ack" | "work" | "restart";
 
 export interface HubEvent {
   type: HubEventType;
@@ -538,6 +548,72 @@ export function settleStale(id: string, fix: (session: any, run: RunState) => an
     await commit(id, fix(JSON.parse(JSON.stringify(prev)), run as RunState), prev, true);
     return true;
   });
+}
+
+// A restart was asked for and this server is going down: every run this process
+// owns is marked cut by a restart in its run record, saved with the sync write
+// (the disk has it before the process can go) and dropped from memory. This is
+// what makes a run this server could not finish settle as "The server restarted
+// during this reply." with Continue when the next server opens the chat: the
+// record says the restart cut it (endedBy), and the owner is gone with this
+// process (settleStale in platform/restart.ts). A run another server owns is
+// left alone; so is a run that already ended.
+//
+// The drain is for a restart that was asked for (see restartState.ts): the page
+// is told the state goes pending while it runs, and the shutdown path calls this
+// before it closes the server.
+//
+// `options` is this process's own view of the choices its runs use (the
+// connection and model, the switches): saved into each record as `options`, so
+// the server that comes back can resume what can go on with the very choices
+// the cut run had, never an invented one (see resume.ts). A record with no
+// options is left interrupted for Continue.
+export function drainAllRuns(options?: (id: string) => Record<string, unknown> | null): Promise<string[]> {
+  const ids = [...runs.keys()];
+  const work = (async () => {
+    for (const id of ids) {
+      try {
+        await locked(id, async () => {
+          const live = runs.get(id);
+          if (!live) return;
+          live.state.endedBy = "restart";
+          // The record's owner is this dying process: give it the owner fields
+          // of a check-in from long ago, whatever the record had, so the next
+          // server settles the run at once instead of waiting out the dead
+          // window (a record whose owner never checked in could never look
+          // dead at all).
+          live.state.owner = longAgo();
+          // The choices of the run that is cut, so the next server can go on
+          // with them (see resume.ts). Only what this process knows: never
+          // invented.
+          if (options) {
+            try {
+              const saved = options(id);
+              if (saved) live.state.options = saved;
+            } catch (e) {
+              console.warn(`Couldn't read the choices of the run of session ${id} for the restart: ${e}`);
+            }
+          }
+          // The owner stops checking in with the run's end (loseFloor clears the
+          // timer); nothing here needs that, since the process goes down next.
+          if (live.beat) clearInterval(live.beat);
+          const prev = await readSession(id);
+          runs.delete(id);
+          await writeSession(id, { ...(live.session?.() ?? prev), run: copyRun(live.state), revision: revisionOf(prev) + 1 }, { sync: true });
+          publish({ type: "status", id, data: { run: null } });
+        });
+      } catch (e) {
+        console.warn(`Couldn't mark the run of session ${id} as cut by the restart: ${e}`);
+      }
+    }
+    return ids;
+  })();
+  // The caller that must not lose the record (the shutdown path) awaits this;
+  // a caller that only wants the ids can ignore the promise. The work is never
+  // left hanging: a throw is caught per run above, and the returned promise
+  // always resolves.
+  void work.catch(() => []);
+  return work;
 }
 
 // The user takes the floor from another server's live run: `fix` gets a copy of

@@ -196,6 +196,9 @@ describe("GET /api/events", () => {
     await stream.until((e) => e.length >= 1);
     expect(stream.events[0].type).toBe("snapshot");
     expect(stream.events[0].data.runs).toEqual([{ id: "g-a", run: expect.objectContaining({ status: "running" }), holder: expect.objectContaining({ mine: true }) }]);
+    // The restart state right after the snapshot: a fresh server is idle.
+    expect(stream.events[1].type).toBe("restart");
+    expect(stream.events[1].data).toEqual({ id: "", state: "idle", open: 0, live: 1 });
 
     hub.publish({ type: "step", id: "g-a", data: { step: "1" } });
     hub.publish({ type: "session", id: "g-a", data: { patch: { fields: {}, removed: [] } } });
@@ -206,7 +209,7 @@ describe("GET /api/events", () => {
     await fetch(`${base}/sessions/g-b`, { method: "DELETE" });
     await stream.until((e) => e.some((x) => x.type === "removed"));
 
-    expect(types(stream.events).filter((t) => t !== "saved")).toEqual(["snapshot", "status", "status", "removed"]);
+    expect(types(stream.events).filter((t) => t !== "saved" && t !== "restart")).toEqual(["snapshot", "status", "status", "removed"]);
     const saved = stream.events.filter((e) => e.type === "saved");
     expect(saved.length).toBeGreaterThanOrEqual(3);
     expect(saved.find((e) => e.data.id === "g-b")!.data).toMatchObject({ summary: { id: "g-b" }, revision: expect.any(Number) });

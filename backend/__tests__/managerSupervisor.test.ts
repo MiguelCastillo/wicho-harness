@@ -31,13 +31,14 @@ class FakeChild extends EventEmitter {
   }
 }
 
-function setup({ stubborn = false, build }: { stubborn?: boolean; build?: () => Promise<unknown> } = {}) {
+function setup({ stubborn = false, build, drain, drainTimeoutMs }: { stubborn?: boolean; build?: () => Promise<unknown>; drain?: (port: number, timeoutMs: number) => Promise<boolean>; drainTimeoutMs?: number } = {}) {
   const events: string[] = [];
   const children: FakeChild[] = [];
   const sup = new Supervisor({
     program: "node",
     args: ["backend/api/main.ts"],
     killAfterMs: 20,
+    drainTimeoutMs,
     spawn: () => {
       events.push("start");
       const c = new FakeChild(100 + children.length, stubborn);
@@ -48,6 +49,7 @@ function setup({ stubborn = false, build }: { stubborn?: boolean; build?: () => 
       events.push("build");
       await build?.();
     },
+    drain,
   });
   const origStop = sup.stop.bind(sup);
   sup.stop = async () => {
@@ -134,5 +136,88 @@ describe("Supervisor", () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(events).toEqual(["start"]);
     expect(children).toHaveLength(1);
+  });
+});
+
+describe("the drain before the signal", () => {
+  // The app says which plain-http port it listens on right after it starts;
+  // the manager learns it from the child's output and asks that port to drain
+  // before SIGTERM. A pending request finishes, its chat is saved, and the
+  // server goes; a hard kill still leaves the restart reason (the drain is
+  // best-effort, and the record keeps whatever it had).
+  const sayPort = (child: FakeChild, port: number) => child.stdout?.write(`wicho listening on http://127.0.0.1:${port} (this computer only)\n`);
+
+  it("asks the app to drain before SIGTERM, and waits for the answer", async () => {
+    const asked: [number, number][] = [];
+    let release = () => {};
+    const { sup, children } = setup({ drain: async (port, timeoutMs) => { asked.push([port, timeoutMs]); await new Promise<void>((r) => (release = r)); return true; } });
+    sup.start();
+    sayPort(children[0], 5199);
+    const stopping = sup.stop();
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    expect(asked[0]).toEqual([5199, 10_000]);
+    expect(children[0].signals).toEqual([]); // no signal before the answer
+    release();
+    await stopping;
+    expect(children[0].signals).toEqual(["SIGTERM"]);
+  });
+
+  it("signals anyway when the drain call fails or runs past its time", async () => {
+    const { sup, children } = setup({ drain: async () => { throw new Error("connection refused"); } });
+    sup.start();
+    sayPort(children[0], 5199);
+    await sup.stop();
+    expect(children[0].signals).toEqual(["SIGTERM"]);
+  });
+
+  it("never asks when the app never said which port it listens on", async () => {
+    let asked = 0;
+    const { sup, children } = setup({ drain: async () => { asked++; return true; } });
+    sup.start();
+    await sup.stop();
+    expect(asked).toBe(0);
+    expect(children[0].signals).toEqual(["SIGTERM"]);
+  });
+
+  it("reads the port out of a line split across chunks", async () => {
+    const asked: number[] = [];
+    const { sup, children } = setup({ drain: async (port) => { asked.push(port); return true; } });
+    sup.start();
+    children[0].stdout?.write("wicho listening on http://127.0.");
+    children[0].stdout?.write("0.1:5199 (this computer only)\n");
+    await sup.stop();
+    expect(asked).toEqual([5199]);
+    expect(children[0].signals).toEqual(["SIGTERM"]);
+  });
+
+  // The drain route refuses (409) until the app was told a restart is coming,
+  // so the real drain call tells the app first, through the restart route, and
+  // only then asks to drain. Without the tell the drain never lands and the
+  // chat keeps its cut-off instead of the restart reason.
+  it("the real drain call tells the app first, then asks to drain", async () => {
+    const { Supervisor } = await import("../manager/supervisor.ts");
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      calls.push(new URL(url).pathname);
+      return new Response("{}", { status: 200 });
+    }));
+    const children: FakeChild[] = [];
+    const sup = new Supervisor({
+      program: "node",
+      args: ["backend/api/main.ts"],
+      killAfterMs: 20,
+      spawn: () => {
+        const c = new FakeChild(300 + children.length);
+        children.push(c);
+        return c;
+      },
+      build: async () => {},
+    });
+    sup.start();
+    children[0].stdout?.write("wicho listening on http://127.0.0.1:5199 (this computer only)\n");
+    await sup.stop();
+    expect(calls).toEqual(["/api/restart", "/api/restart/drain"]);
+    expect(children[0].signals).toEqual(["SIGTERM"]);
+    vi.unstubAllGlobals();
   });
 });

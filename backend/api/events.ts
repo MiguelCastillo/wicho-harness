@@ -5,13 +5,17 @@
 //
 //   GET /api/events                 everything, for the sessions list. First
 //                                   event `snapshot`: { runs: [{ id, run }] }, the
-//                                   runs live now. Then, as they happen: `status`
+//                                   runs live now, then one `restart` (the server's
+//                                   restart state, see restartState.ts: { state,
+//                                   open, live }), then, as they happen: `status`
 //                                   (a run started, asked, ended: data.run
 //                                   is its state, or null), `saved` (data.summary is
 //                                   the list row, data.revision the new revision),
-//                                   `removed`, `thread`, and `work` (the work
+//                                   `removed`, `thread`, `work` (the work
 //                                   list may have changed: id is "", data is {};
-//                                   it means "ask again", it carries no list).
+//                                   it means "ask again", it carries no list),
+//                                   and `restart` (the restart state changed:
+//                                   id is "", data is the state and the counts).
 //                                   Never the chat itself.
 //   GET /api/sessions/<id>/events   one session, for the page that has it open.
 //                                   First event `snapshot`: { id, session, revision,
@@ -35,6 +39,7 @@
 import type { ServerResponse } from "node:http";
 import { HttpError, type Route } from "./http.ts";
 import * as hub from "../sessions/runHub.ts";
+import * as restartState from "../sessions/restartState.ts";
 import { CHECK_IN_MS, holderOf, ownerAlive } from "../sessions/runRecord.ts";
 import { sessionFolder, readSession } from "../sessions/sessionFile.ts";
 import { sessionActions } from "../sessions/allowedActions.ts";
@@ -100,9 +105,15 @@ export async function eventRoutes(
     // Listener and snapshot in the same step, so no run starts between them.
     const stop = hub.subscribe((e) => {
       if (GLOBAL_TYPES.has(e.type)) send(e.type, { id: e.id, ...(e.type === "status" ? withHolder(e.data) : e.data) });
+      // The restart state belongs to no session, and every page listens to this
+      // stream, so changes of it go out as they happen (see restartState.ts).
+      if (e.type === "restart") send("restart", { id: "", ...e.data });
     });
     const send = startStream(res, heartbeatMs, stop);
     send("snapshot", { runs: hub.liveRuns().map((r) => withHolder(r)) });
+    // Told the state as it is now, so a page that connects mid-restart doesn't
+    // wait for the next change. The server decides it (see restartState.ts).
+    send("restart", { id: "", state: restartState.state(), open: restartState.openRequests().length, live: hub.liveRuns().length });
     return true;
   }
 

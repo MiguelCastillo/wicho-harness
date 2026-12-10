@@ -48,6 +48,9 @@ const env = {
 
 let signals: Record<string, AbortSignal> = {};
 let release: () => void = () => {};
+// Lets a fake reply finish on its own (the drain path: the request is still
+// pending when the kill comes, and the reply completes before the server goes).
+let settle: ((r: { ok: boolean; messages: any[] }) => void) | null = null;
 
 function fakeReply(h: RunnerHandle) {
   handles.set(h.sessionId, h);
@@ -56,11 +59,12 @@ function fakeReply(h: RunnerHandle) {
     signals[h.sessionId] = controller.signal;
     h.setAbort(controller);
     try {
-      await new Promise<void>((resolve) => {
-        release = resolve;
-        controller.signal.addEventListener("abort", () => resolve());
+      const out = await new Promise<{ ok: boolean; messages: any[] }>((resolve) => {
+        settle = resolve;
+        release = () => resolve({ ok: false, messages: [] });
+        controller.signal.addEventListener("abort", () => resolve({ ok: false, messages: [] }));
       });
-      return { ok: false, messages: [] };
+      return out;
     } finally {
       h.setAbort(null);
     }
@@ -86,6 +90,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   release();
+  settle = null;
   await runners.resetRunners();
 });
 
@@ -157,6 +162,35 @@ describe("run.abort", () => {
     await runners.stopAllRuns();
     await started.done;
     expect(fileOf("b").endedBy).toBe("restart");
+  });
+
+  it("the drain marks a run whose request is still pending, even when the reply would finish", async () => {
+    // The trap the old test could fall into: the fake reply resolves the moment
+    // it is cut, so a record written "as soon as the run is cut" can pass with
+    // no drain at all. Here the request is still pending when the drain comes,
+    // and the reply would have finished whole if the server had waited.
+    save("d1");
+    const started = await turn("d1");
+    await vi.waitFor(() => expect(signals.d1).toBeDefined());
+    await vi.waitFor(() => expect(hub.liveRun("d1")?.streaming).toBe(true));
+    const marked = await hub.drainAllRuns();
+    expect(marked).toContain("d1");
+    // The record on disk carries the restart reason while the reply is still
+    // pending: this is what a kill beating the last save leaves behind.
+    await vi.waitFor(() => expect(fileOf("d1").run?.endedBy).toBe("restart"));
+    // The run is gone from memory: the next server settles the chat from the
+    // record, and the pending reply finishing now saves nothing over it.
+    expect(hub.liveRun("d1")).toBeNull();
+    settle?.({ ok: true, messages: [{ role: "assistant", content: "whole reply" }] });
+    await started.done;
+    expect(fileOf("d1").run?.endedBy).toBe("restart");
+    expect(fileOf("d1").messages).toEqual([]);
+  });
+
+  it("the drain leaves a session with no run alone", async () => {
+    save("d2");
+    expect(await hub.drainAllRuns()).not.toContain("d2");
+    expect(fileOf("d2").run).toBeUndefined();
   });
 
   it("the close line names the chats whose runs were still going, and why", async () => {
