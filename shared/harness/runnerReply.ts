@@ -351,7 +351,7 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
     // Where the cut ended: further on if the turn was heavy on its own, so the
     // next turn goes on from there instead of sending those results again.
     if (clearCount !== undefined) {
-      const ended = requestCount(result.messages.slice(start), clearCount, replyWindow(contextSize));
+      const ended = requestCount(result.messages.slice(start), clearCount, result.resultsWindow ?? replyWindow(contextSize));
       h.edit((s) => (s.toolResultCut && ended > s.toolResultCut.count ? { ...s, toolResultCut: { ...s.toolResultCut, count: ended } } : s));
     }
 

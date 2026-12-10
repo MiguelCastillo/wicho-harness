@@ -49,6 +49,13 @@ export function shownFailure(failed: string | null | undefined, running: boolean
 
 const MESSAGE_CUT = 160;
 
+// The error a reply ends with when its next request would not fit the model's
+// window (the guard in agent.ts). It carries how many tool calls the reply made
+// and whether it was a plan step, so failureLine can say both.
+export const windowFullError = (calls: number, step: boolean): string =>
+  `The model's window is full after ${calls} tool call${calls === 1 ? "" : "s"}${step ? " in a plan step" : ""}.`;
+const WINDOW_FULL = /^(?:Error: )?The model's window is full after (\d+) tool calls?( in a plan step)?\.$/;
+
 // What happened to a failed reply, in the user's terms. `who` is the
 // connector's name or kind. Our server answers 502 when it can't reach the
 // llama server; a TypeError means the request never got an answer at all. A
@@ -60,6 +67,14 @@ export function failureLine(failed: string, who = "the llama server", endedBy?: 
   const name = who.trim() || "the llama server";
   const sentence = name.charAt(0).toUpperCase() + name.slice(1);
   if (failed === INTERRUPTED) return "The reply was cut off.";
+  // Wording from windowFullError above: nothing was sent, so no server is named.
+  const full = WINDOW_FULL.exec(failed);
+  if (full) {
+    const calls = `${full[1]} tool call${full[1] === "1" ? "" : "s"}`;
+    return full[2]
+      ? `This step has used the model's whole window after ${calls}, so no more requests were sent. Continue starts the step again with an empty window; work saved in files stays.`
+      : `This reply has used the model's whole window after ${calls}, so no more requests were sent. Nothing was cut from the chat.`;
+  }
   if (failed.startsWith("TypeError") || failed.includes(": 502 ")) return `Couldn't reach ${name}.`;
   const rejected = /^(?:Error: )?POST \S+: 4\d\d\s+([\s\S]*)$/.exec(failed);
   if (rejected) {

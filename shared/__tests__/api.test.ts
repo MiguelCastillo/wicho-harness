@@ -646,6 +646,7 @@ describe("streamChat with the Messages API", () => {
       buckets: undefined,
       scale: undefined,
       toolsInRequest: true,
+      keptResultTokens: 0,
       contextTokens: 105,
       promptTokens: 10,
       inputTokens: 10,
@@ -965,6 +966,7 @@ describe("streamChat with the Chat Completions API", () => {
     expect(scale).toBeGreaterThan(0);
     expect(usage).toEqual({
       toolsInRequest: true,
+      keptResultTokens: 0,
       contextTokens: 105,
       tokensPerSecond: 42,
       promptTokens: 10,

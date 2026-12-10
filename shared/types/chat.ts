@@ -214,6 +214,10 @@ export interface Usage {
   // Whether the request carried tool definitions. When it didn't, the tools
   // row is an earlier figure, kept as it was.
   toolsInRequest?: boolean;
+  // The tool results this request sent whole (not left out), in estimated
+  // tokens, before scaling. With `scale` it tells the next round how much of the
+  // prompt was results, which can be left out, and how much can't.
+  keptResultTokens?: number;
 }
 
 export interface StreamDelta {
@@ -247,6 +251,12 @@ export interface ChatRequest {
   // is unknown or the connection doesn't clear results here; the fixed marks
   // then apply.
   contextSize?: number;
+  // The marks for this request's reply, in estimated tokens (the same unit the
+  // cut counts in), when the reply has measured what its last request really
+  // cost (nextResultsWindow in shared/harness/toolResults.ts). They replace the
+  // ones contextSize gives, on every connection. Left out on a reply's first
+  // request and wherever no real count was reported.
+  resultsWindow?: { high: number; low: number };
   // One report per step of a plan that just finished (stepReports in
   // shared/harness/planReports.ts): the request sends these in place of the
   // steps' messages; the saved chat keeps them. clearCount above is counted on

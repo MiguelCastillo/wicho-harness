@@ -1005,8 +1005,10 @@ export async function streamChat(req: ChatRequest, onDelta: (d: StreamDelta) => 
   const here = connection(req.kind).clearsToolResultsHere;
   // The reply's window follows the model's context size on every connection:
   // the app decides how many results go, and on Claude that count is what
-  // Anthropic is told to keep. Without a size it is the fixed window.
-  const count = requestCount(repaired.messages, clearCount, replyWindow(req.contextSize));
+  // Anthropic is told to keep. Without a size it is the fixed window. Once the
+  // reply has measured what its last request really cost, the harness sends
+  // marks worked out from that instead (resultsWindow).
+  const count = requestCount(repaired.messages, clearCount, req.resultsWindow ?? replyWindow(req.contextSize));
   const cleared = clearedBy(repaired.messages, count, { skipSmall: here, outlines: here });
   if (here) repaired = { ...repaired, messages: clearOldToolResults(repaired.messages, count) };
   const keep = count > 0 ? resultCount(repaired.messages) - count : undefined;
@@ -1035,7 +1037,10 @@ export async function streamChat(req: ChatRequest, onDelta: (d: StreamDelta) => 
   const buckets = countRequest(repaired.messages, repaired.tools, repaired.toolsTokens, conn);
   const results = toolResultSizes(sizedMessages(repaired.messages, conn));
   const reply = await conn.wire(repaired.api).stream(repaired, onDelta, signal, { keepToolResults: keep });
-  return withClearing(reply, cleared, here, buckets, results, conn, { toolsInRequest: !!repaired.tools?.length, toolsFromBefore: repaired.toolsTokens !== undefined });
+  // The results sent whole are the ones after the `count` oldest (on llama.cpp
+  // the others are already notes in `results`; on Claude Anthropic clears them).
+  const keptResultTokens = results.slice(count).reduce((n, r) => n + r.tokens, 0);
+  return withClearing(reply, cleared, here, buckets, results, conn, { toolsInRequest: !!repaired.tools?.length, toolsFromBefore: repaired.toolsTokens !== undefined }, keptResultTokens);
 }
 
 // The request's messages without the system ones, each with the size its
@@ -1059,7 +1064,7 @@ export function countRequest(messages: ChatMessage[], tools: unknown[] | undefin
 // The reply's usage with what leaving old results out did (see Usage), and the
 // buckets with the connection's own clearing taken off. On Claude Anthropic's
 // own counts win when it reported them.
-function withClearing(reply: ChatReply, cleared: Cleared, here: boolean, buckets: Buckets, sizes: ToolResultSize[], conn: Connection, tools: { toolsInRequest: boolean; toolsFromBefore: boolean }): ChatReply {
+function withClearing(reply: ChatReply, cleared: Cleared, here: boolean, buckets: Buckets, sizes: ToolResultSize[], conn: Connection, tools: { toolsInRequest: boolean; toolsFromBefore: boolean }, keptResultTokens: number): ChatReply {
   if (!reply.usage) return reply;
   const results = here ? cleared.results : (reply.usage.clearedResults ?? 0);
   const tokens = here ? cleared.tokens : (reply.usage.clearedTokens ?? 0);
@@ -1076,6 +1081,7 @@ function withClearing(reply: ChatReply, cleared: Cleared, here: boolean, buckets
       buckets: scaled.buckets,
       ...(scaled.scale !== undefined ? { scale: scaled.scale } : {}),
       toolsInRequest: tools.toolsInRequest,
+      keptResultTokens,
       ...(results ? { clearedResults: results, clearedTokens: tokens } : {}),
       ...(again ? { rereads: again } : {}),
     },

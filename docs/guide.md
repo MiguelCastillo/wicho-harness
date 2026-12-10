@@ -2913,10 +2913,12 @@ starts exactly as it did. A new history start (a compaction) starts the cut afre
 whose own results are heavy also has its oldest results replaced: when the
 results kept pass the high mark, the oldest go until those kept are under the
 low mark (`replyWindow`). The gap between the two marks keeps that cut from
-moving often. On every connection, when the model's context size is known, the
-high mark is the smaller of 40% of that size and 80,000 tokens, and the low
-mark the smaller of 20% of it and 40,000 (`REPLY_HIGH_SHARE`, `REPLY_LOW_SHARE`,
-`REPLY_HIGH_CAP_TOKENS`, `REPLY_LOW_CAP_TOKENS`; rounded down). Examples:
+moving often. These are the **starting marks**, used for a reply's first
+request and for any reply with no real count (see below). On every connection,
+when the model's context size is known, the high mark is the smaller of 40% of
+that size and 80,000 estimated tokens, and the low mark the smaller of 20% of it
+and 40,000 (`REPLY_HIGH_SHARE`, `REPLY_LOW_SHARE`, `REPLY_HIGH_CAP_TOKENS`,
+`REPLY_LOW_CAP_TOKENS`; rounded down). Examples:
 
 | Context size | High mark | Low mark |
 |---|---|---|
@@ -2940,9 +2942,57 @@ from keeping results it doesn't need. With no size known the marks are the fixed
 the app's on both connections: on llama.cpp the app removes the results itself;
 on Claude the app works out how many results go (`requestCount`) and tells
 Anthropic to keep that many, and Anthropic carries it out. The reply runner
-hands the size to the request (`contextSize`) on every connection, and uses the
-same window to save where the cut ended. Plan steps and side questions start
-with short histories of their own and decide from their history alone.
+hands the size to the request (`contextSize`) on every connection, and saves
+where the cut ended with the marks the turn's last request used (see below).
+Plan steps and side questions start with short histories of their own and decide
+from their history alone.
+
+**The marks follow the room left (`nextResultsWindow`, `replyBudget`).** The
+starting marks count estimated tokens, and the estimate is low for code-heavy
+content: in a plan step of 287 tool calls on a 196,608-token window the app
+thought the request fitted, and the server refused it at 196,772 real tokens
+(a factor of 1.414 over the estimate). So from a reply's second request on, the
+marks come from what the previous request really cost:
+
+1. **What cannot be hidden**, in real tokens, is that request's real total
+   (`contextTokens`) minus the results it carried whole (`keptResultTokens`, an
+   estimate, times the usage's `scale`, the real tokens per estimated one). It is
+   the system text, the tools, the step's instructions and the model's own text
+   and calls, which are never hidden.
+2. **The room** is the window minus that. The high mark is the smaller of 80,000
+   and 70% of the window minus what cannot be hidden; the low mark the smaller of
+   40,000 and 50% of the window minus the same. The 80,000 / 40,000 caps stay as
+   upper bounds, for cost. With a 196,608 window and 75,000 that cannot be
+   hidden the marks are 62,625 and 23,304; with nothing, 80,000 and 40,000.
+3. **A floor**: never fewer than the newest three results, or 8,000 real tokens,
+   whichever is more (`RESULTS_FLOOR_KEPT`, `RESULTS_FLOOR_TOKENS`).
+4. The marks are divided by the scale to go back to estimated tokens, which is
+   what the cut counts.
+
+With no window, no real count or no kept-results figure (the first request, a
+connection that reports none), nothing is worked out and the starting marks apply
+exactly as before. Nothing in it asks which vendor it is: the same marks go to
+llama.cpp and, as the count to keep, to Anthropic. On the refused run's numbers
+the starting marks leave the last request at about 94% of the window, the new
+marks at about 52% (`toolResults.test.ts`, `resultsWindowTurn.test.ts`).
+
+**When the window is full (`windowIsFull`).** If, even with this reply's results
+hidden down to the floor, the next request is projected above 92% of the window
+(`WINDOW_FULL_SHARE`, real tokens, the estimate times the scale), the reply does
+not send it. It ends at the end of the round with a failure, `windowFullError`,
+shown by `failureLine`. For a plan step:
+
+> This step has used the model's whole window after N tool calls, so no more
+> requests were sent. Continue starts the step again with an empty window; work
+> saved in files stays.
+
+A step that ends this way goes back to pending, so the server lists Continue,
+and each step starts with an empty history. For a reply in the main chat the same
+line ends "Nothing was cut from the chat." and does not mention Continue. The
+model's own text is not changed and the saved history is never cut. The guard
+counts only this reply's own results, so it can miss a case where older kept
+results fill the window, but it never fires on a guess: with no window or no real
+count it does nothing.
 
 On llama.cpp the note that replaces a left-out result also carries a short
 outline the tool made when it produced the result (`outline` on the tool
@@ -3222,6 +3272,13 @@ usage: null
 - **Run**: the server's hold on the chat while it is busy. A compaction is a
   second turn inside the run of the reply before it, not part of that reply's
   turn.
+- **Estimated tokens**: the app's own count of a text, its characters divided by
+  4 (`tokensOf`). It is what the app has before a request goes out.
+- **Real tokens**: the count the model server reports for a request it has read
+  (the prompt, plus the reply for `contextTokens`). It is about 1.15 times the
+  estimate for typical chats (median over 102 saved local chats, middle half 1.08
+  to 1.24) and up to 1.6 for code-heavy ones. `scale` is the real tokens per
+  estimated one for one request, kept between 0.5 and 3.
 
 ### The flow, in the file
 

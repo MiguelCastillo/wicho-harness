@@ -358,6 +358,25 @@ describe("makeReply", () => {
     expect(h.session().toolResultCut?.count).toBe(0);
   });
 
+  it("saves the cut where the turn's last request ended, using the marks it worked out from a real count", async () => {
+    const heavy: ChatMessage[] = [];
+    for (let i = 0; i < 7; i++) {
+      heavy.push({ role: "assistant", content: "", toolCalls: [{ id: `c${i}`, name: "read_file", arguments: "{}" }] });
+      heavy.push({ role: "tool", content: "x".repeat(20_000), toolCallId: `c${i}` });
+    }
+    // 35k estimated tokens are under the share of a 196,608 window, so a turn without marks saves 0;
+    // marks of 12,000 / 6,000 cut it to the newest result.
+    const saved = async (resultsWindow?: { high: number; low: number }) => {
+      mockRunTurn.mockImplementation(async (config: RunTurnConfig) => ({ ok: true, messages: [user(config.text), ...heavy, assistant("done")], attached: [], ...(resultsWindow ? { resultsWindow } : {}) }));
+      const h = makeHandle({ messages: [] });
+      h.handle.env = { ...env, models: [{ id: "m", contextSize: 196_608 }] as any[] };
+      await makeReply(h.handle)("go", []);
+      return h.session().toolResultCut?.count;
+    };
+    expect(await saved()).toBe(0);
+    expect(await saved({ high: 12_000, low: 6_000 })).toBe(6);
+  });
+
   it("after a plan finishes, the turn's cut still follows the general rule: reports, not the cut, take the steps out", async () => {
     // A finished plan: two steps of ten 6k-character reads each, then the user asks on.
     const planChat: ChatMessage[] = [user("plan please")];

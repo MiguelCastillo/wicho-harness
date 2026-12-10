@@ -122,3 +122,26 @@ describe("exactBuckets", () => {
     expect(exactBuckets(1000, 100, 100, { system: 1, tools: 1, skills: 0, conversation: 0 }, true).conversation).toBe(800);
   });
 });
+
+import { calibrationScale, SCALE_MAX, SCALE_MIN } from "../contextBuckets.ts";
+describe("calibrationScale", () => {
+  // The estimate of the request that was sent, split the way countBuckets does.
+  const est = (system: number, tools: number, conversation: number) => ({ system, tools, skills: 0, conversation });
+  it("is about 1.414 for the run the server refused (real 196,772 against an estimate of 139,160)", () => {
+    expect(calibrationScale(est(7_920, 4_100, 127_140), 196_772, false)).toBeCloseTo(1.414, 3);
+  });
+  it("is about 1.1 for prose-heavy content", () => {
+    expect(calibrationScale(est(3_000, 2_000, 95_000), 110_000, false)).toBeCloseTo(1.1, 5);
+  });
+  it("is 1 when there is no real count or nothing was estimated", () => {
+    for (const real of [undefined, 0, -5, NaN]) expect(calibrationScale(est(100, 200, 700), real, false)).toBe(1);
+    expect(calibrationScale(est(0, 0, 0), 5_000, false)).toBe(1);
+  });
+  it("is kept between the lowest and highest factor", () => {
+    expect(calibrationScale(est(100, 200, 700), 1_000_000, false)).toBe(SCALE_MAX);
+    expect(calibrationScale(est(100, 200, 700), 10, false)).toBe(SCALE_MIN);
+  });
+  it("leaves a carried tools figure out of the estimate", () => {
+    expect(calibrationScale(est(100, 200, 700), 1_600, true)).toBeCloseTo(2, 5);
+  });
+});

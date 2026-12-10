@@ -7,11 +7,15 @@ import {
   cutWithinReply,
   heavyCount,
   justFinishedPlan,
+  nextResultsWindow,
+  replyBudget,
+  tokensOf,
   replyWindow,
   requestCount,
   rereads,
   toolResultStub,
   turnCount,
+  windowIsFull,
 } from "../toolResults.ts";
 
 type M = { role: string; content: string; toolCalls?: { id: string; name: string; arguments: string }[]; toolCallId?: string; planStep?: string };
@@ -132,6 +136,41 @@ describe("one heavy turn", () => {
   });
 });
 
+describe("the results budget is what the window has left after what can't be hidden", () => {
+  const W = 196_608;
+
+  it("is the two caps when nothing else is held", () => {
+    expect(replyBudget({ window: W, nonResultReal: 0, floor: 8_000 })).toEqual({ high: 80_000, low: 40_000 });
+  });
+
+  it("shrinks with what can't be hidden: 70% and 50% of the window minus it", () => {
+    expect(replyBudget({ window: W, nonResultReal: 75_000, floor: 8_000 })).toEqual({ high: 62_625, low: 23_304 });
+  });
+
+  it("the failed run's 69,000 real tokens of fixed parts leave far less than the old 112,000", () => {
+    // system 11.2k + tools 5.8k + the model's own 58k.
+    const b = replyBudget({ window: W, nonResultReal: 75_000, floor: 8_000 });
+    expect(b.high).toBeLessThan(112_000);
+    expect(75_000 + b.high).toBeLessThan(0.92 * W);
+  });
+
+  it("never goes below the floor, however much can't be hidden", () => {
+    expect(replyBudget({ window: W, nonResultReal: 150_000, floor: 8_000 })).toEqual({ high: 8_000, low: 8_000 });
+    expect(replyBudget({ window: W, nonResultReal: 500_000, floor: 12_345 })).toEqual({ high: 12_345, low: 12_345 });
+    // A bigger floor wins over a smaller share too.
+    expect(replyBudget({ window: W, nonResultReal: 100_000, floor: 30_000 })).toEqual({ high: 37_625, low: 30_000 });
+  });
+
+  it("is the fixed 30,000 and 10,000 with no window or no count", () => {
+    expect(replyBudget({ nonResultReal: 5_000, floor: 8_000 })).toEqual({ high: 30_000, low: 10_000 });
+    expect(replyBudget({ window: 0, nonResultReal: 5_000 })).toEqual({ high: 30_000, low: 10_000 });
+    expect(replyBudget({ window: NaN, nonResultReal: 5_000 })).toEqual({ high: 30_000, low: 10_000 });
+    expect(replyBudget({ window: W })).toEqual({ high: 30_000, low: 10_000 });
+    expect(replyBudget({ window: W, nonResultReal: NaN })).toEqual({ high: 30_000, low: 10_000 });
+    expect(replyBudget({ window: W, nonResultReal: 5_000 }).high).toBeGreaterThan(30_000);
+  });
+});
+
 describe("the window of one reply follows the model's context size", () => {
   it("is 40% and 20% of a known size, held under 80,000 and 40,000", () => {
     expect(replyWindow(64_000)).toEqual({ high: 25_600, low: 12_800 });
@@ -234,5 +273,111 @@ describe("counting what was left out, for the usage log", () => {
         { name: "grep", arguments: '{"path":"f1"}' },
       ]),
     ).toBe(1);
+  });
+});
+
+describe("the marks for a reply's next request, from what its last one really cost", () => {
+  const W = 196_608;
+  // A reply of `n` results of 1,000 estimated tokens each (4,000 characters).
+  const sizes = (n: number) => Array.from({ length: n }, () => 4_000);
+  const keptAfter = (sz: number[], window: { high: number; low: number }) => sz.slice(cutWithinReply(sz, window)).reduce((n, c) => n + tokensOf(c), 0);
+
+  it("works out nothing without a window, a real count, or the kept-results figure", () => {
+    const usage = { contextTokens: 150_000, scale: 1.4, keptResultTokens: 50_000 };
+    expect(nextResultsWindow({ usage, resultSizes: [] })).toBeUndefined();
+    expect(nextResultsWindow({ contextSize: 0, usage, resultSizes: [] })).toBeUndefined();
+    expect(nextResultsWindow({ contextSize: W, resultSizes: [] })).toBeUndefined();
+    expect(nextResultsWindow({ contextSize: W, usage: { ...usage, contextTokens: 0 }, resultSizes: [] })).toBeUndefined();
+    expect(nextResultsWindow({ contextSize: W, usage: { contextTokens: 150_000, scale: 1.4 }, resultSizes: [] })).toBeUndefined();
+  });
+
+  it("counts everything that is not a kept result as what can't be hidden, and gives the marks in estimates", () => {
+    // 75,000 real that can't go: 140,000 real prompt with 50,000 estimated results at 1.3.
+    const w = nextResultsWindow({ contextSize: W, usage: { contextTokens: 75_000 + 65_000, scale: 1.3, keptResultTokens: 50_000 }, resultSizes: sizes(50) })!;
+    // The budget is 62,625 / 23,304 real tokens, divided by the scale to estimates.
+    expect(w).toEqual({ high: Math.floor(62_625 / 1.3), low: Math.floor(23_304 / 1.3) });
+  });
+
+  it("with no scale reported the estimate is taken as real", () => {
+    expect(nextResultsWindow({ contextSize: W, usage: { contextTokens: 75_000 + 50_000, keptResultTokens: 50_000 }, resultSizes: [] })).toEqual({ high: 62_625, low: 23_304 });
+  });
+
+  it("never goes below the floor: the last three results, or 8,000 real tokens", () => {
+    const full = { contextTokens: 190_000, scale: 1.4, keptResultTokens: 10_000 };
+    // Nothing can be kept by the budget; the floor is 8,000 real, 5,714 estimated.
+    expect(nextResultsWindow({ contextSize: W, usage: full, resultSizes: sizes(10) })).toEqual({ high: Math.floor(8_000 / 1.4), low: Math.floor(8_000 / 1.4) });
+    // Three results of 10,000 estimated tokens are 42,000 real, more than 8,000.
+    expect(nextResultsWindow({ contextSize: W, usage: full, resultSizes: [40_000, 40_000, 40_000, 40_000] })).toEqual({ high: 30_000, low: 30_000 });
+  });
+
+  // The failed run on chat 0b56dd84: system 11.2k, tools 5.8k, the model's own
+  // text 58k, results kept by the fixed marks about 112k real, at a scale of 1.414.
+  describe("the run that was refused", () => {
+    const keptEst = 78_000;
+    const kept = Math.round(keptEst * 1.414);
+    const usage = { contextTokens: 11_200 + 5_800 + 58_000 + kept, scale: 1.414, keptResultTokens: keptEst };
+    const rest = usage.contextTokens - kept;
+
+    it("the fixed marks leave the next request above 92% of the window", () => {
+      const left = keptAfter(sizes(78), replyWindow(W));
+      expect(rest + left * 1.414).toBeGreaterThan(0.92 * W);
+    });
+
+    it("the marks from the real count leave it well under 92%", () => {
+      const w = nextResultsWindow({ contextSize: W, usage, resultSizes: sizes(78) })!;
+      const left = keptAfter(sizes(78), w);
+      expect(left).toBeLessThan(keptAfter(sizes(78), replyWindow(W)));
+      expect(rest + left * 1.414).toBeLessThan(0.92 * W);
+    });
+  });
+
+  it("code-heavy content (scale 1.4) hides more than prose (1.1) and both stay under the window", () => {
+    const run = (scale: number) => {
+      const w = nextResultsWindow({ contextSize: W, usage: { contextTokens: 75_000 + Math.round(50_000 * scale), scale, keptResultTokens: 50_000 }, resultSizes: sizes(50) })!;
+      const cut = cutWithinReply(sizes(50), w);
+      return { cut, total: 75_000 + keptAfter(sizes(50), w) * scale };
+    };
+    const code = run(1.4);
+    const prose = run(1.1);
+    expect(code.cut).toBeGreaterThan(prose.cut);
+    expect(code.total).toBeLessThan(W);
+    expect(prose.total).toBeLessThan(W);
+  });
+});
+
+describe("whether a reply's next request cannot fit", () => {
+  const W = 196_608;
+  const sizes = (n: number) => Array.from({ length: n }, () => 4_000);
+  // 1,000 estimated tokens a result, at a scale of 1.414: 1,414 real each.
+  const usage = (rest: number, results = 50) => ({ contextTokens: rest + Math.round(results * 1_000 * 1.414), scale: 1.414, keptResultTokens: results * 1_000 });
+
+  it("the refused run (system 11.2k, tools 5.8k, the model's text 58k) fits once its results are left out", () => {
+    expect(windowIsFull({ contextSize: W, usage: usage(11_200 + 5_800 + 58_000, 78), resultSizes: sizes(78) })).toBe(false);
+  });
+
+  it("fires when what can't be left out plus the results' floor passes 92% of the window", () => {
+    // 0.92 × 196,608 = 180,879. The floor is the last three results, 4,242 real, but 8,000 at least.
+    expect(windowIsFull({ contextSize: W, usage: usage(173_000), resultSizes: sizes(50) })).toBe(true);
+    expect(windowIsFull({ contextSize: W, usage: usage(172_000), resultSizes: sizes(50) })).toBe(false);
+  });
+
+  it("counts the floor as the last three results when they are bigger than 8,000 real tokens", () => {
+    const big = [40_000, 40_000, 40_000]; // 30,000 estimated, 42,420 real
+    expect(windowIsFull({ contextSize: W, usage: usage(140_000, 1), resultSizes: big })).toBe(true);
+    expect(windowIsFull({ contextSize: W, usage: usage(130_000, 1), resultSizes: big })).toBe(false);
+  });
+
+  it("counts no more than the results there are", () => {
+    // One 400-character result is 100 estimated tokens: far under the 8,000 floor.
+    expect(windowIsFull({ contextSize: W, usage: usage(178_000, 1), resultSizes: [400] })).toBe(false);
+    expect(windowIsFull({ contextSize: W, usage: usage(178_000, 1), resultSizes: sizes(10) })).toBe(true);
+  });
+
+  it("never fires without a known window or a real count: the request goes as before", () => {
+    const u = usage(190_000);
+    expect(windowIsFull({ usage: u, resultSizes: sizes(50) })).toBe(false);
+    expect(windowIsFull({ contextSize: 0, usage: u, resultSizes: sizes(50) })).toBe(false);
+    expect(windowIsFull({ contextSize: W, resultSizes: sizes(50) })).toBe(false);
+    expect(windowIsFull({ contextSize: W, usage: { contextTokens: 190_000, scale: 1.4 }, resultSizes: sizes(50) })).toBe(false);
   });
 });

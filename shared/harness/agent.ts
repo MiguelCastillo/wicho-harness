@@ -5,8 +5,9 @@ import type { VerificationResult, Api, ModelOptions, Purpose, Kind, ChatMessage,
 import type { StepReport } from "./planReports.ts";
 import { closeOpenToolCalls } from "./closeOpenToolCalls.ts";
 import { COMPACT_REFUSAL } from "./compact.ts";
-import { callKey, shareTokens, isEmptyReply } from "./helpers.ts";
+import { callKey, shareTokens, isEmptyReply, windowFullError } from "./helpers.ts";
 import { ProgressWatch } from "./progress.ts";
+import { nextResultsWindow, windowIsFull, type ReplyWindow } from "./toolResults.ts";
 import { applyTodoCall, openTodos } from "./todos.ts";
 import { addNote, isNoteTool, noteFromCall, planNotesMessage } from "./replyNotes.ts";
 import { NOTE_KEPT_FOR_PLAN_ANSWER } from "./replyNoteKinds.ts";
@@ -277,6 +278,9 @@ export interface RunTurnResult {
   messages: ChatMessage[];
   attached: string[];
   error?: string;
+  // The marks the turn's last request used, when they were worked out from a
+  // real count (nextResultsWindow): where the cut ended is saved with these.
+  resultsWindow?: ReplyWindow;
 }
 
 // Why a request of a turn is made, for the connection's module.
@@ -353,6 +357,9 @@ export async function runTurn(
   let pieces = 0;
   let streamedMs = 0;
   let serverTps: number | undefined;
+  // The marks for the next request, from what the last one really cost. None on
+  // a reply's first request, or when nothing real was reported: the fixed marks.
+  let resultsWindow: ReplyWindow | undefined;
 
   try {
     let lastToolResults: number[] = [];
@@ -401,6 +408,7 @@ export async function runTurn(
           purpose: turnPurpose(round, { planning, planStep: !!planStep, aside: !!config.aside }),
           ...(clearCount !== undefined ? { clearCount } : {}),
           ...(contextSize ? { contextSize } : {}),
+          ...(resultsWindow ? { resultsWindow } : {}),
           ...(stepReports?.length ? { stepReports } : {}),
           ...(sendThinkingBack === true ? { sendThinkingBack } : {}),
           ...(thinkAllSteps === true ? { thinkAllSteps } : {}),
@@ -439,6 +447,12 @@ export async function runTurn(
       const toolCalls: ToolCall[] = asked;
       if (replyUsage) setUsage(replyUsage);
       if (replyUsage?.buckets && toolsOn) toolsTokens = replyUsage.buckets.tools;
+      // This reply's own results, oldest first, for the floor of the marks.
+      resultsWindow = nextResultsWindow({
+        contextSize,
+        usage: replyUsage,
+        resultSizes: history.slice(questionAt + 1).flatMap((m) => (m.role === "tool" ? [m.content.length] : [])),
+      });
       if (streamRate.first) {
         pieces += streamRate.pieces;
         streamedMs += performance.now() - streamRate.first;
@@ -511,7 +525,7 @@ export async function runTurn(
       }
 
       for (const call of toolCalls) {
-        if (controller.signal.aborted) return { ok, messages: [...forgotten, ...history], attached, error };
+        if (controller.signal.aborted) return { ok, messages: [...forgotten, ...history], attached, error, ...(resultsWindow ? { resultsWindow } : {}) };
         let toolStarted = performance.now();
         let result: string;
         let diff: string | undefined;
@@ -587,7 +601,7 @@ export async function runTurn(
               outcome = { needsLocation: { ...outcome.needsLocation, canSetWorkingDir: true } };
             }
             const answer = await askUser(outcome as any, controller.signal);
-            if (controller.signal.aborted) return { ok, messages: [...forgotten, ...history], attached, error };
+            if (controller.signal.aborted) return { ok, messages: [...forgotten, ...history], attached, error, ...(resultsWindow ? { resultsWindow } : {}) };
             toolStarted = performance.now();
             // Make plan answers any question the same way: nothing was done, and
             // the work goes into a plan.
@@ -798,6 +812,13 @@ export async function runTurn(
         ok = false;
         break;
       }
+      // The next request cannot fit even with this reply's results left out to
+      // their floor: it is not sent (the server would refuse it). The reply ends
+      // as a failure that says so; the history is kept whole, nothing is cut.
+      if (windowIsFull({ contextSize, usage: replyUsage, resultSizes: history.slice(questionAt + 1).flatMap((m) => (m.role === "tool" ? [m.content.length] : [])) })) {
+        const made = (planStep ? history.filter((m) => m.planStep === planStep) : history.slice(questionAt + 1)).reduce((n, m) => n + (m.toolCalls?.length ?? 0), 0);
+        throw new Error(windowFullError(made, !!planStep));
+      }
     }
   } catch (e) {
     if (!controller.signal.aborted) {
@@ -825,7 +846,7 @@ export async function runTurn(
     );
     setMessages([...forgotten, ...history]);
   }
-  return { ok, messages: [...forgotten, ...history], attached, error };
+  return { ok, messages: [...forgotten, ...history], attached, error, ...(resultsWindow ? { resultsWindow } : {}) };
 }
 
 // ── plan runner ──────────────────────────────────────────────────────────────

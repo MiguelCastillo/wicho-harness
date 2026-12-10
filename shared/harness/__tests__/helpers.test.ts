@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { ChatMessage, ToolCall } from "../../types/index";
-import { shareTokens, callKey, commandSummary, INTERRUPTED, failureLine, shownFailure } from "../helpers";
+import { shareTokens, callKey, commandSummary, INTERRUPTED, failureLine, shownFailure, windowFullError } from "../helpers";
 
 // ── shareTokens ─────────────────────────────────────────────────────────────
 
@@ -248,6 +248,23 @@ describe("failureLine", () => {
     expect(failureLine("", "Anthropic", "stopped")).toBe("You stopped this reply.");
     expect(failureLine(INTERRUPTED, "Anthropic", "restart")).toBe("The server restarted during this reply.");
     expect(failureLine("TypeError: fetch failed", "Anthropic", "taken-over")).toBe("Another server took this over.");
+  });
+
+  it("says a plan step used the model's whole window, how many calls, and what Continue does", () => {
+    expect(failureLine(`Error: ${windowFullError(287, true)}`, "Anthropic")).toBe(
+      "This step has used the model's whole window after 287 tool calls, so no more requests were sent. Continue starts the step again with an empty window; work saved in files stays.",
+    );
+  });
+
+  it("says a chat reply used the whole window, without offering Continue", () => {
+    const line = failureLine(windowFullError(12, false));
+    expect(line).toBe("This reply has used the model's whole window after 12 tool calls, so no more requests were sent. Nothing was cut from the chat.");
+    expect(line).not.toContain("Continue");
+  });
+
+  it("writes one call in the singular, and names no server", () => {
+    expect(windowFullError(1, true)).toBe("The model's window is full after 1 tool call in a plan step.");
+    expect(failureLine(windowFullError(1, true), "Work llama")).toMatch(/^This step has used the model's whole window after 1 tool call,/);
   });
 
   it("keeps the provider-error and empty-reply lines when no kind is saved", () => {

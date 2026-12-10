@@ -106,6 +106,16 @@ export function scaleBuckets(buckets: Buckets, realPrompt: number | undefined, t
   return { buckets: out, scale };
 }
 
+// How many real tokens one estimated token was worth in the request just sent:
+// the real prompt (contextTokens minus outputTokens, not the fresh-only
+// promptTokens) over the estimate of that same request, kept between SCALE_MIN
+// and SCALE_MAX. 1 when there is no real count or nothing was estimated, so the
+// estimates are used as they are. It is the factor scaleBuckets already applies
+// to the rows. Pure: no React, no I/O.
+export function calibrationScale(buckets: Buckets, realPrompt: number | undefined, toolsCarried: boolean): number {
+  return scaleBuckets(buckets, realPrompt, toolsCarried).scale ?? 1;
+}
+
 // The rows once the system prompt and the tool definitions are counted exactly.
 // `real` is the stored real prompt (contextTokens minus outputTokens). What is
 // left after the system prompt, and the tools when this request carried them,

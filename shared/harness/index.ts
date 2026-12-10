@@ -6,9 +6,9 @@ export { asideNote, isAside, plainCount, splitAsides, weaveAsides, withoutAsides
 export type { AsideGroup } from "./asides.ts";
 export { NOT_STARTED_CALL, MAY_HAVE_RUN_CALL, SAFE_TO_REPEAT_CALL, UNFINISHED_CALL, callsWaitingForAnswer, closeOpenToolCalls } from "./closeOpenToolCalls.ts";
 export { COMPACT_FAILED, MAX_COMPACT_TRIES, mustCompactFirst, needsCompaction, summaryOf } from "./compact.ts";
-export { exactBuckets, breakdownRows, toolResultSizes, countBuckets, scaleBuckets, SKILL_TOOL } from "./contextBuckets.ts";
+export { exactBuckets, breakdownRows, toolResultSizes, countBuckets, scaleBuckets, calibrationScale, SKILL_TOOL } from "./contextBuckets.ts";
 export { CONTEXT_FULL_AT, CONTEXT_WARN_AT, contextShare } from "./contextShare.ts";
-export { INTERRUPTED, failureLine, commandSummary, shownFailure } from "./helpers.ts";
+export { INTERRUPTED, failureLine, commandSummary, shownFailure, windowFullError } from "./helpers.ts";
 export type { Host } from "./host.ts";
 export { ASIDE_TOOLS, filesChanged, stepOutput, planFromCall, stepPrompt, weighDispute, PLANNING_NOTE, CHECK_TOOLS, checkRoom, reviewStep, commandFailedPrompt, disputePrompt, disputeHolds, disputeNote, canMarkDone, stepLine } from "./plan.ts";
 export type { WholeFile, Dispute } from "./plan.ts";
@@ -27,4 +27,4 @@ export type { RunnerEnv, RunnerHandle, Ask, Answer } from "./runnerTypes.ts";
 export { askForReport, fallbackReport, heldNotesText, withHeldNotes } from "./threadReport.ts";
 export type { ReportInput } from "./threadReport.ts";
 export { readTodos } from "./todos.ts";
-export { toolResultStub, clearOldToolResults, clearedBy, justFinishedPlan, replyWindow, requestCount, rereads, resultCount } from "./toolResults.ts";
+export { toolResultStub, clearOldToolResults, clearedBy, justFinishedPlan, nextResultsWindow, replyBudget, replyWindow, requestCount, rereads, resultCount, windowIsFull } from "./toolResults.ts";

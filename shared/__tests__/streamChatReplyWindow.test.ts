@@ -27,6 +27,8 @@ const withOutlines = (outline: boolean): ChatMessage[] => history.map((m) => (m.
 
 // The request bodies of the last call.
 let sentBodies: any[] = [];
+// The usage of the last llama.cpp reply.
+let lastUsage: any;
 
 async function llamaSent(extra: object) {
   const requests: any[] = (sentBodies = []);
@@ -41,7 +43,8 @@ async function llamaSent(extra: object) {
       return new Response(chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
     }),
   );
-  await streamChat({ ...base, model: "qwen", api: "openai", kind: "llama", ...extra } as any, () => {}, new AbortController().signal);
+  const reply = await streamChat({ ...base, model: "qwen", api: "openai", kind: "llama", ...extra } as any, () => {}, new AbortController().signal);
+  lastUsage = reply.usage;
   // How many of the seven results went out whole.
   return requests[0].messages.filter((m: any) => m.role === "tool" && m.content.length === 20_000).length;
 }
@@ -99,6 +102,27 @@ describe("the window of one reply in a request", () => {
   it("Claude with no size known keeps the fixed 30,000 / 10,000: the newest two", async () => {
     expect(await claudeKeep({})).toBe(2);
     expect(await claudeKeep({ contextSize: 0 })).toBe(2);
+  });
+});
+
+describe("marks worked out from a real count (resultsWindow)", () => {
+  // Marks of 12,000 / 6,000 estimated tokens: the cut moves three times over
+  // seven results of about 5,000, and only the newest stays whole.
+  const marks = { high: 12_000, low: 6_000 };
+
+  it("llama.cpp uses them in place of the share of the context size", async () => {
+    expect(await llamaSent({ contextSize: 196_608, resultsWindow: marks })).toBe(1);
+  });
+
+  it("Claude is told to keep the same count llama.cpp leaves whole", async () => {
+    expect(await claudeKeep({ contextSize: 196_608, resultsWindow: marks })).toBe(1);
+  });
+
+  it("reports the estimated tokens of the results it sent whole, for the next round", async () => {
+    await llamaSent({ contextSize: 196_608, resultsWindow: marks });
+    expect(lastUsage.keptResultTokens).toBe(5_000);
+    await llamaSent({ contextSize: 196_608 });
+    expect(lastUsage.keptResultTokens).toBe(35_000);
   });
 });
 

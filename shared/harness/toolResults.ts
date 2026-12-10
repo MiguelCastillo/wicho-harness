@@ -1,4 +1,4 @@
-import type { Cleared, CutState } from "../types/index.ts";
+import type { Cleared, CutState, Usage } from "../types/index.ts";
 // Old tool results, left out of what the model is sent. Every request carries
 // the whole chat since Clear context, and in a working chat most of that is
 // tool results (whole files, command output) the model needed once, while it
@@ -77,6 +77,88 @@ export function replyWindow(contextSize?: number): ReplyWindow {
     high: Math.min(Math.floor(contextSize * REPLY_HIGH_SHARE), REPLY_HIGH_CAP_TOKENS),
     low: Math.min(Math.floor(contextSize * REPLY_LOW_SHARE), REPLY_LOW_CAP_TOKENS),
   };
+}
+
+// What the results may take in a reply once the real size of everything that
+// can't be hidden is known (nonResultReal: system, tools, step instructions, the
+// model's own text and calls, in real tokens). Hide above 70% of the window and
+// keep after 50%, counted after that; the caps stay as upper bounds (cost) and
+// floor (real tokens) is the least ever kept. Real tokens, not the estimate:
+// the caller scales its estimates first. With no known window, or no usable
+// count, the fixed window, as replyWindow gives it.
+export const RESULTS_HIGH_SHARE = 0.7;
+export const RESULTS_LOW_SHARE = 0.5;
+export function replyBudget({ window, nonResultReal, floor = 0 }: { window?: number; nonResultReal?: number; floor?: number }): ReplyWindow {
+  const usable = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
+  if (!usable(window) || window <= 0 || !usable(nonResultReal)) return DEFAULT_REPLY_WINDOW;
+  const least = usable(floor) ? Math.max(0, Math.floor(floor)) : 0;
+  const rest = Math.max(0, nonResultReal);
+  return {
+    high: Math.max(Math.floor(Math.min(REPLY_HIGH_CAP_TOKENS, RESULTS_HIGH_SHARE * window - rest)), least),
+    low: Math.max(Math.floor(Math.min(REPLY_LOW_CAP_TOKENS, RESULTS_LOW_SHARE * window - rest)), least),
+  };
+}
+
+// The least a reply keeps of its own results, in real tokens: the last three
+// results, or this many, whichever is more.
+export const RESULTS_FLOOR_TOKENS = 8_000;
+export const RESULTS_FLOOR_KEPT = 3;
+
+// The marks for a reply's next request, in estimated tokens (what cutWithinReply
+// counts), from what its last request really cost. `usage` is that request's
+// usage: contextTokens is its real prompt plus the reply, so everything of it
+// that is not a kept result (system, tools, instructions, the model's own text
+// and calls, and the reply just made) is what can't be left out. The kept
+// results are estimated (keptResultTokens) and scaled by `scale` to real tokens;
+// replyBudget turns what is left of the window into marks, and they are divided
+// by the same scale to be in estimates again. `resultSizes` are this reply's
+// results in characters, oldest first, for the floor. Without a window, or
+// without a real count, undefined: the caller keeps the fixed marks. Never looks
+// at which vendor it is.
+export function nextResultsWindow({ contextSize, usage, resultSizes }: { contextSize?: number; usage?: Pick<Usage, "contextTokens" | "scale" | "keptResultTokens">; resultSizes: number[] }): ReplyWindow | undefined {
+  const split = realSplit(contextSize, usage);
+  if (!split) return undefined;
+  const { scale, rest } = split;
+  const budget = replyBudget({ window: contextSize, nonResultReal: rest, floor: Math.max(RESULTS_FLOOR_TOKENS, newestReal(resultSizes, scale)) });
+  return { high: Math.floor(budget.high / scale), low: Math.floor(budget.low / scale) };
+}
+
+// The last request's real size split in two, in real tokens: `rest` is what can't
+// be left out and `scale` the real tokens per estimated one. Undefined when the
+// window or the real count is unknown: nothing can be worked out then.
+function realSplit(contextSize: number | undefined, usage?: Pick<Usage, "contextTokens" | "scale" | "keptResultTokens">): { scale: number; rest: number } | undefined {
+  const real = usage?.contextTokens;
+  const kept = usage?.keptResultTokens;
+  if (typeof contextSize !== "number" || !Number.isFinite(contextSize) || contextSize <= 0) return undefined;
+  if (typeof real !== "number" || !Number.isFinite(real) || real <= 0) return undefined;
+  if (typeof kept !== "number" || !Number.isFinite(kept) || kept < 0) return undefined;
+  const scale = typeof usage?.scale === "number" && Number.isFinite(usage.scale) && usage.scale > 0 ? usage.scale : 1;
+  return { scale, rest: real - kept * scale };
+}
+
+// The newest results' size (the floor's last three), in real tokens.
+const newestReal = (resultSizes: number[], scale: number) =>
+  resultSizes.slice(-RESULTS_FLOOR_KEPT).reduce((n, chars) => n + tokensOf(chars), 0) * scale;
+
+// A request is not sent when, even with this reply's results left out down to
+// their floor, it is projected above this share of the window: the model's own
+// text and calls and the fixed parts alone leave no room, and the server would
+// refuse it.
+export const WINDOW_FULL_SHARE = 0.92;
+
+// Whether the reply's next request cannot fit. The projection, in real tokens, is
+// what can't be left out (as nextResultsWindow counts it) plus the results at
+// their floor: the last three, or RESULTS_FLOOR_TOKENS, whichever is more, but no
+// more than there are. `resultSizes` are this reply's results in characters,
+// oldest first, the ones just made included. False when the window or the real
+// count is unknown (never stops a reply on a guess). Never looks at which vendor
+// it is.
+export function windowIsFull({ contextSize, usage, resultSizes }: { contextSize?: number; usage?: Pick<Usage, "contextTokens" | "scale" | "keptResultTokens">; resultSizes: number[] }): boolean {
+  const split = realSplit(contextSize, usage);
+  if (!split) return false;
+  const all = resultSizes.reduce((n, chars) => n + tokensOf(chars), 0) * split.scale;
+  const atFloor = Math.min(all, Math.max(RESULTS_FLOOR_TOKENS, newestReal(resultSizes, split.scale)));
+  return split.rest + atFloor > WINDOW_FULL_SHARE * contextSize!;
 }
 
 type Message = { role: string; content: string; toolCalls?: { id: string; name: string; arguments?: string }[]; toolCallId?: string; planStep?: string; outline?: string };
