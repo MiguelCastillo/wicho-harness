@@ -13,7 +13,7 @@ import { splitAsides, weaveAsides } from "./asides.ts";
 import { summaryOf } from "./compact.ts";
 import { repeatedCalls } from "./forgottenCalls.ts";
 import { threadsUpdate } from "./planThread.ts";
-import { requestCount, turnCount } from "./toolResults.ts";
+import { replyWindow, requestCount, turnCount } from "./toolResults.ts";
 import { stepReports } from "./planReports.ts";
 import type { RunnerHandle, TurnUsage } from "./runnerTypes.ts";
 
@@ -93,6 +93,10 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
     const clearCount = planStep
       ? undefined
       : turnCount([...history, { role: "user", content: text }], first.toolResultCut, start, Date.now());
+    // The model's context size, on every connection: it sets how heavy one
+    // reply's results may get before the oldest go, and the end of the turn must
+    // use the same window the requests did. Unknown keeps the fixed window.
+    const contextSize = h.env.models.find((m) => m.id === model)?.contextSize;
     if (clearCount !== undefined) {
       h.edit((s) => ({ ...s, toolResultCut: { from: start, count: clearCount, lastRequestAt: s.toolResultCut?.lastRequestAt ?? 0 } }));
     }
@@ -338,6 +342,7 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
         // (see the tool-result push in agent.ts).
         readImage: h.readImage,
         ...(clearCount !== undefined ? { clearCount } : {}),
+        ...(contextSize ? { contextSize } : {}),
         ...(reports.length ? { stepReports: reports } : {}),
       },
       callbacks,
@@ -346,7 +351,7 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
     // Where the cut ended: further on if the turn was heavy on its own, so the
     // next turn goes on from there instead of sending those results again.
     if (clearCount !== undefined) {
-      const ended = requestCount(result.messages.slice(start), clearCount);
+      const ended = requestCount(result.messages.slice(start), clearCount, replyWindow(contextSize));
       h.edit((s) => (s.toolResultCut && ended > s.toolResultCut.count ? { ...s, toolResultCut: { ...s.toolResultCut, count: ended } } : s));
     }
 

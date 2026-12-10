@@ -3,6 +3,7 @@
 // at the moment it is used, so a test that replaces one of those calls
 // replaces it here too.
 
+import { connection } from "../../shared/connections/index.ts";
 import { getCapabilities, listModels, runCheckCommand, runTool, streamChat } from "../../shared/api.ts";
 import type { Host } from "../../shared/harness/index.ts";
 import { newId } from "../../shared/lib/uuid.ts";
@@ -11,6 +12,7 @@ import { nestedSessionFrom } from "../../shared/state/sessionTree.ts";
 
 export const serverHost: Host = {
   streamChat: (req, onDelta, signal) => streamChat(req, onDelta, signal),
+  clearsToolResultsHere: (kind) => connection(kind).clearsToolResultsHere,
   runTool: (call, context, signal) => runTool(call, context, signal),
   runCheckCommand: (workingDir, attachments, folder) => runCheckCommand(workingDir, attachments, folder),
   listModels: (connectorId) => listModels(connectorId),

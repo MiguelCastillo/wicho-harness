@@ -72,6 +72,21 @@ export function planInsteadResult(ask: object): string {
 
 // ── repeat guard ────────────────────────────────────────────────────────────
 
+// How much of an earlier result the repeat refusal quotes back to the model.
+export const REPEAT_QUOTE_CHARS = 300;
+
+// The refusal for a call that already ran too often in this reply. When the
+// call's last result is known, a short clip of it is quoted word for word (the
+// harness never interprets a tool's output) so the model sees what it already
+// has and tries another file, folder or approach.
+export function repeatRefusal(times: number, earlier: string | undefined): string {
+  const head = `this exact call already ran ${times} times in this reply`;
+  if (earlier === undefined) return `${head}; answer with what you have`;
+  const text = earlier.trim();
+  const clip = text.length > REPEAT_QUOTE_CHARS ? `${text.slice(0, REPEAT_QUOTE_CHARS)}… (cut; ${text.length} characters in all)` : text;
+  return `${head}, and it already returned this: ${clip}\nDon't ask again: try a different file, folder or approach, or answer with what you have`;
+}
+
 // Tracks how many times each tool call has run in the current reply. Returns
 // true when the call should be blocked (repeat guard fired).
 export function shouldBlockRepeat(
@@ -177,6 +192,9 @@ export interface RunTurnConfig {
   // How many of the oldest tool results each request of this turn leaves
   // out (turnCount in shared/harness/toolResults.ts); left out, each request decides.
   clearCount?: number;
+  // The model's context size, passed on to every request (ChatRequest.contextSize);
+  // set only where the connection clears old results here.
+  contextSize?: number;
   // One report per step of a plan that just finished (stepReports in
   // shared/harness/planReports.ts): each request of this turn sends them in
   // place of the steps' messages. Left out, the history goes as it is.
@@ -296,7 +314,7 @@ export async function runTurn(
     connectorId, kind, api, model, toolsOn, modelOptions, planning, planStep,
     systemPrompt, toolDefinitions, toolContextUpdate, seenUpdate,
     history: baseHistory, forgotten, attached: attachedBase,
-    chatId, controller, started, text, images, imagesBase64, readImage, replyTo, clearCount, stepReports, sendThinkingBack, thinkAllSteps, reasoningEffort,
+    chatId, controller, started, text, images, imagesBase64, readImage, replyTo, clearCount, contextSize, stepReports, sendThinkingBack, thinkAllSteps, reasoningEffort,
   } = config;
   const { host, setMessages, setError, setFailed, setUsage, setAbort, killSignal, refreshModels, askUser, attach, setWorkingDir, setPlanProposal, setPastPlans, setPlanAnchor, setPlanContext, setPlanSummary, changePlan, todosRef, changeTodos, planRef, planRunningRef, planAnchor, planContext, planSummary } = callbacks;
 
@@ -341,6 +359,8 @@ export async function runTurn(
     // The tools' estimated size from the last request (see countRequest).
     let toolsTokens: number | undefined;
     const ran = new Map<string, number>();
+    // Each call's last result text, by the same key, so a refusal can quote it.
+    const lastResult = new Map<string, string>();
     const watch = new ProgressWatch();
     let stopReason: string | null = null;
     let stoppedRounds = 0;
@@ -380,6 +400,7 @@ export async function runTurn(
           options: modelOptions,
           purpose: turnPurpose(round, { planning, planStep: !!planStep, aside: !!config.aside }),
           ...(clearCount !== undefined ? { clearCount } : {}),
+          ...(contextSize ? { contextSize } : {}),
           ...(stepReports?.length ? { stepReports } : {}),
           ...(sendThinkingBack === true ? { sendThinkingBack } : {}),
           ...(thinkAllSteps === true ? { thinkAllSteps } : {}),
@@ -496,6 +517,8 @@ export async function runTurn(
         let diff: string | undefined;
         // Image refs the tool saved for the model to see (see the push below).
         let outcomeImages: { id: string; mediaType: string }[] | undefined;
+        // The outline the tool supplied, saved on the tool message as given.
+        let outcomeOutline: string | undefined;
 
         const key = callKey(call);
         // Notes are not counted: each one is a new note.
@@ -554,9 +577,7 @@ export async function runTurn(
             // The error result goes back to the model and the reply goes on:
             // it still has the tools, so it decides what to do next. A reply
             // that keeps repeating is caught by ProgressWatch, not here.
-            throw new Error(
-              `this exact call already ran ${times} times in this reply; answer with what you have`,
-            );
+            throw new Error(repeatRefusal(times, lastResult.get(key)));
           }
 
           let outcome = await runRecorded({ chatId, workingDir, attachments: attached, todos: openList(), connectorId, model, promptDir: config.promptDir });
@@ -633,14 +654,19 @@ export async function runTurn(
             }
           }
           result = outcome.result;
+          if (!isNoteTool(call.name)) lastResult.set(key, result);
           outcomeImages = "images" in outcome ? outcome.images : undefined;
+          outcomeOutline = "outline" in outcome ? outcome.outline : undefined;
         } catch (e: any) {
           result = killSignal?.aborted
             ? "Error: the user stopped everything while this ran, so it was cut short and may have done part of its work"
             : `Error: ${e.message}`;
         }
 
-        if (CHANGES_DISK.has(call.name) && !result.startsWith("Error:")) ran.clear();
+        if (CHANGES_DISK.has(call.name) && !result.startsWith("Error:")) {
+          ran.clear();
+          lastResult.clear();
+        }
 
         // Where a note came up, for a plan step: which step and the files it
         // changed so far. Outside a plan step there is none.
@@ -748,6 +774,7 @@ export async function runTurn(
             toolCallId: call.id,
             stats: { ms: performance.now() - toolStarted },
             ...(toolImages && { images: toolImages }),
+            ...(outcomeOutline && !result.startsWith("Error:") && { outline: outcomeOutline }),
             ...(diff && !result.startsWith("Error:") && { diff }),
             ...tag,
           },

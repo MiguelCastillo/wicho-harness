@@ -27,9 +27,14 @@ import type { Cleared, CutState } from "../types/index.ts";
 //
 // What counts is weight, not the number of calls: a stub in place of a short
 // result saves nothing. One reply whose results are heavy on their own also
-// has its oldest results stubbed: when the ones kept pass REPLY_HIGH_TOKENS,
-// the oldest go until those kept are under REPLY_LOW_TOKENS. The gap between
-// the two means the cut moves rarely, for the same reason. On llama.cpp a
+// has its oldest results stubbed: when the ones kept pass the window's high
+// mark, the oldest go until those kept are under its low mark (replyWindow).
+// The gap between the two means the cut moves rarely, for the same reason.
+// Where the model's context size is known, on every connection, the marks are
+// REPLY_HIGH_SHARE and REPLY_LOW_SHARE of it, each held under a cap, so a big
+// window isn't emptied of results the model still needs (it read them again).
+// When no size is known they are REPLY_HIGH_TOKENS and REPLY_LOW_TOKENS, as
+// they always were. On llama.cpp a
 // result under SMALL_RESULT_CHARS is never stubbed (Anthropic clears by count
 // and can't tell; there a stub costs about what a short result does).
 //
@@ -45,22 +50,50 @@ export const WARM_MOVE_TOKENS = 50_000;
 export const REPLY_HIGH_TOKENS = 30_000;
 export const REPLY_LOW_TOKENS = 10_000;
 export const SMALL_RESULT_CHARS = 1_000;
+// The same two marks as a share of the model's context size.
+export const REPLY_HIGH_SHARE = 0.4;
+export const REPLY_LOW_SHARE = 0.2;
+// The most the two marks can reach, however big the window. About 20,000 tokens
+// of every request are fixed overhead, so a share alone is unsafe on a small
+// window; and on a huge one more results only cost more per request (the
+// largest reply seen on Claude held 80,000 tokens of results).
+export const REPLY_HIGH_CAP_TOKENS = 80_000;
+export const REPLY_LOW_CAP_TOKENS = 40_000;
 
-type Message = { role: string; content: string; toolCalls?: { id: string; name: string; arguments?: string }[]; toolCallId?: string; planStep?: string };
+// Where one reply's results start to be left out (high) and how far they are
+// cut back to (low), in tokens.
+export interface ReplyWindow {
+  high: number;
+  low: number;
+}
+export const DEFAULT_REPLY_WINDOW: ReplyWindow = { high: REPLY_HIGH_TOKENS, low: REPLY_LOW_TOKENS };
+
+// The window for a model whose context size is known; the fixed one when it
+// isn't (missing, zero or not a number). The share of the size, held under its
+// cap. It never looks at which vendor it is.
+export function replyWindow(contextSize?: number): ReplyWindow {
+  if (typeof contextSize !== "number" || !Number.isFinite(contextSize) || contextSize <= 0) return DEFAULT_REPLY_WINDOW;
+  return {
+    high: Math.min(Math.floor(contextSize * REPLY_HIGH_SHARE), REPLY_HIGH_CAP_TOKENS),
+    low: Math.min(Math.floor(contextSize * REPLY_LOW_SHARE), REPLY_LOW_CAP_TOKENS),
+  };
+}
+
+type Message = { role: string; content: string; toolCalls?: { id: string; name: string; arguments?: string }[]; toolCallId?: string; planStep?: string; outline?: string };
 
 export const tokensOf = (chars: number) => Math.ceil(chars / 4);
 
 // Inside one reply: how many of its results, oldest first, are left out,
 // given their sizes in characters. Replayed from the reply's first result, so
 // the same results always give the same answer, and a new result only moves
-// it when the kept ones pass REPLY_HIGH_TOKENS. The newest is always kept.
-export function cutWithinReply(sizes: number[]): number {
+// it when the kept ones pass the window's high mark. The newest is always kept.
+export function cutWithinReply(sizes: number[], window: ReplyWindow = DEFAULT_REPLY_WINDOW): number {
   let cut = 0;
   let kept = 0;
   sizes.forEach((size, i) => {
     kept += tokensOf(size);
-    if (kept <= REPLY_HIGH_TOKENS) return;
-    while (cut < i && kept > REPLY_LOW_TOKENS) kept -= tokensOf(sizes[cut++]);
+    if (kept <= window.high) return;
+    while (cut < i && kept > window.low) kept -= tokensOf(sizes[cut++]);
   });
   return cut;
 }
@@ -87,12 +120,12 @@ export function crossReplyCount(messages: Message[]): number {
 
 // For a turn whose own results are heavy: everything before the turn, and its
 // oldest results by weight (cutWithinReply). 0 when the turn isn't heavy.
-export function heavyCount(messages: Message[]): number {
+export function heavyCount(messages: Message[], window: ReplyWindow = DEFAULT_REPLY_WINDOW): number {
   if (!isLong(messages)) return 0;
   const users = userIndices(messages);
   const from = users.length ? users[users.length - 1] : -1;
   const sizes = messages.slice(from + 1).flatMap((m) => (m.role === "tool" ? [m.content.length] : []));
-  const cut = cutWithinReply(sizes);
+  const cut = cutWithinReply(sizes, window);
   return cut ? resultsBefore(messages, from + 1) + cut : 0;
 }
 
@@ -122,21 +155,33 @@ export function justFinishedPlan(messages: Message[], steps: { id: string; statu
 // How many of the oldest results one request leaves out: the turn's count
 // (turnCount), or more when the turn is heavy on its own. Without a turn's
 // count (a plan step, a side question, a page's own request), it is decided
-// from the history alone, as if the cut moved at every user message.
-export function requestCount(messages: Message[], turn?: number): number {
-  if (turn === undefined) return Math.max(crossReplyCount(messages), heavyCount(messages));
-  return Math.max(turn, heavyCount(messages));
+// from the history alone, as if the cut moved at every user message. `window`
+// is the reply's (replyWindow); left out, the fixed one.
+export function requestCount(messages: Message[], turn?: number, window: ReplyWindow = DEFAULT_REPLY_WINDOW): number {
+  if (turn === undefined) return Math.max(crossReplyCount(messages), heavyCount(messages, window));
+  return Math.max(turn, heavyCount(messages, window));
 }
 
-export const toolResultStub = (name: string, chars: number) =>
-  `[Removed to save space: the result of ${name} (${chars} characters). It is not recoverable here; a new call returns current content, not what was here before.]`;
+// The most of a tool's outline the note carries: the tool keeps its own well
+// under this, so this only guards a saved chat's field from being huge.
+export const MAX_OUTLINE_NOTE_CHARS = 800;
+
+// `outline` is what the tool supplied with the result, printed as given (cut
+// at the cap above, never read). Without one, the note is the plain one.
+export const toolResultStub = (name: string, chars: number, outline?: string) => {
+  const note = `[Removed to save space: the result of ${name} (${chars} characters). It is not recoverable here; a new call returns current content, not what was here before.]`;
+  const text = outline?.trim();
+  return text ? `${note}\nWhat it held, in outline: ${text.slice(0, MAX_OUTLINE_NOTE_CHARS)}` : note;
+};
 
 // The indices of the `count` oldest tool results: the ones a request leaves
 // out, and the set Anthropic clears when told to keep the rest.
 export const oldResults = (messages: Message[], count: number): number[] => resultIndices(messages).slice(0, count);
 export const resultCount = (messages: Message[]) => resultIndices(messages).length;
 
-export function clearedBy(messages: Message[], count: number, { skipSmall }: { skipSmall: boolean }): Cleared {
+// `outlines`: the note that replaces a result carries its outline (llama.cpp);
+// on Claude Anthropic makes the note, so it has none.
+export function clearedBy(messages: Message[], count: number, { skipSmall, outlines = false }: { skipSmall: boolean; outlines?: boolean }): Cleared {
   const calls = new Map<string, { name: string; arguments: string }>();
   for (const m of messages) for (const c of m.toolCalls ?? []) calls.set(c.id, { name: c.name, arguments: c.arguments ?? "" });
   const out: Cleared = { results: 0, tokens: 0, calls: [] };
@@ -145,7 +190,7 @@ export function clearedBy(messages: Message[], count: number, { skipSmall }: { s
     if (skipSmall && m.content.length < SMALL_RESULT_CHARS) continue;
     const call = calls.get(m.toolCallId ?? "") ?? { name: "a tool", arguments: "" };
     out.results++;
-    out.tokens += Math.max(0, tokensOf(m.content.length) - tokensOf(toolResultStub(call.name, m.content.length).length));
+    out.tokens += Math.max(0, tokensOf(m.content.length) - tokensOf(toolResultStub(call.name, m.content.length, outlines ? m.outline : undefined).length));
     out.calls.push(call);
   }
   return out;
@@ -181,6 +226,6 @@ export function clearOldToolResults<M extends Message>(messages: M[], count: num
   return messages.map((m, i) => {
     if (!old.has(i)) return m;
     if (m.content.length < SMALL_RESULT_CHARS) return m;
-    return { ...m, content: toolResultStub(names.get(m.toolCallId ?? "") ?? "a tool", m.content.length) };
+    return { ...m, content: toolResultStub(names.get(m.toolCallId ?? "") ?? "a tool", m.content.length, m.outline) };
   });
 }

@@ -548,6 +548,19 @@ The **Disk** group (`backend/tools/disk.ts`) has read-only tools: `list_director
 expressions over file contents). They read only the chat's working directory
 and what's attached to it.
 
+An empty `grep` says how far it looked: how many files it read, and which one
+when it was a single file.
+
+A `grep` with matches starts with one line of totals, like "7 matches in 3
+files", then the lines as `path:line: text`. The list stops at 50 lines, but the
+count goes on through every file the walk reads (so it is bounded by the same
+5,000 file cap), and the first line then says "(showing the first 50)". If the
+cap stopped the walk, the last line says the count covers only those files. A
+match is a matching line, as everywhere in this tool. The optional argument
+`files_only` (true) lists each file with a match once, with its count, instead of
+the lines, up to 50 files. The tool records the path, filter and mode of each
+call in the audit log, never the pattern.
+
 **The message box** is one rounded container, the same on every screen size.
 Above the text, only when present: the card of the response you are replying
 to, image previews, and the Ask / Tell the plan switch (while a plan runs).
@@ -2897,11 +2910,49 @@ request went out), and moves only:
 
 Otherwise each request leaves out the same results as the last one and
 starts exactly as it did. A new history start (a compaction) starts the cut afresh. One turn
-whose own results are heavy (past about 30,000 tokens) also has its oldest
-results replaced, down to about 10,000 (`REPLY_HIGH_TOKENS`,
-`REPLY_LOW_TOKENS`). The gap between the two numbers keeps that cut from
-moving often. Plan steps and side questions start with short histories of
-their own and decide from their history alone.
+whose own results are heavy also has its oldest results replaced: when the
+results kept pass the high mark, the oldest go until those kept are under the
+low mark (`replyWindow`). The gap between the two marks keeps that cut from
+moving often. On every connection, when the model's context size is known, the
+high mark is the smaller of 40% of that size and 80,000 tokens, and the low
+mark the smaller of 20% of it and 40,000 (`REPLY_HIGH_SHARE`, `REPLY_LOW_SHARE`,
+`REPLY_HIGH_CAP_TOKENS`, `REPLY_LOW_CAP_TOKENS`; rounded down). Examples:
+
+| Context size | High mark | Low mark |
+|---|---|---|
+| 64,000 | 25,600 | 12,800 |
+| 128,000 | 51,200 | 25,600 |
+| 196,608 | 78,643 | 39,321 |
+| 200,000 | 80,000 | 40,000 |
+| 1,000,000 | 80,000 | 40,000 |
+| unknown (missing, 0, not a number) | 30,000 | 10,000 |
+
+So a big window isn't emptied of results the model then reads again, and a
+small one isn't filled by them. Why: in a replay of 312 local-model replies,
+6.0% of calls re-asked for something already read at the old 30,000 / 10,000
+limits, against 1.3% at 80,000 / 40,000. In 242 saved Claude chats it fell from
+0.7% to 0%, at about 1,600 more tokens per request on average, and no Claude
+reply had over 80,000 tokens of results. The model's own text is never hidden
+(a median of 131 tokens per call) and fixed overhead is about 20,000 tokens, so
+a share above 40% is unsafe on a small window, and the caps stop a huge window
+from keeping results it doesn't need. With no size known the marks are the fixed
+30,000 and 10,000 tokens (`REPLY_HIGH_TOKENS`, `REPLY_LOW_TOKENS`). The limit is
+the app's on both connections: on llama.cpp the app removes the results itself;
+on Claude the app works out how many results go (`requestCount`) and tells
+Anthropic to keep that many, and Anthropic carries it out. The reply runner
+hands the size to the request (`contextSize`) on every connection, and uses the
+same window to save where the cut ended. Plan steps and side questions start
+with short histories of their own and decide from their history alone.
+
+On llama.cpp the note that replaces a left-out result also carries a short
+outline the tool made when it produced the result (`outline` on the tool
+message, `ToolOutcome.outline`; `backend/tools/outline.ts`): for `read_file` the
+first line and the names and line numbers of its declarations (at most 30, and
+700 characters), for `grep` the match count and the first 10 files with their
+counts. The harness only copies it into the note (`toolResultStub`, cut at 800
+characters); it never reads it. A tool message saved before the field existed,
+or from a tool that gives none, keeps the plain note. Claude's note is Anthropic's
+and has none. The turn loop does not save an outline with an error result.
 
 **What was measured** (Sonnet 5.5, November 2026, test requests through the
 proxy):

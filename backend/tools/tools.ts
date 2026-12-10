@@ -452,7 +452,7 @@ const contextFor = async (body: any): Promise<ToolContext> => ({
 // carrying images the session's store holds (references; the turn loop reads
 // their bytes per request, see ToolOutcome.images in shared/types/tools.ts).
 type Outcome =
-  | { result: string; images?: { id: string; mediaType: string }[] }
+  | { result: string; images?: { id: string; mediaType: string }[]; outline?: string }
   | { needsAccess: AccessRequest }
   | { needsLocation: { description: string; kind: AttachmentTarget["kind"]; canSetWorkingDir?: boolean } }
   | { needsApproval: Approval };
@@ -658,8 +658,8 @@ async function runToolChecked(
     // A tool may answer with images to put on the tool message (a saved
     // screenshot asked back); anything else is plain text.
     if (result !== null && typeof result === "object") {
-      const { images, text } = result as { images?: { id: string; mediaType: string }[]; text?: string };
-      return images?.length ? { result: text ?? "", images } : { result: text ?? "" };
+      const { images, text, outline } = result as { images?: { id: string; mediaType: string }[]; text?: string; outline?: string };
+      return { result: text ?? "", ...(images?.length ? { images } : {}), ...(outline ? { outline } : {}) };
     }
     return text(result);
   } catch (e: any) {

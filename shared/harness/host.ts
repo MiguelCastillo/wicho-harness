@@ -26,6 +26,10 @@ export interface Host {
   // What the model can do (can it read images, …): the connection's own ask,
   // asked by the app. `undefined` is no answer, and never counts as yes.
   capabilities?(connectorId: string, model: string, kind?: Kind): Promise<{ images?: boolean } | undefined>;
+  // Whether the connection of this kind leaves old tool results out itself
+  // (llama.cpp) rather than asking the server to (Claude). Missing, or no answer,
+  // counts as no, so the fixed window applies.
+  clearsToolResultsHere?(kind?: Kind): boolean;
   // Runs one tool call, with the approvals and limits the app applies.
   runTool(call: ToolCall, context: ToolCallContext, signal?: AbortSignal): Promise<ToolOutcome>;
   // Runs the working directory's check command; `folder` must be `workingDir`.

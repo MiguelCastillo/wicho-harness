@@ -312,6 +312,52 @@ describe("makeReply", () => {
     expect(idle.session().toolResultCut).toMatchObject({ from: 0, count: 10 });
   });
 
+  it("sizes one reply's window by the model's context size on every connection, and keeps the fixed one with no size", async () => {
+    // One reply that read seven 20k-character files: 5k tokens each, so 35k kept.
+    const heavy: ChatMessage[] = [];
+    for (let i = 0; i < 7; i++) {
+      heavy.push({ role: "assistant", content: "", toolCalls: [{ id: `c${i}`, name: "read_file", arguments: "{}" }] });
+      heavy.push({ role: "tool", content: "x".repeat(20_000), toolCallId: `c${i}` });
+    }
+    let passed: RunTurnConfig | undefined;
+    mockRunTurn.mockImplementation(async (config: RunTurnConfig, cb: RunTurnCallbacks) => {
+      passed = config;
+      cb.setUsage({ contextTokens: 10, inputTokens: 10 });
+      return { ok: true, messages: [user(config.text), ...heavy, assistant("done")], attached: [] };
+    });
+    const run = async (kind: string, models: any[]) => {
+      const h = makeHandle({ messages: [] });
+      h.handle.env = { ...env, connector: { ...env.connector, kind } as any, models };
+      await makeReply(h.handle)("go", []);
+      return h.session().toolResultCut?.count;
+    };
+    const big = [{ id: "m", contextSize: 196_608 }] as any[];
+    // llama.cpp, size known: the size goes on, and 35k is under 78,643, so nothing is cut.
+    expect(await run("llama", big)).toBe(0);
+    expect(passed!.contextSize).toBe(196_608);
+    // Size unknown, or the model not in the list: the fixed 30,000 / 10,000, which cut five.
+    expect(await run("llama", [])).toBe(5);
+    expect(passed!.contextSize).toBeUndefined();
+    expect(await run("llama", [{ id: "m" }] as any[])).toBe(5);
+    expect(passed!.contextSize).toBeUndefined();
+    // Claude: the same size goes on, and the same window applies.
+    expect(await run("anthropic", big)).toBe(0);
+    expect(passed!.contextSize).toBe(196_608);
+    // Claude with no size in the models list: the fixed window, which cut five.
+    expect(await run("anthropic", [{ id: "m" }] as any[])).toBe(5);
+    expect(passed!.contextSize).toBeUndefined();
+    // A smaller size cuts sooner on both: 40% of 40,000 is 16,000, so a 35k reply is cut.
+    const small = [{ id: "m", contextSize: 40_000 }] as any[];
+    expect(await run("llama", small)).toBe(await run("anthropic", small));
+    expect(await run("anthropic", small)).toBeGreaterThan(0);
+    // A host that can't say whether the connection clears here changes nothing: the window does not depend on it.
+    const h = makeHandle({ messages: [] });
+    h.handle.env = { ...env, models: big, host: { ...testHost, clearsToolResultsHere: undefined } };
+    await makeReply(h.handle)("go", []);
+    expect(passed!.contextSize).toBe(196_608);
+    expect(h.session().toolResultCut?.count).toBe(0);
+  });
+
   it("after a plan finishes, the turn's cut still follows the general rule: reports, not the cut, take the steps out", async () => {
     // A finished plan: two steps of ten 6k-character reads each, then the user asks on.
     const planChat: ChatMessage[] = [user("plan please")];

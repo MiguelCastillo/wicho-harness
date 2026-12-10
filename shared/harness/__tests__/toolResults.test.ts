@@ -7,6 +7,7 @@ import {
   cutWithinReply,
   heavyCount,
   justFinishedPlan,
+  replyWindow,
   requestCount,
   rereads,
   toolResultStub,
@@ -128,6 +129,46 @@ describe("one heavy turn", () => {
       }
     }
     expect(moves).toBeLessThanOrEqual(7);
+  });
+});
+
+describe("the window of one reply follows the model's context size", () => {
+  it("is 40% and 20% of a known size, held under 80,000 and 40,000", () => {
+    expect(replyWindow(64_000)).toEqual({ high: 25_600, low: 12_800 });
+    expect(replyWindow(128_000)).toEqual({ high: 51_200, low: 25_600 });
+    expect(replyWindow(196_608)).toEqual({ high: 78_643, low: 39_321 });
+    expect(replyWindow(200_000)).toEqual({ high: 80_000, low: 40_000 });
+    expect(replyWindow(1_000_000)).toEqual({ high: 80_000, low: 40_000 });
+  });
+
+  it("is the fixed 30,000 and 10,000 when the size is missing, zero or not a number", () => {
+    expect(replyWindow(undefined)).toEqual({ high: 30_000, low: 10_000 });
+    expect(replyWindow()).toEqual({ high: 30_000, low: 10_000 });
+    for (const bad of [0, -5, NaN, Infinity]) expect(replyWindow(bad)).toEqual({ high: 30_000, low: 10_000 });
+  });
+
+  it("a big window keeps what the fixed one would have left out", () => {
+    const big = replyWindow(196_608);
+    // 20k characters is about 5k tokens: 7 of them pass 30k but not 78,643.
+    expect(cutWithinReply(Array(7).fill(20_000))).toBe(5);
+    expect(cutWithinReply(Array(7).fill(20_000), big)).toBe(0);
+    const ms = chat([2, 7], { open: true });
+    expect(heavyCount(ms)).toBe(7);
+    expect(heavyCount(ms, big)).toBe(0);
+    expect(requestCount(ms, 0, big)).toBe(0);
+    // Left out, the window is the fixed one, as before.
+    expect(requestCount(ms, 0, undefined)).toBe(requestCount(ms, 0));
+  });
+
+  it("the cut moves only when the high mark is passed, and then back to the low mark", () => {
+    const big = replyWindow(196_608);
+    // 5k tokens each: 15 results are 75k (under 78,643), the sixteenth passes it.
+    expect(cutWithinReply(Array(15).fill(20_000), big)).toBe(0);
+    // 16 x 5k = 80k kept, cut back to under 39,321: 9 go, 7 (35k) stay.
+    expect(cutWithinReply(Array(16).fill(20_000), big)).toBe(9);
+    // The seventeenth result doesn't move it: 8 of them + 7 more are under the high mark again.
+    expect(cutWithinReply(Array(17).fill(20_000), big)).toBe(9);
+    expect(cutWithinReply(Array(23).fill(20_000), big)).toBe(9);
   });
 });
 

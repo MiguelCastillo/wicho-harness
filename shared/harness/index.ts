@@ -27,4 +27,4 @@ export type { RunnerEnv, RunnerHandle, Ask, Answer } from "./runnerTypes.ts";
 export { askForReport, fallbackReport, heldNotesText, withHeldNotes } from "./threadReport.ts";
 export type { ReportInput } from "./threadReport.ts";
 export { readTodos } from "./todos.ts";
-export { toolResultStub, clearOldToolResults, clearedBy, justFinishedPlan, requestCount, rereads, resultCount } from "./toolResults.ts";
+export { toolResultStub, clearOldToolResults, clearedBy, justFinishedPlan, replyWindow, requestCount, rereads, resultCount } from "./toolResults.ts";

@@ -20,7 +20,7 @@ export { closeOpenToolCalls } from "./harness/index.ts";
 // Wording that failureLine (shared/harness/helpers.ts) recognises.
 export { EMPTY_REPLY, STREAM_ERROR } from "./connections/wires/messages.ts";
 export { readUsage } from "./connections/wires/completions.ts";
-import { closeOpenToolCalls, countBuckets, scaleBuckets, toolResultSizes, clearOldToolResults, clearedBy, requestCount, rereads, resultCount, withStepReports } from "./harness/index.ts";
+import { closeOpenToolCalls, countBuckets, scaleBuckets, toolResultSizes, clearOldToolResults, clearedBy, replyWindow, requestCount, rereads, resultCount, withStepReports } from "./harness/index.ts";
 import { type Connection, type Experiments, type VendorPreferences, capabilitiesFromList, connection } from "./connections/index.ts";
 import { installedDetails } from "./models/modelCapabilities.ts";
 import type { ToolCall, ChatMessage, StreamDelta, ChatRequest, ChatReply, Kind, Api, Buckets, ToolResultSize, Cleared, Model, Connector, ModelDetails, ModelOptions, Purpose, Capabilities, ToolOutcome, ToolCallContext, ToolContext, ProjectInstructionsFixed, Attachment, AttachmentTarget, Session, FolderProblem, SessionSummary, Todo, WorktreeStatus, Effort } from "./types/index.ts";
@@ -1003,8 +1003,11 @@ export async function streamChat(req: ChatRequest, onDelta: (d: StreamDelta) => 
   // Old tool results aren't sent again (toolResults.ts): left out here, or by
   // the server where it does that itself. The saved chat keeps them.
   const here = connection(req.kind).clearsToolResultsHere;
-  const count = requestCount(repaired.messages, clearCount);
-  const cleared = clearedBy(repaired.messages, count, { skipSmall: here });
+  // The reply's window follows the model's context size on every connection:
+  // the app decides how many results go, and on Claude that count is what
+  // Anthropic is told to keep. Without a size it is the fixed window.
+  const count = requestCount(repaired.messages, clearCount, replyWindow(req.contextSize));
+  const cleared = clearedBy(repaired.messages, count, { skipSmall: here, outlines: here });
   if (here) repaired = { ...repaired, messages: clearOldToolResults(repaired.messages, count) };
   const keep = count > 0 ? resultCount(repaired.messages) - count : undefined;
   // A model that says it can't read images is never sent one, whatever the

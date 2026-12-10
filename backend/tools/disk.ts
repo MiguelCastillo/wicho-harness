@@ -17,6 +17,7 @@ import path from "node:path";
 import { dataDir, oldConfigDir, oldDataDir } from "../platform/dataDir.ts";
 import { HttpError, type Route, readJson, sendJson } from "../api/http.ts";
 import { markRead } from "./reads.ts";
+import { MAX_OUTLINE_FILES, fileOutline, matchOutline } from "./outline.ts";
 import { KEYS_FILE, SECRET_KEY_FILE } from "../platform/secrets.ts";
 import { SETTINGS_FILE } from "../sessions/store.ts";
 import {
@@ -28,6 +29,7 @@ import {
   type ToolSpec,
   fn,
   reachableRoots,
+  textFact,
 } from "./toolkit.ts";
 
 // What path checks need from a tool call: where relative paths start, and
@@ -192,8 +194,18 @@ function walk(starts: string[]): WalkResult {
   return { files: files(), capped: () => visited > MAX_WALK_FILES };
 }
 
-function summarize(results: string[], capped: boolean, none: string): string {
-  if (results.length === 0) return capped ? `${none} in the first ${MAX_WALK_FILES} files; narrow the path.` : `${none}.`;
+// What an empty grep says about its reach: how many files it read, and which
+// one if it was a single file, so a miss tells the model where it looked.
+function searchedNote(count: number, firstFile: string): string {
+  if (count === 0) return " No files were searched (nothing under that path matched, or the files were binary or too large).";
+  return count === 1 ? ` 1 file was searched: ${firstFile}` : ` ${count} files were searched.`;
+}
+
+// `searched` is only used for an empty result; find_files passes none.
+function summarize(results: string[], capped: boolean, none: string, searched = ""): string {
+  if (results.length === 0) {
+    return `${none}${capped ? ` in the first ${MAX_WALK_FILES} files; narrow the path.` : "."}${searched}`;
+  }
   const note =
     results.length >= MAX_RESULTS
       ? `\n… stopped at ${MAX_RESULTS} results; narrow the pattern or path`
@@ -201,6 +213,28 @@ function summarize(results: string[], capped: boolean, none: string): string {
         ? `\n… stopped after ${MAX_WALK_FILES} files; narrow the path`
         : "";
   return clip(`${results.join("\n")}${note}`);
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+// A grep that found something: a first line with the totals (so the model sees
+// how much there is even when the list is cut), then the listed lines, or with
+// filesOnly one line per file. `listed` is capped at MAX_RESULTS; the totals
+// cover every file the walk read.
+function summarizeMatches(
+  listed: string[],
+  totals: { matches: number; files: number },
+  capped: boolean,
+  filesOnly: boolean,
+): string {
+  const shown = filesOnly ? totals.files : totals.matches;
+  const cut = shown > MAX_RESULTS;
+  const head = `${plural(totals.matches, "match", "matches")} in ${plural(totals.files, "file", "files")}${cut ? ` (showing the first ${MAX_RESULTS})` : ""}`;
+  const note = cut
+    ? `\n… stopped listing at ${MAX_RESULTS} ${filesOnly ? "files" : "results"}; narrow the pattern or path`
+    : "";
+  const walkNote = capped ? `\n… counted only the first ${MAX_WALK_FILES} files; narrow the path` : "";
+  return clip(`${head}\n${listed.join("\n")}${note}${walkNote}`);
 }
 
 async function startsFor(scope: Scope, raw: unknown): Promise<string[]> {
@@ -281,7 +315,10 @@ const readTextFile: ToolSpec = {
     const end = Math.min(lines.length, start + count - 1);
     if (start > lines.length) throw new ToolError(`${file} has only ${lines.length} lines`);
     const rest = end < lines.length ? `\n… (${lines.length - end} more lines; continue with start_line=${end + 1})` : "";
-    return clip(`${file} (lines ${start}-${end} of ${lines.length})\n${lines.slice(start - 1, end).join("\n")}${rest}`);
+    const shown = lines.slice(start - 1, end);
+    const reply = clip(`${file} (lines ${start}-${end} of ${lines.length})\n${shown.join("\n")}${rest}`);
+    const outline = fileOutline(shown, start);
+    return outline ? { text: reply, outline } : reply;
   },
 };
 
@@ -317,6 +354,19 @@ const findFiles: ToolSpec = {
   },
 };
 
+// The lines of a file grep may read, or null when it skips the file (not a
+// file, not matching include, too large, binary, unreadable).
+async function searchableLines(full: string, entry: Dirent, include: RegExp | null): Promise<string[] | null> {
+  if (!entry.isFile() || (include && !include.test(entry.name))) return null;
+  const s = await stat(full).catch(() => null);
+  if (!s || s.size > MAX_GREP_FILE_BYTES) return null;
+  const buf = await readFile(full).catch(() => null);
+  if (!buf || looksBinary(buf)) return null;
+  return buf.toString("utf8").split("\n");
+}
+
+const matchLine = (full: string, index: number, line: string) => `${full}:${index + 1}: ${line.trim().slice(0, 200)}`;
+
 const grep: ToolSpec = {
   name: "grep",
   group: "disk",
@@ -325,7 +375,9 @@ const grep: ToolSpec = {
   summary: "Search inside files with a regular expression, optionally only in files like *.ts.",
   definition: fn(
     "grep",
-    "Search file contents for a regular expression (JavaScript syntax) and return matching lines as path:line: text. Skips binary files, files over 1 MB, .git and node_modules.",
+    "Search file contents for a regular expression (JavaScript syntax) and return matching lines as path:line: text, " +
+      "after a first line that says how many matches there were in how many files (the list stops at " +
+      `${MAX_RESULTS} lines, the count does not). Skips binary files, files over 1 MB, .git and node_modules.`,
     {
       type: "object",
       properties: {
@@ -333,10 +385,15 @@ const grep: ToolSpec = {
         path: { type: "string", description: "File or directory to search. Defaults to everything attached." },
         include: { type: "string", description: "Only search files whose name matches this, e.g. \"*.ts\"." },
         ignore_case: { type: "boolean", description: "Match regardless of case. Default false." },
+        files_only: {
+          type: "boolean",
+          description: "List each file that has a match once, with how many matches it has, instead of the matching lines. Use it to see which files hold something before reading lines. Default false.",
+        },
       },
       required: ["pattern"],
     },
   ),
+  audit: (args) => ({ path: textFact(args.path, 200), include: textFact(args.include, 100), filesOnly: args.files_only === true }),
   async run(ctx, args) {
     const raw = String(args.pattern ?? "");
     if (!raw) throw new ToolError("pattern is required");
@@ -348,22 +405,39 @@ const grep: ToolSpec = {
     }
     const include = args.include ? namePattern(String(args.include)) : null;
 
-    const w = walk(await startsFor(ctx, args.path));
+    const starts = await startsFor(ctx, args.path);
+    const w = walk(starts);
+    const filesOnly = args.files_only === true;
+    // What is listed stops at MAX_RESULTS; the counts go on through every file
+    // the walk reads (its own file cap bounds the work).
     const results: string[] = [];
+    const totals = { matches: 0, files: 0 };
+    const perFile: { file: string; count: number }[] = [];
+    let searched = 0;
+    let firstSearched = "";
     for await (const { full, entry } of w.files) {
-      if (!entry.isFile() || (include && !include.test(entry.name))) continue;
-      const s = await stat(full).catch(() => null);
-      if (!s || s.size > MAX_GREP_FILE_BYTES) continue;
-      const buf = await readFile(full).catch(() => null);
-      if (!buf || looksBinary(buf)) continue;
-      const lines = buf.toString("utf8").split("\n");
-      for (let i = 0; i < lines.length && results.length < MAX_RESULTS; i++) {
+      const lines = await searchableLines(full, entry, include);
+      if (!lines) continue;
+      if (++searched === 1) firstSearched = full;
+      let count = 0;
+      for (let i = 0; i < lines.length; i++) {
         const line = lines[i].slice(0, MAX_GREP_LINE_CHARS);
-        if (re.test(line)) results.push(`${full}:${i + 1}: ${line.trim().slice(0, 200)}`);
+        if (!re.test(line)) continue;
+        count++;
+        if (!filesOnly && results.length < MAX_RESULTS) results.push(matchLine(full, i, line));
       }
-      if (results.length >= MAX_RESULTS) break;
+      if (!count) continue;
+      totals.matches += count;
+      totals.files++;
+      if (perFile.length < MAX_OUTLINE_FILES) perFile.push({ file: full, count });
+      if (filesOnly && results.length < MAX_RESULTS) results.push(`${full} (${plural(count, "match", "matches")})`);
     }
-    return summarize(results, w.capped(), `No lines match /${raw}/`);
+    if (totals.matches > 0) {
+      const reply = summarizeMatches(results, totals, w.capped(), filesOnly);
+      const outline = matchOutline(totals, perFile);
+      return outline ? { text: reply, outline } : reply;
+    }
+    return summarize(results, w.capped(), `No lines match /${raw}/`, searchedNote(searched, firstSearched));
   },
 };
 

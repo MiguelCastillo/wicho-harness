@@ -20,7 +20,7 @@ const readTool = DISK_TOOLS.find((t) => t.name === "read_file")!;
 const dir = await realpath(await mkdtemp(path.join(os.tmpdir(), "wicho-read-")));
 const ctx = { store: {}, chatId: "chat", attachments: [dir], approved: null } as unknown as Ctx;
 const lines = (n: number) => Array.from({ length: n }, (_, i) => `line ${i + 1}`).join("\n");
-const read = (file: string, args: Record<string, unknown> = {}) => readTool.run(ctx, { path: file, ...args }) as Promise<string>;
+const read = (file: string, args: Record<string, unknown> = {}) => readTool.run(ctx, { path: file, ...args }).then((r) => (typeof r === "string" ? r : (r.text ?? "")));
 
 const big = path.join(dir, "big.txt");
 const small = path.join(dir, "small.txt");

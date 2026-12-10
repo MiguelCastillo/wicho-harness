@@ -43,6 +43,10 @@ export type ToolOutcome =
       // turn loop reads their bytes per request and puts them on the tool
       // message; the base64 data is never saved into the session.
       images?: { id: string; mediaType: string }[];
+      // A short account of the result, made by the tool, kept on the tool
+      // message. It is printed in the note that replaces the result when the
+      // result is left out of a request (llama.cpp); never read for meaning.
+      outline?: string;
     }
   | { needsAccess: AccessRequest }
   | { needsLocation: { description: string; kind: AttachmentTarget["kind"]; canSetWorkingDir?: boolean } }

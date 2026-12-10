@@ -89,7 +89,7 @@ describe("what the reply loop sends for a compaction", () => {
 
     const [a, b] = [mockStream.mock.calls[0][0], mockStream.mock.calls[1][0]];
     // Same everything but the messages.
-    for (const key of ["connectorId", "kind", "api", "model", "options", "tools", "clearCount", "images"]) {
+    for (const key of ["connectorId", "kind", "api", "model", "options", "tools", "clearCount", "contextSize", "images"]) {
       expect(b[key], key).toEqual(a[key]);
     }
     expect(b.purpose).toEqual(a.purpose);
@@ -147,7 +147,7 @@ describe("what the reply builder gives the reply loop for a compaction", () => {
     const [a, b] = [mockRunTurn.mock.calls[0][0] as RunTurnConfig, mockRunTurn.mock.calls[1][0] as RunTurnConfig];
     for (const key of [
       "connectorId", "kind", "api", "model", "toolsOn", "modelOptions", "planning", "systemPrompt", "toolDefinitions",
-      "toolContextUpdate", "seenUpdate", "forgotten", "workingDir", "attached", "chatId", "clearCount",
+      "toolContextUpdate", "seenUpdate", "forgotten", "workingDir", "attached", "chatId", "clearCount", "contextSize",
     ] as const) {
       expect(b[key], key).toEqual(a[key]);
     }

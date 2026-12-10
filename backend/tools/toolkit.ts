@@ -55,7 +55,9 @@ export interface ToolSpec {
   // Plain text for the model, or (as its second value) a result carrying
   // images: references to images the session's store holds; the turn loop
   // reads their bytes and puts them on the tool message (ToolOutcome.images).
-  run: (ctx: ToolContext, args: any) => Promise<string | { images?: { id: string; mediaType: string }[]; text?: string }>;
+  // `outline`: a short account of the result, saved with it, that stands in
+  // for it if the result is later left out of a request (see outline.ts).
+  run: (ctx: ToolContext, args: any) => Promise<string | { images?: { id: string; mediaType: string }[]; text?: string; outline?: string }>;
   // Optional: plain facts about a call's arguments for the audit log (a path,
   // a host, a size). Never the contents of a file or a diff. Every call is
   // logged without this; it only adds detail.

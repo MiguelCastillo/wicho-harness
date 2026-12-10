@@ -72,6 +72,11 @@ export interface ChatMessage {
   planNotes?: boolean;
   // Set on tool messages: which call this is the result of.
   toolCallId?: string;
+  // Set on a tool message whose tool supplied one: a short outline of the
+  // result (see ToolOutcome.outline). Only printed in the note that replaces
+  // the result when it is left out of a request; never sent otherwise. Chats
+  // saved before it existed have none, and keep the plain note.
+  outline?: string;
   // Set on the result of a file change the user approved: the diff they saw,
   // with a few lines around each change. Never sent to the model.
   diff?: string;
@@ -236,6 +241,12 @@ export interface ChatRequest {
   // per turn from what the chat saved (turnCount in shared/harness/toolResults.ts). Left
   // out, the request decides from its history alone.
   clearCount?: number;
+  // The model's context size in tokens, for a connection that leaves old tool
+  // results out itself (llama.cpp): one reply's results are left out by a share
+  // of it (replyWindow in shared/harness/toolResults.ts). Left out when the size
+  // is unknown or the connection doesn't clear results here; the fixed marks
+  // then apply.
+  contextSize?: number;
   // One report per step of a plan that just finished (stepReports in
   // shared/harness/planReports.ts): the request sends these in place of the
   // steps' messages; the saved chat keeps them. clearCount above is counted on
