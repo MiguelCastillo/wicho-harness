@@ -1732,23 +1732,30 @@ shortened call, for the check-in's facts), a `fact` (the check-in's line about
 it) and a `request` (what the check-in asks the model to do about it). One call
 is at most one hit: the first kind in the list that matches wins. In order:
 
-- **`reread`:** a successful `read_file` of a path nothing has written since
-  the model last read it, any line range, while that earlier result is still
-  in the request. Not a reread: a failed read, a read after a successful write
-  or edit of that file, a read whose earlier result was cut off or empty, or
-  one whose earlier result the results window dropped from the request
-  (`forgetDropped` in `agent.ts` counts the cut as the request will, and a
-  doubtful case counts as dropped, so unknown removes a note rather than
-  adding one). An exact repeat `read_file` is a `reread`, not a `same-call`.
-  It asks why (below). Request: say what the earlier reads didn't show and
-  where to look for it instead.
+- **`reread`:** a successful `read_file` of a path nothing has written since,
+  when at least `REREAD_OVERLAP_SHARE` (half) of its lines were already shown
+  by earlier reads of that path made in the last `REREAD_RECENT_CALLS` (20)
+  calls, whose results are still in the request. Reading a different part of
+  the file is not a reread, and lines read more than 20 calls back don't count
+  toward the half even while still in view. Not a reread either: a failed
+  read, a read after a successful write or edit of that file, a read whose
+  earlier result was cut off or empty, or one whose earlier result the results
+  window dropped from the request (`forgetDropped` in `agent.ts` counts the
+  cut as the request will, and a doubtful case counts as dropped, so unknown
+  removes a note rather than adding one). An exact repeat `read_file` is a
+  `reread`, not a `same-call`. Note, stating the fact only: "Note: you read
+  lines 40-120 of <path> 3 calls ago and it hasn't changed since." (the latest
+  recent read sharing some lines; a whole file of unknown length is named
+  without lines). Request: say what the earlier reads didn't show and where to
+  look for it instead.
 - **`same-call`:** the same tool with the same arguments as an earlier call,
   with no successful disk-changing call since (the repeat guard's key and
   reset), when the earlier run gave a usable result. Notes never count. A
   command that ran counts as a disk change even with a non-zero exit, as it
-  does for the guard. It asks why (below), also under the guard's refusal of
-  the third identical call. Request: say what the repeat was expected to give
-  that the first didn't, and what comes instead.
+  does for the guard. There is no 20-call limit here. Note: "Note: this exact
+  call already ran, with nothing changed on disk since.", also under the
+  guard's refusal of the third identical call. Request: say what the repeat
+  was expected to give that the first didn't, and what comes instead.
 - **`same-failure`:** a call that ran and failed (an `Error:` result, or a
   command with a non-zero exit or killed) with the same output as an earlier
   failure, compared by `failurePrint` (`progress.ts`): colours, timings and
@@ -1780,8 +1787,7 @@ is at most one hit: the first kind in the list that matches wins. In order:
   different way of finding out, and say which.
 
 **Adding a signal.** Add one entry to the list, in the right place in the order,
-with its detect, note, subject, fact and request (and `asksWhy` if it should ask
-why), plus a test in `shared/harness/__tests__/violations.test.ts`. If its
+with its detect, note, subject, fact and request, plus a test in `shared/harness/__tests__/violations.test.ts`. If its
 detect needs something the watch doesn't record yet, add that field to
 `ViolationState` and record it in `progress.ts`. Scores, notes and check-ins
 need no change.
@@ -1803,29 +1809,23 @@ Answering a check-in sets the kinds it was about back to 0; other kinds keep
 their scores. A score never stops anything: far past the check-in level it
 only keeps a check-in due.
 
-**Asking why on re-reads and repeats.** A `reread` or `same-call` note (kinds
-with `asksWhy`) doesn't tell the model to use what it read; it asks: "Say in
-one line why you need it again, starting with "Reason:": missing or cut off, a
-different part, checking something, or other." The app checks its own facts
-first: if the earlier result was cut off for length (a tool's line starting
-with "… "), empty, or failed (`resultUnusable` in `progress.ts`), the repeat
-gets no note, no count and no refusal. Otherwise the hit waits for the model's
-next text, and its `Reason:` line decides (`repeatReason`):
-
-- "missing" or "cut off": not counted, and kept as the app's miss; the next
-  check-in lists it as "Asked again because the earlier result was missing or
-  cut off (the app's miss, not counted)";
-- "different part" or "checking": not counted;
-- anything else, or no `Reason:` line: counted.
-
-One `Reason:` line answers every waiting hit; several answer them in order.
+**Re-reads and repeats state the fact, and count at once.** A `reread` or
+`same-call` note says what happened and asks nothing; the hit counts when the
+call happens, like every other kind, so a check-in can come right after the
+round of the third hit. The app checks its own facts first: if the earlier
+result was cut off for length (a tool's line starting with "… "), empty, or
+failed (`resultUnusable` in `progress.ts`), the repeat gets no note, no count
+and no refusal. An earlier version asked the model for a "Reason:" line and
+held the hit until its next text; models never wrote one (none in a clean
+six-step plan of 442 calls, none in 32 replies of another step), and the wait
+only delayed check-ins by a round, so it was removed.
 
 **What the model is shown.** A check-in is a user-role message in the
 conversation bucket. It lists plain facts since the last check-in, all counted
 by the app from the calls and results it recorded, never from what the model
 said about itself: rounds, files edited with counts, commands run and how many
-distinct outputs they gave, failed calls, re-reads of unchanged files, the
-app's misses, and the signals that made it due with their requests and the
+distinct outputs they gave, failed calls, re-reads of unchanged files, and the
+signals that made it due with their requests and the
 last answer about them. It asks, in free text, for the current guess, what the
 last attempts showed, whether the step's own assumption or a test could be
 wrong, and what comes next. Tools stay in the request (so the llama.cpp prompt

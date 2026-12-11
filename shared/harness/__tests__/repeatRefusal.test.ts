@@ -10,7 +10,6 @@ vi.mock("../../api", async (importOriginal) => {
 });
 
 import { runTurn, repeatRefusal, REPEAT_QUOTE_CHARS, MAX_REPEATS } from "../agent";
-import { WHY_AGAIN } from "../violations";
 
 // A call that already ran as often as allowed in one reply is refused. The
 // refusal quotes a short clip of what the call returned, word for word, so the
@@ -107,8 +106,8 @@ describe("the repeat refusal in a reply", () => {
     const t = setup();
     const r = await runTurn(t.config, t.cb);
     const out = toolText(r.messages);
-    // The second read is a reread (violations.ts), so it carries the note asking
-    // why; the read after the write is not one.
-    expect(out).toEqual(["same", `same\n\nNote: you read a.ts 1 call ago and it hasn't changed since. ${WHY_AGAIN}`, "Wrote it.", "same"]);
+    // The second read is a reread (violations.ts), so it carries its note; the
+    // read after the write is not one.
+    expect(out).toEqual(["same", "same\n\nNote: you read a.ts 1 call ago and it hasn't changed since.", "Wrote it.", "same"]);
   });
 });

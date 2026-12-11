@@ -8,7 +8,7 @@ import { projectLineTurnStart } from "../state/projectLineTurn";
 import { CHECKIN_RESUME, checkInPrompt } from "../../shared/harness/index";
 import type { ChatMessage } from "../../shared/types/index";
 
-const digest = { rounds: 20, edits: { "a.ts": 5 }, commands: 8, distinctOutputs: 2, failed: 3, rereads: 1, violations: {}, due: [], misses: [] };
+const digest = { rounds: 20, edits: { "a.ts": 5 }, commands: 8, distinctOutputs: 2, failed: 3, rereads: 1, violations: {}, due: [] };
 const question: ChatMessage = { role: "user", content: "Fix the failing test." };
 const work: ChatMessage = { role: "assistant", content: "Adding a print." };
 const checkIn: ChatMessage = { role: "user", content: checkInPrompt(digest), checkIn: true };

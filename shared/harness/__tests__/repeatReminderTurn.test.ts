@@ -1,8 +1,7 @@
 // Repeat-loop reminders inside the turn loop: a re-read of a file the model can
 // still see, and an exact repeated call, get a note with their result that
-// asks why. A hit counts once the model's next text is read (no "Reason:"
-// line: counted), so the check-in after the third comes one round later. A
-// read the request left out is forgotten.
+// states the fact. A hit counts at once, so the check-in follows the round of
+// the third. A read the request left out is forgotten.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { testHost } from "../../__tests__/testHost.ts";
 import type { RunTurnCallbacks, RunTurnConfig } from "../agent";
@@ -18,7 +17,6 @@ vi.mock("../../api", async (importOriginal) => {
 import { runTurn } from "../agent";
 import { FEEDBACK_NOTE_HITS } from "../progress";
 import { CHECKIN_REFUSAL } from "../checkIn";
-import { WHY_AGAIN } from "../violations";
 
 function setup(patch: Partial<RunTurnConfig> = {}) {
   const cb: Partial<RunTurnCallbacks> = {
@@ -63,22 +61,21 @@ beforeEach(() => {
 });
 
 describe("repeat-loop reminders in a turn", () => {
-  it(`asks why on each reread, and checks in once the ${FEEDBACK_NOTE_HITS + 1}th is counted`, async () => {
-    model([read(1), read(2), read(3), read(4), read(5), read(6)]);
+  it(`notes the first ${FEEDBACK_NOTE_HITS} rereads with the fact only, and checks in after the round of the next`, async () => {
+    model([read(1), read(2), read(3), read(4), read(5)]);
     const t = setup();
     const r = await runTurn(t.config, t.cb);
 
     expect(resultOf(r.messages, "r1")).not.toContain("Note:");
-    expect(resultOf(r.messages, "r2")).toBe(`contents of ${read(2).arguments}\n\nNote: you read /w/a.ts 1 call ago and it hasn't changed since. ${WHY_AGAIN}`);
+    expect(resultOf(r.messages, "r2")).toBe(`contents of ${read(2).arguments}\n\nNote: you read /w/a.ts 1 call ago and it hasn't changed since.`);
     expect(resultOf(r.messages, "r3")).toContain("Note: you read /w/a.ts 1 call ago");
-    // The third reread still asks why; it counts when the next reply is read,
-    // so the check-in follows the round after it.
-    expect(resultOf(r.messages, "r4")).toContain(WHY_AGAIN);
+    // The third reread counts at once: no note, and the check-in follows its round.
+    expect(resultOf(r.messages, "r4")).not.toContain("Note:");
     const checkIn = r.messages.findIndex((m) => m.checkIn);
     expect(checkIn).toBeGreaterThan(-1);
-    expect(r.messages[checkIn - 1]).toMatchObject({ role: "tool", toolCallId: "r5" });
+    expect(r.messages[checkIn - 1]).toMatchObject({ role: "tool", toolCallId: "r4" });
     // The answering round's call is refused, as built.
-    expect(resultOf(r.messages, "r6")).toBe(`Error: ${CHECKIN_REFUSAL}`);
+    expect(resultOf(r.messages, "r5")).toBe(`Error: ${CHECKIN_REFUSAL}`);
   });
 
   it("doesn't remind about a read the request left out", async () => {
@@ -91,18 +88,18 @@ describe("repeat-loop reminders in a turn", () => {
     expect(resultOf(r.messages, "r3")).toContain("Note: you read /w/a.ts 1 call ago");
   });
 
-  it("asks why on a repeated call that isn't a read", async () => {
+  it("notes a repeated call that isn't a read", async () => {
     const grep = (id: string): ToolCall => ({ id, name: "grep", arguments: JSON.stringify({ pattern: "x", path: "/w" }) });
     model([grep("g1"), grep("g2"), grep("g3")]);
     const t = setup();
     const r = await runTurn(t.config, t.cb);
     expect(resultOf(r.messages, "g1")).not.toContain("Note:");
-    expect(resultOf(r.messages, "g2")).toBe(`contents of ${grep("g2").arguments}\n\nNote: this exact call already ran, with nothing changed on disk since. ${WHY_AGAIN}`);
+    expect(resultOf(r.messages, "g2")).toBe(`contents of ${grep("g2").arguments}\n\nNote: this exact call already ran, with nothing changed on disk since.`);
     // The third is the repeat guard's refusal.
     expect(resultOf(r.messages, "g3")).toMatch(/^Error:/);
   });
 
-  it("neither asks nor refuses when the earlier result was cut off, empty or failed", async () => {
+  it("neither notes nor refuses when the earlier result was cut off, empty or failed", async () => {
     for (const earlier of ["a:1\n… (output cut)", "", "Error: timed out"]) {
       mockRunTool.mockReset();
       mockRunTool.mockResolvedValue({ result: earlier });
@@ -113,35 +110,13 @@ describe("repeat-loop reminders in a turn", () => {
       // Every call ran: the repeat guard refuses only a repeat of a whole result.
       expect(mockRunTool).toHaveBeenCalledTimes(4);
       for (const id of ["g2", "g3", "g4"]) {
-        expect(resultOf(r.messages, id)).not.toContain(WHY_AGAIN);
+        expect(resultOf(r.messages, id)).not.toContain("this exact call already ran, with nothing changed");
         expect(resultOf(r.messages, id)).not.toMatch(/already ran \d+ times/);
       }
       // A failure that comes back is the same-failure signal (its own
       // feedback), never a same-call; the others bring no feedback at all.
       if (earlier.startsWith("Error:")) expect(resultOf(r.messages, "g2")).toContain("failed with the same output");
       else expect(r.messages.some((m) => m.checkIn)).toBe(false);
-    }
-  });
-
-  it("doesn't count a repeat the model's next text gives a reason for", async () => {
-    for (const reason of ["Reason: checking something after the run", "Reason: a different part", "Reason: it was cut off"]) {
-      const calls = [read(1), read(2), read(3), read(4), read(5), read(6), read(7)];
-      let i = 0;
-      mockStream.mockReset();
-      mockStream.mockImplementation(async (_req: any, onDelta: (d: { content?: string }) => void) => {
-        const next = calls[i++];
-        if (next) {
-          if (i > 1) onDelta({ content: reason });
-          return { toolCalls: [next], usage: undefined };
-        }
-        onDelta({ content: `${reason}\ndone` });
-        return { toolCalls: [], usage: undefined };
-      });
-      const t = setup();
-      const r = await runTurn(t.config, t.cb);
-      // Each reread still asks, but none counts, so no check-in comes.
-      for (let n = 2; n <= 7; n++) expect(resultOf(r.messages, `r${n}`)).toContain(WHY_AGAIN);
-      expect(r.messages.some((m) => m.checkIn)).toBe(false);
     }
   });
 });

@@ -11,7 +11,6 @@ const digest: CheckInDigest = {
   rereads: 3,
   violations: {},
   due: [],
-  misses: [],
 };
 
 describe("checkInPrompt", () => {
@@ -25,7 +24,7 @@ describe("checkInPrompt", () => {
   });
 
   it("says none when nothing was edited, and one output in the singular", () => {
-    const text = checkInPrompt({ rounds: 5, edits: {}, commands: 1, distinctOutputs: 1, failed: 0, rereads: 0, violations: {}, due: [], misses: [] });
+    const text = checkInPrompt({ rounds: 5, edits: {}, commands: 1, distinctOutputs: 1, failed: 0, rereads: 0, violations: {}, due: [] });
     expect(text).toContain("- Files edited: none\n");
     expect(text).toContain("- Commands run: 1, with 1 different output\n");
   });

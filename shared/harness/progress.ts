@@ -74,10 +74,6 @@ export type CheckInDigest = {
   violations: Record<string, { count: number; involved: string[] }>;
   // The signals at their check-in level, in the order of the list in violations.ts.
   due: DueSignal[];
-  // Repeats the model said it made because the earlier result was missing or
-  // cut off: the app's misses, not counted against the model. Each with its
-  // kind and the path or call involved.
-  misses: { kind: string; subject: string }[];
 };
 
 const READS = new Set(["read_file", "grep", "list_directory", "find_files"]);
@@ -174,25 +170,6 @@ export function resultUnusable(call: ToolCall, result: string): boolean {
   return /^\s*(\(no output\))?\s*(\[[^\]\n]*\])?\s*$/.test(shown);
 }
 
-// What a "Reason:" line in the model's text says about a repeat it was asked
-// about (WHY_AGAIN in violations.ts): "miss", the earlier result was missing
-// or cut off (the app's miss, not the model's); "excused", it wanted a
-// different part or was checking something; "counted", anything else or no
-// line.
-export type RepeatReason = "miss" | "excused" | "counted";
-export function repeatReason(line: string | undefined): RepeatReason {
-  if (line === undefined) return "counted";
-  if (/\bmissing\b|\bcut\b/i.test(line)) return "miss";
-  if (/\bdifferent part\b|\bchecking\b/i.test(line)) return "excused";
-  return "counted";
-}
-
-// The "Reason:" lines in a text, each without its label, in order (a bold or
-// list mark before the label is allowed).
-export function reasonLines(text: string): string[] {
-  return [...text.matchAll(/^[\s>*_-]*reason[*_]*\s*:[*_]*\s*(.*)$/gim)].map((m) => m[1].trim());
-}
-
 // What a call that ran stands for when a later success of it clears its
 // failures: a command's text, or another tool and its path.
 const producerOf = (call: ToolCall): string =>
@@ -260,8 +237,9 @@ export class ProgressWatch {
   private reads = new Map<string, number>();
   // A path -> the model's successful read_file calls of it since its last
   // write whose results are whole and still in the request (forgetRead):
-  // each call's id, its number among the calls recorded, and the lines its
-  // result showed (readLines). A write of the path clears them.
+  // each call's id, its number among the calls recorded (the reread kind
+  // counts only recent ones), and the lines its result showed (readLines).
+  // A write of the path clears them.
   private visibleReads = new Map<string, { id: string; at: number; lines: LineRange }[]>();
   // A path -> its length in lines, from the latest read header since its
   // last write, so a read with no header covers lines that a ranged one shows.
@@ -275,9 +253,6 @@ export class ProgressWatch {
   // each key's latest run's call id.
   private usable = new Set<string>();
   private lastRun = new Map<string, string>();
-  // Hits of asksWhy kinds (violations.ts) waiting for the model's next text
-  // to say why (reason): not counted yet. `at` is the call's number.
-  private pending: { kind: string; subject: string; at: number }[] = [];
   // Every result seen so far (resultPrint), and how many calls in a row
   // brought nothing new since the last nothing-new hit.
   private results = new Set<string>();
@@ -299,7 +274,6 @@ export class ProgressWatch {
   private ciOutputs = new Set<string>();
   private ciFailed = 0;
   private ciRereads = 0;
-  private ciMisses: { kind: string; subject: string }[] = [];
   // Violation kind -> its count and the subjects involved.
   private ciViolations = new Map<string, { count: number; involved: string[] }>();
   // Signal kind -> its score, the number of the call of its last hit, and the
@@ -337,8 +311,7 @@ export class ProgressWatch {
       failures: this.failures,
       versions: this.versions,
       lines: shown && this.sized(path, shown),
-      seenLines: new Map([...this.visibleReads].map(([p, reads]) => [p, reads.map((r) => this.sized(p, r.lines))])),
-      readsAgo: new Map([...this.visibleReads].map(([p, reads]) => [p, this.calls - Math.max(...reads.map((r) => r.at))])),
+      seenLines: new Map([...this.visibleReads].map(([p, reads]) => [p, reads.map((r) => ({ ...this.sized(p, r.lines), ago: this.calls - r.at }))])),
       calledSince: this.calledSince,
       usable: this.usable,
       stale: print === null ? 0 : stale,
@@ -374,10 +347,7 @@ export class ProgressWatch {
     this.calls++;
     if (CHANGES_DISK.has(call.name) && !failed) this.calledSince.clear();
     else this.calledSince.add(key);
-    if (violation) {
-      if (violationKind(violation.kind)?.asksWhy) this.pending.push({ kind: violation.kind, subject: violation.subject, at: this.calls - 1 });
-      else this.count(violation.kind, violation.subject, this.calls - 1);
-    }
+    if (violation) this.count(violation.kind, violation.subject, this.calls - 1);
     return violation;
   }
 
@@ -393,23 +363,6 @@ export class ProgressWatch {
     s.lastAt = Math.max(s.lastAt, at);
     if (!s.involved.includes(subject)) s.involved.push(subject);
     this.scores.set(kind, s);
-  }
-
-  // The model's next text after calls whose notes asked why (WHY_AGAIN):
-  // settles each waiting hit by its "Reason:" line, in order (one line
-  // answers them all). Missing or cut off is the app's miss, kept in the
-  // digest; a different part or a check is not counted; anything else, or no
-  // line, is counted. Call with each round's text before its calls are
-  // recorded.
-  reason(text: string): void {
-    if (!this.pending.length) return;
-    const lines = reasonLines(text);
-    this.pending.forEach((hit, i) => {
-      const said = repeatReason(lines.length === 1 ? lines[0] : lines[i]);
-      if (said === "miss") this.ciMisses.push({ kind: hit.kind, subject: hit.subject });
-      else if (said === "counted") this.count(hit.kind, hit.subject, hit.at);
-    });
-    this.pending = [];
   }
 
   // The edit-churn state after a call: a successful edit joins the current
@@ -486,9 +439,7 @@ export class ProgressWatch {
   // The line that goes with a signal's result, right after record: its note
   // while that kind's score is within FEEDBACK_NOTE_HITS, else null (the
   // check-in that is due says it instead, as does a kind with none).
-  // An asksWhy kind's note always goes: it asks the question its hit waits on.
   noteFor(violation: Violation): string | null {
-    if (violationKind(violation.kind)?.asksWhy) return violation.note;
     return this.score(violation.kind) <= FEEDBACK_NOTE_HITS ? violation.note : null;
   }
 
@@ -580,7 +531,6 @@ export class ProgressWatch {
       rereads: this.ciRereads,
       violations: Object.fromEntries([...this.ciViolations].map(([k, v]) => [k, { count: v.count, involved: [...v.involved] }])),
       due: this.dueSignals(),
-      misses: this.ciMisses.map((m) => ({ ...m })),
     };
   }
 
@@ -601,7 +551,6 @@ export class ProgressWatch {
     this.ciOutputs = new Set();
     this.ciFailed = 0;
     this.ciRereads = 0;
-    this.ciMisses = [];
     this.ciViolations = new Map();
   }
 }

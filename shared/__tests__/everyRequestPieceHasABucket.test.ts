@@ -107,7 +107,7 @@ describe("every request piece has a bucket", () => {
   });
 
   it("the check-in is conversation, and nothing else", () => {
-    const digest = { rounds: 20, edits: { "a.ts": 5 }, commands: 8, distinctOutputs: 3, failed: 2, rereads: 1, violations: {}, due: [], misses: [] };
+    const digest = { rounds: 20, edits: { "a.ts": 5 }, commands: 8, distinctOutputs: 3, failed: 2, rereads: 1, violations: {}, due: [] };
     // The check-in, and the message that lets the reply go on after a
     // text-only answer.
     for (const content of [checkInPrompt(digest), CHECKIN_RESUME]) {

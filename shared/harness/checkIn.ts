@@ -51,10 +51,6 @@ export function checkInPrompt(d: CheckInDigest): string {
     `- Commands run: ${d.commands}, with ${d.distinctOutputs} different ${d.distinctOutputs === 1 ? "output" : "outputs"}`,
     `- Calls that failed (an Error: result or a non-zero exit code): ${d.failed}`,
     `- Files read again with nothing written to them since: ${d.rereads}`,
-    // The app's misses: said only when there are some.
-    ...(d.misses?.length
-      ? [`- Asked again because the earlier result was missing or cut off (the app's miss, not counted): ${d.misses.map((m) => m.subject).join(", ")}`]
-      : []),
   ];
   const due = d.due.flatMap(dueLines);
   return (

@@ -528,9 +528,6 @@ export async function runTurn(
       history = [...history, reply];
       const replyAt = history.length - 1;
       setMessages([...forgotten, ...history]);
-      // The model's text answers the notes of the last round that asked why
-      // it repeated a call (its "Reason:" line), before this round's calls.
-      watch.reason(reply.content);
 
       if (!toolCalls.length) {
         // A text-only answer to a check-in is not the reply's end: the reply

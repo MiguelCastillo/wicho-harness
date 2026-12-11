@@ -43,11 +43,9 @@ export type ViolationState = {
   lines: LineRange | null;
   // Path -> the lines shown by the model's read_file calls of it since its
   // last write whose results it can still see (a read whose result was
-  // dropped from the request, or that was cut off or empty, is not here).
-  seenLines: ReadonlyMap<string, readonly LineRange[]>;
-  // Path -> how many calls ago the latest of those reads was (1: the call
-  // just before).
-  readsAgo: ReadonlyMap<string, number>;
+  // dropped from the request, or that was cut off or empty, is not here),
+  // each with how many calls ago that read was.
+  seenLines: ReadonlyMap<string, readonly SeenLines[]>;
   // Keys of the calls made since the last successful disk-changing call
   // (CHANGES_DISK in helpers.ts), failed and refused ones included.
   calledSince: ReadonlySet<string>;
@@ -85,16 +83,7 @@ export type ViolationKind = {
   fact: string;
   // What the check-in asks the model to do about this kind, concretely.
   request: string;
-  // The note asks the model why it needs the result again (WHY_AGAIN), and a
-  // hit counts only once its next text is read (ProgressWatch.reason): a
-  // reason that the result was missing or cut off, or that the call was for a
-  // different part or a check, doesn't count.
-  asksWhy?: boolean;
 };
-
-// The question a note of an asksWhy kind ends with.
-export const WHY_AGAIN =
-  'Say in one line why you need it again, starting with "Reason:": missing or cut off, a different part, checking something, or other.';
 
 export type Violation = { kind: string; note: string | null; subject: string };
 
@@ -108,8 +97,16 @@ const callLine = (call: ToolCall) => {
 // unknown length.
 export type LineRange = { start: number; end: number };
 
+// Lines an earlier read showed, and how many calls ago it was (1: the call
+// just before).
+export type SeenLines = LineRange & { ago: number };
+
 // The share of a read's lines a reread needs already in view.
 export const REREAD_OVERLAP_SHARE = 0.5;
+
+// How many calls back an earlier read still makes a reread: lines read
+// longer ago than this are not counted, though still in view.
+export const REREAD_RECENT_CALLS = 20;
 
 // The share (0 to 1) of `lines` that `seen` covers, overlaps counted once. A
 // read to the end of a file of unknown length is covered only by another such
@@ -131,43 +128,51 @@ export function coveredShare(lines: LineRange, seen: readonly LineRange[]): numb
 }
 
 // read_file of a path whose lines are at least REREAD_OVERLAP_SHARE already
-// shown by earlier reads of it since its last write, while those results are
-// still in the request. Reading a different part of the file is not one, nor
-// is a read after an edit of the file, after the earlier results were
-// dropped, or after reads that were cut off or empty (they are not in
-// seenLines). Its note asks why the file is needed again.
+// shown by earlier reads of it within the last REREAD_RECENT_CALLS calls,
+// since its last write, while those results are still in the request.
+// Reading a different part of the file is not one, nor is a read after an
+// edit of the file, after the earlier results were dropped, after reads that
+// were cut off or empty (they are not in seenLines), or of lines last read
+// longer ago. Its note states the fact: which lines were read, how many
+// calls ago, and that the file hasn't changed.
 const reread: ViolationKind = {
   name: "reread",
   detect: (s) => {
     if (s.call.name !== "read_file" || s.failed || !s.path || !s.lines) return false;
-    const seen = s.seenLines.get(s.path);
-    return !!seen?.length && coveredShare(s.lines, seen) >= REREAD_OVERLAP_SHARE;
+    const seen = recentSeen(s);
+    return !!seen.length && coveredShare(s.lines, seen) >= REREAD_OVERLAP_SHARE;
   },
   note: (s) => {
-    const ago = s.readsAgo.get(s.path);
-    const when = ago === undefined ? "earlier" : ago === 1 ? "1 call ago" : `${ago} calls ago`;
-    return `Note: you read ${s.path} ${when} and it hasn't changed since. ${WHY_AGAIN}`;
+    // The latest recent read that shows some of the same lines.
+    const lines = s.lines;
+    const last = recentSeen(s)
+      .filter((r) => !lines || coveredShare(lines, [r]) > 0)
+      .sort((a, b) => a.ago - b.ago)[0];
+    const what = last && last.end !== Infinity ? `lines ${last.start}-${last.end} of ${s.path}` : s.path;
+    const when = !last ? "earlier" : last.ago === 1 ? "1 call ago" : `${last.ago} calls ago`;
+    return `Note: you read ${what} ${when} and it hasn't changed since.`;
   },
   subject: (s) => s.path,
   fact: "Files read again while the earlier read was still in view and nothing had written to them",
   request: "Say what you were looking for in these files that the earlier reads didn't show, and where you will look for it instead.",
-  asksWhy: true,
 };
+
+// The earlier reads of the call's path within the last REREAD_RECENT_CALLS calls.
+const recentSeen = (s: ViolationState): SeenLines[] => (s.seenLines.get(s.path) ?? []).filter((r) => r.ago <= REREAD_RECENT_CALLS);
 
 // The same tool with the same arguments as an earlier call, with no successful
 // disk-changing call since: the key and the reset are the repeat guard's
 // (agent.ts). A note is never one (two notes are two notes), nor is a repeat
 // of a call whose last run was cut off, empty or failed (a failure that comes
-// back is same-failure). Its note asks why the call is needed again, also
-// under the guard's refusal of the third identical call.
+// back is same-failure). Its note states the fact, also under the guard's
+// refusal of the third identical call.
 const sameCall: ViolationKind = {
   name: "same-call",
   detect: (s) => !isNoteTool(s.call.name) && s.calledSince.has(s.key) && s.usable.has(s.key),
-  note: () => `Note: this exact call already ran, with nothing changed on disk since. ${WHY_AGAIN}`,
+  note: () => "Note: this exact call already ran, with nothing changed on disk since.",
   subject: (s) => callLine(s.call),
   fact: "The same call made again with nothing changed on disk since",
   request: "Say what you expected the repeated call to give that the first one didn't, and what you will do instead.",
-  asksWhy: true,
 };
 
 // A call that failed again with the same output as an earlier failure, once

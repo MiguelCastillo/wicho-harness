@@ -2,9 +2,9 @@
 // same two files read again with mostly overlapping ranges, exact repeated
 // calls, and edit-then-read pairs. Each kind of repeat-loop violation
 // (violations.ts) gets its reminder on the first FEEDBACK_NOTE_HITS, a
-// check-in on the next (a reread or a repeated call keeps its note, which asks
-// why); no answer to a check-in ends the reply. A healthy run (new files, reads after an edit, reads after the
-// results window dropped the earlier result) gets neither.
+// check-in after the round of the next (a hit counts at once); no answer to a
+// check-in ends the reply. A healthy run (new files, reads after an edit,
+// reads after the results window dropped the earlier result) gets neither.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { testHost } from "../../__tests__/testHost.ts";
 import type { RunTurnCallbacks, RunTurnConfig } from "../agent";
@@ -19,7 +19,6 @@ vi.mock("../../api", async (importOriginal) => {
 
 import { runTurn } from "../agent";
 import { FEEDBACK_NOTE_HITS } from "../progress";
-import { WHY_AGAIN } from "../violations";
 
 function setup() {
   const setError = vi.fn();
@@ -106,26 +105,25 @@ describe("the looping step's repeat patterns, replayed", () => {
 
     expect(resultOf(r.messages, "a1")).not.toContain("Note:");
     expect(resultOf(r.messages, "b1")).not.toContain("Note:");
-    expect(resultOf(r.messages, "a2")).toContain(`Note: you read ${A} 2 calls ago and it hasn't changed since`);
-    expect(resultOf(r.messages, "b2")).toContain(`Note: you read ${B} 2 calls ago and it hasn't changed since`);
-    // The third: its note still asks why. It counts once the next reply is
-    // read, so the check-in follows the round after it, and only once.
-    expect(resultOf(r.messages, "a3")).toContain(WHY_AGAIN);
-    expect(checkInsOf(r.messages)).toEqual([indexOf(r.messages, "n1") + 1]);
+    expect(resultOf(r.messages, "a2")).toBe(`${shaped(read("a2", A, 20, 100))}\n\nNote: you read lines 1-80 of ${A} 2 calls ago and it hasn't changed since.`);
+    expect(resultOf(r.messages, "b2")).toContain(`Note: you read lines 1-60 of ${B} 2 calls ago and it hasn't changed since.`);
+    // The third counts at once: no note, the check-in follows its round, and only once.
+    expect(resultOf(r.messages, "a3")).not.toContain("Note:");
+    expect(checkInsOf(r.messages)).toEqual([indexOf(r.messages, "a3") + 1]);
     expect(r.ok).toBe(true);
   });
 
-  it("exact repeated calls: the first repeat asks why, the repeat guard refuses the next, a check-in on the third", async () => {
+  it("exact repeated calls: the first repeat gets a note, the repeat guard refuses the next, a check-in on the third", async () => {
     model([grep("g1"), grep("g2"), grep("g3"), grep("g4"), read("n1", NEW, 1, 10)]);
     const t = setup();
     const r = await runTurn(t.config, t.cb);
 
     expect(resultOf(r.messages, "g1")).not.toContain("Note:");
-    expect(resultOf(r.messages, "g2")).toBe(`contents of ${grep("g2").arguments}\n\nNote: this exact call already ran, with nothing changed on disk since. ${WHY_AGAIN}`);
+    expect(resultOf(r.messages, "g2")).toBe(`contents of ${grep("g2").arguments}\n\nNote: this exact call already ran, with nothing changed on disk since.`);
     expect(resultOf(r.messages, "g3")).toMatch(/^Error:/);
     expect(resultOf(r.messages, "g4")).toMatch(/^Error:/);
-    // The third counts once the next reply is read: the check-in follows that round.
-    expect(checkInsOf(r.messages)).toEqual([indexOf(r.messages, "n1") + 1]);
+    // The third counts at once: the check-in follows its round.
+    expect(checkInsOf(r.messages)).toEqual([indexOf(r.messages, "g4") + 1]);
   });
 
   it("a mixed run counts each kind on its own, and an edit-then-read pair is not a repeat", async () => {
@@ -139,21 +137,21 @@ describe("the looping step's repeat patterns, replayed", () => {
       read("r4", B, 1, 50),
       read("r5", B, 20, 70), // reread (2)
       grep("g3"), // same-call (2): the repeat guard refuses it
-      read("r6", A, 20, 100), // reread (3): counted with the next reply, then the check-in
+      read("r6", A, 20, 100), // reread (3): counted at once, then the check-in
       read("n1", NEW, 1, 10),
     ]);
     const t = setup();
     const r = await runTurn(t.config, t.cb);
 
     for (const id of ["r1", "e1", "r2", "r4", "g1"]) expect(resultOf(r.messages, id)).not.toContain("Note:");
-    expect(resultOf(r.messages, "r3")).toContain(`Note: you read ${A} 1 call ago`);
+    expect(resultOf(r.messages, "r3")).toContain(`Note: you read lines 1-80 of ${A} 1 call ago`);
     expect(resultOf(r.messages, "g2")).toContain(`Note: this exact call already ran`);
-    expect(resultOf(r.messages, "r5")).toContain(`Note: you read ${B} 1 call ago`);
+    expect(resultOf(r.messages, "r5")).toContain(`Note: you read lines 1-50 of ${B} 1 call ago`);
     expect(resultOf(r.messages, "g3")).toMatch(/^Error:/);
     // Two of each kind is still only reminders; the third reread is the
-    // check-in, its note still asking why.
-    expect(resultOf(r.messages, "r6")).toContain(WHY_AGAIN);
-    expect(checkInsOf(r.messages)).toEqual([indexOf(r.messages, "n1") + 1]);
+    // check-in, with no note of its own.
+    expect(resultOf(r.messages, "r6")).not.toContain("Note:");
+    expect(checkInsOf(r.messages)).toEqual([indexOf(r.messages, "r6") + 1]);
   });
 
   it("goes on when the model says 'on track' at two check-ins in a row while it keeps rereading: a check-in never stops", async () => {
@@ -161,14 +159,16 @@ describe("the looping step's repeat patterns, replayed", () => {
       read("r1", A, 1, 80), read("r2", A, 20, 100), read("r3", A, 50, 120), read("r4", A, 1, 40),
       // After the first check-in the counts start again.
       read("r5", A, 30, 90), read("r6", A, 60, 160), read("r7", A, 1, 200),
-      read("r8", A, 1, 10), read("r9", A, 5, 15), read("r10", A, 7, 17),
+      // After the second, two more rereads: notes only.
+      read("r8", A, 1, 10), read("r9", A, 5, 15),
       read("n1", NEW, 1, 10),
     ]);
     const t = setup();
     const r = await runTurn(t.config, t.cb);
 
-    // Every reread asks why.
-    for (const id of ["r2", "r3", "r4", "r5", "r6", "r7"]) expect(resultOf(r.messages, id)).toContain(WHY_AGAIN);
+    // The first two rereads after each check-in get a note; the third brings the check-in.
+    for (const id of ["r2", "r3", "r5", "r6", "r8", "r9"]) expect(resultOf(r.messages, id)).toContain("Note: you read");
+    for (const id of ["r4", "r7"]) expect(resultOf(r.messages, id)).not.toContain("Note:");
     // Two check-ins, both answered "on track", and neither ends the reply.
     expect(checkInsOf(r.messages)).toHaveLength(2);
     expect(r.ok).toBe(true);
@@ -219,7 +219,41 @@ describe("the looping step's repeat patterns, replayed", () => {
     const r = await runTurn(t.config, t.cb);
 
     for (const id of ["s1", "s2", "s3", "s4", "s5", "n1"]) expect(resultOf(r.messages, id)).not.toContain("Note:");
-    expect(resultOf(r.messages, "s6")).toContain(`Note: you read ${BIG} 1 call ago and it hasn't changed since. ${WHY_AGAIN}`);
+    expect(resultOf(r.messages, "s6")).toContain(`Note: you read lines 100-280 of ${BIG} 1 call ago and it hasn't changed since.`);
+    expect(checkInsOf(r.messages)).toEqual([]);
+    expect(r.ok).toBe(true);
+  });
+
+  it("a clean run's rereads count only when recent: notes 1, 3 and 13 calls on, none 40 and 44 on, no check-in (chat 6cef571c)", async () => {
+    // Reads of files read once only, to space the rereads out: `n` of them,
+    // numbered from `from`.
+    const others = (from: number, n: number) =>
+      Array.from({ length: n }, (_, i) => read(`f${from + i}`, `/w/src/f${from + i}.ts`, 1, 10));
+    model([
+      read("a1", A, 40, 120), // call 1
+      read("a2", A, 60, 140), // call 2: 1 call on from a1, a reread (1)
+      read("b1", B, 1, 80), // call 3
+      ...others(4, 2), // calls 4-5
+      read("b2", B, 10, 90), // call 6: 3 calls on from b1, a reread (2)
+      ...others(7, 3), // calls 7-9
+      read("a3", A, 200, 280), // call 10: lines not read before
+      ...others(11, 12), // calls 11-22: 16 calls with no hit since call 6
+      read("a4", A, 210, 290), // call 23: 13 calls on from a3, a reread (1 again)
+      ...others(24, 18), // calls 24-41
+      read("a5", A, 41, 120), // call 42: 40 calls on from a2, too old to count
+      ...others(43, 7), // calls 43-49
+      read("b3", B, 5, 85), // call 50: 44 calls on from b2, too old to count
+    ]);
+    const t = setup();
+    const r = await runTurn(t.config, t.cb);
+
+    expect(resultOf(r.messages, "a2")).toBe(`${shaped(read("a2", A, 60, 140))}\n\nNote: you read lines 40-120 of ${A} 1 call ago and it hasn't changed since.`);
+    expect(resultOf(r.messages, "b2")).toBe(`${shaped(read("b2", B, 10, 90))}\n\nNote: you read lines 1-80 of ${B} 3 calls ago and it hasn't changed since.`);
+    expect(resultOf(r.messages, "a4")).toBe(`${shaped(read("a4", A, 210, 290))}\n\nNote: you read lines 200-280 of ${A} 13 calls ago and it hasn't changed since.`);
+    for (const id of ["a1", "b1", "a3", "a5", "b3"]) expect(resultOf(r.messages, id)).not.toContain("Note:");
+    // The notes state the fact only: no request for a reason.
+    for (const m of r.messages) expect(m.content).not.toContain("Reason:");
+    expect(r.messages.filter((m) => m.role === "tool")).toHaveLength(50);
     expect(checkInsOf(r.messages)).toEqual([]);
     expect(r.ok).toBe(true);
   });
@@ -228,7 +262,7 @@ describe("the looping step's repeat patterns, replayed", () => {
     model([read("n1", "/w/src/one.ts", 1, 80), read("n2", "/w/src/two.ts", 1, 80), read("n3", "/w/src/three.ts", 1, 80), read("d1", "/w/src/one.ts", 1, 80)]);
     const t = setup();
     const r = await runTurn(t.config, t.cb);
-    expect(resultOf(r.messages, "d1")).toContain("Note: you read /w/src/one.ts 3 calls ago");
+    expect(resultOf(r.messages, "d1")).toContain("Note: you read lines 1-80 of /w/src/one.ts 3 calls ago");
   });
 
   it("reads cut at the 2000-line limit or for length are not rereads, nor are repeats of them, and the repeat guard lets them through", async () => {

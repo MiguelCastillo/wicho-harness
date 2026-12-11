@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ToolCall } from "../../types/index";
-import { FEEDBACK_DECAY_CALLS, FEEDBACK_NOTE_HITS, ProgressWatch, reasonLines, repeatReason, resultUnusable } from "../progress";
-import { VIOLATIONS, WHY_AGAIN, detectViolation, type ViolationKind, type ViolationState } from "../violations";
+import { FEEDBACK_DECAY_CALLS, FEEDBACK_NOTE_HITS, ProgressWatch, resultUnusable } from "../progress";
+import { REREAD_RECENT_CALLS, VIOLATIONS, detectViolation, type ViolationKind, type ViolationState } from "../violations";
 import { callKey } from "../helpers";
 
 let n = 0;
@@ -85,13 +85,24 @@ const shaped = (path: string, start: number, end: number, total: number) => {
 const clipped = (result: string, at: number) => `${result.slice(0, at)}\n… (output cut at ${at} characters)`;
 
 describe("the reread kind, with results in the read tool's real shape", () => {
-  it("catches a reread of a mostly overlapping range of an unchanged file, and its note asks why", () => {
+  it("catches a reread of a mostly overlapping range of an unchanged file, and its note states the fact only", () => {
     const w = new ProgressWatch();
     expect(w.record(read("/w/a.ts", 40, 81), shaped("/w/a.ts", 40, 120, 300))).toBeNull();
     // 61 of its 80 lines were shown by the read before.
     const v = w.record(read("/w/a.ts", 60, 80), shaped("/w/a.ts", 60, 139, 300));
     expect(v?.kind).toBe("reread");
-    expect(v?.note).toBe(`Note: you read /w/a.ts 1 call ago and it hasn't changed since. ${WHY_AGAIN}`);
+    expect(v?.note).toBe("Note: you read lines 40-120 of /w/a.ts 1 call ago and it hasn't changed since.");
+  });
+
+  it("names the latest recent read that shows some of the same lines", () => {
+    const w = new ProgressWatch();
+    w.record(read("/w/a.ts", 40, 81), shaped("/w/a.ts", 40, 120, 300));
+    w.record(read("/w/a.ts", 200, 50), shaped("/w/a.ts", 200, 249, 300));
+    w.record(read("/w/b.ts"), shaped("/w/b.ts", 1, 10, 10));
+    // The read of 200-249 is later but shows none of 50-110.
+    expect(w.record(read("/w/a.ts", 50, 61), shaped("/w/a.ts", 50, 110, 300))?.note).toBe(
+      "Note: you read lines 40-120 of /w/a.ts 3 calls ago and it hasn't changed since.",
+    );
   });
 
   it("doesn't count reads of distinct sections of one file, nor give a check-in for them (chat cdc75323)", () => {
@@ -100,7 +111,6 @@ describe("the reread kind, with results in the read tool's real shape", () => {
     for (const [s, e] of sections) {
       expect(w.record(read("/w/api.ts", s, e - s + 1), shaped("/w/api.ts", s, e, 900))).toBeNull();
       w.endRound();
-      w.reason("Going on.");
     }
     expect(w.checkInDue()).toBe(false);
     expect(w.digest().violations).toEqual({});
@@ -109,7 +119,7 @@ describe("the reread kind, with results in the read tool's real shape", () => {
     // ...but the same range again right after is a reread, with its note.
     const v = w.record(read("/w/api.ts", 100, 181), shaped("/w/api.ts", 100, 280, 900));
     expect(v?.kind).toBe("reread");
-    expect(v?.note).toBe(`Note: you read /w/api.ts 1 call ago and it hasn't changed since. ${WHY_AGAIN}`);
+    expect(v?.note).toBe("Note: you read lines 100-280 of /w/api.ts 1 call ago and it hasn't changed since.");
   });
 
   it("counts a range covered by several earlier reads together, overlaps counted once", () => {
@@ -162,6 +172,35 @@ describe("the reread kind, with results in the read tool's real shape", () => {
     expect(w.record(read("/w/a.ts", 40, 81), shaped("/w/a.ts", 40, 120, 300))?.kind).toBe("reread");
   });
 
+  it("counts the same range 5 calls later, but not 25 calls later (chat 6cef571c)", () => {
+    // The earlier read, then `others` reads of other files, then the same range again.
+    const after = (others: number, start = 40) => {
+      const w = new ProgressWatch();
+      w.record(read("/w/a.ts", 40, 81), shaped("/w/a.ts", 40, 120, 300));
+      for (let i = 0; i < others; i++) w.record(read(`/w/other${i}.ts`), shaped(`/w/other${i}.ts`, 1, 10, 10));
+      return w.record(read("/w/a.ts", start, 81), shaped("/w/a.ts", start, start + 80, 300));
+    };
+    const v = after(4);
+    expect(v?.kind).toBe("reread");
+    expect(v?.note).toContain("lines 40-120 of /w/a.ts 5 calls ago");
+    // Nearly the same lines (80 of 81) by a call that is not an exact repeat.
+    expect(after(4, 41)?.kind).toBe("reread");
+    expect(after(24, 41)).toBeNull();
+    // An exact repeat is still the same call made again, which has no window.
+    expect(after(24)?.kind).toBe("same-call");
+  });
+
+  it("counts a recent read's overlap with an old read's lines left out", () => {
+    const w = new ProgressWatch();
+    w.record(read("/w/a.ts", 1, 60), shaped("/w/a.ts", 1, 60, 300));
+    for (let i = 0; i < 24; i++) w.record(read(`/w/other${i}.ts`), shaped(`/w/other${i}.ts`, 1, 10, 10));
+    w.record(read("/w/a.ts", 61, 20), shaped("/w/a.ts", 61, 80, 300));
+    // 41-120: lines 61-80 are recent (20 of 80, under the share); 41-60 are old.
+    expect(w.record(read("/w/a.ts", 41, 80), shaped("/w/a.ts", 41, 120, 300))).toBeNull();
+    // That read is recent now, so lines inside it are a reread.
+    expect(w.record(read("/w/a.ts", 61, 40), shaped("/w/a.ts", 61, 100, 300))?.kind).toBe("reread");
+  });
+
   it("doesn't count a read after one cut at the 2000-line limit, nor a repeat of it", () => {
     const w = new ProgressWatch();
     expect(w.record(read("/w/a.ts"), shaped("/w/a.ts", 1, 2000, 5000))).toBeNull();
@@ -189,13 +228,13 @@ describe("the reread kind, with results in the read tool's real shape", () => {
 describe("the same-call kind", () => {
   const run = (command: string) => call("run_command", { command });
 
-  it("catches the second identical call, however the JSON was spaced, and asks why", () => {
+  it("catches the second identical call, however the JSON was spaced, and states the fact only", () => {
     const w = new ProgressWatch();
     expect(w.record(call("grep", { pattern: "x", path: "/w" }), "a:1: x")).toBeNull();
     const again: ToolCall = { id: "z1", name: "grep", arguments: '{ "pattern" : "x",  "path": "/w" }' };
     expect(w.record(again, "a:1: x")).toEqual({
       kind: "same-call",
-      note: `Note: this exact call already ran, with nothing changed on disk since. ${WHY_AGAIN}`,
+      note: "Note: this exact call already ran, with nothing changed on disk since.",
       subject: 'grep { "pattern" : "x", "path": "/w" }',
     });
   });
@@ -256,12 +295,10 @@ describe("the same-call kind", () => {
 
 describe("check-ins from violations", () => {
   const grep = (pattern: string) => call("grep", { pattern, path: "/w" });
-  // One round of calls and results, then the model's next text with no
-  // "Reason:" line (so asked-why hits count), then whether a check-in is due.
+  // One round of calls and results, then whether a check-in is due.
   const round = (w: ProgressWatch, ...pairs: [ToolCall, string][]) => {
     for (const [c, r] of pairs) w.record(c, r, { ran: !r.startsWith("Error: this exact call") });
     w.endRound();
-    w.reason("Going on.");
     return w.checkInDue();
   };
 
@@ -309,14 +346,11 @@ describe("signal scores and feedback levels", () => {
   const quiet = (w: ProgressWatch, times: number) => {
     for (let i = 0; i < times; i++) w.record(read(`/w/new${++fresh}.ts`), "n");
   };
-  // A reread of a.ts (it must have been read once before), its note, and the
-  // model's next text with no "Reason:" line, so the hit counts.
+  // A reread of a.ts (it must have been read once before), and its note.
   const reread = (w: ProgressWatch, at: number) => {
     const v = w.record(read("/w/a.ts", at), "x");
     expect(v?.kind).toBe("reread");
-    const note = w.noteFor(v!);
-    w.reason("");
-    return note;
+    return w.noteFor(v!);
   };
 
   it(`scores +1 per hit: a check-in after ${FEEDBACK_NOTE_HITS}, and the score keeps rising until it is answered`, () => {
@@ -328,16 +362,15 @@ describe("signal scores and feedback levels", () => {
     expect(w.checkInDue()).toBe(false);
     expect(reread(w, 3)).toContain("Note:");
     expect(w.checkInDue()).toBe(false);
-    // An asked-why kind keeps its note at the check-in level: it asks the
-    // question the next hit waits on.
-    expect(reread(w, 4)).toContain(WHY_AGAIN);
+    // The third hit counts at once: no note, the check-in says it instead.
+    expect(reread(w, 4)).toBeNull();
     expect(w.score("reread")).toBe(3);
     expect(w.checkInDue()).toBe(true);
     reread(w, 5);
     expect(w.score("reread")).toBe(4);
   });
 
-  it("keeps a non-asking kind's note to its first hits", () => {
+  it("keeps a same-failure's note to its first hits too", () => {
     const w = new ProgressWatch();
     const fail = (i: number) => {
       const v = w.record(call("run_command", { command: `t # ${i}` }), `$ t # ${i}\nFAIL x\n[exit code 1]`);
@@ -354,11 +387,10 @@ describe("signal scores and feedback levels", () => {
     w.record(read("/w/a.ts"), "x");
     reread(w, 2);
     reread(w, 3);
-    // One call short of the decay: the next hit is the third, a check-in (its
-    // note still goes: it asks the question the hit waits on).
+    // One call short of the decay: the next hit is the third, a check-in.
     quiet(w, FEEDBACK_DECAY_CALLS - 1);
     expect(w.score("reread")).toBe(2);
-    expect(reread(w, 4)).toContain(WHY_AGAIN);
+    expect(reread(w, 4)).toBeNull();
     expect(w.checkInDue()).toBe(true);
 
     const v = new ProgressWatch();
@@ -380,12 +412,9 @@ describe("signal scores and feedback levels", () => {
     reread(w, 3);
     w.record(grep("x"), "a:1");
     for (let i = 0; i < FEEDBACK_DECAY_CALLS; i++) {
-      // Every other call a same-call, answered with no "Reason:" line so it
-      // counts; never a reread.
-      if (i % 2) {
-        w.record(grep("x"), "a:1");
-        w.reason("");
-      } else quiet(w, 1);
+      // Every other call a same-call; never a reread.
+      if (i % 2) w.record(grep("x"), "a:1");
+      else quiet(w, 1);
     }
     expect(w.score("reread")).toBe(0);
     expect(w.score("same-call")).toBeGreaterThan(0);
@@ -437,10 +466,7 @@ describe("signal scores and feedback levels", () => {
     w.markCheckIn("Second answer.");
     // Another kind has no answer of its own to quote.
     w.record(grep("q"), "a");
-    for (let i = 0; i < 3; i++) {
-      w.record(grep("q"), "a");
-      w.reason("");
-    }
+    for (let i = 0; i < 3; i++) w.record(grep("q"), "a");
     expect(w.startCheckIn().due).toEqual([expect.objectContaining({ kind: "same-call" })]);
     expect(w.digest().due[0].previous).toBeUndefined();
   });
@@ -537,8 +563,7 @@ describe("detectViolation", () => {
     failures: new Map(),
     versions: new Map(),
     lines: { start: 1, end: 100 },
-    seenLines: new Map([["/w/a.ts", [{ start: 1, end: 100 }]]]),
-    readsAgo: new Map([["/w/a.ts", 3]]),
+    seenLines: new Map([["/w/a.ts", [{ start: 1, end: 100, ago: 3 }]]]),
     calledSince: new Set(),
     usable: new Set(),
     stale: 0,
@@ -560,13 +585,29 @@ describe("detectViolation", () => {
   });
 
   it("counts a reread only when at least half its lines are already in view", () => {
-    expect(detectViolation(state({ seenLines: new Map([["/w/a.ts", [{ start: 1, end: 49 }]]]) }))).toBeNull();
-    expect(detectViolation(state({ seenLines: new Map([["/w/a.ts", [{ start: 1, end: 30 }, { start: 81, end: 100 }]]]) }))?.kind).toBe("reread");
+    expect(detectViolation(state({ seenLines: new Map([["/w/a.ts", [{ start: 1, end: 49, ago: 3 }]]]) }))).toBeNull();
+    expect(
+      detectViolation(state({ seenLines: new Map([["/w/a.ts", [{ start: 1, end: 30, ago: 3 }, { start: 81, end: 100, ago: 5 }]]]) }))?.kind,
+    ).toBe("reread");
   });
 
-  it("says how many calls ago the earlier read was", () => {
-    expect(detectViolation(state())?.note).toBe(`Note: you read /w/a.ts 3 calls ago and it hasn't changed since. ${WHY_AGAIN}`);
-    expect(detectViolation(state({ readsAgo: new Map([["/w/a.ts", 1]]) }))?.note).toContain("/w/a.ts 1 call ago");
+  it("counts only lines read within REREAD_RECENT_CALLS calls", () => {
+    const seen = (ago: number) => state({ seenLines: new Map([["/w/a.ts", [{ start: 1, end: 100, ago }]]]) });
+    expect(detectViolation(seen(REREAD_RECENT_CALLS))?.kind).toBe("reread");
+    expect(detectViolation(seen(REREAD_RECENT_CALLS + 1))).toBeNull();
+    // An old read doesn't add to a recent one's share.
+    const mixed = state({ seenLines: new Map([["/w/a.ts", [{ start: 1, end: 30, ago: 2 }, { start: 31, end: 100, ago: 40 }]]]) });
+    expect(detectViolation(mixed)).toBeNull();
+  });
+
+  it("says which lines were read and how many calls ago", () => {
+    expect(detectViolation(state())?.note).toBe("Note: you read lines 1-100 of /w/a.ts 3 calls ago and it hasn't changed since.");
+    expect(detectViolation(state({ seenLines: new Map([["/w/a.ts", [{ start: 1, end: 100, ago: 1 }]]]) }))?.note).toContain("lines 1-100 of /w/a.ts 1 call ago");
+    // A whole file of unknown length is named without lines.
+    const whole = { start: 1, end: Infinity };
+    expect(detectViolation(state({ lines: whole, seenLines: new Map([["/w/a.ts", [{ ...whole, ago: 2 }]]]) }))?.note).toBe(
+      "Note: you read /w/a.ts 2 calls ago and it hasn't changed since.",
+    );
   });
 });
 
@@ -580,16 +621,17 @@ describe("reminders and dropped reads in the watch", () => {
     expect(w.record(read("/w/a.ts", 9), "x")?.note).toContain("/w/a.ts 1 call ago");
   });
 
-  it("asks why on every reread, the one that makes a check-in due included", () => {
+  it("notes the first rereads and makes the check-in due on the third, with nothing waiting on the model's text", () => {
     const w = new ProgressWatch();
     w.record(read("/w/a.ts"), "x");
     const lines = [10, 20, 30].map((at) => {
       const v = w.record(read("/w/a.ts", at), "x");
-      const line = v && w.noteFor(v);
-      w.reason("");
-      return line;
+      return v && w.noteFor(v);
     });
-    for (const line of lines) expect(line).toContain(WHY_AGAIN);
+    expect(lines[0]).toBe("Note: you read /w/a.ts 1 call ago and it hasn't changed since.");
+    expect(lines[1]).toContain("Note:");
+    expect(lines[2]).toBeNull();
+    w.endRound();
     expect(w.checkInDue()).toBe(true);
     // As the turn loop does: the check-in is asked, then answered.
     w.startCheckIn();
@@ -598,11 +640,12 @@ describe("reminders and dropped reads in the watch", () => {
     expect(v && w.noteFor(v)).toContain("/w/a.ts");
   });
 
-  it("asks why on a same-call too", () => {
+  it("notes a same-call with the fact only", () => {
     const w = new ProgressWatch();
     w.record(call("grep", { pattern: "x", path: "/w" }), "a:1");
     const v = w.record(call("grep", { pattern: "x", path: "/w" }), "a:1");
-    expect(v && w.noteFor(v)).toBe(`Note: this exact call already ran, with nothing changed on disk since. ${WHY_AGAIN}`);
+    expect(v && w.noteFor(v)).toBe("Note: this exact call already ran, with nothing changed on disk since.");
+    expect(w.score("same-call")).toBe(1);
   });
 
   it("forgets a dropped read only when it is the latest read of that path", () => {
@@ -643,11 +686,11 @@ describe("reminders and dropped reads in the watch", () => {
   });
 });
 
-describe("asking why on rereads and repeated calls", () => {
+describe("which rereads and repeated calls count", () => {
   const grep = () => call("grep", { pattern: "x", path: "/w" });
   const run = (command: string) => call("run_command", { command });
 
-  it("doesn't ask when the earlier result was cut off, empty or failed", () => {
+  it("doesn't count when the earlier result was cut off, empty or failed", () => {
     const w = new ProgressWatch();
     // A read cut off for length: reading again is no reread.
     w.record(read("/w/a.ts"), "line 1\n… (120 more lines; continue with start_line=2001)");
@@ -667,7 +710,7 @@ describe("asking why on rereads and repeated calls", () => {
     expect(w.score("reread") + w.score("same-call")).toBe(0);
   });
 
-  it("asks again once the result came back whole", () => {
+  it("counts again once the result came back whole", () => {
     const w = new ProgressWatch();
     w.record(grep(), "\n");
     w.record(grep(), "a:1");
@@ -681,78 +724,17 @@ describe("asking why on rereads and repeated calls", () => {
     expect(resultUnusable(read("/w/a.ts"), "x")).toBe(false);
   });
 
-  it("waits for the model's next text before counting", () => {
+  it("counts a hit as soon as it is recorded, with nothing waiting on the model's text", () => {
     const w = new ProgressWatch();
     w.record(read("/w/a.ts"), "x");
+    w.record(grep(), "a:1");
     expect(w.record(read("/w/a.ts", 2), "x")?.kind).toBe("reread");
-    expect(w.score("reread")).toBe(0);
-    expect(w.digest().violations).toEqual({});
-    w.reason("I'll fix the import now.");
+    expect(w.record(grep(), "a:1")?.kind).toBe("same-call");
     expect(w.score("reread")).toBe(1);
-    expect(w.digest().violations).toEqual({ reread: { count: 1, involved: ["/w/a.ts"] } });
-  });
-
-  it("keeps 'missing' or 'cut off' as the app's miss, not counted", () => {
-    for (const said of ["Reason: missing, the earlier read had no line 40", "**Reason:** it was cut off"]) {
-      const w = new ProgressWatch();
-      w.record(read("/w/a.ts"), "x");
-      w.record(read("/w/a.ts", 2), "x");
-      w.reason(`Rereading.\n${said}`);
-      expect(w.score("reread")).toBe(0);
-      expect(w.digest().violations).toEqual({});
-      expect(w.digest().misses).toEqual([{ kind: "reread", subject: "/w/a.ts" }]);
-    }
-  });
-
-  it("doesn't count 'a different part' or 'checking something', and keeps no miss", () => {
-    for (const said of ["Reason: a different part of the file", "reason: checking something after the edit"]) {
-      const w = new ProgressWatch();
-      w.record(grep(), "a:1");
-      w.record(grep(), "a:1");
-      w.reason(said);
-      expect(w.score("same-call")).toBe(0);
-      expect(w.digest().violations).toEqual({});
-      expect(w.digest().misses).toEqual([]);
-    }
-  });
-
-  it("counts 'other', or no Reason: line at all", () => {
-    for (const said of ["Reason: other", "Let me look again.", ""]) {
-      const w = new ProgressWatch();
-      w.record(grep(), "a:1");
-      w.record(grep(), "a:1");
-      w.reason(said);
-      expect(w.score("same-call")).toBe(1);
-    }
-  });
-
-  it("settles several asked hits from one text: one line answers all, several answer in order", () => {
-    const w = new ProgressWatch();
-    w.record(read("/w/a.ts"), "x");
-    w.record(grep(), "a:1");
-    w.record(read("/w/a.ts", 2), "x");
-    w.record(grep(), "a:1");
-    w.reason("Reason: checking something");
-    expect(w.score("reread") + w.score("same-call")).toBe(0);
-
-    const v = new ProgressWatch();
-    v.record(read("/w/a.ts"), "x");
-    v.record(grep(), "a:1");
-    v.record(read("/w/a.ts", 2), "x");
-    v.record(grep(), "a:1");
-    v.reason("Reason: cut off\nReason: other");
-    expect(v.score("reread")).toBe(0);
-    expect(v.digest().misses).toEqual([{ kind: "reread", subject: "/w/a.ts" }]);
-    expect(v.score("same-call")).toBe(1);
-  });
-
-  it("reads the reason words", () => {
-    expect(repeatReason(undefined)).toBe("counted");
-    expect(repeatReason("missing")).toBe("miss");
-    expect(repeatReason("Cut off at line 2000")).toBe("miss");
-    expect(repeatReason("a different part")).toBe("excused");
-    expect(repeatReason("Checking the edit landed")).toBe("excused");
-    expect(repeatReason("other: habit")).toBe("counted");
-    expect(reasonLines("text\n- Reason: missing\n> **Reason**: other\nno")).toEqual(["missing", "other"]);
+    expect(w.score("same-call")).toBe(1);
+    expect(w.digest().violations).toEqual({
+      reread: { count: 1, involved: ["/w/a.ts"] },
+      "same-call": { count: 1, involved: [`grep ${JSON.stringify({ pattern: "x", path: "/w" })}`] },
+    });
   });
 });

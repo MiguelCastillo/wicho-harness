@@ -321,8 +321,6 @@ describe("check-ins", () => {
     // the same failing command again gives no new output, and is the same failure.
     round(w, [run("t | head"), printed("t | head", "FAIL x", 0)], [run("t"), printed("t", "FAIL x")]);
     round(w, [read("/w/b.ts"), "B"], [read("/w/b.ts"), "B"], [call("grep", { pattern: "x", path: "/nope" }), "Error: no such folder"]);
-    // The model's next text gives no "Reason:" line, so the reread counts.
-    w.reason("Going on.");
     expect(w.digest()).toEqual({
       rounds: 4,
       edits: { "/w/a.ts": 2, "/w/b.ts": 1 },
@@ -335,7 +333,6 @@ describe("check-ins", () => {
         reread: { count: 1, involved: ["/w/b.ts"] },
       },
       due: [],
-      misses: [],
     });
   });
 
@@ -348,7 +345,7 @@ describe("check-ins", () => {
     w.startCheckIn();
     w.markCheckIn();
     expect(w.checkInDue()).toBe(false);
-    expect(w.digest()).toEqual({ rounds: 0, edits: {}, commands: 0, distinctOutputs: 0, failed: 0, rereads: 0, violations: {}, due: [], misses: [] });
+    expect(w.digest()).toEqual({ rounds: 0, edits: {}, commands: 0, distinctOutputs: 0, failed: 0, rereads: 0, violations: {}, due: [] });
     for (let i = 0; i < 10; i++) {
       round(w, [edit("/w/a.ts", `p${i}`, `q${i}`), "Edited."]);
       expect(w.checkInDue()).toBe(false);
