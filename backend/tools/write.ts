@@ -5,11 +5,11 @@
 // and the user is asked again. An existing file can only be changed after the
 // model has read it, and only if it hasn't changed since (see reads.ts).
 
-import { readFile, realpath, stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import * as fsio from "../io/fs.ts";
 import path from "node:path";
 import { createTwoFilesPatch } from "diff";
-import { inSessionWorktrees, isInside, isSettingsFile, looksBinary, needAccess, toAbsolute } from "./disk.ts";
+import { inSessionWorktrees, isInside, isSettingsFile, looksBinary, needAccess, realWithMissing, toAbsolute } from "./disk.ts";
 import { markRead, requireRead } from "./reads.ts";
 import {
   type Approval,
@@ -35,20 +35,14 @@ const REASON_DESCRIPTION =
 async function resolveWritable(ctx: ToolContext, raw: unknown): Promise<string> {
   const roots = reachableRoots(ctx);
   const { given, abs } = await toAbsolute(ctx, raw);
-  const missing: string[] = [];
-  let existing = abs;
-  let real: string;
-  for (;;) {
-    try {
-      real = await realpath(existing);
-      break;
-    } catch (e: any) {
-      if (e.code === "ENOTDIR") throw new ToolError(`part of ${given} is a file, not a folder`);
-      if (e.code !== "ENOENT") throw e;
-      missing.unshift(path.basename(existing));
-      existing = path.dirname(existing);
-    }
+  let found: { real: string; missing: string[] };
+  try {
+    found = await realWithMissing(abs);
+  } catch (e: any) {
+    if (e.code === "ENOTDIR") throw new ToolError(`part of ${given} is a file, not a folder`);
+    throw e;
   }
+  const { real, missing } = found;
   const isDir = (await stat(real)).isDirectory();
   if (!missing.length && isDir) throw new ToolError(`${given} is a folder`);
   if (missing.length && !isDir) throw new ToolError(`${real} is a file, not a folder`);

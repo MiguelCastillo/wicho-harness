@@ -110,6 +110,27 @@ export async function needAccess(real: string): Promise<never> {
   throw new AccessNeeded(target);
 }
 
+// A path with every symlink resolved, which may not exist: its nearest existing
+// folder is resolved and the names that are missing are put back on the end
+// (`missing` is empty when the path exists). Attached folders are kept by their
+// real name (/private/tmp), so a path named through a link (/tmp/x) has to be
+// compared by its real name too. Throws what realpath throws, except that a
+// missing name is what it works around: ENOTDIR (part of the path is a file)
+// is passed on for the caller to word.
+export async function realWithMissing(abs: string): Promise<{ real: string; missing: string[] }> {
+  const missing: string[] = [];
+  let existing = abs;
+  for (;;) {
+    try {
+      return { real: await realpath(existing), missing };
+    } catch (e: any) {
+      if (e.code !== "ENOENT") throw e;
+      missing.unshift(path.basename(existing));
+      existing = path.dirname(existing);
+    }
+  }
+}
+
 export async function resolveAllowed(scope: Scope, raw: unknown): Promise<string> {
   const roots = reachableRoots(scope);
   const { given, abs } = await toAbsolute(scope, raw);
@@ -118,14 +139,15 @@ export async function resolveAllowed(scope: Scope, raw: unknown): Promise<string
     real = await realpath(abs);
   } catch (e: any) {
     if (e.code !== "ENOENT" && e.code !== "ENOTDIR") throw e;
-    if (!roots.some((r) => isInside(abs, r)) && !(await inSessionWorktrees(abs))) {
+    // Where the missing path would be, by real names; otherwise allowing a
+    // folder never covers a file named through a link and the same ask returns.
+    const found = e.code === "ENOENT" ? await realWithMissing(abs).catch(() => null) : null;
+    const where = found ? path.join(found.real, ...found.missing) : abs;
+    if (!roots.some((r) => isInside(where, r)) && !(await inSessionWorktrees(where))) {
       // A path whose own folder exists is not a guess: the file just isn't
       // there yet (one the model is about to create, say). What is missing is
       // access to that folder, so ask for it, as for any folder not attached.
-      if (e.code === "ENOENT") {
-        const parent = await realpath(path.dirname(abs)).catch(() => null);
-        if (parent && (await stat(parent).catch(() => null))?.isDirectory()) await needAccess(parent);
-      }
+      if (found?.missing.length === 1 && (await stat(found.real).catch(() => null))?.isDirectory()) await needAccess(found.real);
       // Otherwise a missing path is usually a guess; the user may know where
       // the real one is.
       throw new AccessNeeded({ path: abs, kind: null });

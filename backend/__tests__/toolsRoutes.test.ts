@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, realpath, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -220,6 +220,35 @@ describe("a file that does not exist yet, in a folder that exists but is not att
     const out = await read("chat-new-2", [dir], path.join(dir, "new.txt"));
     expect(out.needsAccess).toBeUndefined();
     expect(out.result).toContain("does not exist");
+  });
+
+  it("is the same plain error when the file is named through a link to the attached folder (/tmp is /private/tmp on a Mac)", async () => {
+    const dir = path.join(home.dir, "fresh-folder-4");
+    const link = path.join(home.dir, "link-to-fresh-folder-4");
+    await mkdir(dir, { recursive: true });
+    await symlink(dir, link);
+    const out = await read("chat-new-4", [await realpath(dir)], path.join(link, "new.txt"));
+    expect(out.needsAccess).toBeUndefined();
+    expect(out.result).toContain("does not exist");
+  });
+
+  it("is the same plain error when the file's own folder is missing too, under a link to the attached folder", async () => {
+    const dir = path.join(home.dir, "fresh-folder-6");
+    const link = path.join(home.dir, "link-to-fresh-folder-6");
+    await mkdir(dir, { recursive: true });
+    await symlink(dir, link);
+    const out = await read("chat-new-6", [await realpath(dir)], path.join(link, "no-such-subfolder", "new.txt"));
+    expect(out.needsAccess).toBeUndefined();
+    expect(out.result).toContain("does not exist");
+  });
+
+  it("still asks for the real folder when it is named through a link and not attached", async () => {
+    const dir = path.join(home.dir, "fresh-folder-5");
+    const link = path.join(home.dir, "link-to-fresh-folder-5");
+    await mkdir(dir, { recursive: true });
+    await symlink(dir, link);
+    const out = await read("chat-new-5", [], path.join(link, "new.txt"));
+    expect(out.needsAccess).toMatchObject({ path: await realpath(dir), kind: "folder" });
   });
 
   it("still asks to find it when the folder is missing too", async () => {
