@@ -34,6 +34,12 @@ export interface ReplyLog {
   // Whether the request asked the model to think. A reply cut at the limit
   // with no thinking text, but thinking on, is the case this tells apart.
   thinking?: boolean;
+  // The reasoning effort the request carried. Left out when it carried none,
+  // and on replies saved before this was recorded.
+  effort?: string;
+  // How many earlier assistant turns the request sent with their thinking.
+  // Saved even when 0; a missing value means "not recorded", never zero.
+  thinkingBack?: number;
 }
 
 export interface ChatMessage {
@@ -304,6 +310,12 @@ export interface ChatReply {
   stopReason?: string;
   // Whether the request asked the model to think (Connection.thinkingAsked).
   thinking?: boolean;
+  // The reasoning effort the request carried (Connection.effortSent). Left
+  // out when it carried none.
+  effort?: string;
+  // How many earlier assistant turns the request sent with their thinking.
+  // Set by every wire, 0 included; a reply without it was not recorded.
+  thinkingBack?: number;
 }
 
 // What a connector is, and which API chat speaks to it (see Connector in

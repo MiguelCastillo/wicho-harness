@@ -303,6 +303,11 @@ export const llama: Connection = {
   // The switch `fields` sent (see thinks above); a model with no switch is
   // sent none and thinks on its own, which is not something the app asked for.
   thinkingAsked: (sent) => (sent.chat_template_kwargs as { enable_thinking?: unknown } | undefined)?.enable_thinking === true,
+  // The level `fields` sent in the template's arguments; none when it sent none.
+  effortSent: (sent) => {
+    const e = (sent.chat_template_kwargs as { reasoning_effort?: unknown } | undefined)?.reasoning_effort;
+    return typeof e === "string" ? e : undefined;
+  },
   // So its words can stream as they arrive, for the live Reasoning row.
   streamsThinking: true,
   sendsThinkingBack,

@@ -111,10 +111,14 @@ export async function streamCompletions(
   const asked = conn.sendsThinkingBack(conn.needsCapabilities ? await getCapabilities(connectorId, model, kind) : undefined);
   const sendThinking = sendThinkingBack === true && asked;
   const sentFields = (await requestParts(connectorId, kind, model, options, purpose, undefined, vendorPreferences(thinkAllSteps, reasoningEffort))).fields;
+  const sent = messages.map((m) => toWire(m, images, sendThinking));
+  // Earlier assistant turns that went with their reasoning, for the reply's log.
+  const thinkingBack = sent.filter((m) => "reasoning_content" in m).length;
+  const effort = conn.effortSent(sentFields);
   const params = {
     model,
     stream: true,
-    messages: messages.map((m) => toWire(m, images, sendThinking)),
+    messages: sent,
     ...sentFields,
     ...(tools?.length ? { tools } : {}),
   };
@@ -152,7 +156,16 @@ export async function streamCompletions(
     throw e;
   }
   // Tool results must reference an id, so make one up if the server sent none.
-  return { toolCalls: calls.filter(Boolean).map((c, i) => ({ ...c, id: c.id || `call_${i}` })), usage, ...(requestId ? { requestId } : {}), ...(stopReason ? { stopReason } : {}), thinking: conn.thinkingAsked(sentFields) };
+  // The effort is left out when the request carried none.
+  return {
+    toolCalls: calls.filter(Boolean).map((c, i) => ({ ...c, id: c.id || `call_${i}` })),
+    usage,
+    ...(requestId ? { requestId } : {}),
+    ...(stopReason ? { stopReason } : {}),
+    thinking: conn.thinkingAsked(sentFields),
+    ...(effort === undefined ? {} : { effort }),
+    thinkingBack,
+  };
 }
 
 export const completionsWire: Wire = {

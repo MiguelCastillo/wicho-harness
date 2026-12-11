@@ -5,7 +5,7 @@
 // sources (chat, timeline) and prints four sections: Chat, Run record,
 // Timeline, Missing. It never prints message text.
 
-import { defaultRoot, findChat, type ChatFacts } from "./chat.ts";
+import { defaultRoot, findChat, type ChatFacts, type ThinkingFacts } from "./chat.ts";
 import { collectTimeline, type Window } from "./timeline.ts";
 
 const WINDOW_MS = 5 * 60 * 1000;
@@ -23,6 +23,24 @@ export function windowAt(hhmm: string, now: number): Window | null {
 
 const iso = (t: number | null) => (t === null ? "unknown" : new Date(t).toISOString());
 
+// A count over the replies that recorded it; replies saved before a field
+// existed are named as not recorded, never counted as zero.
+const counted = (count: number, recorded: number, requests: number): string =>
+  recorded === 0 ? "not recorded" : `${count}${recorded < requests ? ` (not recorded on ${requests - recorded})` : ""}`;
+
+export function thinkingLine(t: ThinkingFacts): string {
+  const efforts = Object.entries(t.efforts.values)
+    .map(([e, k]) => `${e} ×${k}`)
+    .join(", ");
+  return [
+    `thinking: ${t.requests} requests`,
+    `asked on ${counted(t.asked.count, t.asked.recorded, t.requests)}`,
+    `reasoning in ${t.withReasoning}`,
+    `efforts ${t.efforts.recorded === 0 ? "not recorded" : `${efforts}${t.efforts.recorded < t.requests ? ` (not recorded on ${t.requests - t.efforts.recorded})` : ""}`}`,
+    `earlier thinking sent back on ${counted(t.sentBack.count, t.sentBack.recorded, t.requests)}`,
+  ].join(", ");
+}
+
 function chatSection(c: ChatFacts): string[] {
   const out = ["Chat", `  title: ${c.title}`, `  id: ${c.id}`, `  last saved: ${iso(c.updatedAt)}`];
   if (c.thread) out.push(`  thread of: ${c.thread.parentTitle ?? "(unknown)"} (${c.thread.parentId}), outcome ${c.thread.outcome ?? "unknown"}`);
@@ -32,10 +50,14 @@ function chatSection(c: ChatFacts): string[] {
   out.push(`  ended by (saved apart from the run): ${c.endedBy ?? "not set"}`);
   out.push(`  failed: ${c.failed ?? "no"}`);
   out.push(`  queue: ${c.queue.length} waiting, ${c.queue.paused ? "paused" : "not paused"}`);
+  out.push(`  ${thinkingLine(c.thinking)}`);
   if (!c.plan) out.push("  plan: none");
   else {
     out.push("  plan:");
-    for (const s of c.plan) out.push(`    ${s.n}. [${s.status}] ${s.summary ?? ""}${s.note ? ` (note: ${s.note})` : ""}`);
+    for (const s of c.plan) {
+      out.push(`    ${s.n}. [${s.status}] ${s.summary ?? ""}${s.note ? ` (note: ${s.note})` : ""}`);
+      if (s.thinking.requests) out.push(`       ${thinkingLine(s.thinking)}`);
+    }
   }
   return out;
 }

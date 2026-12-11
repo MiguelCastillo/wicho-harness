@@ -6,7 +6,8 @@
 //
 // It never returns message text, drafts, prompts or queued messages. What it
 // does return: the title, ids, each plan step's status and note, how the last
-// run ended, the queue's size and pause, and the run record's owner.
+// run ended, the queue's size and pause, the run record's owner, and counts of
+// what each reply's request carried about thinking (per step and in all).
 //
 // `root` is the app data folder (by default the one under home), so a test can
 // point it at a temp folder.
@@ -24,11 +25,31 @@ const clip = (s: unknown): string | null => {
 };
 const str = (s: unknown): string | null => (typeof s === "string" && s ? s : null);
 
+// What a group of replies' requests carried about thinking, from each
+// assistant message's saved replyLog. A count is over the replies that
+// recorded it; `recorded` says how many did, so a reply saved before a field
+// existed counts as "not recorded", never as zero.
+export interface Counted {
+  count: number;
+  recorded: number;
+}
+
+export interface ThinkingFacts {
+  requests: number; // assistant messages, one request each
+  asked: Counted; // requests that asked the model to think
+  withReasoning: number; // replies whose saved message holds thinking text
+  // Efforts sent, by value ("none" when a recording reply sent none). Recorded
+  // only on replies that also saved thinkingBack, the two being saved together.
+  efforts: { values: Record<string, number>; recorded: number };
+  sentBack: Counted; // requests that sent at least one earlier turn's thinking
+}
+
 export interface StepFacts {
   n: number; // 1-based position
   status: string;
   summary: string | null;
   note: string | null;
+  thinking: ThinkingFacts;
 }
 
 export interface RunFacts {
@@ -50,6 +71,7 @@ export interface ChatFacts {
   // Threads this chat started, from its own threads list.
   threads: { sessionId: string; summary: string | null; outcome: string | null }[];
   plan: StepFacts[] | null;
+  thinking: ThinkingFacts; // over the whole chat
   endedBy: string | null; // saved apart from the run record
   failed: string | null;
   queue: { length: number; paused: boolean };
@@ -106,8 +128,45 @@ function runFacts(run: any, now: number): RunFacts | null {
 
 const outcomeOf = (t: any): string | null => str(t?.status); // "done" | "failed" | "unfinished"
 
+const EFFORT_MAX = 40;
+const hasReasoning = (m: any): boolean =>
+  (typeof m.reasoning === "string" && m.reasoning.trim() !== "") ||
+  (Array.isArray(m.blocks) && m.blocks.some((b: any) => b?.type === "thinking" && typeof b.thinking === "string" && b.thinking.trim() !== ""));
+
+// Counts what the given messages' requests carried about thinking. Only
+// assistant messages count; nothing of their text is returned.
+export function thinkingFacts(messages: any[]): ThinkingFacts {
+  const t: ThinkingFacts = {
+    requests: 0,
+    asked: { count: 0, recorded: 0 },
+    withReasoning: 0,
+    efforts: { values: {}, recorded: 0 },
+    sentBack: { count: 0, recorded: 0 },
+  };
+  for (const m of messages) {
+    if (m?.role !== "assistant") continue;
+    t.requests++;
+    if (hasReasoning(m)) t.withReasoning++;
+    const log = m.replyLog && typeof m.replyLog === "object" ? m.replyLog : null;
+    if (typeof log?.thinking === "boolean") {
+      t.asked.recorded++;
+      if (log.thinking) t.asked.count++;
+    }
+    if (typeof log?.thinkingBack === "number") {
+      t.sentBack.recorded++;
+      if (log.thinkingBack > 0) t.sentBack.count++;
+      // effort is left out when none was sent, so it is known only next to thinkingBack.
+      t.efforts.recorded++;
+      const e = typeof log.effort === "string" && log.effort ? log.effort.slice(0, EFFORT_MAX) : "none";
+      t.efforts.values[e] = (t.efforts.values[e] ?? 0) + 1;
+    }
+  }
+  return t;
+}
+
 async function factsOf(root: string, s: any, now: number): Promise<ChatFacts> {
   const id = String(s.id);
+  const messages: any[] = Array.isArray(s.messages) ? s.messages : [];
   let thread: ChatFacts["thread"] = null;
   const parentId = str(s.parentId);
   if (parentId && /^[a-z0-9-]{1,64}$/.test(parentId)) {
@@ -130,8 +189,10 @@ async function factsOf(root: string, s: any, now: number): Promise<ChatFacts> {
           status: str(p?.status) ?? "unknown",
           summary: clip(p?.summary),
           note: clip(p?.note),
+          thinking: thinkingFacts(typeof p?.id === "string" ? messages.filter((m) => m?.planStep === p.id) : []),
         }))
       : null,
+    thinking: thinkingFacts(messages),
     endedBy: str(s.endedBy),
     failed: clip(s.failed),
     queue: { length: Array.isArray(s.queue) ? s.queue.length : 0, paused: s.queuePaused === true },

@@ -271,6 +271,11 @@ export const anthropic: Connection = {
     const t = (sent.thinking as { type?: unknown } | undefined)?.type;
     return t === "adaptive" || t === "enabled";
   },
+  // The level `fields` sent in output_config; none when it sent none.
+  effortSent: (sent) => {
+    const e = (sent.output_config as { effort?: unknown } | undefined)?.effort;
+    return typeof e === "string" ? e : undefined;
+  },
   shownTextMark: SHOWN_TEXT_MARK,
   // Claude's own thinking blocks go back as saved blocks, never as this field.
   sendsThinkingBack: () => false,

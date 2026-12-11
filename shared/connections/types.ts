@@ -205,6 +205,11 @@ export interface Connection {
   // can be told from one that was never asked to think. Every connection
   // answers; shared code asks and never reads a vendor's field.
   thinkingAsked(sent: Record<string, unknown>): boolean;
+  // The reasoning effort the request fields this connection's own `fields`
+  // returned carry, or undefined when they carry none. Saved with the reply
+  // (ReplyLog.effort), so what a request really asked for can be read back.
+  // Every connection answers; shared code asks and never reads a vendor's field.
+  effortSent(sent: Record<string, unknown>): string | undefined;
   // True when every thinking block from this connection is reasoning whatever
   // it carries, so a wire may hand its words over as they arrive instead of
   // holding the block until it closes (where classifyThinking is asked). Left

@@ -480,7 +480,7 @@ export async function runTurn(
         }
         throw e;
       }
-      const { toolCalls: asked, usage: replyUsage, blocks, fromNote, requestId, stopReason: replyStop, thinking } = streamed;
+      const { toolCalls: asked, usage: replyUsage, blocks, fromNote, requestId, stopReason: replyStop, thinking, effort, thinkingBack } = streamed;
 
       const toolCalls: ToolCall[] = asked;
       if (replyUsage) setUsage(replyUsage);
@@ -522,6 +522,8 @@ export async function runTurn(
         ...(replyStop ? { stopReason: replyStop } : {}),
         ...(replyUsage?.outputTokens !== undefined ? { outputTokens: replyUsage.outputTokens } : {}),
         ...(thinking !== undefined ? { thinking } : {}),
+        ...(effort !== undefined ? { effort } : {}),
+        ...(thinkingBack !== undefined ? { thinkingBack } : {}),
       };
       if (Object.keys(replyLog).length) reply.replyLog = replyLog;
       if (toolCalls.length) reply.toolCalls = toolCalls;

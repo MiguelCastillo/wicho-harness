@@ -90,13 +90,16 @@ function sentBlocks(m: ChatMessage, conn: Connection | undefined): Anthropic.Con
 // `images` maps image ids to base64 data (read per request, never saved).
 // `kind` is the connection the request goes to, for the one thing a reply's
 // own connection adds to its turn: the mark in front of shown text that was a
-// note (see sentBlocks). Left out, nothing is added.
+// note (see sentBlocks). Left out, nothing is added. `thinkingBack` is how many
+// earlier assistant turns went with their thinking (kept blocks that hold a
+// thinking or redacted thinking block), counted here where they are built.
 export function toMessages(
   history: ChatMessage[],
   images?: Record<string, string>,
   kind?: Kind,
-): { system?: string; messages: Anthropic.MessageParam[] } {
+): { system?: string; messages: Anthropic.MessageParam[]; thinkingBack: number } {
   let system: string | undefined;
+  let thinkingBack = 0;
   const messages: Anthropic.MessageParam[] = [];
   const add = (role: "user" | "assistant", blocks: Anthropic.ContentBlockParam[]) => {
     if (!blocks.length) return;
@@ -156,7 +159,9 @@ export function toMessages(
         add("user", [{ type: "tool_result", tool_use_id: m.toolCallId ?? "", content: m.content }]);
       }
     } else if (m.blocks?.length) {
-      add("assistant", sentBlocks(m, kind === undefined ? undefined : connection(kind)));
+      const blocks = sentBlocks(m, kind === undefined ? undefined : connection(kind));
+      if (blocks.some((b) => b.type === "thinking" || b.type === "redacted_thinking")) thinkingBack++;
+      add("assistant", blocks);
     } else {
       const blocks: Anthropic.ContentBlockParam[] = [];
       if (m.content) blocks.push({ type: "text", text: m.content });
@@ -164,7 +169,7 @@ export function toMessages(
       add("assistant", blocks);
     }
   }
-  return { system, messages };
+  return { system, messages, thinkingBack };
 }
 
 // A tool call's arguments as the object tool_use wants. Text that isn't a

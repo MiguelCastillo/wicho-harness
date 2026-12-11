@@ -110,6 +110,50 @@ describe("the facts of a reply's request, saved on the reply", () => {
     ]);
   });
 
+  it("keeps the effort sent and how many earlier turns went with their thinking", async () => {
+    mockStream.mockImplementation(async (_req: any, onDelta: any) => {
+      onDelta({ reasoning: "Hmm.", content: "Done." });
+      return { toolCalls: [], usage: usage(12), requestId: "e1", stopReason: "stop", thinking: true, effort: "medium", thinkingBack: 2 };
+    });
+    const t = setup();
+    const r = await runTurn(t.config, t.cb);
+    expect(r.messages.at(-1)?.replyLog).toEqual({
+      requestId: "e1", stopReason: "stop", outputTokens: 12, thinking: true, effort: "medium", thinkingBack: 2,
+    });
+  });
+
+  it("saves thinkingBack 0 and leaves effort out when the request sent none", async () => {
+    mockStream.mockImplementation(async (_req: any, onDelta: any) => {
+      onDelta({ content: "Done." });
+      return { toolCalls: [], usage: usage(3), requestId: "e0", stopReason: "stop", thinking: true, thinkingBack: 0 };
+    });
+    const t = setup();
+    const r = await runTurn(t.config, t.cb);
+    const log = r.messages.at(-1)?.replyLog;
+    expect(log).toEqual({ requestId: "e0", stopReason: "stop", outputTokens: 3, thinking: true, thinkingBack: 0 });
+    expect(log).not.toHaveProperty("effort");
+  });
+
+  it("leaves both out when the wire didn't record them, and keeps an old message's record as it was", async () => {
+    const old = {
+      role: "assistant" as const,
+      content: "Earlier answer.",
+      replyLog: { requestId: "old1", stopReason: "end_turn", outputTokens: 4, thinking: true },
+    };
+    mockStream.mockImplementation(async (_req: any, onDelta: any) => {
+      onDelta({ content: "Hi." });
+      return { toolCalls: [], usage: usage(2), requestId: "n1", stopReason: "stop", thinking: false };
+    });
+    const t = setup({ history: [{ role: "user", content: "earlier" }, old] });
+    const r = await runTurn(t.config, t.cb);
+    const saved = r.messages.find((m) => m.replyLog?.requestId === "old1");
+    expect(saved?.replyLog).toEqual(old.replyLog);
+    const log = r.messages.at(-1)?.replyLog;
+    expect(log).toEqual({ requestId: "n1", stopReason: "stop", outputTokens: 2, thinking: false });
+    expect(log).not.toHaveProperty("effort");
+    expect(log).not.toHaveProperty("thinkingBack");
+  });
+
   it("saves nothing when the connection said nothing, so old paths are unchanged", async () => {
     mockStream.mockImplementation(async (_req: any, onDelta: any) => {
       onDelta({ content: "Hi." });

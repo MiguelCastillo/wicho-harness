@@ -63,7 +63,7 @@ export async function streamMessages(
     // often is the connection's say.
     ...(conn.maxRetries === undefined ? {} : { maxRetries: conn.maxRetries }),
   });
-  const { system, messages: wire } = toMessages(messages, images, kind);
+  const { system, messages: wire, thinkingBack } = toMessages(messages, images, kind);
   const extra = await requestParts(connectorId, kind, model, options, purpose, keepToolResults, vendorPreferences(thinkAllSteps, reasoningEffort));
   const params = {
     model,
@@ -172,6 +172,7 @@ export async function streamMessages(
   }
   // llama.cpp signs nothing (an empty signature), so only Claude's replies
   // need their blocks kept.
+  const effort = conn.effortSent(extra.fields);
   const signed = final.content.some((b) => b.type === "redacted_thinking" || (b.type === "thinking" && b.signature));
   return {
     toolCalls: [...calls.values()].map((c, i) => ({ ...c, id: c.id || `call_${i}`, arguments: c.arguments || "{}" })),
@@ -190,6 +191,10 @@ export async function streamMessages(
     ...(requestId ? { requestId } : {}),
     ...(final.stop_reason ? { stopReason: final.stop_reason } : {}),
     thinking: conn.thinkingAsked(extra.fields),
+    // What the request carried, for the reply's log: the effort (left out
+    // when none) and how many earlier turns went with their thinking.
+    ...(effort === undefined ? {} : { effort }),
+    thinkingBack,
   };
 }
 

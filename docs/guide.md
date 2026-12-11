@@ -2966,6 +2966,62 @@ re-read) and `thinking-template-check.md` (how the template reads sent thinking)
 `effort-levels-check.md` (what the effort levels render) and
 `effort-summary.md` (speed and quality per level).
 
+## Thinking
+
+Whether a request thinks, how hard, and whether earlier thinking goes with
+it, in one place. Numbers and reasons are in "Llama options" above and under
+**Connectors** in "Settings".
+
+**When thinking is asked.**
+
+- llama.cpp: only when the model's **Think** switch (Settings → Models) is
+  on. Then the first request of a reply thinks (a chat reply, a plan step, an
+  aside, the step check's first round) and the tool rounds after it don't.
+  **Keep thinking on after tool results** (Settings → Llama, off by default)
+  makes every request of a reply think. Background calls (naming a chat, a
+  thread's report) never think. The rule is `thinks` in
+  `shared/connections/llama.ts`.
+- Claude: there is no switch; every request to a model that can think
+  adaptively asks for it.
+
+**How the reasoning effort is chosen.** llama.cpp sends it only on a request
+that thinks, as `reasoning_effort` in `chat_template_kwargs`. A level the
+user saved is sent if the model's template lists it, else nothing. With
+nothing saved, medium (`DEFAULT_EFFORT`) is sent only if the template lists
+it; a template that lists low, high and xhigh gets no effort by default.
+Claude gets the model's **Effort** as `output_config.effort`; on Default,
+nothing.
+
+**When earlier thinking goes back.**
+
+- Chat Completions: an earlier assistant turn carries its thinking
+  (`reasoning_content`) only when the template says it keeps thinking
+  (llama.cpp's `supports_preserve_reasoning`) and **Send the model's thinking
+  back** is on.
+- Messages: only Claude's signed blocks go back, unchanged. A llama.cpp
+  connection on the Messages API never sends earlier thinking back, whatever
+  the switch says.
+
+**What each reply records.** The settings are not saved with a chat, so each
+assistant message's `replyLog` keeps what its request actually carried:
+`thinking` (whether it asked for thinking), `effort` (the level sent; left
+out when none was) and `thinkingBack` (how many earlier assistant turns went
+with their thinking; 0 is saved). Each value is read where the request is
+built, by the connector from its own fields (`thinkingAsked`, `effortSent`)
+and by the wire for the count, so shared code checks no vendor field.
+Messages saved before a field existed lack it: missing means "not recorded",
+never zero or "none".
+
+**How `npm run why` shows it.** The Chat section has a `thinking:` line for
+the whole chat, and each plan step that ran has one under it: the number of
+requests, how many asked for thinking, how many replies held reasoning, the
+efforts sent with a count each ("none" when a recorded reply sent none), and
+how many requests sent earlier thinking back. Replies without a field are
+named, for example "asked on 1 (not recorded on 1)". No message text is
+printed. A reply's effort counts as recorded only when it also has
+`thinkingBack`, since the two were added together. The counting is in
+`backend/why/chat.ts`, the line in `backend/why/report.ts`.
+
 ## Connection kinds
 
 Everything about a model's settings and the request fields they turn into is
