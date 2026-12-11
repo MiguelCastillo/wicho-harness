@@ -73,6 +73,56 @@ describe("the reread kind", () => {
   });
 });
 
+// A read_file result in the read tool's own shape (backend/tools/disk.ts):
+// "<file> (lines S-E of T)", the lines, and "… (N more lines; continue with
+// start_line=E+1)" whenever E < T, even for a range the model asked for.
+const shaped = (path: string, start: number, end: number, total: number) => {
+  const lines = Array.from({ length: end - start + 1 }, (_, i) => `line ${start + i}`).join("\n");
+  const more = end < total ? `\n… (${total - end} more lines; continue with start_line=${end + 1})` : "";
+  return `${path} (lines ${start}-${end} of ${total})\n${lines}${more}`;
+};
+// The tool's cut for length (clip in backend/tools/disk.ts).
+const clipped = (result: string, at: number) => `${result.slice(0, at)}\n… (output cut at ${at} characters)`;
+
+describe("the reread kind, with results in the read tool's real shape", () => {
+  it("catches a reread of an overlapping range of an unchanged file, and its note asks why", () => {
+    const w = new ProgressWatch();
+    expect(w.record(read("/w/a.ts", 40, 81), shaped("/w/a.ts", 40, 120, 300))).toBeNull();
+    const v = w.record(read("/w/a.ts", 100, 50), shaped("/w/a.ts", 100, 149, 300));
+    expect(v?.kind).toBe("reread");
+    expect(v?.note).toBe(`Note: you read /w/a.ts 1 call ago and it hasn't changed since. ${WHY_AGAIN}`);
+  });
+
+  it("counts an exact repeat of a ranged read as a reread, not a same-call", () => {
+    const w = new ProgressWatch();
+    w.record(read("/w/a.ts", 40, 81), shaped("/w/a.ts", 40, 120, 300));
+    expect(w.record(read("/w/a.ts", 40, 81), shaped("/w/a.ts", 40, 120, 300))?.kind).toBe("reread");
+  });
+
+  it("doesn't count a read after one cut at the 2000-line limit, nor a repeat of it", () => {
+    const w = new ProgressWatch();
+    expect(w.record(read("/w/a.ts"), shaped("/w/a.ts", 1, 2000, 5000))).toBeNull();
+    expect(w.record(read("/w/a.ts", 1500, 100), shaped("/w/a.ts", 1500, 1599, 5000))).toBeNull();
+    const v = new ProgressWatch();
+    v.record(read("/w/a.ts"), shaped("/w/a.ts", 1, 2000, 5000));
+    expect(v.record(read("/w/a.ts"), shaped("/w/a.ts", 1, 2000, 5000))).toBeNull();
+    // Asking for more than the limit is capped the same way.
+    const u = new ProgressWatch();
+    u.record(read("/w/a.ts", 1, 3000), shaped("/w/a.ts", 1, 2000, 5000));
+    expect(u.record(read("/w/a.ts", 1, 3000), shaped("/w/a.ts", 1, 2000, 5000))).toBeNull();
+  });
+
+  it("doesn't count a read after one cut by '(output cut at', nor a repeat of it", () => {
+    const cut = clipped(shaped("/w/a.ts", 1, 300, 300), 500);
+    const w = new ProgressWatch();
+    expect(w.record(read("/w/a.ts"), cut)).toBeNull();
+    expect(w.record(read("/w/a.ts"), cut)).toBeNull();
+    expect(w.record(read("/w/a.ts", 40, 81), shaped("/w/a.ts", 40, 120, 300))).toBeNull();
+    // That last read came back whole, so the next one is a reread again.
+    expect(w.record(read("/w/a.ts", 100, 50), shaped("/w/a.ts", 100, 149, 300))?.kind).toBe("reread");
+  });
+});
+
 describe("the same-call kind", () => {
   const run = (command: string) => call("run_command", { command });
 

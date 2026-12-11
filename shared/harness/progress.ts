@@ -129,13 +129,33 @@ const commandFailed = (result: string): boolean => {
 export const callFailed = (call: ToolCall, result: string): boolean =>
   result.startsWith("Error:") || (call.name === "run_command" && commandFailed(result));
 
+// Whether a read_file result was shortened by the tool on its own: cut for
+// length ("… (output cut at N characters)"), or its "<file> (lines S-E of T)"
+// header shows fewer lines than were asked for (max_lines when given, else
+// the rest of the file; the tool's own line cap counts as a cut). A range the
+// model asked for that came back whole is not cut, though the tool still adds
+// "… (N more lines; …)" after it. Null when the result has no such header.
+const readCut = (call: ToolCall, result: string): boolean | null => {
+  if (result.includes("(output cut")) return true;
+  const header = /\(lines (\d+)-(\d+) of (\d+)\)$/.exec(result.split("\n", 1)[0]);
+  if (!header) return null;
+  const [start, end, total] = header.slice(1).map(Number);
+  const rest = total - start + 1;
+  const max = Math.floor(Number(argsOf(call).max_lines));
+  const asked = max >= 1 ? Math.min(max, rest) : rest;
+  return end - start + 1 < asked;
+};
+
 // Whether a result gave the model nothing whole to use, so asking for it again
 // is no repeat: it failed (callFailed), was empty (a command that printed
-// nothing), or was cut off for length. The tools mark a cut with a line that
-// starts with "… " ("… (120 more lines; continue with start_line=2001)",
-// "… (output cut)"), the app's own convention, not a language's.
+// nothing), or was cut off for length. A read_file result is cut only when
+// the tool shortened it on its own (readCut). Elsewhere the tools mark a cut
+// with a line that starts with "… " ("… (output cut)"), the app's own
+// convention, not a language's.
 export function resultUnusable(call: ToolCall, result: string): boolean {
   if (callFailed(call, result) || !result.trim()) return true;
+  const cut = call.name === "read_file" ? readCut(call, result) : null;
+  if (cut !== null) return cut;
   if (/(^|\n)… /.test(result)) return true;
   if (call.name !== "run_command") return false;
   const command = String(argsOf(call).command ?? "").trim();

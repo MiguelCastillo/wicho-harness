@@ -44,9 +44,30 @@ const A = "/w/src/a.ts";
 const B = "/w/src/b.ts";
 // A file read once only: never a repeat, a round for a counted hit's check-in.
 const NEW = "/w/src/new.ts";
+// A file longer than the read tool's 2000-line limit, and one whose read is
+// cut for length.
+const BIG = "/w/src/big.ts";
+const LONG = "/w/src/long.ts";
 const read = (id: string, path: string, start: number, end: number): ToolCall => ({
-  id, name: "read_file", arguments: JSON.stringify({ path, start_line: start, end_line: end }),
+  id, name: "read_file", arguments: JSON.stringify({ path, start_line: start, max_lines: end - start + 1 }),
 });
+const readAll = (id: string, path: string): ToolCall => ({ id, name: "read_file", arguments: JSON.stringify({ path }) });
+
+// A read_file result in the read tool's own shape (backend/tools/disk.ts):
+// "<file> (lines S-E of T)", the lines, and "… (N more lines; continue with
+// start_line=E+1)" whenever E < T, even for a range the model asked for.
+// Files are 300 lines, BIG 5000; LONG comes back cut at 500 characters.
+// `pad` is an extra line among the lines, to make the result heavy.
+function shaped(call: ToolCall, pad = ""): string {
+  const { path, start_line, max_lines } = JSON.parse(call.arguments) as { path: string; start_line?: number; max_lines?: number };
+  const total = path === BIG ? 5000 : 300;
+  const start = Math.max(1, start_line ?? 1);
+  const end = Math.min(total, start + Math.min(2000, max_lines ?? 2000) - 1);
+  const lines = Array.from({ length: end - start + 1 }, (_, i) => `line ${start + i}`).join("\n");
+  const more = end < total ? `\n… (${total - end} more lines; continue with start_line=${end + 1})` : "";
+  const result = `${path} (lines ${start}-${end} of ${total})\n${lines}${pad ? `\n${pad}` : ""}${more}`;
+  return path === LONG ? `${result.slice(0, 500)}\n… (output cut at 500 characters)` : result;
+}
 const grep = (id: string): ToolCall => ({ id, name: "grep", arguments: JSON.stringify({ pattern: "callKey", path: "/w/src" }) });
 const edit = (id: string, path: string): ToolCall => ({ id, name: "edit_file", arguments: JSON.stringify({ path, old_text: "a", new_text: "b" }) });
 
@@ -74,7 +95,7 @@ const indexOf = (messages: ChatMessage[], id: string) => messages.findIndex((m) 
 beforeEach(() => {
   mockStream.mockReset();
   mockRunTool.mockReset();
-  mockRunTool.mockImplementation(async (call: ToolCall) => ({ result: `contents of ${call.arguments}` }));
+  mockRunTool.mockImplementation(async (call: ToolCall) => ({ result: call.name === "read_file" ? shaped(call) : `contents of ${call.arguments}` }));
 });
 
 describe("the looping step's repeat patterns, replayed", () => {
@@ -159,7 +180,7 @@ describe("the looping step's repeat patterns, replayed", () => {
     // Big results, so the turn's own results get heavy and the oldest are
     // left out of the request (toolResults.ts): reading those again is fine.
     mockRunTool.mockImplementation(async (call: ToolCall) => ({
-      result: call.name === "read_file" ? `contents of ${call.arguments}\n${"x".repeat(48_000)}` : "Edited.",
+      result: call.name === "read_file" ? shaped(call, "x".repeat(48_000)) : "Edited.",
     }));
     model([
       read("n1", "/w/src/one.ts", 1, 80),
@@ -192,5 +213,38 @@ describe("the looping step's repeat patterns, replayed", () => {
     const t = setup();
     const r = await runTurn(t.config, t.cb);
     expect(resultOf(r.messages, "d1")).toContain("Note: you read /w/src/one.ts 3 calls ago");
+  });
+
+  it("reads cut at the 2000-line limit or for length are not rereads, nor are repeats of them, and the repeat guard lets them through", async () => {
+    model([
+      readAll("b1", BIG), // lines 1-2000 of 5000: cut by the limit
+      read("b2", BIG, 1500, 1600),
+      readAll("l1", LONG), // cut at 500 characters
+      readAll("l2", LONG),
+      readAll("l3", LONG),
+      read("n1", NEW, 1, 10),
+    ]);
+    const t = setup();
+    const r = await runTurn(t.config, t.cb);
+
+    expect(resultOf(r.messages, "b1")).toContain(`${BIG} (lines 1-2000 of 5000)`);
+    expect(resultOf(r.messages, "l1")).toContain("(output cut at 500 characters)");
+    for (const id of ["b1", "b2", "l1", "l2", "l3", "n1"]) {
+      expect(resultOf(r.messages, id)).not.toContain("Note:");
+      expect(resultOf(r.messages, id)).not.toMatch(/^Error:/);
+    }
+    expect(checkInsOf(r.messages)).toEqual([]);
+    expect(r.ok).toBe(true);
+  });
+
+  it("repeats of a read capped at the limit are not rereads either", async () => {
+    model([readAll("b1", BIG), readAll("b2", BIG), readAll("b3", BIG), read("n1", NEW, 1, 10)]);
+    const t = setup();
+    const r = await runTurn(t.config, t.cb);
+    for (const id of ["b1", "b2", "b3"]) {
+      expect(resultOf(r.messages, id)).not.toContain("Note:");
+      expect(resultOf(r.messages, id)).not.toMatch(/^Error:/);
+    }
+    expect(checkInsOf(r.messages)).toEqual([]);
   });
 });

@@ -11,6 +11,7 @@ export { exactBuckets, breakdownRows, toolResultSizes, countBuckets, scaleBucket
 export { CONTEXT_FULL_AT, CONTEXT_WARN_AT, contextShare } from "./contextShare.ts";
 export { INTERRUPTED, failureLine, commandSummary, shownFailure, windowFullError } from "./helpers.ts";
 export type { Host } from "./host.ts";
+export { resultUnusable } from "./progress.ts";
 export { ASIDE_TOOLS, filesChanged, stepOutput, planFromCall, stepPrompt, weighDispute, PLANNING_NOTE, CHECK_TOOLS, checkRoom, reviewStep, commandFailedPrompt, disputePrompt, disputeHolds, disputeNote, canMarkDone, stepLine } from "./plan.ts";
 export type { WholeFile, Dispute } from "./plan.ts";
 export { repairPlanAnchors } from "./planAnchors.ts";

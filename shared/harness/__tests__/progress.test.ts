@@ -6,6 +6,7 @@ import {
   failurePrint,
   fingerprint,
   resultPrint,
+  resultUnusable,
 } from "../progress";
 import { CHURN_FAILED_BATCHES, NOTHING_NEW_CALLS } from "../violations";
 
@@ -35,6 +36,50 @@ describe("fingerprint", () => {
 // What the server really returns for run_command: "$ <command>", the output,
 // then "[exit code N]" (see exec in backend/tools/terminal.ts).
 const printed = (command: string, output: string, code = 1) => `$ ${command}\n${output}\n[exit code ${code}]`;
+
+// What the server really returns for read_file (run of read_file in
+// backend/tools/disk.ts): "<file> (lines S-E of T)", the lines, then
+// "… (N more lines; continue with start_line=E+1)" whenever E < T.
+const lines = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => `line ${from + i}`).join("\n");
+const readOut = (file: string, s: number, e: number, t: number) =>
+  `${file} (lines ${s}-${e} of ${t})\n${lines(s, e)}` + (e < t ? `\n… (${t - e} more lines; continue with start_line=${e + 1})` : "");
+
+describe("resultUnusable for read_file", () => {
+  const ranged = (start_line: number, max_lines: number) => call("read_file", { path: "/w/a.ts", start_line, max_lines });
+
+  it("counts a range the model asked for that came back whole as usable", () => {
+    expect(resultUnusable(ranged(100, 50), readOut("/w/a.ts", 100, 149, 500))).toBe(false);
+    expect(resultUnusable(call("read_file", { path: "/w/a.ts", max_lines: 20 }), readOut("/w/a.ts", 1, 20, 500))).toBe(false);
+  });
+
+  it("counts a whole file, and a range that runs past the end, as usable", () => {
+    expect(resultUnusable(read("/w/a.ts"), readOut("/w/a.ts", 1, 30, 30))).toBe(false);
+    expect(resultUnusable(ranged(20, 50), readOut("/w/a.ts", 20, 30, 30))).toBe(false);
+  });
+
+  it("counts a read stopped by the tool's line cap as cut off", () => {
+    // No max_lines: the model wanted the rest of the file and got 2000 lines.
+    expect(resultUnusable(read("/w/a.ts"), readOut("/w/a.ts", 1, 2000, 2500))).toBe(true);
+    // More than the cap asked for: 2000 lines came back.
+    expect(resultUnusable(ranged(1, 3000), readOut("/w/a.ts", 1, 2000, 5000))).toBe(true);
+    expect(resultUnusable(call("read_file", { path: "/w/a.ts", start_line: 2001 }), readOut("/w/a.ts", 2001, 4000, 4100))).toBe(true);
+  });
+
+  it("counts a read cut for length as cut off, even when the range was whole", () => {
+    const clipped = `/w/a.ts (lines 1-40 of 40)\n${lines(1, 12)}\n… (output cut at 100000 characters)`;
+    expect(resultUnusable(read("/w/a.ts"), clipped)).toBe(true);
+    expect(resultUnusable(ranged(1, 40), clipped)).toBe(true);
+  });
+
+  it("counts a failed read as unusable", () => {
+    expect(resultUnusable(ranged(900, 10), "Error: /w/a.ts has only 30 lines")).toBe(true);
+  });
+
+  it("keeps the command rules for run_command", () => {
+    expect(resultUnusable(run("cat a"), "$ cat a\nx\n… (output cut)\n[exit code 0]")).toBe(true);
+    expect(resultUnusable(run("cat a"), "$ cat a\nx\n[exit code 0]")).toBe(false);
+  });
+});
 
 describe("the nothing-new signal", () => {
   // A passing command whose output never changes but for its timing and line
