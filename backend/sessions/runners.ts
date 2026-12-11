@@ -1072,8 +1072,15 @@ export function runOptionsOf(id: string): Record<string, unknown> | null {
 // that is closing in a process that goes on (the dev server restarting after a
 // config change): its runs end properly, with their last save, instead of being
 // left running with no server to hold them.
-export async function stopAllRuns() {
-  await Promise.all([...store.keys()].map((id) => stopRun(id, { force: true, kind: "restart" }).catch(() => {})));
+//
+// `force`: with it, a still-running request is cut at once (the old behaviour,
+// for a closing process that must go); without it, only a run parked at a
+// question is stopped, and a run with a request in flight is left to close on
+// its own and save its last state with no cut marker (the clean drain: nothing
+// is cut there, so nothing is cut here — see drainUntilQuiet in runHub.ts).
+export async function stopAllRuns(opts: { force?: boolean } = {}) {
+  const ids = opts.force ? [...store.keys()] : [...store.values()].filter((e) => e.ask).map((e) => e.id);
+  await Promise.all(ids.map((id) => stopRun(id, { force: true, kind: "restart" }).catch(() => {})));
 }
 
 // The hub found that another server holds this session now (see checkIn in

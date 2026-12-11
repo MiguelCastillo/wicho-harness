@@ -26,6 +26,7 @@ import { HttpError } from "../api/http.ts";
 import { lockSession, readSession, revisionOf, summaryOf, writeSession } from "./sessionFile.ts";
 import { copyForEvents, diffSession } from "../../shared/sessions/sessionPatch.ts";
 import { CHECK_IN_MS, DEAD_AFTER_MS, fileRunStore, holderOf, ownerAlive, ownerNow, serverId, type RunOwner } from "./runRecord.ts";
+import { isAsked, openRequests } from "./restartState.ts";
 
 // The port this server listens on, put in the owner field of every run it
 // begins. 0 until the server says (setOwnerPort).
@@ -89,8 +90,8 @@ export interface RunState {
   // Why the run was cut short (see shared/harness/runEnd.ts), written when it is, so
   // another server that settles or takes over the run can show the same line.
   endedBy?: EndKind;
-  // The choices of the run, saved by the drain when a restart cuts it (see
-  // drainAllRuns and resume.ts): the connection and model, the switches, and
+  // The choices of the run, saved by the cut (cutAllRuns) when a restart ends
+  // the process (see resume.ts): the connection and model, the switches, and
   // for a cut-off reply its own. Missing in every other record.
   options?: Record<string, unknown>;
   // Paths of the files this run changed, oldest first, each once (see
@@ -121,7 +122,7 @@ export function noteChanged(id: string, path: string): Promise<void> {
 
 setChangedFileSink((session, path) => void noteChanged(session, path).catch(() => {}));
 
-export type HubEventType = "status" | "step" | "ask" | "session" | "saved" | "removed" | "thread" | "ack" | "work" | "restart";
+export type HubEventType = "status" | "step" | "ask" | "session" | "saved" | "removed" | "thread" | "ack" | "work" | "restart" | "update";
 
 export interface HubEvent {
   type: HubEventType;
@@ -390,6 +391,12 @@ export function beginRun(
   return locked(id, async () => {
     if (runs.has(id)) throw new HttpError(409, "This plan is already running.", { reason: "already running" });
     lostFloor.delete(id);
+    // A restart was asked for and the drain is waiting: no new run begins
+    // until the server goes down (the manager's restart route; the page is
+    // told the reason and the message stays in its box).
+    if (isAsked()) {
+      throw new HttpError(409, "The server is restarting. Wait for it to come back, then run again.", { reason: "restarting" });
+    }
     const prev = await readSession(id);
     if (!prev) throw new HttpError(404, "No such session");
     // Another server is running this session right now: a second run would
@@ -550,25 +557,25 @@ export function settleStale(id: string, fix: (session: any, run: RunState) => an
   });
 }
 
-// A restart was asked for and this server is going down: every run this process
-// owns is marked cut by a restart in its run record, saved with the sync write
-// (the disk has it before the process can go) and dropped from memory. This is
-// what makes a run this server could not finish settle as "The server restarted
+// The server is going down for good (the process is being killed: Stop, a
+// take-over, or the second signal of a shutdown): every run this process owns
+// is marked cut by a restart in its run record, saved with the sync write (the
+// disk has it before the process can go) and dropped from memory. This is what
+// makes a run this server could not finish settle as "The server restarted
 // during this reply." with Continue when the next server opens the chat: the
 // record says the restart cut it (endedBy), and the owner is gone with this
 // process (settleStale in platform/restart.ts). A run another server owns is
 // left alone; so is a run that already ended.
 //
-// The drain is for a restart that was asked for (see restartState.ts): the page
-// is told the state goes pending while it runs, and the shutdown path calls this
-// before it closes the server.
+// This is the escape path only: the drain (drainUntilQuiet below) waits for
+// open requests and never cuts; this runs when the process is killed anyway.
 //
 // `options` is this process's own view of the choices its runs use (the
 // connection and model, the switches): saved into each record as `options`, so
 // the server that comes back can resume what can go on with the very choices
 // the cut run had, never an invented one (see resume.ts). A record with no
 // options is left interrupted for Continue.
-export function drainAllRuns(options?: (id: string) => Record<string, unknown> | null): Promise<string[]> {
+export function cutAllRuns(options?: (id: string) => Record<string, unknown> | null): Promise<string[]> {
   const ids = [...runs.keys()];
   const work = (async () => {
     for (const id of ids) {
@@ -608,12 +615,43 @@ export function drainAllRuns(options?: (id: string) => Record<string, unknown> |
     }
     return ids;
   })();
-  // The caller that must not lose the record (the shutdown path) awaits this;
+  // The caller that must not lose the record (the kill path) awaits this;
   // a caller that only wants the ids can ignore the promise. The work is never
   // left hanging: a throw is caught per run above, and the returned promise
   // always resolves.
   void work.catch(() => []);
   return work;
+}
+
+// The drain: a wait, not a cut (Miguel's design). With NO TIMEOUT it waits
+// until every open LLM request of this process has closed on its own: a run
+// parked at a question has no request in flight, so it never keeps the wait
+// going. Nothing is marked, dropped or cut here — a wedged request is cleared
+// only by Stop or a take-over (cutAllRuns above is what runs then, when the
+// process is killed anyway). Resolves once no request is open any more.
+export function drainUntilQuiet(): Promise<void> {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearInterval(interval);
+      off();
+      resolve();
+    };
+    // Checked right away, after every hub event (a request closing is one),
+    // and on a slow timer as a safety net: the wait ends right after the
+    // last request closes, and nothing here ever cuts.
+    const check = () => {
+      if (!openRequests().length) finish();
+    };
+    const interval = setInterval(check, 100);
+    interval.unref?.();
+    const off = subscribe((e) => {
+      if (e.type === "status") check();
+    });
+    check();
+  });
 }
 
 // The user takes the floor from another server's live run: `fix` gets a copy of

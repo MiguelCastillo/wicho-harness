@@ -1528,9 +1528,10 @@ The run uses the same code the page used to (`runPlan` and the reply in
 `shared/harness/` and `shared/harness/runnerReply.ts`), and holds the session as plain saved
 data. It saves it (debounced, through the server's owner of the session: see
 [Saved sessions](#features)) as it goes, and while it runs the page doesn't
-save that session at all. The server stopping or restarting (`npm run dev`
-restarting when a server file changes, or stopping it) ends every run, and
-nothing starts again by itself: see
+save that session at all. A restart doesn't cut a run off: the server waits for
+every open request to close on its own, with no timeout, and saves every run's
+last state before it goes down (see
+[A restart waits](#a-restart-waits)). Nothing starts again by itself: see
 [After a restart](#after-a-restart).
 
 - **Run** saves the session first, then sends a `run` command with what the
@@ -1643,8 +1644,10 @@ first version of the rules; they are meant to be tuned after trying them.
 - **Kept with the chat.** The queue is saved in the chat itself, so a window
   on another computer, or the same chat opened later, shows the same queue.
   A copy of the chat made as a nested session doesn't take the queue along.
-  After a server restart a queue that was waiting is kept and **paused**:
-  nothing is sent by itself until you press **Send next** or **Clear queue**.
+  A message sent while a restart is waiting joins the queue (paused): see
+  [A restart waits](#a-restart-waits). After a server restart a queue that
+  was waiting is kept and **paused**: nothing is sent by itself until you
+  press **Send next** or **Clear queue**.
 - **Not changed.** While a *plan* runs, a message to the plan still joins the
   run at the next step (above) and a side question is still answered
   separately: the queue is for ordinary replies only.
@@ -1946,11 +1949,59 @@ box's (`frontend/state/messageBox.ts`) and the steps setting's (`frontend/state/
 A shared provider for the rest of the page may come once the chat page is
 split into smaller parts; for now the store is made and read in the chat page.
 
+### A restart waits
+
+A restart request is a drain, not a cut. When it is asked for (the manager's
+`POST /restart`, see [The restart manager](#the-restart-manager)), the server
+marks itself pending and keeps serving while it waits:
+
+- **Nothing is cut.** The server waits for every open LLM request of the
+  process to close on its own, **with no timeout** — there is no timer that
+  gives up on a slow reply, and the manager waits with no timeout too: an app
+  that does not answer is waited on, never gone past. A wedged request is
+  cleared only by **Stop** or a take-over, never by a timer.
+- **A run parked at a question never keeps the wait going**: it waits on you,
+  not on the model, and the drain answers at once around it. The parked
+  question itself is saved and survives.
+- **New runs are refused while pending** (a plain refusal, reason
+  "restarting"); a message sent meanwhile waits in the session's queue instead
+  of starting a reply.
+- The chat shows a banner while the wait is on, drawn from the server's own
+  `restart` event: how many replies are still in flight ("Waiting for N
+  in-flight replies to finish. Nothing is cut."), then "the server is saving
+  and going down" once the last one closed. The page draws only what the
+  event says and never counts anything itself.
+- When the last request closes, the shutdown saves every run's last state
+  (a parked question stays parked, queued messages stay queued) and exits
+  clean. The server's state goes back to idle only after the drain, so pages
+  are told the truth for as long as the wait lasts.
+- **The page is told the restart is done, by the server that comes back.**
+  Every `restart` event names when the restart was asked for (`askedAt`) and
+  carries a `kind` the server decides: "pending" while the restart is this
+  server's own, "done" when the event names an ask from before this process
+  started — which can only be the server that went down, so it is the new
+  server's word that the restart is over. The chat's banner says so once
+  ("The server restarted. Everything was saved before it went down.") and
+  clears; the event stream reconnects by itself (the browser's own retry), so
+  a page that was away through the restart is told the new server's state
+  with its first snapshot. The page never works the "done" out itself: it
+  only draws the `kind` the server puts on the event.
+- The "The server restarted during this reply." line with **Continue** comes
+  only from the escape paths — **Stop**, a take-over, or a second shutdown
+  signal that kills the process — never from a restart that waited and saved.
+
+A stop that was *not* a restart is different: it ends its runs through the
+graceful path (as **Pause** does), with a 5-second grace for the connections;
+only a restart takes the drain path above.
+
 ### After a restart
 
 A run lives in the server's memory, so when the server stops, so does the run.
 When it starts again it looks at every saved session whose file still says a run
-was going (the `run` record in `session.json`), and settles each one, once:
+was going (the `run` record in `session.json`), and settles each one, once.
+A clean restart (the drain waited and saved) leaves a run parked at a question
+and its queue exactly as they were; what follows is for a run the server
+couldn't finish — a cut, a crash, or an escape path:
 
 - A step that was running goes back to **pending** with the note
   "Interrupted by a restart". An answer you had given it is kept.
@@ -2411,7 +2462,12 @@ step that was running when the page closed comes back as pending.
     its id is empty and its data is `{}`) when a merge starts, is approved or is
     discarded, and when a worktree is made or removed. It means only "ask the
     list again": it carries no list and no buttons, and it goes to this stream
-    only, never to a session's own. The server clears its saved answer for the
+    only, never to a session's own. It also sends `update` (no session, its id
+    is empty) right after every snapshot and whenever the answer moves: whether
+    the built client on disk is newer than the running server, so the server
+    needs a restart to pick up frontend changes (see
+    [The restart manager](#the-restart-manager)). The page draws a notice from
+    it and never works the answer out itself. The server clears its saved answer for the
     work list (shared for 5 seconds so many tabs cost one set of git calls)
     before it sends the event, so the page's reload right after is fresh. The
     work list in the page reads again on that event, when the tab becomes
@@ -3610,9 +3666,20 @@ only when asked. (`npm run prod:direct` runs the app alone, as before.)
 The manager listens on port 5170, on this computer only (`MANAGER_PORT`
 changes it). It has two requests:
 
-- `POST /restart` answers at once, then about 2 seconds later builds the page
-  and restarts the app. If the build fails, the running app is left alone.
-  Runs in progress are interrupted the way any restart interrupts them.
+- `POST /restart` answers at once, then builds the page and restarts the app.
+  If the build fails, the running app is left alone. Before the signal the
+  app is asked to drain: it tells the pages a restart is pending, waits for
+  every open LLM request to close on its own (no timeout), saves every run's
+  last state, and then goes down. The manager waits for that with no timeout —
+  an app that does not answer is waited on, never gone past, and there is no
+  kill-after timer. Runs in progress are not interrupted: see
+  [A restart waits](#a-restart-waits). The manager also tells the app that
+  comes back when the restart began (its own environment, `WICHO_RESTART_ASKED_AT`,
+  a plain number from the manager's clock): the new server's first `restart`
+  event then names an ask older than its own start, which is the server's word
+  that the restart is done (the event's `kind`, see [A restart waits](#a-restart-waits)).
+  The manager outlives both app processes, so it is the only one that can say
+  when a restart began.
 - `GET /status` says whether the app is running, stopped, restarting or
   crashed, its process number, and when it last started, restarted and built.
 
@@ -3630,6 +3697,19 @@ runs a request can briefly be answered "not built yet", and a tab left on the ol
 version can fail to load its old script files; a reload fixes both. A change in
 `backend/`, `shared/` (which the app imports too, `shared/harness/` included) or
 the dependencies needs the full restart. When unsure, restart.
+
+**The page is told when a rebuild needs a restart.** The server compares the
+built client against when it started: a file of `genfiles/dist` written after
+the start means the running server still serves the page it started with. That
+answer is the server's alone (AGENTS.md: the server decides). The page hears it
+two ways — an `update` event on the app-wide stream (`GET /api/events`, sent
+right after every snapshot and whenever the answer moves), and
+`GET /api/update-check` for an ordinary answer — and draws a notice in the chat
+("the page was rebuilt while the server was running"). The page never works the
+answer out itself. Acting on it stays the restart manager's job: the notice has
+no button, and the restart is asked for through the manager's `POST /restart`.
+The check is read-only and re-runs on a slow timer (30 s), so a build made
+while no page asks is still announced.
 
 To restart from a phone, ask a chat model to do it: its commands run on this
 computer, so it calls `curl -X POST http://127.0.0.1:5170/restart`, then checks

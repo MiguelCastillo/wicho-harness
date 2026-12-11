@@ -7,16 +7,24 @@
 //                                   event `snapshot`: { runs: [{ id, run }] }, the
 //                                   runs live now, then one `restart` (the server's
 //                                   restart state, see restartState.ts: { state,
-//                                   open, live }), then, as they happen: `status`
+//                                   askedAt, open, live }, plus a `kind` of
+//                                   "pending" or "done" when there is a restart
+//                                   to talk about, decided here, see restartKind)
+//                                   and one `update` (whether the
+//                                   built client changed since the server started,
+//                                   see buildFreshness.ts: { updateAvailable,
+//                                   builtAt }), then, as they happen: `status`
 //                                   (a run started, asked, ended: data.run
 //                                   is its state, or null), `saved` (data.summary is
 //                                   the list row, data.revision the new revision),
 //                                   `removed`, `thread`, `work` (the work
 //                                   list may have changed: id is "", data is {};
 //                                   it means "ask again", it carries no list),
-//                                   and `restart` (the restart state changed:
-//                                   id is "", data is the state and the counts).
-//                                   Never the chat itself.
+//                                   `restart` (the restart state changed:
+//                                   id is "", data is the state, the counts and
+//                                   the same `kind`), and `update` (the update
+//                                   state changed: id is "", data is { updateAvailable,
+//                                   builtAt }). Never the chat itself.
 //   GET /api/sessions/<id>/events   one session, for the page that has it open.
 //                                   First event `snapshot`: { id, session, revision,
 //                                   run, actions } (run is null when nothing runs;
@@ -40,9 +48,11 @@ import type { ServerResponse } from "node:http";
 import { HttpError, type Route } from "./http.ts";
 import * as hub from "../sessions/runHub.ts";
 import * as restartState from "../sessions/restartState.ts";
+import { statusOf, distFolder } from "../sessions/buildFreshness.ts";
 import { CHECK_IN_MS, holderOf, ownerAlive } from "../sessions/runRecord.ts";
 import { sessionFolder, readSession } from "../sessions/sessionFile.ts";
 import { sessionActions } from "../sessions/allowedActions.ts";
+import { startedAt as processStartedAtOfMain } from "./main.ts";
 
 // A run's state with who holds the floor beside it, worked out here so the page
 // never has to decide which server is "this one". Without a run: as it was.
@@ -58,8 +68,37 @@ const actionsKey = (run: any, actions: string[]) =>
   JSON.stringify([actions, run?.owner?.serverId ?? null, run?.owner?.port ?? null, run?.status ?? null]);
 
 // What the list-wide stream passes on. The rest (steps, the chat's changes,
-// asks) is for the page that has the session open.
-const GLOBAL_TYPES = new Set<hub.HubEventType>(["status", "saved", "removed", "thread", "work"]);
+// asks) is for the page that has the session open. The `update` event
+// (whether the built client changed since the server started) belongs to this
+// stream too, like `restart`: every page listens to it, and it is sent as it
+// happens right after the snapshot.
+const GLOBAL_TYPES = new Set<hub.HubEventType>(["status", "saved", "removed", "thread", "work", "update"]);
+
+// What a `restart` event says, decided here (AGENTS.md: the server decides,
+// the page never works it out itself):
+//
+//   pending  this server's own restart, asked for and still going: the page
+//            draws the restarting notice (the event that moves the state to
+//            pending is the "the server is restarting" news);
+//   done     a restart is over and this server is the one that came back:
+//            the event names an `askedAt` from before this process started,
+//            which can only be the server that went down, so this is the new
+//            server's word that the restart is done and a page may reconnect.
+//
+// An idle event that names no ask at all (a fresh server, or a plain stop
+// that was never a restart) carries no `kind`: there is no restart to talk
+// about, and the page draws nothing from it. `askedAt` rides along on every
+// event: it is the server's own time of the ask, and a page only uses it
+// through this `kind`. Exported for the tests: the comparison is the whole
+// decision, so it is tested with numbers of its own, not through a process's
+// clock.
+export function restartKind(data: { state?: string; askedAt?: number | null }, processStartedAt: number): "pending" | "done" | undefined {
+  const askedAt = data.askedAt ?? null;
+  // An ask from before this process started names the server that went down:
+  // the event is the new server's word that the restart is done.
+  if (askedAt !== null && askedAt <= processStartedAt) return "done";
+  return data.state === "pending" ? "pending" : undefined;
+}
 
 type Send = (type: string, data: unknown) => void;
 
@@ -90,11 +129,23 @@ function startStream(res: ServerResponse, heartbeatMs: number, onClose: () => vo
   return (type, data) => write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
+// The `kind` of the snapshot's restart event: this server's state as it is,
+// with the askedAt compared against when the process started (see
+// restartKind). The stream sends it once, right after the snapshot, so a page
+// that connects mid-restart is told at once — and a page that reconnects to
+// the server that comes back is told the restart is done.
+const snapshotRestart = () => ({ state: restartState.state(), askedAt: restartState.askedAtTime(), open: restartState.openRequests().length, live: hub.liveRuns().length });
+
 // Handles the two event streams; returns false for anything else.
 export async function eventRoutes(
   { res, parts, method }: Route,
   heartbeatMs = HEARTBEAT_MS,
   pollMs = CHECK_IN_MS,
+  // When this server process started. An event that names a restart asked for
+  // before this moment is the new server's word that the restart is done (see
+  // the `kind` note below); a test passes its own number so the answer does
+  // not rest on the clock.
+  processStartedAt = processStartedAtOfMain,
 ): Promise<boolean> {
   const all = parts.length === 1 && parts[0] === "events";
   const one = parts.length === 3 && parts[0] === "sessions" && parts[2] === "events";
@@ -107,13 +158,23 @@ export async function eventRoutes(
       if (GLOBAL_TYPES.has(e.type)) send(e.type, { id: e.id, ...(e.type === "status" ? withHolder(e.data) : e.data) });
       // The restart state belongs to no session, and every page listens to this
       // stream, so changes of it go out as they happen (see restartState.ts).
-      if (e.type === "restart") send("restart", { id: "", ...e.data });
+      // The `kind` is this server's word on the event: whether the restart
+      // started, is still going, or is done (the new server's, see restartKind).
+      if (e.type === "restart") send("restart", { id: "", kind: restartKind(e.data as any, processStartedAt), ...e.data });
     });
     const send = startStream(res, heartbeatMs, stop);
     send("snapshot", { runs: hub.liveRuns().map((r) => withHolder(r)) });
     // Told the state as it is now, so a page that connects mid-restart doesn't
     // wait for the next change. The server decides it (see restartState.ts).
-    send("restart", { id: "", state: restartState.state(), open: restartState.openRequests().length, live: hub.liveRuns().length });
+    const snap = snapshotRestart();
+    send("restart", { id: "", kind: restartKind(snap, processStartedAt), ...snap });
+    // The same for the update state: whether the built client on disk is newer
+    // than this server (see buildFreshness.ts). The page is told it and never
+    // works it out itself; a folder that cannot be read says "no update",
+    // never an error.
+    const folder = distFolder();
+    const update = folder ? await statusOf(folder).catch(() => ({ updateAvailable: false, builtAt: 0 })) : { updateAvailable: false, builtAt: 0 };
+    send("update", { id: "", ...update });
     return true;
   }
 

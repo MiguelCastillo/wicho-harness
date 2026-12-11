@@ -21,11 +21,13 @@ export interface ManagedChild {
 
 export type SpawnFn = (program: string, args: readonly string[], options: Parameters<typeof auditedSpawn>[2]) => ManagedChild;
 export type BuildFn = () => Promise<unknown>;
-// Tells the app a restart is coming, then asks it to drain (mark its runs cut
-// by the restart and let go): POSTs to the app's restart route (which marks it
-// pending and tells the pages) and then to its drain route, on its plain-http
-// port. A test's fake fits.
-export type DrainFn = (port: number, timeoutMs: number) => Promise<boolean>;
+// Tells the app a restart is coming, then asks it to drain (wait for its open
+// LLM requests to close on their own): POSTs to the app's restart route
+// (which marks it pending and tells the pages) and then to its drain route,
+// on its plain-http port. A test's fake fits. There is NO timeout on either
+// call: the drain is a wait, not a cut, and an app that does not answer is
+// waited on, never gone past.
+export type DrainFn = (port: number) => Promise<boolean>;
 
 export type State = "running" | "stopped" | "restarting" | "crashed";
 
@@ -47,14 +49,10 @@ export interface SupervisorOptions {
   spawn?: SpawnFn;
   // How the page is built before a restart. Default: `npx vite build`.
   build?: BuildFn;
-  // Before SIGTERM, the app is asked to drain (see DrainFn): it marks its runs
-  // cut by the restart and saves them, so a chat it cannot finish shows "The
-  // server restarted during this reply." instead of being cut off mid-stream.
+  // Before SIGTERM, the app is asked to drain (see DrainFn): it waits for
+  // every open LLM request to close on its own, then saves its runs' last
+  // state and goes down. The manager waits with no timeout.
   drain?: DrainFn;
-  // How long the drain call may take before the manager signals anyway.
-  drainTimeoutMs?: number;
-  // After SIGTERM, how long to wait before SIGKILL.
-  killAfterMs?: number;
 }
 
 const defaultSpawn: SpawnFn = (program, args, options) => auditedSpawn(program, args, options, { why: "manager.app" });
@@ -62,15 +60,14 @@ const defaultBuild = (cwd?: string) => auditedExecFile("npx", ["vite", "build"],
 // The app's plain-http port comes from what it says when it listens (see
 // PORT_LINE below); the manager learns it from the child's output and asks
 // that port. Until it knows one, there is nothing to ask, and the signal goes
-// as before.
-const defaultDrain: DrainFn = async (port, timeoutMs) => {
+// as before. Neither call carries a timeout: the drain is a wait, not a cut.
+const defaultDrain: DrainFn = async (port) => {
   // First tell the app a restart is coming: that marks it restart-pending and
   // tells the pages through their event streams, which the drain route then
-  // requires (it refuses with 409 when no restart was asked for). The tell is
-  // best-effort too: if it fails the drain below will be refused and the
-  // signal goes as before.
-  await auditedFetch(`http://127.0.0.1:${port}/api/restart`, { method: "POST", signal: AbortSignal.timeout(timeoutMs) }, { why: "manager.restart-ask" }).catch(() => undefined);
-  const res = await auditedFetch(`http://127.0.0.1:${port}/api/restart/drain`, { method: "POST", signal: AbortSignal.timeout(timeoutMs) }, { why: "manager.drain", quiet: true });
+  // requires (it refuses with 409 when no restart was asked for). Best-effort:
+  // if it fails the drain below will be refused and the signal goes as before.
+  await auditedFetch(`http://127.0.0.1:${port}/api/restart`, { method: "POST" }, { why: "manager.restart-ask" }).catch(() => undefined);
+  const res = await auditedFetch(`http://127.0.0.1:${port}/api/restart/drain`, { method: "POST" }, { why: "manager.drain", quiet: true });
   return res.ok;
 };
 
@@ -95,11 +92,15 @@ export class Supervisor {
   private readonly spawnFn: SpawnFn;
   private readonly buildFn: BuildFn;
   private readonly drainFn: DrainFn;
-  private readonly drainTimeoutMs: number;
-  private readonly killAfterMs: number;
   // The plain-http port the child last said it listens on (from its output,
   // see PORT_LINE). Null until it says: nothing to ask, so the signal goes.
   private appPort: number | null = null;
+  // When a restart began (before the signal to the old app). The app that
+  // comes back is told this time in its environment (WICHO_RESTART_ASKED_AT,
+  // see main.ts), so its first `restart` event can say the restart is done:
+  // an ask older than the new process's start can only be the server that
+  // went down. Null when no restart is under way.
+  private restartAskedAt: number | null = null;
 
   private readonly opts: SupervisorOptions;
 
@@ -108,8 +109,6 @@ export class Supervisor {
     this.spawnFn = opts.spawn ?? defaultSpawn;
     this.buildFn = opts.build ?? (() => defaultBuild(opts.cwd));
     this.drainFn = opts.drain ?? defaultDrain;
-    this.drainTimeoutMs = opts.drainTimeoutMs ?? 10_000;
-    this.killAfterMs = opts.killAfterMs ?? 15_000;
   }
 
   status(): Status {
@@ -125,8 +124,13 @@ export class Supervisor {
   // Spawns the app. Does nothing if one is already running.
   start(): void {
     if (this.child) return;
+    // The app that comes back from a restart is told when the restart began
+    // (see restartAskedAt), so its first `restart` event can say the restart
+    // is done. A plain start names nothing.
+    const env = { ...(this.opts.env ?? process.env) };
+    if (this.restartAskedAt !== null) env.WICHO_RESTART_ASKED_AT = String(this.restartAskedAt);
     const child = this.spawnFn(this.opts.program, this.opts.args, {
-      env: this.opts.env ?? process.env,
+      env,
       cwd: this.opts.cwd,
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -172,12 +176,13 @@ export class Supervisor {
     });
   }
 
-  // Asks the app to drain before the signal: it marks its runs cut by the
-  // restart in their records (saved with the sync write) and lets go, so a
-  // chat this server cannot finish settles as "The server restarted during
-  // this reply." with Continue. Bounded: when the app never said which port it
-  // listens on, or the call fails or runs past its time, the signal goes as
-  // before and the run record keeps whatever it had.
+  // Asks the app to drain before the signal: it waits for every open LLM
+  // request to close on its own, then saves its runs' last state and goes
+  // down. With NO timeout: an app that does not answer is waited on, never
+  // gone past — the drain is a wait, not a cut, and a wedged request is
+  // cleared only by Stop or a take-over. Bounded only by the one thing that
+  // may end it: when the app never said which port it listens on, there is
+  // nothing to ask and the signal goes as before.
   private async drain(): Promise<void> {
     const port = this.appPort;
     if (!port) {
@@ -186,15 +191,18 @@ export class Supervisor {
     }
     const started = Date.now();
     try {
-      const ok = await this.drainFn(port, this.drainTimeoutMs);
+      const ok = await this.drainFn(port);
       log("manager.drain", { ok, ms: Date.now() - started });
     } catch (e) {
       log("manager.drain-failed", { error: short(e) });
     }
   }
 
-  // SIGTERM, wait for the exit, SIGKILL after killAfterMs. Before the signal
-  // the app is asked to drain (see drain).
+  // SIGTERM, then wait for the exit with no timer that kills: the app's drain
+  // is waited on first (see drain), and the drain itself waits with no
+  // timeout. A hard kill is not the manager's to do: an app that does not
+  // answer is waited on, and a wedged request is cleared by Stop or a
+  // take-over on the page, never by a kill-after timer.
   async stop(): Promise<void> {
     const child = this.child;
     if (!child || !this.exited) {
@@ -203,23 +211,13 @@ export class Supervisor {
     }
     this.stopping = true;
     const exited = this.exited;
-    let how = "exited";
     await this.drain();
     child.kill("SIGTERM");
-    let timer: NodeJS.Timeout | undefined;
-    const late = new Promise<"late">((r) => {
-      timer = setTimeout(() => r("late"), this.killAfterMs);
-    });
-    if ((await Promise.race([exited.then(() => "done" as const), late])) === "late") {
-      how = "killed";
-      child.kill("SIGKILL");
-      await exited;
-    }
-    clearTimeout(timer);
+    await exited;
     this.child = null;
     this.startedAt = null;
     if (this.state !== "restarting") this.state = "stopped";
-    log("manager.stop", { pid: child.pid, how });
+    log("manager.stop", { pid: child.pid, how: "exited" });
   }
 
   // Builds (if asked), then stops and starts. A failed build leaves the running app alone.
@@ -239,13 +237,22 @@ export class Supervisor {
         }
       }
       this.state = "restarting";
+      // The restart begins here: the app that comes back is told this time
+      // (see start), so its first event can say the restart is done. The old
+      // app's own tell (the manager's restart call before the signal) marks
+      // it pending for the pages; this time is the same moment's.
+      this.restartAskedAt = Date.now();
       await this.stop();
       this.start();
       this.state = "running";
       this.lastRestart = Date.now();
+      // The new app is up and has the tell: the restart is done. The next
+      // restart begins with a fresh time.
+      this.restartAskedAt = null;
       return { ok: true };
     } catch (e) {
       this.state = before === "running" ? "stopped" : before;
+      this.restartAskedAt = null;
       throw e;
     } finally {
       this.restarting = false;

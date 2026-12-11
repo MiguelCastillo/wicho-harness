@@ -291,21 +291,24 @@ describe("an approved call that never got the started mark", () => {
 });
 
 describe("a run the drain marked before the server went", () => {
-  // The drain (runHub.drainAllRuns) marks a live run cut by the restart in its
-  // record with the sync write, then drops it; the process may go any moment
-  // after. The next server settles the chat from that record: the reply shows
-  // "The server restarted during this reply." with Continue, not a cut-off line
-  // with no reason.
+  // The cut path (runHub.cutAllRuns) marks a live run cut by the restart in
+  // its record with the sync write, then drops it; the process may go any
+  // moment after (the second signal of a shutdown, or a hard kill). The next
+  // server settles the chat from that record: the reply shows "The server
+  // restarted during this reply." with Continue, not a cut-off line with no
+  // reason. The drain itself is a wait and never marks anything (see
+  // drainWait.test.ts).
 
   it("a chat reply cut mid-stream keeps the restart reason and shows the line", async () => {
     const session = { id: "drained", title: "t", messages: [{ role: "user", content: "Go" }, { role: "assistant", content: "Half of an ans" }], revision: 1 };
     await put("drained", session);
     await hub.beginRun("drained", { kind: "turn", session: () => ({ ...session, revision: 1 }) });
     await hub.updateRun("drained", { streaming: true, request: "reply" });
-    // What the drain does, in the order it does it: mark, save with the sync
-    // write, drop. The record on disk is what a kill leaves behind. Awaited:
-    // the shutdown waits for the drain before the process exits.
-    expect(await hub.drainAllRuns()).toEqual(["drained"]);
+    // What the cut path does, in the order it does it: mark, save with the
+    // sync write, drop. The record on disk is what a kill leaves behind.
+    // Awaited: the caller (the kill path) waits for the cut before the
+    // process exits.
+    expect(await hub.cutAllRuns()).toEqual(["drained"]);
     await vi.waitFor(async () => {
       const run = (await get("drained")).run;
       expect(run?.endedBy).toBe("restart");
@@ -334,7 +337,7 @@ describe("a run the drain marked before the server went", () => {
     const session = { plan: [step("s1", "done"), step("s2", "running")], messages: midStep };
     await hub.beginRun("drained-plan", { session: () => session });
     await hub.updateRun("drained-plan", { streaming: true, request: "check" });
-    expect(await hub.drainAllRuns()).toEqual(["drained-plan"]);
+    expect(await hub.cutAllRuns()).toEqual(["drained-plan"]);
     await vi.waitFor(async () => expect((await get("drained-plan")).run?.endedBy).toBe("restart"));
 
     expect(await settleSession("drained-plan")).toBe(true);

@@ -24,8 +24,9 @@ import { logServing } from "../platform/lifecycle.ts";
 import { log } from "../platform/log.ts";
 import { handler, whenServing } from "./plugin.ts";
 import { liveRunIds, runOptionsOf, stopAllRuns } from "../sessions/runners.ts";
-import { drainAllRuns } from "../sessions/runHub.ts";
+import { cutAllRuns, drainUntilQuiet } from "../sessions/runHub.ts";
 import * as restartState from "../sessions/restartState.ts";
+import { setDistFolder, setStartedAt } from "../sessions/buildFreshness.ts";
 import { prepareLoginEnv } from "../tools/terminal.ts";
 import { openRequests } from "../platform/upstreamLog.ts";
 
@@ -51,6 +52,26 @@ const TYPES: Record<string, string> = {
 };
 
 const defaultDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "genfiles", "dist");
+
+// When this process started. The build folder is watched against this: a file
+// of the built client written after it means the page on disk was rebuilt
+// after the server started, so the running server still serves the old one
+// (it loads its own code once at start). Seen by the update check
+// (backend/sessions/buildFreshness.ts), which is the only reader.
+export const startedAt = Date.now();
+
+// The restart manager tells the app that comes back when the restart began
+// (WICHO_RESTART_ASKED_AT, see manager/supervisor.ts): the time of the ask
+// that began the restart, from the manager's own clock, which outlives both
+// app processes. The app names it as its restart state's ask time, so its
+// first `restart` event can say the restart is done (the event's `kind`, see
+// api/events.ts): an ask older than this process's start can only be the
+// server that went down. A plain start names nothing and begins idle. The
+// value is the manager's own number, never a key or a secret.
+const restartAskedAtEnv = Number(process.env.WICHO_RESTART_ASKED_AT);
+if (Number.isFinite(restartAskedAtEnv) && restartAskedAtEnv > 0) {
+  restartState.setAskedAt(restartAskedAtEnv);
+}
 
 function plain(res: ServerResponse, status: number, text: string) {
   res.statusCode = status;
@@ -130,11 +151,14 @@ function makeApp(dist: string): RequestListener {
       res.end(JSON.stringify({ restarting: true }));
       return;
     }
-    // The drain, loopback only, and only once a restart was asked for: every
-    // run this process owns is marked cut by the restart in its record (saved
-    // with the sync write) and dropped, so a chat this server cannot finish
-    // settles as "The server restarted during this reply." when the next server
-    // opens it. The manager asks, waits for the answer, then signals.
+    // The drain, loopback only, and only once a restart was asked for: a
+    // WAIT, not a cut. It answers only once every open LLM request of this
+    // process has closed on its own — with NO timeout; a wedged request is
+    // cleared only by Stop or a take-over, never by a timer. A run parked at
+    // a question has no request in flight, so it never keeps the wait going.
+    // Nothing is marked or dropped here; the run records keep their last
+    // state (a parked question stays parked). The manager asks, waits for
+    // this answer, then signals.
     if (url === "/api/restart/drain") {
       const peer = req.socket.remoteAddress ?? "";
       const loopback = peer === "127.0.0.1" || peer === "::1" || peer.startsWith("127.") || peer === "::ffff:127.0.0.1";
@@ -142,10 +166,13 @@ function makeApp(dist: string): RequestListener {
       if (!loopback || proxied) return plain(res, 403, "The drain route only answers calls made directly from this computer.");
       if (req.method !== "POST") return plain(res, 405, "The drain route is a POST.");
       if (!restartState.isAsked()) return plain(res, 409, "No restart was asked for, so there is nothing to drain.");
-      // Awaited so the route answers once the records are on the disk: the
-      // manager may kill the server the moment it gets the answer. The handler
-      // is synchronous, so the waiting happens here and the answer follows.
-      void drainAllRuns(runOptionsOf).then((drained) => {
+      // Awaited so the route answers once the wait really ended: the manager
+      // may signal the server the moment it gets the answer. The runs' own
+      // requests close on their own terms; the wait ends right after the last
+      // one does, however long that takes.
+      void drainUntilQuiet().then(() => {
+        restartState.markWaited(); // the clean shutdown may now save and go
+        const drained = liveRunIds();
         log("server.drained", { runs: drained });
         res.statusCode = 200;
         res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -188,10 +215,18 @@ function limits(server: AppServer) {
 }
 
 // The server, not yet listening. `dist` is where the built client is.
-export function createApp(dist: string = defaultDist, options: { https?: boolean; httpPort?: number } = {}): AppServer {
+// `watchUpdate` (default true) lets the update check (buildFreshness.ts)
+// compare that folder against when this process started; a test passes false
+// so it never reads the user's build folder and the update answer stays
+// "no update".
+export function createApp(dist: string = defaultDist, options: { https?: boolean; httpPort?: number; watchUpdate?: boolean } = {}): AppServer {
   const app = makeApp(dist);
   const server: AppServer = options.https ? createSecureServer({ ...selfSignedCert(), allowHTTP1: true }, app as unknown as Http2Listener) : createServer(app);
   limits(server);
+  if (options.watchUpdate !== false) {
+    setStartedAt(startedAt);
+    setDistFolder(path.resolve(dist));
+  }
   // whenServing and logServing take a plain http Server (Vite's own HTTP/2 server
   // goes through them the same way); they use only what both kinds share.
   whenServing(server as Server, app, options.httpPort);
@@ -227,6 +262,11 @@ function trackConnections(server: AppServer) {
   };
 }
 
+// The grace a NON-restart shutdown gives before it force-closes: a plain stop
+// (no restart asked) ends its runs through stopAllRuns, which waits for each
+// run to finish what is in flight. A restart never takes this path: its drain
+// is waited on with no timeout (see shutdown below), and only a second signal
+// — the stop/take-over escape — cuts.
 const GRACE_MS = 5_000;
 
 function main() {
@@ -261,39 +301,58 @@ function main() {
   let closing = false;
   const shutdown = (signal: string) => {
     if (closing) {
+      // The second signal is the stop/take-over escape: the process is killed
+      // anyway, so the runs are cut by the restart in their records (saved
+      // with the sync write) and the process goes. This is the only place the
+      // cut happens on a restart; the drain itself never cuts.
       log("server.shutdown", { signal, again: true, upstream: openRequests() });
       console.log(`wicho: ${signal} again, exiting now`);
-      process.exit(1);
+      void cutAllRuns(runOptionsOf).finally(() => process.exit(1));
     }
     closing = true;
-    // A restart was asked for: mark the runs cut by the restart in their
-    // records, saved with the sync write, before anything else happens. If the
-    // kill still beats the last save, the record keeps the reason and the chat
-    // settles as "The server restarted during this reply." when the next server
-    // opens it. A stop that was not a restart leaves the runs to the graceful
-    // path below (stopAllRuns ends them with their last save).
+    // A restart was asked for: the shutdown waits for every open LLM request
+    // of the process to close on its own, with NO TIMEOUT — a wedged request
+    // is cleared only by a second signal (Stop or a take-over), never by a
+    // timer. A run parked at a question has no request in flight, so it never
+    // keeps the wait going. Only when the last request closes does the clean
+    // shutdown save every run's last state and go.
     const restart = restartState.isAsked();
-    // Awaited in finish: the record must be on the disk before the process
-    // exits, or the next server has nothing to settle or resume from.
-    const drained = restart ? drainAllRuns(runOptionsOf) : Promise.resolve([] as string[]);
-    // The last word of the restart state, before the runs are cut: pages hear
-    // the state go back to idle and then the server go, through their dropped
-    // event streams. The state dies with this process; a fresh start begins
-    // idle, and the page connecting to the server that comes back is told so.
-    restartState.end();
-    log("server.shutdown", { signal, open, upstream: openRequests(), runs: liveRunIds(), reason: "restart", graceMs: GRACE_MS });
+    log("server.shutdown", { signal, open, upstream: openRequests(), runs: liveRunIds(), reason: "restart" });
+    if (restart) {
+      console.log(`wicho shutting down (${signal}): waiting for ${openRequests().length} open request(s) to close, no timeout`);
+      server.close(() => {});
+      connections.closeIdle();
+      // The clean drain: the requests are already closed, so nothing is cut
+      // and no run is marked — a run that finished fully keeps its last save
+      // without the restart marker, and the page shows no restart line on it.
+      // Only a run still parked at a question is stopped (it has no request to
+      // wait for), and it keeps the marker: it did not finish.
+      void drainUntilQuiet()
+        .then(() => stopAllRuns())
+        .catch(() => {})
+        .then(() => {
+          // The last word of the restart state: pages hear it go back to idle
+          // and then the server go, through their dropped event streams. The
+          // state dies with this process; a fresh start begins idle, and the
+          // page connecting to the server that comes back is told so.
+          restartState.end();
+          process.exit(0);
+        });
+      return;
+    }
+    // A stop that was not a restart: the runs end through the graceful path
+    // below (stopAllRuns ends them with their last save), with a grace for
+    // the connections. Forced: the process goes down after the grace, so a
+    // run still going is cut, the way it always was.
     console.log(`wicho shutting down (${signal}): ${open} request${open === 1 ? "" : "s"} still open, ${GRACE_MS / 1000}s to finish`);
     const finish = async () => {
-      await stopAllRuns().catch(() => {});
-      // The drain's sync writes are on the disk before the process exits: the
-      // next server settles and resumes from them.
-      await drained.catch(() => {});
+      await stopAllRuns({ force: true }).catch(() => {});
       process.exit(0);
     };
     server.close(() => void finish());
     connections.closeIdle();
     setTimeout(() => {
-      log("server.force-close", { open, upstream: openRequests(), runs: liveRunIds(), reason: "restart" });
+      log("server.force-close", { open, upstream: openRequests(), runs: liveRunIds(), reason: "stop" });
       connections.closeAll();
       setTimeout(() => void finish(), 1_000).unref();
     }, GRACE_MS).unref();

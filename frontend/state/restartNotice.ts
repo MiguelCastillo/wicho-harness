@@ -1,13 +1,18 @@
 // The page's view of the server's restart state (backend/sessions/restartState.ts).
 // The page only draws what the server's event says (AGENTS.md: the server
 // decides): the app-wide event stream (GET /api/events) carries a `restart`
-// event — the state, the number of open requests and the number of live runs —
-// right after every snapshot and on every change. This module keeps the last
-// one, so a page that connects mid-restart is told at once and a page that
-// reconnects to the server that comes back is told it is idle again by the new
-// server's snapshot. Nothing here works the state out from anything else: no
-// timer, no fetch, no local knowledge. Without an event the state stays null
-// and nothing is drawn.
+// event — the state, when the restart was asked for, the number of open
+// requests and the number of live runs, plus a `kind` of "pending" or "done"
+// when there is a restart to talk about — right after every snapshot and on
+// every change. This module keeps the last one, so a page that connects
+// mid-restart is told at once, a page that reconnects to the server that
+// comes back is told the restart is done by the new server's own event (its
+// `kind: "done"`), and the "done" news is passed on to the listeners once.
+// Nothing here works the state out from anything else: no timer, no fetch, no
+// local knowledge, and no comparison of the server's numbers — the `kind` is
+// the server's word, and a page that never saw the pending event has no
+// restart to report done. Without an event the state stays null and nothing
+// is drawn.
 
 import { openAppEvents } from "./appEvents";
 
@@ -21,8 +26,12 @@ export interface RestartNotice {
   live: number;
 }
 
+// The last told notice, and whether the page last saw a pending restart: a
+// "done" event is only news when this page was told a restart was going.
 let last: RestartNotice | null = null;
+let wasPending = false;
 const listeners = new Set<(notice: RestartNotice | null) => void>();
+const doneListeners = new Set<() => void>();
 let opened: { source: EventSource; release: () => void } | null = null;
 
 function set(notice: RestartNotice | null) {
@@ -49,8 +58,18 @@ export function subscribeRestart(fn: (notice: RestartNotice | null) => void): ()
       } catch {
         return;
       }
-      // Only what the server says: a missing count is 0, never a guess.
-      set({ state: data.state === "pending" ? "pending" : "idle", open: data.open ?? 0, live: data.live ?? 0 });
+      // Only what the server says: a missing count is 0, never a guess. The
+      // `kind` is the server's word on the event; the page never works it out.
+      const pending = data.state === "pending";
+      wasPending = wasPending || pending;
+      set({ state: pending ? "pending" : "idle", open: data.open ?? 0, live: data.live ?? 0 });
+      // "done" is the new server's word that the restart is over: told once,
+      // and only to a page that saw the restart going (never on a plain
+      // stream open, which carries no kind).
+      if (data.kind === "done" && wasPending) {
+        wasPending = false;
+        for (const fn of [...doneListeners]) fn();
+      }
     });
   }
   fn(last); // what this page was last told, at once
@@ -63,10 +82,21 @@ export function subscribeRestart(fn: (notice: RestartNotice | null) => void): ()
   };
 }
 
+// Calls fn once when the server's event says a restart this page saw going is
+// done (its `kind: "done"`, from the server that came back). Nothing is said
+// for an idle event with no kind: a fresh server or a plain stop is not a
+// restart finished. Returns the way to stop listening.
+export function subscribeRestartDone(fn: () => void): () => void {
+  doneListeners.add(fn);
+  return () => doneListeners.delete(fn);
+}
+
 // For tests: forgets the last told state and the stream.
 export function resetRestartNotice() {
   opened?.release();
   opened = null;
   last = null;
+  wasPending = false;
   listeners.clear();
+  doneListeners.clear();
 }

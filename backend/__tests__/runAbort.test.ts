@@ -116,7 +116,7 @@ describe("run.abort", () => {
     save("b");
     const [x, y] = [await turn("a"), await turn("b")];
     await vi.waitFor(() => expect(Object.keys(signals)).toHaveLength(2));
-    await runners.stopAllRuns();
+    await runners.stopAllRuns({ force: true });
     await Promise.all([x.done, y.done]);
     expect(endKindOf(signals.a)).toBe("restart");
     expect(endKindOf(signals.b)).toBe("restart");
@@ -159,21 +159,21 @@ describe("run.abort", () => {
     save("b");
     const started = await turn("b");
     await vi.waitFor(() => expect(signals.b).toBeDefined());
-    await runners.stopAllRuns();
+    await runners.stopAllRuns({ force: true });
     await started.done;
     expect(fileOf("b").endedBy).toBe("restart");
   });
 
-  it("the drain marks a run whose request is still pending, even when the reply would finish", async () => {
+  it("the cut marks a run whose request is still pending, even when the reply would finish", async () => {
     // The trap the old test could fall into: the fake reply resolves the moment
     // it is cut, so a record written "as soon as the run is cut" can pass with
-    // no drain at all. Here the request is still pending when the drain comes,
+    // no cut at all. Here the request is still pending when the cut comes,
     // and the reply would have finished whole if the server had waited.
     save("d1");
     const started = await turn("d1");
     await vi.waitFor(() => expect(signals.d1).toBeDefined());
     await vi.waitFor(() => expect(hub.liveRun("d1")?.streaming).toBe(true));
-    const marked = await hub.drainAllRuns();
+    const marked = await hub.cutAllRuns();
     expect(marked).toContain("d1");
     // The record on disk carries the restart reason while the reply is still
     // pending: this is what a kill beating the last save leaves behind.
@@ -187,9 +187,9 @@ describe("run.abort", () => {
     expect(fileOf("d1").messages).toEqual([]);
   });
 
-  it("the drain leaves a session with no run alone", async () => {
+  it("the cut leaves a session with no run alone", async () => {
     save("d2");
-    expect(await hub.drainAllRuns()).not.toContain("d2");
+    expect(await hub.cutAllRuns()).not.toContain("d2");
     expect(fileOf("d2").run).toBeUndefined();
   });
 
@@ -208,7 +208,7 @@ describe("run.abort", () => {
       expect.objectContaining({ event: "server.close", runs: ["x1", "x2"], reason: "reload" }),
       expect.objectContaining({ event: "server.close", runs: ["x1", "x2"], reason: "restart" }),
     ]);
-    await runners.stopAllRuns();
+    await runners.stopAllRuns({ force: true });
     await Promise.all([p.done, q.done]);
     expect(runners.liveRunIds()).toEqual([]);
   });

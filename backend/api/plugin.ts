@@ -5,6 +5,7 @@
 // First import on purpose: it moves an old data folder to its new name before any other module reads it.
 import "../platform/dataDir.ts";
 import { createServer as createHttpServer, type RequestListener, type Server } from "node:http";
+import path from "node:path";
 import type { Connect, Plugin } from "vite";
 import { SESSION_HEADER, setApiOrigin, setSessionLabel } from "../../shared/api.ts";
 import { prepareLoginEnv } from "../tools/terminal.ts";
@@ -29,6 +30,7 @@ import { selfOrigin } from "../platform/selfOrigin.ts";
 import { contextCountRoutes } from "../models/contextCount.ts";
 import { sessionRoutes } from "../sessions/sessions.ts";
 import { workInProgressRoutes } from "./workInProgressRoutes.ts";
+import { updateRoutes } from "./updateRoutes.ts";
 import { toolRoutes } from "../tools/tools.ts";
 import { modelAdminRoutes } from "../models/modelAdmin.ts";
 import { log } from "../platform/log.ts";
@@ -40,10 +42,12 @@ import { startSessionWatch } from "../sessions/sessionWatch.ts";
 import { whisperRoutes } from "../models/whisper.ts";
 import { scrollTraceRoutes } from "./scrollTrace.ts";
 import { pageWatchRoutes } from "./pageWatch.ts";
+import { startUpdateWatch } from "../sessions/buildFreshness.ts";
 
 async function route(r: Route) {
   if (await pairedSessionRoutes(r)) return;
   if (await eventRoutes(r)) return;
+  if (await updateRoutes(r)) return;
   if (await connectorRoutes(r)) return;
   if (await searchRoutes(r)) return;
   if (await modelAdminRoutes(r)) return;
@@ -203,8 +207,19 @@ function serve(req: Connect.IncomingMessage, res: Parameters<Connect.NextHandleF
   });
 }
 
+// Where the built client lives for the servers that do not serve it themselves
+// (the Vite dev and preview servers): the same folder the prod server reads
+// (vite.config.ts: build.outDir). The update check watches this folder.
+const builtClientDist = path.resolve(process.cwd(), "genfiles", "dist");
+
 // What a server does when it starts. Plans run on the server call its own /api over http (see setApiOrigin), so
 // once the server is listening it tells the client code where that is.
+//
+// `dist` is where the built client lives, when the caller knows: the prod
+// server names its own, and the update check (buildFreshness.ts) watches it
+// against the process's start. When it is not named, nothing is watched and
+// the update answer is "no update" — a test server never reads the user's
+// build folder.
 //
 // A server on https has a self-signed certificate (the browser needs https for
 // the microphone), which Node's fetch would refuse and inspect_page can't click
@@ -215,12 +230,14 @@ function serve(req: Connect.IncomingMessage, res: Parameters<Connect.NextHandleF
 // (Vite's hot reload) is handed to the https server, which is the one that
 // handles them. If `httpPort` is taken, the listener uses a free port instead
 // and the log and console say so.
-export function whenServing(httpServer: Server | null, app?: RequestListener, httpPort = 0) {
+export function whenServing(httpServer: Server | null, app?: RequestListener, httpPort = 0, dist?: string) {
   // Starting a server never rewrites a session another server runs: a record
   // whose owner is alive is left alone, now and at start-up. A run whose owner
   // is gone is settled (marked interrupted) and what can go on goes on again
   // (see resume.ts); this server's own runs end if it is closed meanwhile.
-  httpServer?.once("close", () => void stopAllRuns());
+  // Forced: the server is closing, so a run still going is cut, the way it
+  // always was.
+  httpServer?.once("close", () => void stopAllRuns({ force: true }));
   if (!httpServer) return;
   guardNetwork(httpServer);
   const secure = "setSecureContext" in httpServer;
@@ -238,6 +255,12 @@ export function whenServing(httpServer: Server | null, app?: RequestListener, ht
     // Changes the other server writes to the shared session files reach this
     // server's pages too (see sessionWatch.ts).
     httpServer.once("close", startSessionWatch());
+    // The update check watches the built client against this process's start
+    // (see buildFreshness.ts). Only when the caller names the folder: a test
+    // server never reads the user's build folder, and the answer is then
+    // "no update". The prod server names it in main.ts; the dev and preview
+    // servers name it in api() below.
+    if (dist) startUpdateWatch(dist);
     if (!secure) {
       const origin = selfOrigin(address);
       if (origin) setApiOrigin(origin);
@@ -286,13 +309,13 @@ export function api(): Plugin {
     name: "wicho-api",
     configureServer(server) {
       server.middlewares.use("/api", handler);
-      whenServing(server.httpServer as Server | null, server.middlewares as unknown as RequestListener, Number(process.env.HTTP_PORT ?? 5174));
+      whenServing(server.httpServer as Server | null, server.middlewares as unknown as RequestListener, Number(process.env.HTTP_PORT ?? 5174), builtClientDist);
       prepareLoginEnv();
       void loadOtherDevices();
     },
     configurePreviewServer(server) {
       server.middlewares.use("/api", handler);
-      whenServing(server.httpServer as Server | null, server.middlewares as unknown as RequestListener);
+      whenServing(server.httpServer as Server | null, server.middlewares as unknown as RequestListener, 0, builtClientDist);
       prepareLoginEnv();
       void loadOtherDevices();
     },

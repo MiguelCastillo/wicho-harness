@@ -31,14 +31,12 @@ class FakeChild extends EventEmitter {
   }
 }
 
-function setup({ stubborn = false, build, drain, drainTimeoutMs }: { stubborn?: boolean; build?: () => Promise<unknown>; drain?: (port: number, timeoutMs: number) => Promise<boolean>; drainTimeoutMs?: number } = {}) {
+function setup({ stubborn = false, build, drain }: { stubborn?: boolean; build?: () => Promise<unknown>; drain?: (port: number) => Promise<boolean> } = {}) {
   const events: string[] = [];
   const children: FakeChild[] = [];
   const sup = new Supervisor({
     program: "node",
     args: ["backend/api/main.ts"],
-    killAfterMs: 20,
-    drainTimeoutMs,
     spawn: () => {
       events.push("start");
       const c = new FakeChild(100 + children.length, stubborn);
@@ -80,11 +78,22 @@ describe("Supervisor", () => {
     expect(sup.status()).toMatchObject({ state: "stopped", pid: null });
   });
 
-  it("kills a stubborn child after the wait", async () => {
+  it("waits for a stubborn child's exit: no timer kills it", async () => {
     const { sup, children } = setup({ stubborn: true });
     sup.start();
-    await sup.stop();
-    expect(children[0].signals).toEqual(["SIGTERM", "SIGKILL"]);
+    const stopping = sup.stop();
+    // SIGTERM is the ask to drain: the child that answers it keeps working
+    // (draining its runs) and exits when it is done. The manager waits with no
+    // timeout — no SIGKILL ever, however long the drain takes.
+    await new Promise((r) => setTimeout(r, 30));
+    expect(children[0].signals).toEqual(["SIGTERM"]);
+    // The stop is still going: it waits for the exit with no timer, and the
+    // state only says "stopped" once the child has actually exited.
+    expect(sup.status().state).toBe("running");
+    // The child exits on its own: the stop ends with it, never past it.
+    children[0].emit("exit", null, "SIGTERM");
+    await stopping;
+    expect(children[0].signals).toEqual(["SIGTERM"]);
     expect(sup.status().state).toBe("stopped");
   });
 
@@ -101,6 +110,39 @@ describe("Supervisor", () => {
     expect(s.pid).toBe(children[1].pid);
     expect(s.lastBuild?.ok).toBe(true);
     expect(s.lastRestart).toBeTypeOf("number");
+  });
+
+  it("tells the app that comes back when the restart began", async () => {
+    // The manager outlives both app processes, so it is the one that can say
+    // when a restart began. The app that comes back is told that time in its
+    // environment, so its first `restart` event can say the restart is done
+    // (an ask older than the new process's start can only be the server that
+    // went down). A plain start names nothing.
+    const envs: (NodeJS.ProcessEnv | undefined)[] = [];
+    const children: FakeChild[] = [];
+    const sup = new Supervisor({
+      program: "node",
+      args: ["backend/api/main.ts"],
+      env: { PATH: "/usr/bin" },
+      spawn: (_p, _a, options) => {
+        envs.push(options?.env);
+        const c = new FakeChild(400 + children.length);
+        children.push(c);
+        return c;
+      },
+      build: async () => {},
+    });
+    sup.start();
+    expect(envs[0]).not.toHaveProperty("WICHO_RESTART_ASKED_AT"); // a plain start: no tell
+    const r = await sup.restart({ build: false });
+    expect(r).toEqual({ ok: true });
+    const told = envs[1]?.WICHO_RESTART_ASKED_AT;
+    expect(told).toMatch(/^\d+$/); // the manager's own clock, a plain number
+    expect(Number(told)).toBeGreaterThan(0);
+    // The next restart begins with a fresh time: the tell is not left over.
+    const r2 = await sup.restart({ build: false });
+    expect(r2).toEqual({ ok: true });
+    expect(Number(envs[2]?.WICHO_RESTART_ASKED_AT)).toBeGreaterThanOrEqual(Number(told));
   });
 
   it("keeps the old child when the build fails", async () => {
@@ -142,27 +184,45 @@ describe("Supervisor", () => {
 describe("the drain before the signal", () => {
   // The app says which plain-http port it listens on right after it starts;
   // the manager learns it from the child's output and asks that port to drain
-  // before SIGTERM. A pending request finishes, its chat is saved, and the
-  // server goes; a hard kill still leaves the restart reason (the drain is
-  // best-effort, and the record keeps whatever it had).
+  // before SIGTERM. The drain is a wait with NO timeout: the manager waits as
+  // long as the app says a request is open, and an app that does not answer is
+  // waited on, never gone past — no timer cuts it.
   const sayPort = (child: FakeChild, port: number) => child.stdout?.write(`wicho listening on http://127.0.0.1:${port} (this computer only)\n`);
 
   it("asks the app to drain before SIGTERM, and waits for the answer", async () => {
-    const asked: [number, number][] = [];
+    const asked: number[] = [];
     let release = () => {};
-    const { sup, children } = setup({ drain: async (port, timeoutMs) => { asked.push([port, timeoutMs]); await new Promise<void>((r) => (release = r)); return true; } });
+    const { sup, children } = setup({ drain: async (port) => { asked.push(port); await new Promise<void>((r) => (release = r)); return true; } });
     sup.start();
     sayPort(children[0], 5199);
     const stopping = sup.stop();
     await vi.waitFor(() => expect(asked).toHaveLength(1));
-    expect(asked[0]).toEqual([5199, 10_000]);
+    expect(asked).toEqual([5199]);
     expect(children[0].signals).toEqual([]); // no signal before the answer
     release();
     await stopping;
     expect(children[0].signals).toEqual(["SIGTERM"]);
   });
 
-  it("signals anyway when the drain call fails or runs past its time", async () => {
+  it("waits with no timeout while the drain has no answer: no signal, no kill", async () => {
+    // The old manager cut the drain at 10s and killed at 15s. This fake drain
+    // never answers: the manager must wait — no signal while it waits, and no
+    // timer that goes past it. The drain then answers, and the stop ends.
+    let release = () => {};
+    const { sup, children } = setup({ drain: () => new Promise<boolean>((r) => (release = () => r(true))) });
+    sup.start();
+    sayPort(children[0], 5199);
+    const stopping = sup.stop();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(children[0].signals).toEqual([]); // waited on, never gone past
+    release();
+    await stopping;
+    expect(children[0].signals).toEqual(["SIGTERM"]);
+  });
+
+  it("signals anyway when the drain call fails (the app never answered at all)", async () => {
+    // The drain is a wait, not a cut: a call that FAILS (the app refused, or
+    // is not there) is not a slow drain, and the signal goes as before.
     const { sup, children } = setup({ drain: async () => { throw new Error("connection refused"); } });
     sup.start();
     sayPort(children[0], 5199);
@@ -205,7 +265,6 @@ describe("the drain before the signal", () => {
     const sup = new Supervisor({
       program: "node",
       args: ["backend/api/main.ts"],
-      killAfterMs: 20,
       spawn: () => {
         const c = new FakeChild(300 + children.length);
         children.push(c);

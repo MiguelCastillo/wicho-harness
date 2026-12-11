@@ -88,6 +88,7 @@
 
 import { HttpError, type Route, readJson, sendJson } from "../api/http.ts";
 import * as hub from "./runHub.ts";
+import * as restartState from "./restartState.ts";
 import { startAsideFromOptions, startFromOptions, startTurnFromOptions, storedModel } from "./runStart.ts";
 import * as runners from "./runners.ts";
 import { AUTO_KINDS, type AutoKind, withAuto } from "../../shared/state/autoApprove.ts";
@@ -212,6 +213,39 @@ async function queueMessage(
   return queued ? message.id : null;
 }
 
+// A message sent while a restart was asked for: it waits in the session's
+// queue (paused, so nothing is sent from it until the server that comes back
+// says so) instead of starting a reply or being refused. The answer says the
+// message is waiting, with the reason the page shows. A full queue (MAX_QUEUE)
+// is a 409, "queue full".
+async function queueWhileRestarting(
+  id: string,
+  text: string,
+  options: QueuedMessage["options"],
+  images: ImageRef[] | undefined,
+  replyTo: string | undefined,
+): Promise<string> {
+  const message: QueuedMessage = {
+    id: randomUUID(),
+    text,
+    options: { connectorId: options.connectorId, model: options.model, toolsOn: options.toolsOn, modelOptions: options.modelOptions, planning: options.planning },
+    ...(images?.length ? { images } : {}),
+    ...(replyTo ? { replyTo } : {}),
+    queuedAt: Date.now(),
+  };
+  await hub.edit(id, (s) => {
+    const queue: QueuedMessage[] = Array.isArray(s.queue) ? s.queue : [];
+    if (queue.length >= MAX_QUEUE) {
+      throw new HttpError(409, `${MAX_QUEUE} messages are already waiting in this chat. Wait for the server to come back, or remove one.`, {
+        reason: "queue full",
+      });
+    }
+    s.queue = [...queue, message];
+    s.queuePaused = true;
+  });
+  return message.id;
+}
+
 // Takes one queued message out of the session's queue (by id), or all of them
 // when no id is given. A queue left empty is no longer paused, so the next
 // message queued is sent when its reply ends. A message that is not in the
@@ -303,6 +337,15 @@ export async function commandRoutes({ req, res, parts, method }: Route, given: C
   let target = id;
   let extra: Record<string, unknown> = {};
 
+  // Commands that are refused while a restart was asked for and the drain is
+  // waiting: a new run must not begin while open requests are still closing.
+  // The `message` command is not one of them: a message sent meanwhile waits
+  // in the session's queue instead (see queueWhileRestarting below).
+  const messageCommand = parts[3] === "message";
+  if (restartState.isAsked() && !messageCommand) {
+    throw new HttpError(409, "The server is restarting. Wait for it to come back, then try again.", { reason: "restarting" });
+  }
+
   switch (parts[3]) {
     case "run": {
       const started = await deps.start(id, await parseRunOptions(id, body));
@@ -325,6 +368,18 @@ export async function commandRoutes({ req, res, parts, method }: Route, given: C
       const images = body.images;
       const text = body.text ?? "";
       if (typeof text !== "string") throw new HttpError(400, "text must be given");
+      // A restart was asked for: the message waits in the session's queue
+      // (paused), instead of starting a reply or being folded into a run.
+      if (restartState.isAsked()) {
+        if (body.planning !== undefined && typeof body.planning !== "boolean") throw new HttpError(400, "planning must be true or false");
+        if (body.compact !== undefined && typeof body.compact !== "boolean") throw new HttpError(400, "compact must be true or false");
+        if (!text.trim()) throw new HttpError(400, "Add some text to the message. Your message is still in the box.");
+        const validated = images ? await validateRefs(id, images) : undefined;
+        const options = await parseRunOptions(id, body);
+        const queued = await queueWhileRestarting(id, text, { ...options, planning: body.planning === true }, validated, replyToOf(body.replyTo));
+        extra = { queued: true, messageId: queued, reason: "restarting" };
+        break;
+      }
       const running = runners.isRunning(id);
       const replyRunning = running && hub.liveRun(id)?.kind === "turn";
       if (running && !replyRunning) {

@@ -193,12 +193,18 @@ describe("GET /api/events", () => {
     await put("g-b", {});
     await hub.beginRun("g-a");
     const stream = await listen("/events");
-    await stream.until((e) => e.length >= 1);
+    await stream.until((e) => e.some((x) => x.type === "update"));
     expect(stream.events[0].type).toBe("snapshot");
     expect(stream.events[0].data.runs).toEqual([{ id: "g-a", run: expect.objectContaining({ status: "running" }), holder: expect.objectContaining({ mine: true }) }]);
-    // The restart state right after the snapshot: a fresh server is idle.
+    // The restart state right after the snapshot: a fresh server is idle, and
+    // names no ask, so the event carries no `kind` (there is no restart to
+    // talk about).
     expect(stream.events[1].type).toBe("restart");
-    expect(stream.events[1].data).toEqual({ id: "", state: "idle", open: 0, live: 1 });
+    expect(stream.events[1].data).toEqual({ id: "", state: "idle", askedAt: null, open: 0, live: 1 });
+    // The update state right after it: this server names no build folder, so
+    // the answer is "no update", never a guess and never an error.
+    expect(stream.events[2].type).toBe("update");
+    expect(stream.events[2].data).toEqual({ id: "", updateAvailable: false, builtAt: 0 });
 
     hub.publish({ type: "step", id: "g-a", data: { step: "1" } });
     hub.publish({ type: "session", id: "g-a", data: { patch: { fields: {}, removed: [] } } });
@@ -209,7 +215,7 @@ describe("GET /api/events", () => {
     await fetch(`${base}/sessions/g-b`, { method: "DELETE" });
     await stream.until((e) => e.some((x) => x.type === "removed"));
 
-    expect(types(stream.events).filter((t) => t !== "saved" && t !== "restart")).toEqual(["snapshot", "status", "status", "removed"]);
+    expect(types(stream.events).filter((t) => t !== "saved" && t !== "restart" && t !== "update")).toEqual(["snapshot", "status", "status", "removed"]);
     const saved = stream.events.filter((e) => e.type === "saved");
     expect(saved.length).toBeGreaterThanOrEqual(3);
     expect(saved.find((e) => e.data.id === "g-b")!.data).toMatchObject({ summary: { id: "g-b" }, revision: expect.any(Number) });
@@ -223,7 +229,7 @@ describe("GET /api/events", () => {
     await put("w-a", {});
     const global = await listen("/events");
     const one = await listen("/sessions/w-a/events");
-    await global.until((e) => e.length >= 1);
+    await global.until((e) => e.some((x) => x.type === "update"));
     await one.until((e) => e.length >= 1);
     const snapshot = JSON.stringify(global.events[0]);
     expect(Object.keys(global.events[0].data)).toEqual(["runs"]);

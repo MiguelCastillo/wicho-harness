@@ -213,7 +213,9 @@ describe("closing the server", () => {
     await start("b", 2);
     await flush();
     expect(hub.liveRuns().map((r) => r.id).sort()).toEqual(["a", "b"]);
-    await runners.stopAllRuns();
+    // The forced form: every run is cut and ended (the clean drain uses the
+    // default, which leaves runs with a request in flight alone).
+    await runners.stopAllRuns({ force: true });
     expect(hub.liveRuns()).toEqual([]);
     // The step that was in flight is back to pending, noted as stopped, and saved that way.
     expect(fileOf("a").plan[0]).toMatchObject({ status: "pending", note: "Paused" });
