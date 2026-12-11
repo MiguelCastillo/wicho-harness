@@ -230,6 +230,13 @@ export interface Connection {
   // model. Unknown answers false (the request is sent as it always was). Every
   // connection answers; shared code asks and never reads a template field.
   sendsThinkingBack(caps: Capabilities | undefined): boolean;
+  // How earlier assistant thinking goes back in a request, whichever wire
+  // sends it: in what form, and on how many of the newest assistant replies
+  // since the last user message (see ThinkingBack). `sendThinkingBack` is the
+  // user's preference (Settings → Llama), left out when off. Every connection
+  // answers; a wire only formats what this says, and shared code never reads
+  // a signature or template field to decide it.
+  thinkingBack(caps: Capabilities | undefined, sendThinkingBack?: boolean): ThinkingBack;
   // Whether this model gets no tool definitions at all, because its template
   // said it can't take them. Only a plain "no" from the template counts:
   // unknown answers false, so tools are sent as they always were. Every
@@ -246,6 +253,19 @@ export interface ThinkingBlock {
   signature?: string;
 }
 export type ThinkingKind = "reasoning" | "progress" | "unknown";
+
+// How earlier thinking goes back, as a connection decides it:
+// - "none": no earlier thinking is sent.
+// - "signed": only the saved blocks the provider signed, as they came (Claude);
+//   unsigned thinking is never sent.
+// - "plain": the saved reasoning words, in the wire's own shape (thinking
+//   blocks on the Messages wire, reasoning_content on Completions).
+// `turns` limits it to that many of the newest assistant replies since the
+// last user message; older ones go without thinking. Left out: no limit.
+export interface ThinkingBack {
+  form: "none" | "signed" | "plain";
+  turns?: number;
+}
 
 // A message as the plain chat shape sends it: its text plus each tool call's
 // name and arguments.

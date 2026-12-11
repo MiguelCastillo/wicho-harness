@@ -3,11 +3,26 @@ import { forgetCapabilities, streamChat } from "../api";
 import type { ChatMessage } from "../types/index";
 
 // The request a llama.cpp chat sends: earlier assistant turns carry their
-// reasoning (reasoning_content) only when the model's /props says its
-// template keeps thinking. No profile, or false, sends what was always sent.
+// reasoning (reasoning_content on the OpenAI style, thinking blocks on the
+// Anthropic style) only when the model's /props says its template keeps
+// thinking, and only on the newest three replies since the last user message.
+// No profile, or false, sends what was always sent.
 
 let props: object | undefined;
-let bodies: any[] = [];
+// Each request's body with the endpoint it went to, so two requests started at
+// once (one per API style) never read each other's body.
+let bodies: Array<{ path: string; body: any }> = [];
+const bodyOf = (path: string) => [...bodies].reverse().find((b) => b.path.endsWith(path))?.body;
+
+// One short Messages reply ("ok"), as server-sent events.
+const MESSAGES_STREAM = [
+  { type: "message_start", message: { id: "m1", type: "message", role: "assistant", content: [], model: "m", stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 0 } } },
+  { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+  { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "ok" } },
+  { type: "content_block_stop", index: 0 },
+  { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } },
+  { type: "message_stop" },
+].map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join("");
 
 beforeEach(() => {
   forgetCapabilities();
@@ -19,8 +34,12 @@ beforeEach(() => {
     vi.fn(async (url: unknown, init?: RequestInit) => {
       const u = String(url);
       if (/\/props\?/.test(u)) return props ? Response.json(props) : Response.json({ error: { message: "no" } }, { status: 400 });
+      if (u.endsWith("/v1/messages")) {
+        bodies.push({ path: "/v1/messages", body: JSON.parse(String(init?.body ?? "{}")) });
+        return new Response(MESSAGES_STREAM, { headers: { "content-type": "text/event-stream" } });
+      }
       if (u.endsWith("/v1/chat/completions")) {
-        bodies.push(JSON.parse(String(init?.body ?? "{}")));
+        bodies.push({ path: "/v1/chat/completions", body: JSON.parse(String(init?.body ?? "{}")) });
         return new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n', { headers: { "content-type": "text/event-stream" } });
       }
       return Response.json({ data: [] });
@@ -37,39 +56,154 @@ const history: ChatMessage[] = [
   { role: "user", content: "thanks" },
 ];
 
-async function send(model: string, sendThinkingBack?: boolean) {
-  await streamChat({ connectorId: "c1", kind: "llama", api: "openai", model, purpose: { kind: "reply", round: 0 }, messages: history, ...(sendThinkingBack === undefined ? {} : { sendThinkingBack }) } as any, () => {}, new AbortController().signal);
-  return bodies[bodies.length - 1].messages as any[];
+async function send(model: string, messages: ChatMessage[], sendThinkingBack?: boolean) {
+  await streamChat({ connectorId: "c1", kind: "llama", api: "openai", model, purpose: { kind: "reply", round: 0 }, messages, ...(sendThinkingBack === undefined ? {} : { sendThinkingBack }) } as any, () => {}, new AbortController().signal);
+  return bodyOf("/v1/chat/completions").messages as any[];
+}
+
+// The same request on the Anthropic style, so both paths can be checked with
+// the same expectations.
+async function sendMessages(kind: "llama" | "anthropic", model: string, messages: ChatMessage[], sendThinkingBack?: boolean) {
+  await streamChat({ connectorId: "c1", kind, api: "anthropic", model, purpose: { kind: "reply", round: 0 }, messages, ...(sendThinkingBack === undefined ? {} : { sendThinkingBack }) } as any, () => {}, new AbortController().signal);
+  return bodyOf("/v1/messages").messages as any[];
+}
+
+// Each path's earlier thinking in sent order: the OpenAI style's
+// reasoning_content fields, the Anthropic style's thinking blocks.
+function thinkingIn(messages: any[]): string[] {
+  return messages.flatMap((m) => {
+    if (typeof m.reasoning_content === "string") return [m.reasoning_content];
+    return Array.isArray(m.content) ? m.content.filter((b: any) => b.type === "thinking" || b.type === "redacted_thinking").map((b: any) => b.thinking) : [];
+  });
 }
 
 const withTemplate = (caps: object) => ({ chat_template_caps: caps });
 
-describe("a llama.cpp request and the thinking of earlier turns", () => {
+// Both styles, one after the other, so the shared capabilities cache and the
+// captured bodies can't be read mid-flight by the other style.
+async function bothPromises(model: string, messages: ChatMessage[], sendThinkingBack?: boolean) {
+  const openai = await send(model, messages, sendThinkingBack);
+  const anthropic = await sendMessages("llama", model, messages, sendThinkingBack);
+  return { openai, anthropic } as const;
+}
+
+describe("a llama.cpp request on both API styles and earlier thinking", () => {
+  // The connection decides and each wire only formats it, so the same
+  // expectations hold on either style.
+
   it("sends no reasoning_content when the model has no profile, flag on", async () => {
-    const sent = await send("none", true);
+    const sent = await send("none", history, true);
     expect(JSON.stringify(sent)).not.toContain("reasoning_content");
   });
 
   it("sends exactly the same when keepsThinking is false as when nothing is known, flag on", async () => {
-    const unknown = await send("none", true);
+    const unknown = await send("none", history, true);
     props = withTemplate({ supports_preserve_reasoning: false, supports_tools: true });
-    const off = await send("off", true);
+    const off = await send("off", history, true);
     expect(off).toEqual(unknown);
   });
 
-  it("sends no reasoning_content with the flag off or left out, even when keepsThinking is true", async () => {
+  it("sends no thinking with the flag off or left out, or when the template does not keep it", async () => {
     props = withTemplate({ supports_preserve_reasoning: true });
-    expect(JSON.stringify(await send("keeps", false))).not.toContain("reasoning_content");
-    expect(JSON.stringify(await send("keeps"))).not.toContain("reasoning_content");
+    for (const [style, sent] of Object.entries(await bothPromises("keeps", history, false))) {
+      expect(thinkingIn(sent), style).toEqual([]);
+    }
+    for (const [style, sent] of Object.entries(await bothPromises("keeps", history))) {
+      expect(thinkingIn(sent), style).toEqual([]);
+    }
+    props = withTemplate({ supports_preserve_reasoning: false });
+    for (const [style, sent] of Object.entries(await bothPromises("off", history, true))) {
+      expect(thinkingIn(sent), style).toEqual([]);
+    }
   });
 
-  it("puts reasoning_content on earlier assistant turns when the flag is on and keepsThinking is true", async () => {
+  it("sends each reply's reasoning back on both styles when the flag is on and keepsThinking is true", async () => {
     props = withTemplate({ supports_preserve_reasoning: true });
-    const sent = await send("keeps", true);
-    expect(sent[1].reasoning_content).toBe("need the file");
-    expect(sent[3].reasoning_content).toBe("all good");
-    expect(sent[0]).not.toHaveProperty("reasoning_content");
-    expect(sent[2]).not.toHaveProperty("reasoning_content");
+    // The history ends with a user message, so no assistant reply is since it;
+    // this history up to the last one is what carries earlier thinking.
+    for (const [style, sent] of Object.entries(await bothPromises("keeps", history.slice(0, 4), true))) {
+      expect(thinkingIn(sent), style).toEqual(["need the file", "all good"]);
+    }
+  });
+
+  it("sends each reply's reasoning in the wire's own shape", async () => {
+    props = withTemplate({ supports_preserve_reasoning: true });
+    const { openai, anthropic } = await bothPromises("keeps", history.slice(0, 4), true);
+    // OpenAI style: reasoning_content on the assistant turns, none elsewhere.
+    expect(openai[1].reasoning_content).toBe("need the file");
+    expect(openai[3].reasoning_content).toBe("all good");
+    expect(openai[0]).not.toHaveProperty("reasoning_content");
+    expect(openai[2]).not.toHaveProperty("reasoning_content");
+    // Anthropic style: a thinking block in front of the turn's text and calls.
+    expect(anthropic[1].content[0]).toEqual({ type: "thinking", thinking: "need the file", signature: "" });
+    expect(anthropic[1].content.map((b: any) => b.type)).toEqual(["thinking", "tool_use"]);
+    expect(anthropic[3].content.map((b: any) => b.type)).toEqual(["thinking", "text"]);
+  });
+
+  // A tool chain since the last user message: four replies, each with its reasoning.
+  const chain: ChatMessage[] = [
+    { role: "user", content: "first" },
+    { role: "assistant", content: "earlier answer", reasoning: "before the user spoke" },
+    { role: "user", content: "fix it" },
+    ...[1, 2, 3, 4].flatMap((n): ChatMessage[] => [
+      { role: "assistant", content: "", reasoning: `thought ${n}`, toolCalls: [{ id: `c${n}`, name: "read_file", arguments: "{}" }] },
+      { role: "tool", toolCallId: `c${n}`, content: "text" },
+    ]),
+  ];
+
+  it("sends thinking on only the newest three replies since the last user message, on both styles", async () => {
+    props = withTemplate({ supports_preserve_reasoning: true });
+    for (const [style, sent] of Object.entries(await bothPromises("keeps", chain, true))) {
+      expect(thinkingIn(sent), style).toEqual(["thought 2", "thought 3", "thought 4"]);
+      expect(JSON.stringify(sent), style).toContain("earlier answer");
+    }
+  });
+
+  // Six replies in one tool chain since the last user message, plus a reply
+  // before an earlier user message: only the three newest of the chain carry
+  // their thinking, and nothing before the last user message does.
+  const sixChain: ChatMessage[] = [
+    { role: "user", content: "first" },
+    { role: "assistant", content: "earlier answer", reasoning: "before the user spoke" },
+    { role: "user", content: "fix it" },
+    ...[1, 2, 3, 4, 5, 6].flatMap((n): ChatMessage[] => [
+      { role: "assistant", content: "", reasoning: `thought ${n}`, toolCalls: [{ id: `c${n}`, name: "read_file", arguments: "{}" }] },
+      { role: "tool", toolCallId: `c${n}`, content: "text" },
+    ]),
+  ];
+
+  it("sends thinking on only the last three of six replies since the last user message, on both styles", async () => {
+    props = withTemplate({ supports_preserve_reasoning: true });
+    for (const [style, sent] of Object.entries(await bothPromises("keeps", sixChain, true))) {
+      expect(thinkingIn(sent), style).toEqual(["thought 4", "thought 5", "thought 6"]);
+      // The older replies still go with their text and tool calls, just
+      // without their thinking; the reply before the last user message carries
+      // none of its thinking either.
+      const text = JSON.stringify(sent);
+      expect(text, style).toContain("earlier answer");
+      expect(text, style).toContain("c1");
+      expect(text, style).not.toContain("before the user spoke");
+    }
+  });
+});
+
+describe("a Claude request and earlier thinking", () => {
+  it("never sends an unsigned thinking block, flag on or off; its signed blocks go back as they were", async () => {
+    const signed = [
+      { type: "thinking" as const, thinking: "Plan.", signature: "sig" },
+      { type: "text" as const, text: "done" },
+    ];
+    const claude: ChatMessage[] = [
+      { role: "user", content: "go" },
+      { role: "assistant", content: "", reasoning: "unsigned words", toolCalls: [{ id: "c1", name: "read_file", arguments: "{}" }] },
+      { role: "tool", toolCallId: "c1", content: "text" },
+      { role: "assistant", content: "done", reasoning: "Plan.", blocks: signed },
+    ];
+    for (const flag of [undefined, false, true]) {
+      const sent = await sendMessages("anthropic", "claude-sonnet-5-5", claude, flag);
+      expect(sent.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((b: any) => b.type === "thinking" || b.type === "redacted_thinking")).toEqual([signed[0]]);
+      expect(JSON.stringify(sent)).not.toContain("unsigned words");
+    }
   });
 });
 
@@ -79,7 +213,7 @@ describe("a llama.cpp reply and keeping thinking on", () => {
     for (const round of [0, 1]) {
       await streamChat({ connectorId: "c1", kind: "llama", api: "openai", model: "m", options: { think: true }, purpose: { kind: "reply", round }, messages: history, ...(thinkAllSteps === undefined ? {} : { thinkAllSteps }) } as any, () => {}, new AbortController().signal);
     }
-    return bodies.map((b) => b.chat_template_kwargs.enable_thinking);
+    return bodies.map((b) => b.body.chat_template_kwargs.enable_thinking);
   }
   it("thinks on the first request and not after a tool result by default", async () => {
     expect(await twoRounds()).toEqual([true, false]);

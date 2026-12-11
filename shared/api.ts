@@ -21,7 +21,7 @@ export { closeOpenToolCalls } from "./harness/index.ts";
 export { EMPTY_REPLY, STREAM_ERROR } from "./connections/wires/messages.ts";
 export { readUsage } from "./connections/wires/completions.ts";
 import { closeOpenToolCalls, countBuckets, scaleBuckets, toolResultSizes, clearOldToolResults, clearedBy, replyWindow, requestCount, rereads, resultCount, withStepReports } from "./harness/index.ts";
-import { type Connection, type Experiments, type VendorPreferences, capabilitiesFromList, connection } from "./connections/index.ts";
+import { type Connection, type Experiments, type ThinkingBack, type VendorPreferences, capabilitiesFromList, connection } from "./connections/index.ts";
 import { installedDetails } from "./models/modelCapabilities.ts";
 import type { ToolCall, ChatMessage, StreamDelta, ChatRequest, ChatReply, Kind, Api, Buckets, ToolResultSize, Cleared, Model, Connector, ModelDetails, ModelOptions, Purpose, Capabilities, ToolOutcome, ToolCallContext, ToolContext, ProjectInstructionsFixed, Attachment, AttachmentTarget, Session, FolderProblem, SessionSummary, Todo, WorktreeStatus, Effort } from "./types/index.ts";
 export { EFFORTS, isEffort, type Experiments } from "./connections/index.ts";
@@ -85,29 +85,36 @@ function sentBlocks(m: ChatMessage, conn: Connection | undefined): Anthropic.Con
 // `system`. An assistant turn is its thinking, text and tool calls, in the
 // order the model wrote them; its tool results go in the user turn after it.
 // The API wants turns to alternate, so a user message after tool results
-// joins their turn. A reply that kept its blocks is sent back as they were;
-// others without their thinking, which only Claude's signed blocks carry.
+// joins their turn. What earlier thinking goes back is the connection's answer
+// (`back`, see ThinkingBack), which this only formats: "signed" sends a reply
+// that kept its blocks as they were; "plain" puts a reply's saved reasoning in
+// front of its text as a thinking block; "none" sends no thinking. A reply
+// outside the answer's turn limit goes without thinking. Left out, it is
+// "signed", which is what was always sent.
 // `images` maps image ids to base64 data (read per request, never saved).
 // `kind` is the connection the request goes to, for the one thing a reply's
 // own connection adds to its turn: the mark in front of shown text that was a
 // note (see sentBlocks). Left out, nothing is added. `thinkingBack` is how many
-// earlier assistant turns went with their thinking (kept blocks that hold a
-// thinking or redacted thinking block), counted here where they are built.
+// earlier assistant turns went with their thinking (signed blocks that hold a
+// thinking or redacted thinking block, or plain thinking), counted here where
+// they are built.
 export function toMessages(
   history: ChatMessage[],
   images?: Record<string, string>,
   kind?: Kind,
+  back: ThinkingBack = { form: "signed" },
 ): { system?: string; messages: Anthropic.MessageParam[]; thinkingBack: number } {
   let system: string | undefined;
   let thinkingBack = 0;
   const messages: Anthropic.MessageParam[] = [];
+  const carries = thinkingTurns(history, back.turns);
   const add = (role: "user" | "assistant", blocks: Anthropic.ContentBlockParam[]) => {
     if (!blocks.length) return;
     const last = messages[messages.length - 1];
     if (last?.role === role) (last.content as Anthropic.ContentBlockParam[]).push(...blocks);
     else messages.push({ role, content: blocks });
   };
-  for (const m of history) {
+  for (const [i, m] of history.entries()) {
     if (m.role === "system") {
       system = system === undefined ? m.content : `${system}\n\n${m.content}`;
     } else if (m.role === "user") {
@@ -158,18 +165,38 @@ export function toMessages(
       } else {
         add("user", [{ type: "tool_result", tool_use_id: m.toolCallId ?? "", content: m.content }]);
       }
-    } else if (m.blocks?.length) {
-      const blocks = sentBlocks(m, kind === undefined ? undefined : connection(kind));
+    } else if (back.form === "signed" && m.blocks?.length) {
+      const sent = sentBlocks(m, kind === undefined ? undefined : connection(kind));
+      const blocks = carries(i) ? sent : sent.filter((b) => b.type !== "thinking" && b.type !== "redacted_thinking");
       if (blocks.some((b) => b.type === "thinking" || b.type === "redacted_thinking")) thinkingBack++;
       add("assistant", blocks);
     } else {
       const blocks: Anthropic.ContentBlockParam[] = [];
+      // The Messages API types a thinking block with a signature; plain
+      // thinking has none, so it is empty (llama.cpp reads only the words).
+      if (back.form === "plain" && m.reasoning && carries(i)) {
+        blocks.push({ type: "thinking", thinking: m.reasoning, signature: "" });
+        thinkingBack++;
+      }
       if (m.content) blocks.push({ type: "text", text: m.content });
       for (const c of m.toolCalls ?? []) blocks.push({ type: "tool_use", id: c.id, name: c.name, input: parseInput(c.arguments) });
       add("assistant", blocks);
     }
   }
   return { system, messages, thinkingBack };
+}
+
+// Whether the message at an index may carry its thinking back: with no limit,
+// every one; with one, only the newest `turns` assistant replies since the
+// last user message, so a long tool chain does not resend all its thinking.
+// Each wire asks this one place, so the limit means the same on both API styles.
+export function thinkingTurns(history: ChatMessage[], turns: number | undefined): (i: number) => boolean {
+  if (turns === undefined) return () => true;
+  let lastUser = history.length - 1;
+  while (lastUser >= 0 && history[lastUser].role !== "user") lastUser--;
+  const replies = history.flatMap((m, i) => (i > lastUser && m.role === "assistant" ? [i] : []));
+  const kept = new Set(replies.slice(Math.max(0, replies.length - turns)));
+  return (i) => kept.has(i);
 }
 
 // A tool call's arguments as the object tool_use wants. Text that isn't a

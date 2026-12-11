@@ -3,7 +3,7 @@
 // calls and usage. The SDK's key is a placeholder: the dev server's proxy
 // replaces it with the connector's, which is why it's safe in a browser.
 import Anthropic from "@anthropic-ai/sdk";
-import { originOf, requestParts, sessionHeaders, toMessages } from "../../api.ts";
+import { getCapabilities, originOf, requestParts, sessionHeaders, toMessages } from "../../api.ts";
 import type { ChatReply, ChatRequest, StreamDelta, ToolCall } from "../../types/index.ts";
 import { connection } from "../index.ts";
 import { REQUEST_ID_HEADER, messagesTap } from "../tap.ts";
@@ -47,7 +47,7 @@ export function messagesCountPlan(model: string, system: string, tools: readonly
 }
 
 export async function streamMessages(
-  { connectorId, kind, model, messages, options, purpose, tools, images, thinkAllSteps, reasoningEffort }: ChatRequest,
+  { connectorId, kind, model, messages, options, purpose, tools, images, sendThinkingBack, thinkAllSteps, reasoningEffort }: ChatRequest,
   onDelta: (d: StreamDelta) => void,
   signal: AbortSignal,
   // How many of the newest tool results go whole, for a server that clears the rest.
@@ -63,7 +63,10 @@ export async function streamMessages(
     // often is the connection's say.
     ...(conn.maxRetries === undefined ? {} : { maxRetries: conn.maxRetries }),
   });
-  const { system, messages: wire, thinkingBack } = toMessages(messages, images, kind);
+  // What earlier thinking goes back is the connection's answer; this wire
+  // only formats it (thinking blocks).
+  const back = conn.thinkingBack(conn.needsCapabilities ? await getCapabilities(connectorId, model, kind) : undefined, sendThinkingBack);
+  const { system, messages: wire, thinkingBack } = toMessages(messages, images, kind, back);
   const extra = await requestParts(connectorId, kind, model, options, purpose, keepToolResults, vendorPreferences(thinkAllSteps, reasoningEffort));
   const params = {
     model,

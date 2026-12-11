@@ -279,6 +279,9 @@ export const anthropic: Connection = {
   shownTextMark: SHOWN_TEXT_MARK,
   // Claude's own thinking blocks go back as saved blocks, never as this field.
   sendsThinkingBack: () => false,
+  // Its signed blocks go back as they came, whatever the preference; Anthropic
+  // refuses unsigned thinking, so plain words are never sent.
+  thinkingBack: () => ({ form: "signed" }),
   // Claude always takes tools.
   withholdsTools: () => false,
 };

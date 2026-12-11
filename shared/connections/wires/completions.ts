@@ -2,7 +2,7 @@
 // serves. Builds the request and reads the stream into text, reasoning, tool
 // calls and usage. Same placeholder key as the Messages wire.
 import OpenAI from "openai";
-import { getCapabilities, originOf, requestParts, sessionHeaders } from "../../api.ts";
+import { getCapabilities, originOf, requestParts, sessionHeaders, thinkingTurns } from "../../api.ts";
 import type { ChatMessage, ChatReply, ChatRequest, StreamDelta, ToolCall, Usage } from "../../types/index.ts";
 import { connection } from "../index.ts";
 import { REQUEST_ID_HEADER, completionsTap } from "../tap.ts";
@@ -106,12 +106,12 @@ export async function streamCompletions(
     dangerouslyAllowBrowser: true,
     ...(conn.maxRetries === undefined ? {} : { maxRetries: conn.maxRetries }),
   });
-  // Earlier turns go back with their reasoning only when the connection says
-  // this model's template keeps it; unknown sends what was always sent.
-  const asked = conn.sendsThinkingBack(conn.needsCapabilities ? await getCapabilities(connectorId, model, kind) : undefined);
-  const sendThinking = sendThinkingBack === true && asked;
+  // What earlier thinking goes back is the connection's answer; this wire
+  // only formats it (reasoning_content). Unknown sends what was always sent.
+  const back = conn.thinkingBack(conn.needsCapabilities ? await getCapabilities(connectorId, model, kind) : undefined, sendThinkingBack);
+  const carries = thinkingTurns(messages, back.turns);
   const sentFields = (await requestParts(connectorId, kind, model, options, purpose, undefined, vendorPreferences(thinkAllSteps, reasoningEffort))).fields;
-  const sent = messages.map((m) => toWire(m, images, sendThinking));
+  const sent = messages.map((m, i) => toWire(m, images, back.form === "plain" && carries(i)));
   // Earlier assistant turns that went with their reasoning, for the reply's log.
   const thinkingBack = sent.filter((m) => "reasoning_content" in m).length;
   const effort = conn.effortSent(sentFields);

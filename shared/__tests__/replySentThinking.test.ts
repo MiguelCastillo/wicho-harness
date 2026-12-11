@@ -40,14 +40,18 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-// Two earlier assistant turns, each with reasoning saved.
+// Two earlier assistant turns in the current tool chain (after the last user
+// message), each with reasoning saved. llama sends thinking back only for the
+// newest replies since the last user message (its turn limit).
 const history: ChatMessage[] = [
   { role: "user", content: "read it" },
   { role: "assistant", content: "", reasoning: "need the file", toolCalls: [{ id: "c1", name: "read_file", arguments: "{}" }] },
   { role: "tool", toolCallId: "c1", content: "text" },
-  { role: "assistant", content: "done", reasoning: "all good" },
-  { role: "user", content: "thanks" },
+  { role: "assistant", content: "", reasoning: "all good", toolCalls: [{ id: "c2", name: "read_file", arguments: "{}" }] },
+  { role: "tool", toolCallId: "c2", content: "more" },
 ];
+// The same turns before a newer user message: outside the turn limit.
+const older: ChatMessage[] = [...history, { role: "assistant", content: "done" }, { role: "user", content: "thanks" }];
 
 const send = (req: object): Promise<ChatReply> =>
   streamChat({ connectorId: "c1", kind: "llama", model: "q", purpose: { kind: "reply", round: 0 }, options: { think: true }, messages: history, ...req } as any, () => {}, new AbortController().signal);
@@ -78,14 +82,25 @@ describe("the Completions wire reports what it sent", () => {
     props = levels([], false);
     expect((await send({ api: "openai", model: "q2", sendThinkingBack: true })).thinkingBack).toBe(0);
   });
+
+  it("thinkingBack is 0 for turns before the last user message (the turn limit)", async () => {
+    props = levels([], true);
+    expect((await send({ api: "openai", sendThinkingBack: true, messages: older })).thinkingBack).toBe(0);
+  });
 });
 
 describe("the Messages wire reports what it sent", () => {
-  it("a llama connection: the effort it sent, and thinkingBack 0 (saved reasoning is never sent here)", async () => {
+  it("a llama connection: the effort it sent, and thinkingBack counts turns sent with plain thinking", async () => {
     props = levels(["low", "medium"], true);
     const reply = await send({ api: "anthropic", sendThinkingBack: true });
     expect(reply.effort).toBe("medium");
-    expect(reply.thinkingBack).toBe(0);
+    expect(reply.thinkingBack).toBe(2);
+  });
+
+  it("a llama connection with the flag off, or turns before the last user message: thinkingBack 0", async () => {
+    props = levels(["low", "medium"], true);
+    expect((await send({ api: "anthropic", sendThinkingBack: false })).thinkingBack).toBe(0);
+    expect((await send({ api: "anthropic", sendThinkingBack: true, messages: older })).thinkingBack).toBe(0);
   });
 
   it("a llama connection with no effort listed: none reported", async () => {

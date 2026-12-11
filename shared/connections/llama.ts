@@ -1,6 +1,6 @@
 import { completionsWire, messagesWire } from "./wires.ts";
 import { messagesCountPlan } from "./wires/messages.ts";
-import { type Connection, InvalidOptions, type VendorPreferences, plainChars, readErrorMessage } from "./types.ts";
+import { type Connection, InvalidOptions, type ThinkingBack, type VendorPreferences, plainChars, readErrorMessage } from "./types.ts";
 import type { Capabilities, ChatMessage, ModelOptions, Purpose, TemplateProfile } from "../types/index.ts";
 
 // llama.cpp. Think asks the chat template for a reasoning phase before the
@@ -173,6 +173,18 @@ export function sendsThinkingBack(caps: Capabilities | undefined): boolean {
   return caps?.template?.keepsThinking === true;
 }
 
+// How many of the newest assistant replies since the last user message carry
+// their thinking back; older ones go without it, so a long tool chain does not
+// send every reply's thinking again (chat 8f94483b thought more than its
+// window in one step).
+export const THINKING_BACK_TURNS = 3;
+
+// The plain reasoning words go back, on either API style, only when the user
+// turned the preference on and the template keeps thinking; else none.
+export function thinkingBack(caps: Capabilities | undefined, sendThinkingBack?: boolean): ThinkingBack {
+  return sendThinkingBack === true && sendsThinkingBack(caps) ? { form: "plain", turns: THINKING_BACK_TURNS } : { form: "none" };
+}
+
 // The reasoning effort used when the user has chosen none: "medium", but only
 // for a model whose template lists it. Both the Settings row (below) and
 // fields() read this one constant, so the page and the request cannot drift.
@@ -228,7 +240,7 @@ export const llama: Connection = {
       key: "sendThinkingBack",
       label: "Send the model's thinking back",
       description:
-        "When the model's template keeps its thinking, send it back with each turn. Larger requests. In tests it sped up a model that thinks a lot about a hidden choice, changed nothing on tool tasks, and scored lower on two no-tool tasks. Off by default. Numbers are in the guide.",
+        "When the model's template keeps its thinking, send its thinking back on every API style, in the shape the connection uses. Only the 3 most recent replies since your last message carry thinking; older ones go without it. Larger requests. In tests it sped up a model that thinks a lot about a hidden choice, changed nothing on tool tasks, and scored lower on two no-tool tasks. Off by default. Numbers are in the guide.",
     },
     {
       key: "reasoningEffort",
@@ -311,5 +323,6 @@ export const llama: Connection = {
   // So its words can stream as they arrive, for the live Reasoning row.
   streamsThinking: true,
   sendsThinkingBack,
+  thinkingBack,
   withholdsTools,
 };
