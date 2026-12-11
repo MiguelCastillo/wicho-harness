@@ -28,5 +28,11 @@ export function forget(chatId: string) {
 export function requireRead(chatId: string, file: string, text: string) {
   const last = seen.get(chatId)?.get(file);
   if (last === undefined) throw new ToolError(`read ${file} with read_file before changing it`);
-  if (last !== hash(text)) throw new ToolError(`${file} changed since you last read it; read it again first`);
+  // A shell command's changes aren't recorded, so the message points at the
+  // likely cause and the write tools, whose changes are.
+  if (last !== hash(text)) {
+    throw new ToolError(
+      `${file} changed since you last read it, perhaps by a command you ran; read it again before changing it, and make edits with edit_file or write_file so the change is known`,
+    );
+  }
 }
