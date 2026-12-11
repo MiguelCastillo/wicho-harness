@@ -35,7 +35,7 @@ export type RestartState = "idle" | "pending";
 
 let asked = false; // a restart was asked for and this server has not gone down
 
-// Set once the drain has waited until no request is open any more: from then
+// Set once the drain has waited until no run is working any more: from then
 // on the clean shutdown may go ahead (the drain route is the wait's one
 // place, and the shutdown reads this before it saves and exits).
 let waited = false;
@@ -46,6 +46,18 @@ let waited = false;
 // model, so a parked question never keeps a drain waiting (Miguel's design).
 export function openRequests(): string[] {
   return hub.liveRuns().filter((r) => r.run.streaming === true && !r.run.ask).map((r) => r.id);
+}
+
+// The runs the drain must still wait for: every live run that is not parked
+// at a question. This is the run itself, not its request flag: the record's
+// flag is pushed to the hub a beat behind the harness (one queued file write
+// per round), so a run can be flagged quiet while it is between two requests
+// — or while its very next request is opening. The flag alone let the drain
+// answer in that gap and the server go down with the reply still working (the
+// cut of 2026-12-11). A run parked at a question waits on the user, not on a
+// model request, so it never keeps the wait going (Miguel's design).
+export function workingRuns(): string[] {
+  return hub.liveRuns().filter((r) => !r.run.ask).map((r) => r.id);
 }
 
 // The drain has waited and no request of this process is open any more.

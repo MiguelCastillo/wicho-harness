@@ -166,17 +166,20 @@ function makeApp(dist: string): RequestListener {
       if (!loopback || proxied) return plain(res, 403, "The drain route only answers calls made directly from this computer.");
       if (req.method !== "POST") return plain(res, 405, "The drain route is a POST.");
       if (!restartState.isAsked()) return plain(res, 409, "No restart was asked for, so there is nothing to drain.");
+      // The runs the wait is for, taken now: once the wait ends they are gone
+      // (the wait ends only when no run is working any more), so the answer
+      // names what the server waited on, not what is left.
+      const waiting = liveRunIds();
       // Awaited so the route answers once the wait really ended: the manager
       // may signal the server the moment it gets the answer. The runs' own
       // requests close on their own terms; the wait ends right after the last
       // one does, however long that takes.
       void drainUntilQuiet().then(() => {
         restartState.markWaited(); // the clean shutdown may now save and go
-        const drained = liveRunIds();
-        log("server.drained", { runs: drained });
+        log("server.drained", { runs: waiting });
         res.statusCode = 200;
         res.setHeader("Content-Type", "application/json; charset=utf-8");
-        res.end(JSON.stringify({ drained }));
+        res.end(JSON.stringify({ drained: waiting }));
       });
       return;
     }

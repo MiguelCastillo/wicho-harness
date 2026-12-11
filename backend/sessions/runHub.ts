@@ -26,7 +26,7 @@ import { HttpError } from "../api/http.ts";
 import { lockSession, readSession, revisionOf, summaryOf, writeSession } from "./sessionFile.ts";
 import { copyForEvents, diffSession } from "../../shared/sessions/sessionPatch.ts";
 import { CHECK_IN_MS, DEAD_AFTER_MS, fileRunStore, holderOf, ownerAlive, ownerNow, serverId, type RunOwner } from "./runRecord.ts";
-import { isAsked, openRequests } from "./restartState.ts";
+import { isAsked, workingRuns } from "./restartState.ts";
 
 // The port this server listens on, put in the owner field of every run it
 // begins. 0 until the server says (setOwnerPort).
@@ -624,11 +624,18 @@ export function cutAllRuns(options?: (id: string) => Record<string, unknown> | n
 }
 
 // The drain: a wait, not a cut (Miguel's design). With NO TIMEOUT it waits
-// until every open LLM request of this process has closed on its own: a run
-// parked at a question has no request in flight, so it never keeps the wait
-// going. Nothing is marked, dropped or cut here — a wedged request is cleared
-// only by Stop or a take-over (cutAllRuns above is what runs then, when the
-// process is killed anyway). Resolves once no request is open any more.
+// until no work is open any more: every open LLM request has closed on its
+// own, AND every live run that is not parked at a question is gone. The run
+// itself is waited for, not only the request flag: the record's flag is
+// pushed here a beat behind the harness (one queued file write per round), so
+// a run can be flagged quiet while it is between two requests — or while its
+// very next request is opening. Waiting for the flag alone let the drain
+// answer in that gap and the server go down with the reply still working (the
+// cut of 2026-12-11). A run parked at a question has no request in flight, so
+// it never keeps the wait going. Nothing is marked, dropped or cut here — a
+// wedged request is cleared only by Stop or a take-over (cutAllRuns above is
+// what runs then, when the process is killed anyway). Resolves once no run is
+// working any more.
 export function drainUntilQuiet(): Promise<void> {
   return new Promise((resolve) => {
     let done = false;
@@ -639,11 +646,11 @@ export function drainUntilQuiet(): Promise<void> {
       off();
       resolve();
     };
-    // Checked right away, after every hub event (a request closing is one),
-    // and on a slow timer as a safety net: the wait ends right after the
-    // last request closes, and nothing here ever cuts.
+    // Checked right away, after every hub event (a run ending or a request
+    // closing is one), and on a slow timer as a safety net: the wait ends
+    // right after the last run ends, and nothing here ever cuts.
     const check = () => {
-      if (!openRequests().length) finish();
+      if (!workingRuns().length) finish();
     };
     const interval = setInterval(check, 100);
     interval.unref?.();

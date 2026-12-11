@@ -9,6 +9,12 @@
 //    the server waiting; the parked question itself survives the drain.
 //  - While the drain waits, a new run is refused (409, reason "restarting")
 //    and a chat message sent meanwhile waits in the session's queue.
+//  - The drain waits for the RUN, not just for the request flag: a run
+//    between its rounds (the record's flag lands a beat behind the harness,
+//    so a reply can open its next request right as the record goes quiet) is
+//    still working, and the server must not go down with it. That gap is the
+//    cut the live server hit (see the log of 2026-12-11, 02:20 and the
+//    step-2 reproduction: a follow-up request opened 1 ms after `drained`).
 //
 // The trap these tests are built around: a fake whose request resolves the
 // moment it is aborted passes against a cut-immediately drain with no real
@@ -558,5 +564,66 @@ describe("the clean drain saves runs WITHOUT the cut marker", () => {
     expect(session.run).toBeUndefined();
     expect(session.failed).toBeFalsy();
     expect(session.messages.map((m: any) => m.role)).toEqual(["user", "assistant"]);
+  });
+});
+
+describe("the drain waits for the run, not just for the request flag", () => {
+  // The gap the live cut lived in: the record's request flag is pushed to the
+  // hub a beat behind the harness (one queued file write per round), so a run
+  // can be flagged quiet while it is between two requests — or while its very
+  // next request is opening. A drain that waits for the flag alone answers in
+  // that gap, the server goes down, and the reply is cut with a generic line
+  // instead of draining. The drain must wait for the run itself.
+  it("keeps waiting while the run is live with no request flagged, and answers only when the run ends", { timeout: 60_000 }, async () => {
+    await ensureChat("g1");
+    await openTurn("g1");
+    await send("/api/restart", "POST");
+    const drain = send("/api/restart/drain", "POST");
+    expect(await settled(drain)).toBe(false);
+
+    // The gap: the request flag is cleared (the way the runner's own sync
+    // does between rounds) while the run is still live and working. Nothing
+    // is flagged as in flight any more — but the run is here.
+    await hub.updateRun("g1", { streaming: false, request: null });
+    expect(restartState.openRequests()).toEqual([]);
+    expect(hub.liveRun("g1")?.status).toBe("running");
+
+    // The drain must NOT answer in the gap: a flag-only drain answers within
+    // its 100 ms safety tick, so this fails on it. The run is not touched
+    // either way: no cut marker, request not aborted.
+    await staysTrue(600, "the drain keeps waiting while the run works", async () => (await settled(drain)) === false);
+    expect(open.get("g1")![0].aborted()).toBe(false);
+    expect((await get("g1")).run?.endedBy).toBeUndefined();
+
+    // The run ends on its own terms: the reply closes whole and the run ends.
+    // Only then may the drain answer.
+    open.get("g1")![0].close(true);
+    await done.get("g1")!;
+    expect((await drain).status).toBe(200);
+  });
+
+  it("a request that opens right after the gap keeps the wait going", { timeout: 60_000 }, async () => {
+    // The exact shape of the reproduction: the record goes quiet, the drain
+    // would answer, and the reply's next request opens a beat later. The
+    // server must not go down with that request open.
+    await ensureChat("g2");
+    await openTurn("g2");
+    await send("/api/restart", "POST");
+    const drain = send("/api/restart/drain", "POST");
+    expect(await settled(drain)).toBe(false);
+
+    // The gap, then the next round's request opens again.
+    await hub.updateRun("g2", { streaming: false, request: null });
+    expect(restartState.openRequests()).toEqual([]);
+    await hub.updateRun("g2", { streaming: true, request: "reply" });
+    expect(restartState.openRequests()).toEqual(["g2"]);
+
+    // Still waiting: the run is working again, so the drain has not answered.
+    expect(await settled(drain)).toBe(false);
+    await staysTrue(400, "the drain keeps waiting while the request is open again", async () => (await settled(drain)) === false);
+
+    open.get("g2")![0].close(true);
+    await done.get("g2")!;
+    expect((await drain).status).toBe(200);
   });
 });
