@@ -1,5 +1,5 @@
 // The signals: calls a model makes when it is going round in circles, such as
-// reading again a file it can still see. Each kind is one entry in VIOLATIONS:
+// reading again lines of a file it can still see. Each kind is one entry in VIOLATIONS:
 // a name, how to tell it from a call and the state the progress watch
 // (progress.ts) recorded before it, the note that goes with the call's result,
 // and what a check-in about it says and asks. More kinds are added here as
@@ -38,11 +38,15 @@ export type ViolationState = {
   failures: ReadonlyMap<string, ReadonlySet<string>>;
   // Path -> successful writes and edits of it so far.
   versions: ReadonlyMap<string, number>;
-  // Path -> the version of the file when the model last read it, for reads
-  // whose result the model can still see (a read whose result was dropped
-  // from the request is not here).
-  visibleReads: ReadonlyMap<string, number>;
-  // Path -> how many calls ago that visible read was (1: the call just before).
+  // A read_file call's lines, from its result's "(lines S-E of T)" header
+  // (readLines in progress.ts; no header is the whole file), else null.
+  lines: LineRange | null;
+  // Path -> the lines shown by the model's read_file calls of it since its
+  // last write whose results it can still see (a read whose result was
+  // dropped from the request, or that was cut off or empty, is not here).
+  seenLines: ReadonlyMap<string, readonly LineRange[]>;
+  // Path -> how many calls ago the latest of those reads was (1: the call
+  // just before).
   readsAgo: ReadonlyMap<string, number>;
   // Keys of the calls made since the last successful disk-changing call
   // (CHANGES_DISK in helpers.ts), failed and refused ones included.
@@ -100,17 +104,44 @@ const callLine = (call: ToolCall) => {
   return one.length > 90 ? `${one.slice(0, 90)}…` : one;
 };
 
-// read_file of a path nothing has written since the model last read it, any
-// line range, while that earlier result is still in the request. A read after
-// an edit of the file, after the earlier result was dropped, or after one
-// that was cut off or empty (it is not in visibleReads) is not one. Its note
-// asks why the file is needed again.
+// Lines first to last, both included; `end` is Infinity for a whole file of
+// unknown length.
+export type LineRange = { start: number; end: number };
+
+// The share of a read's lines a reread needs already in view.
+export const REREAD_OVERLAP_SHARE = 0.5;
+
+// The share (0 to 1) of `lines` that `seen` covers, overlaps counted once. A
+// read to the end of a file of unknown length is covered only by another such
+// read starting no later.
+export function coveredShare(lines: LineRange, seen: readonly LineRange[]): number {
+  if (lines.end === Infinity) return seen.some((r) => r.end === Infinity && r.start <= lines.start) ? 1 : 0;
+  const parts = seen
+    .map((r) => ({ start: Math.max(r.start, lines.start), end: Math.min(r.end, lines.end) }))
+    .filter((r) => r.start <= r.end)
+    .sort((a, b) => a.start - b.start);
+  let covered = 0;
+  let upTo = lines.start - 1;
+  for (const r of parts) {
+    if (r.end <= upTo) continue;
+    covered += r.end - Math.max(r.start, upTo + 1) + 1;
+    upTo = r.end;
+  }
+  return covered / (lines.end - lines.start + 1);
+}
+
+// read_file of a path whose lines are at least REREAD_OVERLAP_SHARE already
+// shown by earlier reads of it since its last write, while those results are
+// still in the request. Reading a different part of the file is not one, nor
+// is a read after an edit of the file, after the earlier results were
+// dropped, or after reads that were cut off or empty (they are not in
+// seenLines). Its note asks why the file is needed again.
 const reread: ViolationKind = {
   name: "reread",
   detect: (s) => {
-    if (s.call.name !== "read_file" || s.failed || !s.path) return false;
-    const seen = s.visibleReads.get(s.path);
-    return seen !== undefined && seen === (s.versions.get(s.path) ?? 0);
+    if (s.call.name !== "read_file" || s.failed || !s.path || !s.lines) return false;
+    const seen = s.seenLines.get(s.path);
+    return !!seen?.length && coveredShare(s.lines, seen) >= REREAD_OVERLAP_SHARE;
   },
   note: (s) => {
     const ago = s.readsAgo.get(s.path);

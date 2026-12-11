@@ -37,7 +37,7 @@
 import type { ToolCall } from "../types/index.ts";
 import { callKey, CHANGES_DISK } from "./helpers.ts";
 import { isNoteTool } from "./replyNotes.ts";
-import { detectViolation, violationKind, type Violation } from "./violations.ts";
+import { detectViolation, violationKind, type LineRange, type Violation } from "./violations.ts";
 
 // Hits of one signal that get only its note; one more is a check-in.
 export const FEEDBACK_NOTE_HITS = 2;
@@ -146,6 +146,16 @@ const readCut = (call: ToolCall, result: string): boolean | null => {
   return end - start + 1 < asked;
 };
 
+// The lines a read_file result shows, from its "<file> (lines S-E of T)"
+// header, with T the file's length; a result with no header is the whole file
+// (to Infinity, length unknown).
+export function readLines(result: string): LineRange & { total?: number } {
+  const header = /\(lines (\d+)-(\d+) of (\d+)\)$/.exec(result.split("\n", 1)[0]);
+  if (!header) return { start: 1, end: Infinity };
+  const [start, end, total] = header.slice(1).map(Number);
+  return { start, end, total };
+}
+
 // Whether a result gave the model nothing whole to use, so asking for it again
 // is no repeat: it failed (callFailed), was empty (a command that printed
 // nothing), or was cut off for length. A read_file result is cut only when
@@ -248,12 +258,14 @@ export class ProgressWatch {
   private writes = 0;
   // A read call (its key) -> the version of its file when it last ran.
   private reads = new Map<string, number>();
-  // A path -> the version of its file at the model's last successful
-  // read_file of it whose result is still in the request (forgetRead).
-  private visibleReads = new Map<string, number>();
-  // For the same reads: the call that made it (its id and its number among
-  // the calls recorded).
-  private readCalls = new Map<string, { id: string; at: number }>();
+  // A path -> the model's successful read_file calls of it since its last
+  // write whose results are whole and still in the request (forgetRead):
+  // each call's id, its number among the calls recorded, and the lines its
+  // result showed (readLines). A write of the path clears them.
+  private visibleReads = new Map<string, { id: string; at: number; lines: LineRange }[]>();
+  // A path -> its length in lines, from the latest read header since its
+  // last write, so a read with no header covers lines that a ranged one shows.
+  private lengths = new Map<string, number>();
   private calls = 0;
   // Keys of the calls made since the last successful disk-changing call
   // (the repeat guard's reset), for the same-call violation.
@@ -313,6 +325,8 @@ export class ProgressWatch {
     // successful edit, a note, a call refused before it ran).
     const print = !ran || isNoteTool(call.name) || (WRITES.has(call.name) && !failed) ? null : resultPrint(call, result);
     const stale = print === null ? this.stale : this.results.has(print) ? this.stale + 1 : 0;
+    const shown = call.name === "read_file" && !failed ? readLines(result) : null;
+    if (shown?.total !== undefined && path) this.lengths.set(path, shown.total);
     const violation = detectViolation({
       call,
       key,
@@ -322,8 +336,9 @@ export class ProgressWatch {
       failure,
       failures: this.failures,
       versions: this.versions,
-      visibleReads: this.visibleReads,
-      readsAgo: new Map([...this.readCalls].map(([p, r]) => [p, this.calls - r.at])),
+      lines: shown && this.sized(path, shown),
+      seenLines: new Map([...this.visibleReads].map(([p, reads]) => [p, reads.map((r) => this.sized(p, r.lines))])),
+      readsAgo: new Map([...this.visibleReads].map(([p, reads]) => [p, this.calls - Math.max(...reads.map((r) => r.at))])),
       calledSince: this.calledSince,
       usable: this.usable,
       stale: print === null ? 0 : stale,
@@ -350,13 +365,11 @@ export class ProgressWatch {
       else this.usable.add(key);
       this.lastRun.set(key, call.id);
     }
-    // A read that was cut off or empty leaves nothing in view to re-read.
-    if (call.name === "read_file" && !failed && path) {
-      if (unusable) this.forgetRead(path);
-      else {
-        this.visibleReads.set(path, this.versions.get(path) ?? 0);
-        this.readCalls.set(path, { id: call.id, at: this.calls });
-      }
+    // A read that was cut off or empty adds nothing in view to re-read.
+    if (shown && path && !unusable) {
+      const reads = this.visibleReads.get(path) ?? [];
+      reads.push({ id: call.id, at: this.calls, lines: { start: shown.start, end: shown.end } });
+      this.visibleReads.set(path, reads);
     }
     this.calls++;
     if (CHANGES_DISK.has(call.name) && !failed) this.calledSince.clear();
@@ -435,13 +448,22 @@ export class ProgressWatch {
     return this.scores.get(kind)?.score ?? 0;
   }
 
-  // The latest read of `path` is no longer in the request (the results window
-  // dropped it), so reading it again is not a re-read. With `callId`, only
-  // when that call is the latest read of the path (a newer one is still seen).
+  // Lines with a whole file's end (Infinity) cut to the path's known length.
+  private sized(path: string, lines: LineRange): LineRange {
+    const total = this.lengths.get(path);
+    return lines.end === Infinity && total !== undefined ? { start: lines.start, end: Math.max(total, lines.start) } : lines;
+  }
+
+  // Reads of `path` are no longer in the request (the results window dropped
+  // them), so their lines are no longer in view and reading them again is not
+  // a re-read. With `callId`, only that call's read; without, every read of
+  // the path.
   forgetRead(path: string, callId?: string): void {
-    if (callId !== undefined && this.readCalls.get(path)?.id !== callId) return;
-    this.visibleReads.delete(path);
-    this.readCalls.delete(path);
+    const reads = this.visibleReads.get(path);
+    if (!reads) return;
+    const kept = callId === undefined ? [] : reads.filter((r) => r.id !== callId);
+    if (kept.length) this.visibleReads.set(path, kept);
+    else this.visibleReads.delete(path);
   }
 
   // A call whose result the request leaves out: forgetRead for a read_file,
@@ -479,6 +501,9 @@ export class ProgressWatch {
 
     if (WRITES.has(call.name) && !failed) {
       this.versions.set(path, (this.versions.get(path) ?? 0) + 1);
+      // What was read of it before is no longer what the file holds.
+      this.visibleReads.delete(path);
+      this.lengths.delete(path);
       this.ciEdits.set(path, (this.ciEdits.get(path) ?? 0) + 1);
       this.writes++;
       return;

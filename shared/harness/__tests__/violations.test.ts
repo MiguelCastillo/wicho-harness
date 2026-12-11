@@ -14,7 +14,7 @@ describe("the reread kind", () => {
     expect(VIOLATIONS.map((k) => k.name)).toEqual(["reread", "same-call", "same-failure", "edit-churn", "nothing-new"]);
   });
 
-  it("catches a read of an unchanged file the model can still see, whatever the line range", () => {
+  it("catches a read of an unchanged file the model can still see (no header: the whole file)", () => {
     const w = new ProgressWatch();
     expect(w.record(read("/w/a.ts", 1, 50), "lines 1-50")).toBeNull();
     const v = w.record(read("/w/a.ts", 40, 80), "lines 40-120");
@@ -85,12 +85,75 @@ const shaped = (path: string, start: number, end: number, total: number) => {
 const clipped = (result: string, at: number) => `${result.slice(0, at)}\n… (output cut at ${at} characters)`;
 
 describe("the reread kind, with results in the read tool's real shape", () => {
-  it("catches a reread of an overlapping range of an unchanged file, and its note asks why", () => {
+  it("catches a reread of a mostly overlapping range of an unchanged file, and its note asks why", () => {
     const w = new ProgressWatch();
     expect(w.record(read("/w/a.ts", 40, 81), shaped("/w/a.ts", 40, 120, 300))).toBeNull();
-    const v = w.record(read("/w/a.ts", 100, 50), shaped("/w/a.ts", 100, 149, 300));
+    // 61 of its 80 lines were shown by the read before.
+    const v = w.record(read("/w/a.ts", 60, 80), shaped("/w/a.ts", 60, 139, 300));
     expect(v?.kind).toBe("reread");
     expect(v?.note).toBe(`Note: you read /w/a.ts 1 call ago and it hasn't changed since. ${WHY_AGAIN}`);
+  });
+
+  it("doesn't count reads of distinct sections of one file, nor give a check-in for them (chat cdc75323)", () => {
+    const w = new ProgressWatch();
+    const sections: [number, number][] = [[260, 340], [640, 700], [800, 870], [1, 120]];
+    for (const [s, e] of sections) {
+      expect(w.record(read("/w/api.ts", s, e - s + 1), shaped("/w/api.ts", s, e, 900))).toBeNull();
+      w.endRound();
+      w.reason("Going on.");
+    }
+    expect(w.checkInDue()).toBe(false);
+    expect(w.digest().violations).toEqual({});
+    // A range that only touches what was read (21 of 181 lines) is new too...
+    expect(w.record(read("/w/api.ts", 100, 181), shaped("/w/api.ts", 100, 280, 900))).toBeNull();
+    // ...but the same range again right after is a reread, with its note.
+    const v = w.record(read("/w/api.ts", 100, 181), shaped("/w/api.ts", 100, 280, 900));
+    expect(v?.kind).toBe("reread");
+    expect(v?.note).toBe(`Note: you read /w/api.ts 1 call ago and it hasn't changed since. ${WHY_AGAIN}`);
+  });
+
+  it("counts a range covered by several earlier reads together, overlaps counted once", () => {
+    const w = new ProgressWatch();
+    w.record(read("/w/a.ts", 1, 40), shaped("/w/a.ts", 1, 40, 300));
+    w.record(read("/w/a.ts", 30, 51), shaped("/w/a.ts", 30, 80, 300));
+    // 1-80 is shown: 40 of the 80 lines of 41-120 is exactly the share.
+    expect(w.record(read("/w/a.ts", 41, 80), shaped("/w/a.ts", 41, 120, 300))?.kind).toBe("reread");
+    // 39 of 80 is under it.
+    const v = new ProgressWatch();
+    v.record(read("/w/a.ts", 1, 40), shaped("/w/a.ts", 1, 40, 300));
+    v.record(read("/w/a.ts", 30, 50), shaped("/w/a.ts", 30, 79, 300));
+    expect(v.record(read("/w/a.ts", 41, 80), shaped("/w/a.ts", 41, 120, 300))).toBeNull();
+  });
+
+  it("counts a ranged read after a whole-file read, and a whole-file read after ranges that cover it", () => {
+    const w = new ProgressWatch();
+    w.record(read("/w/a.ts"), shaped("/w/a.ts", 1, 300, 300));
+    expect(w.record(read("/w/a.ts", 200, 20), shaped("/w/a.ts", 200, 219, 300))?.kind).toBe("reread");
+    const v = new ProgressWatch();
+    v.record(read("/w/a.ts", 1, 200), shaped("/w/a.ts", 1, 200, 300));
+    expect(v.record(read("/w/a.ts"), shaped("/w/a.ts", 1, 300, 300))?.kind).toBe("reread");
+  });
+
+  it("starts the lines over after a write of the file", () => {
+    const w = new ProgressWatch();
+    w.record(read("/w/a.ts", 1, 120), shaped("/w/a.ts", 1, 120, 300));
+    w.record(edit("/w/a.ts"), "Edited.");
+    expect(w.record(read("/w/a.ts", 1, 120), shaped("/w/a.ts", 1, 120, 300))).toBeNull();
+    // That read is in view now, so the same range once more is a reread.
+    expect(w.record(read("/w/a.ts", 1, 120), shaped("/w/a.ts", 1, 120, 300))?.kind).toBe("reread");
+  });
+
+  it("takes a dropped read's lines out, and keeps the lines of reads still in view", () => {
+    const w = new ProgressWatch();
+    const first = read("/w/a.ts", 1, 120);
+    w.record(first, shaped("/w/a.ts", 1, 120, 300));
+    w.record(read("/w/a.ts", 200, 50), shaped("/w/a.ts", 200, 249, 300));
+    w.forgetCall(first);
+    expect(w.record(read("/w/a.ts", 1, 100), shaped("/w/a.ts", 1, 100, 300))).toBeNull();
+    expect(w.record(read("/w/a.ts", 210, 30), shaped("/w/a.ts", 210, 239, 300))?.kind).toBe("reread");
+    // Dropping every read of the path clears them all.
+    w.forgetRead("/w/a.ts");
+    expect(w.record(read("/w/a.ts", 210, 30), shaped("/w/a.ts", 210, 239, 300))?.kind).not.toBe("reread");
   });
 
   it("counts an exact repeat of a ranged read as a reread, not a same-call", () => {
@@ -118,8 +181,8 @@ describe("the reread kind, with results in the read tool's real shape", () => {
     expect(w.record(read("/w/a.ts"), cut)).toBeNull();
     expect(w.record(read("/w/a.ts"), cut)).toBeNull();
     expect(w.record(read("/w/a.ts", 40, 81), shaped("/w/a.ts", 40, 120, 300))).toBeNull();
-    // That last read came back whole, so the next one is a reread again.
-    expect(w.record(read("/w/a.ts", 100, 50), shaped("/w/a.ts", 100, 149, 300))?.kind).toBe("reread");
+    // That last read came back whole, so a mostly overlapping one is a reread again.
+    expect(w.record(read("/w/a.ts", 60, 80), shaped("/w/a.ts", 60, 139, 300))?.kind).toBe("reread");
   });
 });
 
@@ -473,7 +536,8 @@ describe("detectViolation", () => {
     failure: null,
     failures: new Map(),
     versions: new Map(),
-    visibleReads: new Map([["/w/a.ts", 0]]),
+    lines: { start: 1, end: 100 },
+    seenLines: new Map([["/w/a.ts", [{ start: 1, end: 100 }]]]),
     readsAgo: new Map([["/w/a.ts", 3]]),
     calledSince: new Set(),
     usable: new Set(),
@@ -492,12 +556,12 @@ describe("detectViolation", () => {
 
   it("gives null when none match", () => {
     expect(detectViolation(state(), [kind("a", false)])).toBeNull();
-    expect(detectViolation(state({ visibleReads: new Map() }))).toBeNull();
+    expect(detectViolation(state({ seenLines: new Map() }))).toBeNull();
   });
 
-  it("compares against the file's current version", () => {
-    expect(detectViolation(state({ versions: new Map([["/w/a.ts", 1]]) }))).toBeNull();
-    expect(detectViolation(state({ versions: new Map([["/w/a.ts", 1]]), visibleReads: new Map([["/w/a.ts", 1]]) }))?.kind).toBe("reread");
+  it("counts a reread only when at least half its lines are already in view", () => {
+    expect(detectViolation(state({ seenLines: new Map([["/w/a.ts", [{ start: 1, end: 49 }]]]) }))).toBeNull();
+    expect(detectViolation(state({ seenLines: new Map([["/w/a.ts", [{ start: 1, end: 30 }, { start: 81, end: 100 }]]]) }))?.kind).toBe("reread");
   });
 
   it("says how many calls ago the earlier read was", () => {

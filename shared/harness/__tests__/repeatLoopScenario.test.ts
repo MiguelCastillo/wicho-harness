@@ -1,5 +1,5 @@
 // A replay of the looping plan step's repeat patterns, with made-up calls: the
-// same two files read again with different, overlapping ranges, exact repeated
+// same two files read again with mostly overlapping ranges, exact repeated
 // calls, and edit-then-read pairs. Each kind of repeat-loop violation
 // (violations.ts) gets its reminder on the first FEEDBACK_NOTE_HITS, a
 // check-in on the next (a reread or a repeated call keeps its note, which asks
@@ -99,8 +99,8 @@ beforeEach(() => {
 });
 
 describe("the looping step's repeat patterns, replayed", () => {
-  it(`rereads of two files with overlapping ranges: reminders on ${FEEDBACK_NOTE_HITS}, a check-in on the next`, async () => {
-    model([read("a1", A, 1, 80), read("b1", B, 1, 60), read("a2", A, 40, 120), read("b2", B, 30, 90), read("a3", A, 100, 200), read("n1", NEW, 1, 10)]);
+  it(`rereads of two files with mostly overlapping ranges: reminders on ${FEEDBACK_NOTE_HITS}, a check-in on the next`, async () => {
+    model([read("a1", A, 1, 80), read("b1", B, 1, 60), read("a2", A, 20, 100), read("b2", B, 10, 70), read("a3", A, 1, 120), read("n1", NEW, 1, 10)]);
     const t = setup();
     const r = await runTurn(t.config, t.cb);
 
@@ -139,7 +139,7 @@ describe("the looping step's repeat patterns, replayed", () => {
       read("r4", B, 1, 50),
       read("r5", B, 20, 70), // reread (2)
       grep("g3"), // same-call (2): the repeat guard refuses it
-      read("r6", A, 60, 140), // reread (3): counted with the next reply, then the check-in
+      read("r6", A, 20, 100), // reread (3): counted with the next reply, then the check-in
       read("n1", NEW, 1, 10),
     ]);
     const t = setup();
@@ -158,7 +158,7 @@ describe("the looping step's repeat patterns, replayed", () => {
 
   it("goes on when the model says 'on track' at two check-ins in a row while it keeps rereading: a check-in never stops", async () => {
     model([
-      read("r1", A, 1, 80), read("r2", A, 40, 120), read("r3", A, 100, 200), read("r4", A, 1, 40),
+      read("r1", A, 1, 80), read("r2", A, 20, 100), read("r3", A, 50, 120), read("r4", A, 1, 40),
       // After the first check-in the counts start again.
       read("r5", A, 30, 90), read("r6", A, 60, 160), read("r7", A, 1, 200),
       read("r8", A, 1, 10), read("r9", A, 5, 15), read("r10", A, 7, 17),
@@ -204,6 +204,22 @@ describe("the looping step's repeat patterns, replayed", () => {
       expect(m.content).not.toContain("Note:");
       expect(m.content).not.toMatch(/^Error:/);
     }
+    expect(checkInsOf(r.messages)).toEqual([]);
+    expect(r.ok).toBe(true);
+  });
+
+  it("distinct sections of one file are no rereads and bring no check-in; the same range twice is one (chat cdc75323)", async () => {
+    model([
+      read("s1", BIG, 260, 340), read("s2", BIG, 640, 700), read("s3", BIG, 800, 870), read("s4", BIG, 1, 120),
+      read("s5", BIG, 100, 280), // touches 1-120 by 21 of 181 lines: new
+      read("s6", BIG, 100, 280), // the same range again: a reread
+      read("n1", NEW, 1, 10),
+    ]);
+    const t = setup();
+    const r = await runTurn(t.config, t.cb);
+
+    for (const id of ["s1", "s2", "s3", "s4", "s5", "n1"]) expect(resultOf(r.messages, id)).not.toContain("Note:");
+    expect(resultOf(r.messages, "s6")).toContain(`Note: you read ${BIG} 1 call ago and it hasn't changed since. ${WHY_AGAIN}`);
     expect(checkInsOf(r.messages)).toEqual([]);
     expect(r.ok).toBe(true);
   });
