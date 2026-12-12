@@ -1,7 +1,7 @@
 import type { Cleared, CutState, Usage } from "../types/index.ts";
 import { SKILL_TOOL } from "./contextBuckets.ts";
 // Old tool results, left out of what the model is sent. Every request carries
-// the whole chat since Clear context, and in a working chat most of that is
+// the whole chat since contextStart (which only a compaction moves), and in a working chat most of that is
 // tool results (whole files, command output) the model needed once, while it
 // acted on them. Its reply already says what mattered.
 //
@@ -234,7 +234,7 @@ const roughTokens = (messages: { content?: string; reasoning?: string }[], items
 
 // Whether a request is long enough to leave old results out at all. Decided
 // here for every connection, from the history as sent (which only grows until
-// Clear context), so it starts once and stays on.
+// a compaction moves contextStart to its request), so it starts once and stays on.
 export const isLong = (messages: { content?: string; reasoning?: string }[], afterTokens = CLEAR_AFTER_TOKENS, items: CutItems = RESULTS_ONLY) => roughTokens(messages, items) > afterTokens;
 
 // Where replies start. A check-in (checkIn.ts) is a user message inside a

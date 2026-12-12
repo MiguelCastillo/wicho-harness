@@ -157,7 +157,7 @@ describe("a reply that is stuck", () => {
     expect(last.messages[0]).toEqual({ role: "system", content: "sys" });
   });
 
-  it("sends the user's rules even with tools off, and after a clear (history starts later)", async () => {
+  it("sends the user's rules even with tools off, and after a compaction (history starts later)", async () => {
     const requests: any[] = [];
     mockStream.mockImplementation(async (req: any) => {
       requests.push(req);
@@ -167,8 +167,14 @@ describe("a reply that is stuck", () => {
     t.config.toolsOn = false;
     t.config.systemPrompt = "Standing rules from the user. ...";
     t.config.toolDefinitions = [{ type: "function", function: { name: "run_command" } }];
-    // What's left after a clear: only the messages from the new start.
-    t.config.history = [{ role: "user", content: "after the clear" }] as any;
+    // What the model is sent after a compaction: only the messages from the
+    // history start (the request for the summary and its reply, then the new
+    // message). The earlier messages stay saved but are not in the history.
+    t.config.history = [
+      { role: "user", content: "summarize", compaction: true },
+      { role: "assistant", content: "The summary.", compaction: true },
+      { role: "user", content: "after the compaction" },
+    ] as any;
     await runTurn(t.config, t.cb);
     expect(requests[0].tools).toBeUndefined();
     expect(requests[0].messages[0]).toEqual({ role: "system", content: "Standing rules from the user. ..." });

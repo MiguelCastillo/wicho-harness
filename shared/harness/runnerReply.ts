@@ -60,7 +60,7 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
     // messages without them.
     const { plain: before, groups: asides } = planStep ? splitAsides(given) : { plain: given, groups: [] };
     const first = h.getSession();
-    // Where the model's history starts: the session's (after a clear), or for
+    // Where the model's history starts: the session's (moved by a compaction), or for
     // a plan step, the step's own first message (see runPlan).
     const start = Math.max(from ?? first.contextStart, first.contextStart);
     if (!connector) return { ok: false, messages: before };
@@ -71,7 +71,7 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
     // The persona the prompt was built for is saved by name the same way, unless
     // one was chosen already; after this nothing changes it (see persona.ts).
     h.edit((s) => h.env.host.withFrozenPersona(s, toolContext.persona));
-    // The persona's text too, so editing its file waits for Clear context or a new chat.
+    // The persona's text too, so editing its file waits for a compaction (which resets it) or a new chat.
     const fixedText = toolContext.personaText;
     h.edit((s) => (s.personaText === undefined && typeof fixedText === "string" ? { ...s, personaText: fixedText } : s));
     // And the project's instructions (null: fixed with no file).

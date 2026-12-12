@@ -254,7 +254,7 @@ describe("makeReply", () => {
     expect(chosen.session().persona).toBe("Reviewer");
   });
 
-  it("fixes the persona's text at the first reply, until Clear context empties it", async () => {
+  it("fixes the persona's text at the first reply, until a compaction resets it", async () => {
     const withText = (personaText: string | undefined): RunnerEnv => ({ ...env, toolContext: { ...env.toolContext, personaText } });
     const h = makeHandle();
     okTurn();
@@ -274,11 +274,13 @@ describe("makeReply", () => {
     await makeReply(older.handle)("one", []);
     expect(older.session().personaText).toBeUndefined();
 
-    // After Clear context (personaText emptied) the next reply fixes it again.
-    const cleared = makeHandle({ personaText: undefined, messages: [], contextStart: 0 });
-    cleared.handle.env = withText("Edited.");
-    await makeReply(cleared.handle)("three", []);
-    expect(cleared.session().personaText).toBe("Edited.");
+    // A finished compaction keeps every message, moves the history start to the
+    // request for the summary, and resets personaText: the next reply fixes it again.
+    const kept = [user("a"), assistant("b"), { ...user("summarize"), compaction: true }, { ...assistant("The summary."), compaction: true }];
+    const compacted = makeHandle({ personaText: undefined, messages: kept, contextStart: 2 });
+    compacted.handle.env = withText("Edited.");
+    await makeReply(compacted.handle)("three", kept.slice(2));
+    expect(compacted.session().personaText).toBe("Edited.");
   });
 
   it("decides the cut of old tool results once per turn, passes it on, and saves where it stands", async () => {
@@ -950,7 +952,7 @@ describe("makeReply for a compaction", () => {
     expect(mockRunTurn.mock.calls[1][0]).toMatchObject({ compact: true, text: "summarize" });
   });
 
-  it("moves the history start to the request, and clears the token count and the fixed prompt", async () => {
+  it("moves the history start to the request, and resets the token count and the fixed prompt", async () => {
     const h = makeHandle({ messages: earlier, promptDir: "/old", personaText: "old text" });
     summaryTurn("The summary.");
     const result = await makeReply(h.handle)("summarize", earlier, { compact: true });

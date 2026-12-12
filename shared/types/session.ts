@@ -69,11 +69,12 @@ export interface Session {
   persona?: string;
   // Where the cut of old tool results stood after the last turn, and when the
   // chat's last request went out (shared/harness/toolResults.ts). Missing until a chat
-  // is long; a Clear context starts it afresh.
+  // is long; a compaction moves contextStart, so the saved `from` no longer
+  // matches and the cut starts afresh.
   toolResultCut?: CutState;
   // The persona's text as the system prompt has it: fixed at the first reply
-  // and again after Clear context, like promptDir, so editing the file never
-  // changes a running chat's prompt. Missing until then.
+  // and again after a compaction (which resets it, like promptDir), so editing
+  // the file never changes a running chat's prompt. Missing until then.
   personaText?: string;
   // The project's instructions as the prompt has them, fixed like personaText:
   // null once fixed with no file; missing until the first reply.
@@ -289,7 +290,8 @@ export interface WorktreeStatus {
 
 // Where the cut stood after a chat's last turn, saved with the chat: how many
 // of the oldest tool results were left out, counted from `from` (the chat's
-// contextStart then; a Clear context starts afresh), and when its last request
+// contextStart then; a compaction moves contextStart, so a saved state with the
+// old `from` is not used and the cut starts afresh), and when its last request
 // went out. `unit` says what `count` counts: left out (as in every state saved
 // before it existed), tool results; "items", results and the reasoning sent
 // back with them (CutItems in shared/harness/toolResults.ts). A state in the

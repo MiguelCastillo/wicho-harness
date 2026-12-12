@@ -12,7 +12,8 @@ import { newId } from "../../shared/lib/uuid.ts";
 // fromSession.
 export interface SessionState {
   messages: ChatMessage[];
-  // Index of the first message the model still sees (Clear context moves it).
+  // Index of the first message the model is sent (a compaction moves it to the
+  // request that asked for the summary; every message stays in `messages`).
   contextStart: number;
   // Extra files and folders the disk tools may read, besides the working directory.
   attachments: Attachment[];

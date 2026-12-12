@@ -1,6 +1,7 @@
 // Which turn draws the project-instructions line: the first user message (not a
 // side question, not a plan step, not a verification correction or a check-in)
-// at or after the context start, so a context clear shows it again. Returns that
+// at or after the context start, which a compaction moves to its request (and
+// resets the saved project instructions), so it is drawn again from there. Returns that
 // turn's `start`, or undefined.
 export function projectLineTurnStart(
   turns: { start: number; parts: { role: string; aside?: boolean; planStep?: unknown; answerCheck?: unknown; checkIn?: true }[] }[],

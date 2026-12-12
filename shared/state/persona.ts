@@ -2,12 +2,12 @@
 // no mid-chat switching. These are the only places that decide whether it may
 // change, so the picker, the runner and the server's save all follow the same
 // rule. To work differently, start a new chat. (The persona's text is fixed
-// separately, with the prompt, until Clear context: see Session.personaText.)
+// separately, with the prompt, until a compaction resets it: see Session.personaText.)
 
 type Started = { messages?: unknown[]; promptDir?: string | null };
 
-// The first message has been sent. Clear context empties what the model sees
-// (and resets promptDir), but the messages are still there, so the rule holds.
+// The first message has been sent. A compaction moves where the model's history
+// starts and resets promptDir, but every message stays saved, so the rule holds.
 export const personaIsFixed = (s: Started): boolean => (s.messages?.length ?? 0) > 0 || s.promptDir !== undefined;
 
 // A name as saved: text with something in it, or nothing.

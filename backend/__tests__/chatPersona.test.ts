@@ -207,11 +207,18 @@ describe("saving the persona with the session", () => {
     expect((await getSession("fixed")).persona).toBe("Reviewer");
   });
 
-  it("is fixed after Clear context too (the messages stay saved)", async () => {
+  it("is fixed after a compaction too (every message stays saved, the history start moves)", async () => {
     const messages = [{ role: "user", content: "hi" }];
-    await putSession("cleared", { persona: "Reviewer", messages, promptDir: null });
-    await putSession("cleared", { persona: "Builder", messages, contextStart: 1, promptDir: undefined });
-    expect((await getSession("cleared")).persona).toBe("Reviewer");
+    await putSession("compacted", { persona: "Reviewer", messages, promptDir: null });
+    // What a finished compaction saves: all the messages and the request for the
+    // summary and its reply, the history start on that request, the prompt's folder reset.
+    const kept = [
+      ...messages,
+      { role: "user", content: "summarize", compaction: true },
+      { role: "assistant", content: "The summary.", compaction: true },
+    ];
+    await putSession("compacted", { persona: "Builder", messages: kept, contextStart: 1, promptDir: undefined });
+    expect((await getSession("compacted")).persona).toBe("Reviewer");
   });
 
   it("is not added to a chat that started without one (it uses the default)", async () => {

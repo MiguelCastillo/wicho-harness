@@ -2872,7 +2872,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // error) go only to the bubbles that show them; the others get a constant.
   // The one turn that shows the project-instructions line: the first user
   // message (not a side question, not a plan step) at or after the context start,
-  // so a context clear shows it again. Drawn from the session's saved project
+  // which a compaction moves to its request, so it is drawn again from there. Drawn from the session's saved project
   // instructions, never from a message's update text.
   const projectLineStart = projectLineTurnStart(turns, contextStart);
   const bubble = (t: (typeof turns)[number], i: number) => {
@@ -2915,7 +2915,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   const callTurn = new Map(turns.flatMap((t) => t.parts.flatMap((m) => (m.toolCalls ?? []).map((c) => [c.id, t.start] as const))));
   // Where a plan shows. A call's plan: after that call's turn. "at:N": before
   // the first turn shown from message N on, or after the last turn if none;
-  // made after a clear (N at or past contextStart), it's below the divider.
+  // made after a compaction (N at or past contextStart), it's below the divider.
   // Neither (its turn is gone, as when Resend replaced it): at the end.
   const shown = turns.filter((t) => !t.parts[0].planStep);
   const slot = (anchor: string | null) => {
@@ -3463,7 +3463,8 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
                 ),
             )}
             {cardsBefore("end", false)}
-            {/* Cleared after the last message: the divider goes at the end. */}
+            {/* An older chat whose history start was set after its last message
+                (Clear context, which no longer exists): the divider goes at the end. */}
             {contextStart > 0 && contextStart === messages.length && <ContextDivider summarized={false} />}
             {cardsBefore("end", true)}
             {planCards.filter((c) => slot(c.anchor).lost).map((c) => c.card)}
@@ -5550,8 +5551,8 @@ function ContextMeter({ usage, contextSize, sessionId }: { usage: Usage; context
 }
 
 // Marks the history start: where the model's history begins. After a
-// compaction it sees the summary below instead of the messages above; after a
-// todo started in the chat it sees nothing above.
+// compaction it sees the summary below instead of the messages above; the
+// messages above stay on screen and in the saved chat.
 const isCompactionTurn = (first: ChatMessage) => !!first.compaction && first.role === "user";
 
 // A compaction as one line in the chat: working, then done.
@@ -5564,6 +5565,10 @@ function CompactionLine({ done }: { done: boolean }) {
   );
 }
 
+// summarized is false only for a history start with no summary behind it: a chat
+// saved by an older version, when Clear context could move the history start
+// to the end of the messages. Nothing writes one now (only compaction moves the
+// history start), but those chats still load and are drawn as they were saved.
 function ContextDivider({ summarized }: { summarized: boolean }) {
   return (
     <Divider>

@@ -10,10 +10,11 @@ export const ATTACHMENTS_LOCKED_NOTE =
 export const folderName = (path: string) => path.split("/").filter(Boolean).at(-1) ?? path;
 
 // The chat has started once the first reply has fixed the folder the system
-// prompt names (Session.promptDir; see makeReply), and it is back to not
-// started after Clear context puts it to undefined. The chip is a picker in
-// both states; frozen only says a change goes in as a chat update (applies
-// from the next reply) instead of into the system prompt.
+// prompt names (Session.promptDir; see makeReply). A finished compaction sets
+// promptDir to undefined again (the system prompt is made anew for the next
+// reply), so the chip stops being frozen until that reply fixes it. The chip is
+// a picker in both states; frozen only says a change goes in as a chat update
+// (applies from the next reply) instead of into the system prompt.
 export const folderIsFrozen = (promptDir: string | null | undefined) => promptDir !== undefined;
 
 // A new chat starts in the folder of the chat that was open (a stopgap until

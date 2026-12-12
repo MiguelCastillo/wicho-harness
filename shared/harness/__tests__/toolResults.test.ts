@@ -91,9 +91,17 @@ describe("when the cut moves: once per turn, from what the chat saved", () => {
     expect(turnCount(heavy, { from: 0, count: 10, lastRequestAt: at(1) }, 0, now)).toBe(30);
   });
 
-  it("never moves back, and a Clear context starts afresh", () => {
+  it("never moves back", () => {
     expect(turnCount(chat([10, 3, 0], { ...LIGHT, open: true }), { from: 0, count: 10, lastRequestAt: at(10) }, 0, now)).toBe(10);
-    expect(turnCount(ms, { from: 5, count: 3, lastRequestAt: at(1) }, 0, now)).toBe(20);
+  });
+
+  it("starts afresh when the history start has moved, as after a compaction", () => {
+    // The saved cut was made from the old history start (0). A compaction moves
+    // the start to the request for the summary (here 5) and keeps every message,
+    // so the saved cut belongs to another start and is ignored, even while warm.
+    expect(turnCount(ms, { from: 0, count: 3, lastRequestAt: at(1) }, 5, now)).toBe(20);
+    // The same saved cut still holds while the history start has not moved.
+    expect(turnCount(ms, { from: 0, count: 3, lastRequestAt: at(1) }, 0, now)).toBe(3);
   });
 
   it("within a turn, each request starts exactly as the one before it did", () => {

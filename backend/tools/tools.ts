@@ -367,7 +367,7 @@ export async function toolContextAnswer(body: any, host: unknown) {
   const offered = withoutTools ? [] : TOOLS.filter((t) => isOffered(ctx, t)).map((t) => t.name);
   // The persona: its name is the chat's saved one, or the default when none
   // is saved yet (see personaForChat). Its text is fixed with the prompt at
-  // the first reply and again after Clear context, like promptDir, so
+  // the first reply and again after a compaction (which resets it, like promptDir), so
   // editing a persona file never changes a running chat's prompt: the page
   // sends the fixed text back as `personaText`,
   // and only an unfixed chat has the files read.
