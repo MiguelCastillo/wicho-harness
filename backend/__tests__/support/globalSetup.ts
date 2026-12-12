@@ -29,6 +29,8 @@ export default function setup(): () => void {
   const tempHome = mkdtempSync(path.join(os.tmpdir(), "wicho-test-home-"));
   process.env.HOME = tempHome;
   process.env.USERPROFILE = tempHome;
+  // A run started under the restart manager inherits its restart time; tests expect a fresh server.
+  delete process.env.WICHO_RESTART_ASKED_AT;
 
   return function teardown(): void {
     rmSync(tempHome, { recursive: true, force: true });

@@ -176,3 +176,25 @@ describe("https", () => {
     }
   });
 });
+
+// The restart manager tells the app that comes back when the restart began,
+// in WICHO_RESTART_ASKED_AT. The server takes the time into its restart state
+// and removes the variable, so nothing it starts (a tool, the git hook's
+// check) inherits a restart that isn't theirs. Last in the file: it loads the
+// server afresh, which the tests above must not share.
+describe("the restart manager's tell", () => {
+  it("is taken into the restart state and removed from the environment", async () => {
+    const told = Date.now() - 10_000;
+    process.env.WICHO_RESTART_ASKED_AT = String(told);
+    try {
+      vi.resetModules(); // a fresh load of the server, the way a new process reads it
+      await import("../api/main.ts");
+      const restartState = await import("../sessions/restartState.ts");
+      expect(restartState.askedAtTime()).toBe(told);
+      expect(process.env).not.toHaveProperty("WICHO_RESTART_ASKED_AT");
+      restartState.end(); // forgets the tell, as a plain stop does
+    } finally {
+      delete process.env.WICHO_RESTART_ASKED_AT;
+    }
+  });
+});

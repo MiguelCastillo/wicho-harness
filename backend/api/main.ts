@@ -68,7 +68,12 @@ export const startedAt = Date.now();
 // api/events.ts): an ask older than this process's start can only be the
 // server that went down. A plain start names nothing and begins idle. The
 // value is the manager's own number, never a key or a secret.
+// The variable is removed from the environment once read: it is a message for
+// this process only, and left in place every command the server starts (a
+// tool, the git hook's `npm run check`) would inherit it, so a test started
+// that way would see a restart that never happened.
 const restartAskedAtEnv = Number(process.env.WICHO_RESTART_ASKED_AT);
+delete process.env.WICHO_RESTART_ASKED_AT;
 if (Number.isFinite(restartAskedAtEnv) && restartAskedAtEnv > 0) {
   restartState.setAskedAt(restartAskedAtEnv);
 }
