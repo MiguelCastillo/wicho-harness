@@ -290,5 +290,8 @@ export interface WorktreeStatus {
 // Where the cut stood after a chat's last turn, saved with the chat: how many
 // of the oldest tool results were left out, counted from `from` (the chat's
 // contextStart then; a Clear context starts afresh), and when its last request
-// went out.
-export type CutState = { from: number; count: number; lastRequestAt: number };
+// went out. `unit` says what `count` counts: left out (as in every state saved
+// before it existed), tool results; "items", results and the reasoning sent
+// back with them (CutItems in shared/harness/toolResults.ts). A state in the
+// other unit is read as no saved count, never converted.
+export type CutState = { from: number; count: number; lastRequestAt: number; unit?: "items" };

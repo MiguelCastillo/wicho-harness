@@ -13,7 +13,7 @@ import { splitAsides, weaveAsides } from "./asides.ts";
 import { summaryOf } from "./compact.ts";
 import { repeatedCalls } from "./forgottenCalls.ts";
 import { threadsUpdate } from "./planThread.ts";
-import { replyWindow, requestCount, turnCount } from "./toolResults.ts";
+import { cutItemsFor, cutState, replyWindow, requestCount, turnCount } from "./toolResults.ts";
 import { stepReports } from "./planReports.ts";
 import type { RunnerHandle, TurnUsage } from "./runnerTypes.ts";
 
@@ -86,19 +86,25 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
     // of the message being sent (runTurn adds it to history later), read them
     // as base64, and build the map so streamChat gets the data (never saved).
     const history = before.slice(start);
+    // What the cut counts: thinking shares the results' budget when the
+    // connection says it goes back as plain text. The answer reaches the harness
+    // through the host (Host.thinkingBack, the server's asks the connector the
+    // way the request does); asked once per reply, since the environment is
+    // fixed. No member or no answer: results alone.
+    const items = cutItemsFor(await h.env.host.thinkingBack?.(connector.id, model, connector.kind, h.env.sendThinkingBack === true).catch(() => undefined));
     // Old tool results this turn leaves out (shared/harness/toolResults.ts): decided once
     // here, from where the cut stood after the chat's last turn, so every
     // request of the turn starts as the one before it did. A plan step has a
     // history of its own, and its requests decide for themselves.
     const clearCount = planStep
       ? undefined
-      : turnCount([...history, { role: "user", content: text }], first.toolResultCut, start, Date.now());
+      : turnCount([...history, { role: "user", content: text }], first.toolResultCut, start, Date.now(), items);
     // The model's context size, on every connection: it sets how heavy one
     // reply's results may get before the oldest go, and the end of the turn must
     // use the same window the requests did. Unknown keeps the fixed window.
     const contextSize = h.env.models.find((m) => m.id === model)?.contextSize;
     if (clearCount !== undefined) {
-      h.edit((s) => ({ ...s, toolResultCut: { from: start, count: clearCount, lastRequestAt: s.toolResultCut?.lastRequestAt ?? 0 } }));
+      h.edit((s) => ({ ...s, toolResultCut: cutState(start, clearCount, s.toolResultCut?.lastRequestAt ?? 0, items) }));
     }
     // A chat message sends one report per step in place of the steps'
     // messages (shared/harness/planReports.ts): always for older plans (moved
@@ -151,7 +157,7 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
     // reply, and reads with the read-only tools, limited to the chat's working
     // directory and attachments, under a chat id of its own, the way the step
     // check uses `:check`.
-    const consumed = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, clearedResults: 0, clearedTokens: 0, rereads: 0 };
+    const consumed = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, clearedResults: 0, clearedTokens: 0, rereads: 0, thinkingReads: 0 };
     let counted = false;
     // What verification consumed: added into `consumed` too, so the turn's
     // record, the daily totals and the daily limit count it, and kept apart so
@@ -237,6 +243,8 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
           consumed.clearedResults += u.clearedResults ?? 0;
           consumed.clearedTokens += u.clearedTokens ?? 0;
           consumed.rereads += u.rereads ?? 0;
+          // Calls that read back thinking the requests left out (replyLog's thinkingReads).
+          consumed.thinkingReads += u.thinkingReads ?? 0;
           counted = true;
         }
       },
@@ -312,6 +320,7 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
         toolsOn,
         modelOptions,
         sendThinkingBack: h.env.sendThinkingBack === true,
+        cutItems: items,
         thinkAllSteps: h.env.thinkAllSteps === true,
         ...(h.env.reasoningEffort ? { reasoningEffort: h.env.reasoningEffort } : {}),
         planning,
@@ -351,7 +360,7 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
     // Where the cut ended: further on if the turn was heavy on its own, so the
     // next turn goes on from there instead of sending those results again.
     if (clearCount !== undefined) {
-      const ended = requestCount(result.messages.slice(start), clearCount, result.resultsWindow ?? replyWindow(contextSize));
+      const ended = requestCount(result.messages.slice(start), clearCount, result.resultsWindow ?? replyWindow(contextSize), items);
       h.edit((s) => (s.toolResultCut && ended > s.toolResultCut.count ? { ...s, toolResultCut: { ...s.toolResultCut, count: ended } } : s));
     }
 

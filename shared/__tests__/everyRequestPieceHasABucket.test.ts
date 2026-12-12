@@ -3,7 +3,7 @@
 // If a new kind of text is added to the request (a new message role, a new
 // bucket) without being assigned, this fails.
 import { describe, expect, it } from "vitest";
-import { VERIFICATION_PROMPT, verificationCorrectionPrompt, checkInPrompt, CHECKIN_RESUME, breakdownRows, verifyAnswer, countBuckets, scaleBuckets, SKILL_TOOL, STEP_REPORTS_INTRO, withStepReports } from "../harness/index";
+import { VERIFICATION_PROMPT, verificationCorrectionPrompt, checkInPrompt, CHECKIN_RESUME, breakdownRows, verifyAnswer, countBuckets, scaleBuckets, SKILL_TOOL, STEP_REPORTS_INTRO, withStepReports, withoutOldThinking } from "../harness/index";
 import type { Buckets, ChatMessage } from "../types/index";
 import { countRequest } from "../api";
 import { connection } from "../connections/index";
@@ -132,6 +132,27 @@ describe("every request piece has a bucket", () => {
       const before = countRequest([], undefined, undefined, conn);
       const after = countRequest([msg], undefined, undefined, conn);
       expect(BUCKETS.filter((k) => after[k] > before[k])).toEqual(["conversation"]);
+    }
+  });
+
+  it("the note left for dropped thinking is conversation, and nothing else", () => {
+    // One reply with a skill call and a file read, one without calls: the notes
+    // go on the file result and on the next user message.
+    const steps: ChatMessage[] = [
+      { role: "user", content: "q" },
+      { role: "assistant", content: "", reasoning: "a".repeat(4000), toolCalls: [{ id: "k", name: SKILL_TOOL, arguments: "{}" }, { id: "r", name: "read_file", arguments: "{}" }] },
+      { role: "tool", content: "s".repeat(400), toolCallId: "k" },
+      { role: "tool", content: "f".repeat(400), toolCallId: "r" },
+      { role: "assistant", content: "done", reasoning: "b".repeat(4000) },
+      { role: "user", content: "next" },
+    ];
+    const { messages, dropped } = withoutOldThinking(steps, 4, { thinking: true });
+    expect(dropped).toBe(2);
+    const plain = steps.map(({ reasoning: _r, ...m }) => m);
+    for (const conn of [connection("llama"), connection("anthropic")]) {
+      const before = countRequest(plain, undefined, undefined, conn);
+      const after = countRequest(messages, undefined, undefined, conn);
+      expect(BUCKETS.filter((k) => after[k] !== before[k])).toEqual(["conversation"]);
     }
   });
 

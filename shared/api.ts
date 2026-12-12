@@ -20,7 +20,7 @@ export { closeOpenToolCalls } from "./harness/index.ts";
 // Wording that failureLine (shared/harness/helpers.ts) recognises.
 export { EMPTY_REPLY, STREAM_ERROR } from "./connections/wires/messages.ts";
 export { readUsage } from "./connections/wires/completions.ts";
-import { closeOpenToolCalls, countBuckets, scaleBuckets, toolResultSizes, clearOldToolResults, clearedBy, replyWindow, requestCount, rereads, resultCount, withStepReports } from "./harness/index.ts";
+import { closeOpenToolCalls, countBuckets, scaleBuckets, toolResultSizes, clearOldToolResults, clearedBy, cutItemsFor, keptItemTokens, oldResults, replyWindow, requestCount, rereads, resultCount, thinkingReadBacks, withStepReports, withoutOldThinking } from "./harness/index.ts";
 import { type Connection, type Experiments, type ThinkingBack, type VendorPreferences, capabilitiesFromList, connection } from "./connections/index.ts";
 import { installedDetails } from "./models/modelCapabilities.ts";
 import type { ToolCall, ChatMessage, StreamDelta, ChatRequest, ChatReply, Kind, Api, Buckets, ToolResultSize, Cleared, Model, Connector, ModelDetails, ModelOptions, Purpose, Capabilities, ToolOutcome, ToolCallContext, ToolContext, ProjectInstructionsFixed, Attachment, AttachmentTarget, Session, FolderProblem, SessionSummary, Todo, WorktreeStatus, Effort } from "./types/index.ts";
@@ -88,9 +88,10 @@ function sentBlocks(m: ChatMessage, conn: Connection | undefined): Anthropic.Con
 // joins their turn. What earlier thinking goes back is the connection's answer
 // (`back`, see ThinkingBack), which this only formats: "signed" sends a reply
 // that kept its blocks as they were; "plain" puts a reply's saved reasoning in
-// front of its text as a thinking block; "none" sends no thinking. A reply
-// outside the answer's turn limit goes without thinking. Left out, it is
-// "signed", which is what was always sent.
+// front of its text as a thinking block; "none" sends no thinking. Which
+// replies still have their reasoning is the cut's choice, made before this
+// (withoutOldThinking in streamChat). Left out, it is "signed", which is what
+// was always sent.
 // `images` maps image ids to base64 data (read per request, never saved).
 // `kind` is the connection the request goes to, for the one thing a reply's
 // own connection adds to its turn: the mark in front of shown text that was a
@@ -107,14 +108,13 @@ export function toMessages(
   let system: string | undefined;
   let thinkingBack = 0;
   const messages: Anthropic.MessageParam[] = [];
-  const carries = thinkingTurns(history, back.turns);
   const add = (role: "user" | "assistant", blocks: Anthropic.ContentBlockParam[]) => {
     if (!blocks.length) return;
     const last = messages[messages.length - 1];
     if (last?.role === role) (last.content as Anthropic.ContentBlockParam[]).push(...blocks);
     else messages.push({ role, content: blocks });
   };
-  for (const [i, m] of history.entries()) {
+  for (const m of history) {
     if (m.role === "system") {
       system = system === undefined ? m.content : `${system}\n\n${m.content}`;
     } else if (m.role === "user") {
@@ -166,15 +166,14 @@ export function toMessages(
         add("user", [{ type: "tool_result", tool_use_id: m.toolCallId ?? "", content: m.content }]);
       }
     } else if (back.form === "signed" && m.blocks?.length) {
-      const sent = sentBlocks(m, kind === undefined ? undefined : connection(kind));
-      const blocks = carries(i) ? sent : sent.filter((b) => b.type !== "thinking" && b.type !== "redacted_thinking");
+      const blocks = sentBlocks(m, kind === undefined ? undefined : connection(kind));
       if (blocks.some((b) => b.type === "thinking" || b.type === "redacted_thinking")) thinkingBack++;
       add("assistant", blocks);
     } else {
       const blocks: Anthropic.ContentBlockParam[] = [];
       // The Messages API types a thinking block with a signature; plain
       // thinking has none, so it is empty (llama.cpp reads only the words).
-      if (back.form === "plain" && m.reasoning && carries(i)) {
+      if (back.form === "plain" && m.reasoning) {
         blocks.push({ type: "thinking", thinking: m.reasoning, signature: "" });
         thinkingBack++;
       }
@@ -184,19 +183,6 @@ export function toMessages(
     }
   }
   return { system, messages, thinkingBack };
-}
-
-// Whether the message at an index may carry its thinking back: with no limit,
-// every one; with one, only the newest `turns` assistant replies since the
-// last user message, so a long tool chain does not resend all its thinking.
-// Each wire asks this one place, so the limit means the same on both API styles.
-export function thinkingTurns(history: ChatMessage[], turns: number | undefined): (i: number) => boolean {
-  if (turns === undefined) return () => true;
-  let lastUser = history.length - 1;
-  while (lastUser >= 0 && history[lastUser].role !== "user") lastUser--;
-  const replies = history.flatMap((m, i) => (i > lastUser && m.role === "assistant" ? [i] : []));
-  const kept = new Set(replies.slice(Math.max(0, replies.length - turns)));
-  return (i) => kept.has(i);
 }
 
 // A tool call's arguments as the object tool_use wants. Text that isn't a
@@ -414,6 +400,14 @@ export function getCapabilities(connectorId: string, model: string, kind?: Kind)
     asking.set(key, pending);
   }
   return pending;
+}
+// How earlier thinking goes back in a request to this model: the connection's
+// answer (thinkingBack), with the model's capabilities where it needs them, the
+// same question the wires ask. The cut counts thinking from it (streamChat
+// here, the harness through Host.thinkingBack); never decided from the vendor.
+export async function thinkingSentBack(connectorId: string, model: string, kind: Kind | undefined, sendThinkingBack?: boolean): Promise<ThinkingBack> {
+  const conn = connection(kind);
+  return conn.thinkingBack(conn.needsCapabilities ? await getCapabilities(connectorId, model, kind) : undefined, sendThinkingBack);
 }
 // For tests: forget what was learned.
 export function forgetCapabilities() {
@@ -1024,13 +1018,17 @@ export async function streamChat(req: ChatRequest, onDelta: (d: StreamDelta) => 
   let repaired = { ...req, messages: closeOpenToolCalls(req.messages.filter((m) => !m.cutOff)) };
   // A finished plan's steps are sent as one report each, not their history
   // (planReports.ts), before anything is counted, so the counts are of what is
-  // sent. The turn's cut was counted on the full history: the step results it
-  // covered are gone, so it shrinks by those and still ends at the same result.
+  // sent. The turn's cut was counted on the full history: the step items it
+  // covered are gone, so it shrinks by those and still ends at the same item.
+  // Thinking sent back as plain text shares the results' budget (CutItems in
+  // toolResults.ts): asked of the connection, as the harness asks it for the
+  // turn's count, so both count the same items, here and in the cut below.
+  const items = cutItemsFor(await thinkingSentBack(req.connectorId, req.model, req.kind, req.sendThinkingBack));
   let clearCount = req.clearCount;
   if (req.stepReports?.length) {
-    const { messages, removedResults } = withStepReports(repaired.messages, req.stepReports);
+    const { messages, removedItems } = withStepReports(repaired.messages, req.stepReports, items);
     repaired = { ...repaired, messages };
-    if (clearCount !== undefined) clearCount -= removedResults.filter((i) => i < clearCount!).length;
+    if (clearCount !== undefined) clearCount -= removedItems.filter((i) => i < clearCount!).length;
   }
   // Old tool results aren't sent again (toolResults.ts): left out here, or by
   // the server where it does that itself. The saved chat keeps them.
@@ -1040,10 +1038,24 @@ export async function streamChat(req: ChatRequest, onDelta: (d: StreamDelta) => 
   // Anthropic is told to keep. Without a size it is the fixed window. Once the
   // reply has measured what its last request really cost, the harness sends
   // marks worked out from that instead (resultsWindow).
-  const count = requestCount(repaired.messages, clearCount, req.resultsWindow ?? replyWindow(req.contextSize));
-  const cleared = clearedBy(repaired.messages, count, { skipSmall: here, outlines: here });
-  if (here) repaired = { ...repaired, messages: clearOldToolResults(repaired.messages, count) };
-  const keep = count > 0 ? resultCount(repaired.messages) - count : undefined;
+  const count = requestCount(repaired.messages, clearCount, req.resultsWindow ?? replyWindow(req.contextSize), items);
+  const cleared = clearedBy(repaired.messages, count, { skipSmall: here, outlines: here, items });
+  if (here) repaired = { ...repaired, messages: clearOldToolResults(repaired.messages, count, items) };
+  // Anthropic is told how many tool results to keep: the count is in items, so
+  // the results among the oldest ones are taken off, not the count itself.
+  const droppedResults = oldResults(repaired.messages, count, items).filter((i) => repaired.messages[i].role === "tool").length;
+  const keep = count > 0 ? resultCount(repaired.messages) - droppedResults : undefined;
+  // A reply's thinking goes back exactly when the cut keeps its item: the
+  // reasoning of the replies among the oldest items is taken off here, and the
+  // wires send whatever reasoning is left. Only plain thinking is ever an item,
+  // and the app sends that itself, so this is done on every connection. The
+  // dropped ones are no longer items, so the count over what is sent shrinks.
+  const thinking = withoutOldThinking(repaired.messages, count, items);
+  repaired = { ...repaired, messages: thinking.messages };
+  const sentCount = count - thinking.dropped;
+  // The dropped thinking's ids: the reply's read_thinking calls naming one are
+  // read-backs, counted with the usage like rereads (see withClearing).
+  const thinkingIds = thinking.ids;
   // A model that says it can't read images is never sent one, whatever the
   // chat holds (it was picked after the image went in, or is a plan's model).
   if (req.messages.some((m) => m.images?.length) && (await getCapabilities(req.connectorId, req.model, req.kind))?.images === false) {
@@ -1067,12 +1079,21 @@ export async function streamChat(req: ChatRequest, onDelta: (d: StreamDelta) => 
   // wire reshapes it. A request without tool definitions (a turn's last one)
   // keeps the tools figure the caller passes from the one before.
   const buckets = countRequest(repaired.messages, repaired.tools, repaired.toolsTokens, conn);
-  const results = toolResultSizes(sizedMessages(repaired.messages, conn));
+  const sized = sizedMessages(repaired.messages, conn);
+  const results = toolResultSizes(sized);
   const reply = await conn.wire(repaired.api).stream(repaired, onDelta, signal, { keepToolResults: keep });
-  // The results sent whole are the ones after the `count` oldest (on llama.cpp
-  // the others are already notes in `results`; on Claude Anthropic clears them).
-  const keptResultTokens = results.slice(count).reduce((n, r) => n + r.tokens, 0);
-  return withClearing(reply, cleared, here, buckets, results, conn, { toolsInRequest: !!repaired.tools?.length, toolsFromBefore: repaired.toolsTokens !== undefined }, keptResultTokens);
+  // Calls that read back thinking this request left out (the dropped ids'
+  // read_thinking calls), counted next to rereads. Recorded whenever the reply
+  // made calls, 0 included; the harness sums them into the turn's line and the
+  // reply log keeps it per reply.
+  const counted = reply.toolCalls.length ? { ...reply, thinkingReads: thinkingReadBacks(reply.toolCalls, thinkingIds) } : reply;
+  // The items sent whole are the ones after the `count` oldest (on llama.cpp
+  // the others are already notes; on Claude Anthropic clears them); the
+  // dropped thinking is gone, hence `sentCount`. Kept thinking counts here
+  // too, so it is not taken for the fixed part: so does an old one that stayed
+  // for lack of a spot for its note, though it sits among the oldest items.
+  const keptResultTokens = keptItemTokens(sized, sentCount, items) + thinking.stayedTokens;
+  return withClearing(counted, cleared, here, buckets, results, conn, { toolsInRequest: !!repaired.tools?.length, toolsFromBefore: repaired.toolsTokens !== undefined }, keptResultTokens);
 }
 
 // The request's messages without the system ones, each with the size its
@@ -1114,6 +1135,9 @@ function withClearing(reply: ChatReply, cleared: Cleared, here: boolean, buckets
       ...(scaled.scale !== undefined ? { scale: scaled.scale } : {}),
       toolsInRequest: tools.toolsInRequest,
       keptResultTokens,
+      // The read-backs counted on the reply itself (streamChat), next to the
+      // rereads below: what the request carried is saved with it.
+      ...(reply.thinkingReads !== undefined ? { thinkingReads: reply.thinkingReads } : {}),
       ...(results ? { clearedResults: results, clearedTokens: tokens } : {}),
       ...(again ? { rereads: again } : {}),
     },

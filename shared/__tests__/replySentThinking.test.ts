@@ -41,8 +41,8 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 // Two earlier assistant turns in the current tool chain (after the last user
-// message), each with reasoning saved. llama sends thinking back only for the
-// newest replies since the last user message (its turn limit).
+// message), each with reasoning saved. llama sends a reply's thinking back
+// when the size-based cut keeps it (the old tool results' budget).
 const history: ChatMessage[] = [
   { role: "user", content: "read it" },
   { role: "assistant", content: "", reasoning: "need the file", toolCalls: [{ id: "c1", name: "read_file", arguments: "{}" }] },
@@ -50,8 +50,23 @@ const history: ChatMessage[] = [
   { role: "assistant", content: "", reasoning: "all good", toolCalls: [{ id: "c2", name: "read_file", arguments: "{}" }] },
   { role: "tool", toolCallId: "c2", content: "more" },
 ];
-// The same turns before a newer user message: outside the turn limit.
+// The same turns before a newer user message: a short chat, so nothing is cut.
 const older: ChatMessage[] = [...history, { role: "assistant", content: "done" }, { role: "user", content: "thanks" }];
+// The same turns made long (a big result, each thinking an item), before two
+// newer user messages: the cut leaves out both replies' thinking, and only the
+// reply after them, kept, goes with its thinking.
+const think = (label: string) => `${label} ${"x".repeat(1_200)}`;
+const long: ChatMessage[] = [
+  { role: "user", content: "read it" },
+  { role: "assistant", content: "", reasoning: think("need the file"), toolCalls: [{ id: "c1", name: "read_file", arguments: "{}" }] },
+  { role: "tool", toolCallId: "c1", content: "y".repeat(130_000) },
+  { role: "assistant", content: "", reasoning: think("all good"), toolCalls: [{ id: "c2", name: "read_file", arguments: "{}" }] },
+  { role: "tool", toolCallId: "c2", content: "more" },
+  { role: "assistant", content: "done" },
+  { role: "user", content: "next" },
+  { role: "assistant", content: "ok", reasoning: think("kept") },
+  { role: "user", content: "thanks" },
+];
 
 const send = (req: object): Promise<ChatReply> =>
   streamChat({ connectorId: "c1", kind: "llama", model: "q", purpose: { kind: "reply", round: 0 }, options: { think: true }, messages: history, ...req } as any, () => {}, new AbortController().signal);
@@ -83,9 +98,10 @@ describe("the Completions wire reports what it sent", () => {
     expect((await send({ api: "openai", model: "q2", sendThinkingBack: true })).thinkingBack).toBe(0);
   });
 
-  it("thinkingBack is 0 for turns before the last user message (the turn limit)", async () => {
+  it("thinkingBack counts turns before the last user message in a short chat, and only the kept ones in a long one", async () => {
     props = levels([], true);
-    expect((await send({ api: "openai", sendThinkingBack: true, messages: older })).thinkingBack).toBe(0);
+    expect((await send({ api: "openai", sendThinkingBack: true, messages: older })).thinkingBack).toBe(2);
+    expect((await send({ api: "openai", sendThinkingBack: true, messages: long })).thinkingBack).toBe(1);
   });
 });
 
@@ -97,10 +113,11 @@ describe("the Messages wire reports what it sent", () => {
     expect(reply.thinkingBack).toBe(2);
   });
 
-  it("a llama connection with the flag off, or turns before the last user message: thinkingBack 0", async () => {
+  it("a llama connection with the flag off: thinkingBack 0; on, only the replies the cut keeps count", async () => {
     props = levels(["low", "medium"], true);
     expect((await send({ api: "anthropic", sendThinkingBack: false })).thinkingBack).toBe(0);
-    expect((await send({ api: "anthropic", sendThinkingBack: true, messages: older })).thinkingBack).toBe(0);
+    expect((await send({ api: "anthropic", sendThinkingBack: true, messages: older })).thinkingBack).toBe(2);
+    expect((await send({ api: "anthropic", sendThinkingBack: true, messages: long })).thinkingBack).toBe(1);
   });
 
   it("a llama connection with no effort listed: none reported", async () => {

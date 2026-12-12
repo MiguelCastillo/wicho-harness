@@ -7,7 +7,7 @@ import { closeOpenToolCalls } from "./closeOpenToolCalls.ts";
 import { COMPACT_REFUSAL } from "./compact.ts";
 import { callKey, CHANGES_DISK, shareTokens, isEmptyReply, windowFullError } from "./helpers.ts";
 import { ProgressWatch, resultUnusable } from "./progress.ts";
-import { nextResultsWindow, oldResults, replyWindow, requestCount, windowIsFull, type ReplyWindow } from "./toolResults.ts";
+import { itemSizes, nextResultsWindow, oldResults, replyWindow, requestCount, thinkingItemChars, windowIsFull, type CutItems, type ReplyWindow } from "./toolResults.ts";
 import { applyTodoCall, openTodos } from "./todos.ts";
 import { addNote, isNoteTool, noteFromCall, planNotesMessage } from "./replyNotes.ts";
 import { NOTE_KEPT_FOR_PLAN_ANSWER } from "./replyNoteKinds.ts";
@@ -216,6 +216,11 @@ export interface RunTurnConfig {
   modelOptions: ModelOptions;
   // Send earlier turns' thinking back (the Settings → Chat toggle); off when left out.
   sendThinkingBack?: boolean;
+  // What the cut counts (CutItems in toolResults.ts): whether thinking sent
+  // back shares the results' budget. Decided once per reply by the runner from
+  // the connection's answer (Host.thinkingBack, cutItemsFor), never here; left
+  // out, results alone, as before.
+  cutItems?: CutItems;
   // Keep thinking on in every request (Settings → Llama); off when left out.
   thinkAllSteps?: boolean;
   // The level the user saved (Settings → Llama); left out when they chose
@@ -298,14 +303,16 @@ export const STEP_REPLY_NUDGE = "Write your step reply as text now: say what you
 // forgets each dropped read_file. Counted as the request is (requestCount in
 // shared/api.ts), on what is sent; every left-out result is taken as dropped,
 // even a short one a connection keeps, so a doubt removes a reminder and
-// never adds one.
-export function forgetDropped(watch: ProgressWatch, sent: ChatMessage[], clearCount: number | undefined, window: ReplyWindow): void {
+// never adds one. `items` as the request counts them; a thinking item among
+// the oldest is not a read and is passed over.
+export function forgetDropped(watch: ProgressWatch, sent: ChatMessage[], clearCount: number | undefined, window: ReplyWindow, items?: CutItems): void {
   const messages = sent.filter((m) => !m.cutOff);
-  const count = requestCount(messages, clearCount, window);
+  const count = requestCount(messages, clearCount, window, items);
   if (!count) return;
   const calls = new Map<string, ToolCall>();
   for (const m of messages) for (const c of m.toolCalls ?? []) calls.set(c.id, c);
-  for (const i of oldResults(messages, count)) {
+  for (const i of oldResults(messages, count, items)) {
+    if (messages[i].role !== "tool") continue;
     const call = calls.get(messages[i].toolCallId ?? "");
     if (call) watch.forgetCall(call);
   }
@@ -342,7 +349,7 @@ export async function runTurn(
     connectorId, kind, api, model, toolsOn, modelOptions, planning, planStep,
     systemPrompt, toolDefinitions, toolContextUpdate, seenUpdate,
     history: baseHistory, forgotten, attached: attachedBase,
-    chatId, controller, started, text, images, imagesBase64, readImage, replyTo, clearCount, contextSize, stepReports, sendThinkingBack, thinkAllSteps, reasoningEffort,
+    chatId, controller, started, text, images, imagesBase64, readImage, replyTo, clearCount, contextSize, stepReports, sendThinkingBack, cutItems, thinkAllSteps, reasoningEffort,
   } = config;
   const { host, setMessages, setError, setFailed, setUsage, setAbort, killSignal, refreshModels, askUser, attach, setWorkingDir, setPlanProposal, setPastPlans, setPlanAnchor, setPlanContext, setPlanSummary, changePlan, todosRef, changeTodos, planRef, planRunningRef, planAnchor, planContext, planSummary } = callbacks;
 
@@ -430,7 +437,7 @@ export async function runTurn(
       // go with it too, on every round: when a call repeats, the model
       // gets the error result and decides what to do next.
       const sent: ChatMessage[] = systemPrompt ? [{ role: "system" as const, content: systemPrompt }, ...history] : history;
-      forgetDropped(watch, sent, clearCount, resultsWindow ?? replyWindow(contextSize));
+      forgetDropped(watch, sent, clearCount, resultsWindow ?? replyWindow(contextSize), cutItems);
       let streamed: Awaited<ReturnType<Host["streamChat"]>>;
       try {
       streamed = await host.streamChat(
@@ -480,16 +487,19 @@ export async function runTurn(
         }
         throw e;
       }
-      const { toolCalls: asked, usage: replyUsage, blocks, fromNote, requestId, stopReason: replyStop, thinking, effort, thinkingBack } = streamed;
+      const { toolCalls: asked, usage: replyUsage, blocks, fromNote, requestId, stopReason: replyStop, thinking, effort, thinkingBack, thinkingReads } = streamed;
 
       const toolCalls: ToolCall[] = asked;
       if (replyUsage) setUsage(replyUsage);
       if (replyUsage?.buckets && toolsOn) toolsTokens = replyUsage.buckets.tools;
-      // This reply's own results, oldest first, for the floor of the marks.
+      // This reply's own items, oldest first, for the floor of the marks. The
+      // count already holds this round's reasoning; when it is an item it is
+      // taken off what can't be left out, so it counts once.
       resultsWindow = nextResultsWindow({
         contextSize,
         usage: replyUsage,
-        resultSizes: history.slice(questionAt + 1).flatMap((m) => (m.role === "tool" ? [m.content.length] : [])),
+        resultSizes: itemSizes(history.slice(questionAt + 1), cutItems),
+        newestThinkingChars: thinkingItemChars(reply, cutItems),
       });
       if (streamRate.first) {
         pieces += streamRate.pieces;
@@ -524,6 +534,7 @@ export async function runTurn(
         ...(thinking !== undefined ? { thinking } : {}),
         ...(effort !== undefined ? { effort } : {}),
         ...(thinkingBack !== undefined ? { thinkingBack } : {}),
+        ...(thinkingReads !== undefined ? { thinkingReads } : {}),
       };
       if (Object.keys(replyLog).length) reply.replyLog = replyLog;
       if (toolCalls.length) reply.toolCalls = toolCalls;
@@ -890,7 +901,7 @@ export async function runTurn(
       // The next request cannot fit even with this reply's results left out to
       // their floor: it is not sent (the server would refuse it). The reply ends
       // as a failure that says so; the history is kept whole, nothing is cut.
-      if (windowIsFull({ contextSize, usage: replyUsage, resultSizes: history.slice(questionAt + 1).flatMap((m) => (m.role === "tool" ? [m.content.length] : [])) })) {
+      if (windowIsFull({ contextSize, usage: replyUsage, resultSizes: itemSizes(history.slice(questionAt + 1), cutItems), newestThinkingChars: thinkingItemChars(reply, cutItems) })) {
         const made = (planStep ? history.filter((m) => m.planStep === planStep) : history.slice(questionAt + 1)).reduce((n, m) => n + (m.toolCalls?.length ?? 0), 0);
         throw new Error(windowFullError(made, !!planStep));
       }

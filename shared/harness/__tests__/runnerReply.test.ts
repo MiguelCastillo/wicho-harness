@@ -710,12 +710,25 @@ describe("makeReply", () => {
       expect(recordUsage).toHaveBeenCalledTimes(1);
       expect(recordUsage).toHaveBeenCalledWith({
         sessionId: "a", provider: "Local llama", model: "m", input: 30, output: 12, cacheRead: 100, cacheWrite: 3,
-        clearedResults: 8, clearedTokens: 18000, rereads: 1,
+        clearedResults: 8, clearedTokens: 18000, rereads: 1, thinkingReads: 0,
         // The size at the turn's last request: what the compaction cap is about.
         contextTokens: 30,
         // A chat message: no plan step.
         round: "chat",
       });
+    });
+
+    it("sums the read-backs of dropped thinking over the turn's requests", async () => {
+      const h = makeHandle();
+      const recordUsage = vi.fn();
+      h.handle.recordUsage = recordUsage;
+      mockRunTurn.mockImplementation(async (_config: RunTurnConfig, cb: RunTurnCallbacks) => {
+        cb.setUsage({ contextTokens: 10, inputTokens: 10, outputTokens: 5, thinkingReads: 1 });
+        cb.setUsage({ contextTokens: 30, inputTokens: 20, outputTokens: 7, thinkingReads: 2 });
+        return { ok: true, messages: [user(_config.text)], attached: [] };
+      });
+      await makeReply(h.handle)("go", []);
+      expect(recordUsage).toHaveBeenCalledWith(expect.objectContaining({ thinkingReads: 3 }));
     });
 
     it("marks a compaction turn", async () => {

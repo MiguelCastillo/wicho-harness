@@ -5,8 +5,9 @@ import type { ChatMessage } from "../types/index";
 // The request a llama.cpp chat sends: earlier assistant turns carry their
 // reasoning (reasoning_content on the OpenAI style, thinking blocks on the
 // Anthropic style) only when the model's /props says its template keeps
-// thinking, and only on the newest three replies since the last user message.
-// No profile, or false, sends what was always sent.
+// thinking, and only for the replies whose thinking the size-based cut keeps
+// (the same budget as old tool results). No profile, or false, sends what was
+// always sent.
 
 let props: object | undefined;
 // Each request's body with the endpoint it went to, so two requests started at
@@ -119,8 +120,11 @@ describe("a llama.cpp request on both API styles and earlier thinking", () => {
 
   it("sends each reply's reasoning back on both styles when the flag is on and keepsThinking is true", async () => {
     props = withTemplate({ supports_preserve_reasoning: true });
-    // The history ends with a user message, so no assistant reply is since it;
-    // this history up to the last one is what carries earlier thinking.
+    // A short chat: nothing is cut, so replies before the last user message
+    // carry their thinking too.
+    for (const [style, sent] of Object.entries(await bothPromises("keeps", history, true))) {
+      expect(thinkingIn(sent), style).toEqual(["need the file", "all good"]);
+    }
     for (const [style, sent] of Object.entries(await bothPromises("keeps", history.slice(0, 4), true))) {
       expect(thinkingIn(sent), style).toEqual(["need the file", "all good"]);
     }
@@ -151,38 +155,40 @@ describe("a llama.cpp request on both API styles and earlier thinking", () => {
     ]),
   ];
 
-  it("sends thinking on every reply of a chain shorter than the limit since the last user message, on both styles", async () => {
+  it("sends thinking on every reply of a short chat, before the last user message too, on both styles", async () => {
     props = withTemplate({ supports_preserve_reasoning: true });
     for (const [style, sent] of Object.entries(await bothPromises("keeps", chain, true))) {
-      expect(thinkingIn(sent), style).toEqual(["thought 1", "thought 2", "thought 3", "thought 4"]);
+      expect(thinkingIn(sent), style).toEqual(["before the user spoke", "thought 1", "thought 2", "thought 3", "thought 4"]);
       expect(JSON.stringify(sent), style).toContain("earlier answer");
     }
   });
 
-  // Eight replies in one tool chain since the last user message, plus a reply
-  // before an earlier user message: only the six newest of the chain carry
-  // their thinking, and nothing before the last user message does.
-  const eightChain: ChatMessage[] = [
+  // A long chat (one big result, past the 30k start): the cut leaves out the
+  // items before the second-to-last user message. Reply A's thinking is one of
+  // them and goes; reply B's is under 1,000 characters, so it is not an item and
+  // stays; the newer replies' thinking is kept.
+  const pad = (label: string) => `${label} ${"x".repeat(1_200)}`;
+  const long: ChatMessage[] = [
     { role: "user", content: "first" },
-    { role: "assistant", content: "earlier answer", reasoning: "before the user spoke" },
+    { role: "assistant", content: "", reasoning: pad("thought A"), toolCalls: [{ id: "c1", name: "read_file", arguments: "{}" }] },
+    { role: "tool", toolCallId: "c1", content: "y".repeat(130_000) },
+    { role: "assistant", content: "earlier answer", reasoning: "thought B" },
     { role: "user", content: "fix it" },
-    ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap((n): ChatMessage[] => [
-      { role: "assistant", content: "", reasoning: `thought ${n}`, toolCalls: [{ id: `c${n}`, name: "read_file", arguments: "{}" }] },
-      { role: "tool", toolCallId: `c${n}`, content: "text" },
-    ]),
+    { role: "assistant", content: "", reasoning: pad("thought C"), toolCalls: [{ id: "c2", name: "read_file", arguments: "{}" }] },
+    { role: "tool", toolCallId: "c2", content: "text" },
+    { role: "assistant", content: "done", reasoning: pad("thought D") },
+    { role: "user", content: "thanks" },
   ];
 
-  it("sends thinking on only the last six of eight replies since the last user message, on both styles", async () => {
+  it("sends a reply's thinking only when the size-based cut keeps it, on both styles", async () => {
     props = withTemplate({ supports_preserve_reasoning: true });
-    for (const [style, sent] of Object.entries(await bothPromises("keeps", eightChain, true))) {
-      expect(thinkingIn(sent), style).toEqual(["thought 3", "thought 4", "thought 5", "thought 6", "thought 7", "thought 8"]);
-      // The older replies still go with their text and tool calls, just
-      // without their thinking; the reply before the last user message carries
-      // none of its thinking either.
+    for (const [style, sent] of Object.entries(await bothPromises("keeps", long, true))) {
+      expect(thinkingIn(sent).map((t) => t.slice(0, 9)), style).toEqual(["thought B", "thought C", "thought D"]);
+      // The reply that lost its thinking still goes with its text and call.
       const text = JSON.stringify(sent);
       expect(text, style).toContain("earlier answer");
       expect(text, style).toContain("c1");
-      expect(text, style).not.toContain("before the user spoke");
+      expect(text, style).not.toContain("thought A");
     }
   });
 });

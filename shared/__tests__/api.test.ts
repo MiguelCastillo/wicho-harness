@@ -647,6 +647,8 @@ describe("streamChat with the Messages API", () => {
       scale: undefined,
       toolsInRequest: true,
       keptResultTokens: 0,
+      // The reply made calls, so read-backs of dropped thinking are recorded, 0 included.
+      thinkingReads: 0,
       contextTokens: 105,
       promptTokens: 10,
       inputTokens: 10,
@@ -967,6 +969,8 @@ describe("streamChat with the Chat Completions API", () => {
     expect(usage).toEqual({
       toolsInRequest: true,
       keptResultTokens: 0,
+      // The reply made calls, so read-backs of dropped thinking are recorded, 0 included.
+      thinkingReads: 0,
       contextTokens: 105,
       tokensPerSecond: 42,
       promptTokens: 10,

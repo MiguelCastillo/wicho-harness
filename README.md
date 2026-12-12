@@ -81,7 +81,8 @@ no counts adds no line, so its use shows as zero.
 A line also says what leaving old tool results out did (see "Tool result
 trimming" in the guide): `clearedResults` and `clearedTokens`, summed over the
 turn's requests, and `rereads`, the tool calls that asked again for a result
-that had been left out. On Anthropic the cleared counts are its own; on
+that had been left out. `thinkingReads` counts the calls that read back
+thinking the same cut left out. On Anthropic the cleared counts are its own; on
 llama.cpp `clearedTokens` is estimated from the results' length, the one
 number here the app works out itself. The context percentage under
 the message box is separate: it shows the size of the latest request, not a

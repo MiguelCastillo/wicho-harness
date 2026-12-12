@@ -40,6 +40,10 @@ export interface ReplyLog {
   // How many earlier assistant turns the request sent with their thinking.
   // Saved even when 0; a missing value means "not recorded", never zero.
   thinkingBack?: number;
+  // How many of this reply's tool calls read back thinking the request left
+  // out (read_thinking with one of the dropped ids). Saved even when 0; a
+  // missing value means "not recorded", never zero.
+  thinkingReads?: number;
 }
 
 export interface ChatMessage {
@@ -216,6 +220,10 @@ export interface Usage {
   clearedTokens?: number;
   // The reply's tool calls that asked again for a result that was left out.
   rereads?: number;
+  // How many of the reply's tool calls read back thinking the request left
+  // out (read_thinking with one of the dropped ids; toolResults.ts). Saved
+  // even when 0; a missing value means "not recorded", never zero.
+  thinkingReads?: number;
   // What this request was made of, in estimated tokens per bucket
   // (contextBuckets.ts). Set by streamChat; the reply loop stores it.
   buckets?: Buckets;
@@ -316,6 +324,10 @@ export interface ChatReply {
   // How many earlier assistant turns the request sent with their thinking.
   // Set by every wire, 0 included; a reply without it was not recorded.
   thinkingBack?: number;
+  // How many of this reply's tool calls read back thinking the request left
+  // out (read_thinking with one of the dropped ids). Set by streamChat when
+  // the reply made calls, 0 included; a reply without it was not recorded.
+  thinkingReads?: number;
 }
 
 // What a connector is, and which API chat speaks to it (see Connector in

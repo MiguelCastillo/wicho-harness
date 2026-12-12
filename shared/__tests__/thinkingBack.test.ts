@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { anthropic } from "../connections/anthropic";
-import { THINKING_BACK_TURNS, llama } from "../connections/llama";
+import { llama } from "../connections/llama";
 
-// Each connection decides how earlier thinking goes back; the wires only format it.
+// Each connection decides how earlier thinking goes back; the wires only format
+// it. How much goes is the size-based cut's choice, so the answer has no count.
 const caps = (template: any) => ({ adaptiveThinking: false, efforts: [], template });
 
 describe("llama thinkingBack", () => {
-  it("sends plain thinking on the newest 6 replies only with the preference on and a template that keeps thinking", () => {
-    expect(THINKING_BACK_TURNS).toBe(6);
-    expect(llama.thinkingBack(caps({ keepsThinking: true }), true)).toEqual({ form: "plain", turns: 6 });
+  it("sends plain thinking, with no count of replies, only with the preference on and a template that keeps thinking", () => {
+    expect(llama.thinkingBack(caps({ keepsThinking: true }), true)).toEqual({ form: "plain" });
   });
 
   it("sends none with the preference off or left out", () => {

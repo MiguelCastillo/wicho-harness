@@ -42,6 +42,10 @@ export interface ThinkingFacts {
   // only on replies that also saved thinkingBack, the two being saved together.
   efforts: { values: Record<string, number>; recorded: number };
   sentBack: Counted; // requests that sent at least one earlier turn's thinking
+  // Replies whose request recorded read-backs of dropped thinking
+  // (replyLog.thinkingReads), and the calls in them. Recorded only on replies
+  // that made calls, so a reply without them counts as not recorded, not zero.
+  readBacks: Counted;
 }
 
 export interface StepFacts {
@@ -142,6 +146,7 @@ export function thinkingFacts(messages: any[]): ThinkingFacts {
     withReasoning: 0,
     efforts: { values: {}, recorded: 0 },
     sentBack: { count: 0, recorded: 0 },
+    readBacks: { count: 0, recorded: 0 },
   };
   for (const m of messages) {
     if (m?.role !== "assistant") continue;
@@ -159,6 +164,10 @@ export function thinkingFacts(messages: any[]): ThinkingFacts {
       t.efforts.recorded++;
       const e = typeof log.effort === "string" && log.effort ? log.effort.slice(0, EFFORT_MAX) : "none";
       t.efforts.values[e] = (t.efforts.values[e] ?? 0) + 1;
+    }
+    if (typeof log?.thinkingReads === "number") {
+      t.readBacks.recorded++;
+      t.readBacks.count += log.thinkingReads;
     }
   }
   return t;

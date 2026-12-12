@@ -95,7 +95,7 @@ describe("stepReports for past plans", () => {
 describe("withStepReports", () => {
   it("replaces each run of step messages with one report message, keeping asides in order", () => {
     const messages = history();
-    const { messages: sent, removedResults } = withStepReports(messages, stepReports(messages, steps()));
+    const { messages: sent, removedItems } = withStepReports(messages, stepReports(messages, steps()));
     expect(sent.map((m) => m.content.split("\n")[0])).toEqual([
       "Make a plan",
       "",
@@ -112,7 +112,7 @@ describe("withStepReports", () => {
     expect(sent[7].content).toContain("Step 2 (done): Change the code");
     expect(sent.some((m) => m.planStep)).toBe(false);
     // Tool results: 0 = the plan's, 1 = step 1's, 2 = step 2's.
-    expect(removedResults).toEqual([1, 2]);
+    expect(removedItems).toEqual([1, 2]);
   });
 
   it("leaves non-step messages as the same objects", () => {
@@ -125,16 +125,16 @@ describe("withStepReports", () => {
     const [a, b, c, d] = stepTurn("s1", 1);
     const messages: ChatMessage[] = [a, b, { role: "user", content: "aside" }, c, d];
     const reports = [{ stepId: "s1", text: "Step 1 (done): x" }];
-    const { messages: sent, removedResults } = withStepReports(messages, reports);
+    const { messages: sent, removedItems } = withStepReports(messages, reports);
     expect(sent.map((m) => m.content)).toEqual([`${STEP_REPORTS_INTRO}\n\nStep 1 (done): x`, "aside"]);
-    expect(removedResults).toEqual([0]);
+    expect(removedItems).toEqual([0]);
   });
 
   it("replaces a past plan's runs and the current plan's run in place", () => {
     const current: PlanStep[] = [{ id: "n1", text: "Newest", status: "done" }];
     const messages = [...history(), { role: "user", content: "between plans" } as ChatMessage, ...stepTurn("n1", 1), { role: "user", content: "And now?" } as ChatMessage];
     const reports = stepReports(messages, current, [{ steps: steps(), summary: "Fix the bug" }]);
-    const { messages: sent, removedResults } = withStepReports(messages, reports);
+    const { messages: sent, removedItems } = withStepReports(messages, reports);
     expect(sent.map((m) => m.content.split("\n")[0])).toEqual([
       "Make a plan",
       "",
@@ -155,7 +155,45 @@ describe("withStepReports", () => {
     expect(sent[11].content).toBe(`${STEP_REPORTS_INTRO}\n\nStep 1 (done): Newest\nLast words: Step 1 finished.`);
     expect(sent.some((m) => m.planStep)).toBe(false);
     // Tool results: 0 = the plan's, 1 = s1's, 2 = s2's, 3 = n1's.
-    expect(removedResults).toEqual([1, 2, 3]);
+    expect(removedItems).toEqual([1, 2, 3]);
+  });
+
+  // With thinking sent back as plain text the turn's count is in items (tool
+  // results and each reply's reasoning of SMALL_RESULT_CHARS or more), so the
+  // removed positions are items too; with results only they stay results.
+  describe("with thinking items", () => {
+    const long = "t".repeat(1_500);
+    const messages: ChatMessage[] = [
+      { role: "user", content: "Make a plan" },
+      { role: "assistant", content: "", toolCalls: [{ id: "p", name: "create_plan", arguments: "{}" }] },
+      { role: "tool", content: "Plan saved", toolCallId: "p" }, // item 0, result 0
+      { role: "user", content: "Do step 1", planStep: "s1" },
+      { role: "assistant", content: "", reasoning: long, toolCalls: [{ id: "a", name: "read_file", arguments: "{}" }], planStep: "s1" }, // item 1
+      { role: "tool", content: "file 1", toolCallId: "a", planStep: "s1" }, // item 2, result 1
+      { role: "assistant", content: "Step 1 finished.", reasoning: long, planStep: "s1" }, // item 3
+      { role: "user", content: "Do step 2", planStep: "s2" },
+      { role: "assistant", content: "", reasoning: "short", toolCalls: [{ id: "b", name: "read_file", arguments: "{}" }], planStep: "s2" }, // not an item
+      { role: "tool", content: "file 2", toolCallId: "b", planStep: "s2" }, // item 4, result 2
+      { role: "user", content: "What changed?" },
+      { role: "assistant", content: "Here is what changed.", reasoning: long }, // item 5
+    ];
+    const reports = [
+      { stepId: "s1", text: "Step 1 (done): x" },
+      { stepId: "s2", text: "Step 2 (done): y" },
+    ];
+
+    it("gives the removed positions among items, so a count of 5 of the 6 items shrinks to 1", () => {
+      const { messages: sent, removedItems } = withStepReports(messages, reports, { thinking: true });
+      expect(removedItems).toEqual([1, 2, 3, 4]);
+      const count = 5;
+      expect(count - removedItems.filter((i) => i < count).length).toBe(1);
+      expect(sent).toEqual(withStepReports(messages, reports).messages);
+    });
+
+    it("gives the removed positions among results when thinking does not count", () => {
+      expect(withStepReports(messages, reports).removedItems).toEqual([1, 2]);
+      expect(withStepReports(messages, reports, {}).removedItems).toEqual([1, 2]);
+    });
   });
 
   it("does not change its input", () => {
@@ -167,7 +205,7 @@ describe("withStepReports", () => {
 
   it("returns the messages unchanged with no reports", () => {
     const messages = history();
-    expect(withStepReports(messages, [])).toEqual({ messages, removedResults: [] });
+    expect(withStepReports(messages, [])).toEqual({ messages, removedItems: [] });
   });
 
   // A real, tool-heavy finished plan (10 steps, 536 results, 1.68M characters,
@@ -182,7 +220,7 @@ describe("withStepReports", () => {
     const reports = stepReports(messages, saved.plan);
     expect(reports).toHaveLength(saved.plan.length);
     const sent = withStepReports(messages, reports);
-    expect(sent.removedResults).toHaveLength(messages.filter((m) => m.role === "tool").length);
+    expect(sent.removedItems).toHaveLength(messages.filter((m) => m.role === "tool").length);
     // About 6.4k characters measured: the plan's own messages and ten reports.
     expect(size(sent.messages)).toBeLessThan(20_000);
     // The messages outside the steps go whole.

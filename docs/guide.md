@@ -75,7 +75,8 @@ in `shared/harness/` and has no React.
   `backend/` or the rest of `shared/`, apart from the shared types in
   `shared/types/`. What it needs from the app is the `Host` object
   (`shared/harness/host.ts`): ask the model, run a tool, run the check command,
-  list models, make an id, build a nested session, freeze the persona. Saving
+  list models, make an id, build a nested session, freeze the persona, ask the
+  connection which form earlier thinking goes back in (`thinkingBack`). Saving
   messages and reporting progress are callbacks the runner is handed. The
   server's host is made in `backend/sessions/harnessHost.ts` and passed in by
   `backend/sessions/runners.ts`, `backend/sessions/aside.ts`,
@@ -257,8 +258,9 @@ returned and is sent back as they were — Claude takes back its thinking only
 unchanged, and only signed. llama.cpp: when the toggle is on and the template
 keeps thinking, a reply's saved reasoning goes back as a thinking block on the
 Messages style (empty signature, which llama.cpp accepts) or as
-`reasoning_content` on the OpenAI style, with a 6-reply limit; details in "Llama
-options" → "Sending thinking back".
+`reasoning_content` on the OpenAI style; which replies keep theirs is the same
+size budget as old tool results, and one left out leaves a note naming a
+read-back tool. Details in "Llama options" → "Sending thinking back".
 
 `streamChat` in `shared/api.ts` picks the API by the connector, and the options
 by its provider; `toMessages` and `toWire` turn the chat into each API's
@@ -853,6 +855,15 @@ producer saves through the store rather than handing out a path:
 The rule is enforced: `backend/__tests__/inspectSave.test.ts` fails when
 `read_image` grows an argument other than the id, and when the store accepts
 a path-shaped id.
+
+The **Thinking** group (`backend/tools/thinking.ts`) has one tool,
+`read_thinking`, which reads back the thinking the size limit left out of an
+old reply: it takes the id its app note names (see "Sending thinking back"
+below) and returns that reply's full reasoning from the chat's own saved
+`session.json`. Id-only, no approval, and always offered with the other tools:
+a note in a history that still holds the reasoning works whatever setting
+left it out. An id the chat's notes don't hold is a plain error saying where
+ids come from.
 
 ### What the model is told
 
@@ -2820,19 +2831,37 @@ tools can still chat well without them is not known.
 Sending thinking back is decided by the **connection**, not by the API style.
 The connector answers one question, `thinkingBack(caps, sendThinkingBack)`
 (`types.ts`): which form earlier thinking goes back in ("none", "signed" or
-"plain") and how many recent replies may carry it. Each wire only formats the
-answer: the Messages style puts it in thinking blocks, the OpenAI style in
-`reasoning_content`. Both wires share the turn-limit calculation (`thinkingTurns`
-in `shared/api.ts`).
+"plain"). Each wire only formats the answer: the Messages style puts it in
+thinking blocks, the OpenAI style in `reasoning_content`. Which replies keep
+their plain thinking is decided before the wires, by the same size budget as
+old tool results (`CutItems` in `shared/harness/toolResults.ts`): `streamChat`
+takes the reasoning off the replies whose thinking is among the oldest items
+left out (`withoutOldThinking`), and the wires send whatever is left.
+Each block taken off leaves one app-written note naming its id (a hash of the
+saved reasoning, `thinkingId`, so it survives reloads and compaction) and the
+read-back tool (`read_thinking`, `backend/tools/thinking.ts`, Thinking group:
+takes the id and nothing else, reads the chat's own saved history, no
+approval; an unknown id is a plain error). The note goes before the content of
+the first tool result after that reply (a skill's result is skipped, to stay in
+the conversation bucket), or, for a reply without calls, in the next user
+message's update. It never goes in the reasoning or in the reply's own text,
+which the model could copy as its own words.
+
+The turn loop asks the same question, since the harness can't reach a connector
+itself. Once per reply, `shared/harness/runnerReply.ts` calls the host's
+`thinkingBack`; the server's host (`backend/sessions/harnessHost.ts`) answers
+with `thinkingSentBack` in `shared/api.ts`, which asks the connector with the
+model's capabilities, the way the request does. Only "plain" makes thinking an
+item (`cutItemsFor`); a host without the member, or a failed ask, counts results
+alone.
 
 - **llama.cpp**: follows the Settings → Chat toggle "Send the model's thinking
   back" (`sendThinkingBack`, a global preference, default off) whenever the
-  model's template keeps thinking (`keepsThinking`): "plain" form with
-  `THINKING_BACK_TURNS = 6`, so only the 6 most recent assistant replies since
-  the last user message carry thinking and older ones go without it (raised
-  from 3 to test whether a long step that keeps more of its thinking stops
-  redoing it; Qwen finished tasks once thinking went back, with much shorter
-  thinking). Toggle off,
+  model's template keeps thinking (`keepsThinking`): "plain" form. Each reply's
+  thinking (1,000 characters or more) is one item in the tool-result budget,
+  so a short chat sends all of it and a long one leaves the oldest out first;
+  this replaced a fixed count of the 6 newest replies since the last user
+  message. Toggle off,
   or `keepsThinking` `false` or unknown, sends exactly what was sent before.
   This holds on either API style, not only the OpenAI one. Checked against the
   local llama.cpp server (build b13118): a request with one ~66,000-character
@@ -2901,8 +2930,13 @@ Three preferences belong only to llama.cpp connections. Two are switches that ar
   is not sent again. On: when the model's template keeps thinking, the latest
   replies carry it back on either API style, in the shape the connection uses
   (thinking blocks on the Anthropic style, `reasoning_content` on the OpenAI
-  style). Only the 6 most recent assistant replies since the last user message
-  carry thinking; older ones go without it. The connection decides this, not the
+  style). Earlier thinking counts in the same size budget as old tool results:
+  once the chat is long, the oldest thinking is left out first and the newest
+  is always kept. Each block left out leaves one short app-written note naming
+  its id, and the model can read it back with the read-only `read_thinking`
+  tool; how often it does so is counted per reply and summed per turn, like
+  re-reads (see "Measuring it as you go" under Tool result trimming).
+  The connection decides this, not the
   API style: the Anthropic connector always sends only Claude's signed blocks
   (never unsigned thinking, which Anthropic refuses) and ignores the toggle;
   see "Sending thinking back" above. Requests get 13-56% bigger. In the bench it made a model that
@@ -3030,10 +3064,12 @@ formats the answer.
 
 - llama.cpp: an earlier assistant turn carries its thinking only when the
   template says it keeps thinking (llama.cpp's `supports_preserve_reasoning`)
-  and **Send the model's thinking back** is on, and only for the newest
-  replies since the last user message. On Chat Completions it goes as
+  and **Send the model's thinking back** is on. On Chat Completions it goes as
   `reasoning_content`, on the Messages API as a thinking block with an empty
-  signature.
+  signature. Which replies keep theirs is the same size budget as old tool
+  results ("Tool result trimming" below): the oldest go first, each dropped
+  block leaves one app-written note naming its id, and `read_thinking` reads
+  one back ("Sending thinking back" under Llama options).
 - Claude: only its own signed blocks go back, unchanged; never unsigned
   thinking.
 
@@ -3069,9 +3105,10 @@ the kind; they ask:
   Think. Claude: Effort with the supported levels, or nothing, from the
   model's capabilities. Settings → Models shows exactly these.
 - **Thinking back** (`thinkingBack`): which form earlier assistant thinking
-  goes back in ("none", "signed" or "plain") and a turn limit. Claude: always
-  signed, no limit. llama.cpp: plain with a 6-reply limit when the toggle is on
-  and the template keeps thinking. Details in "Llama options".
+  goes back in ("none", "signed" or "plain"); there is no turn limit. Claude:
+  always signed, none left out. llama.cpp: plain when the toggle is on
+  and the template keeps thinking, with the size budget deciding how many
+  replies keep theirs. Details in "Llama options".
 - **Validation**: checks a settings object for that model. The settings route
   (`PATCH /api/model-settings`, with the `connectorId`) uses it for saved
   settings, and the commands (`run`, `message`, `ask`) for the settings a
@@ -3230,13 +3267,19 @@ everything; only the requests change. The code is `shared/harness/toolResults.ts
 numbers below are its constants.
 
 **Which results.** Only once the chat's history is past about 30,000 tokens
-(`CLEAR_AFTER_TOKENS`, estimated as characters ÷ 4). Then the results of the
+(`CLEAR_AFTER_TOKENS`, estimated as characters ÷ 4); when thinking is sent
+back as plain text it counts toward that same start, since it is part of the
+budget (see "Sending thinking back" under Llama options). Then the results of the
 replies *before the last one* may become notes. The last reply's results
 stay whole, for a follow-up like "fix that error", and so do the current
-reply's while it works. Only results are replaced: tool calls (what the
-model sent, such as a file it wrote), your messages, the replies and the
-thinking are never touched. On llama.cpp a result under 1,000 characters
-(`SMALL_RESULT_CHARS`) is never replaced, since a note would save nothing.
+reply's while it works. Only results are replaced with such notes: tool calls
+(what the model sent, such as a file it wrote), your messages, the replies
+and the thinking are never touched. When thinking is sent back as plain text,
+though, the oldest thinking may be dropped whole: each dropped block leaves
+one short app-written note naming its id, and `read_thinking` reads the
+block back ("Sending thinking back" under Llama options). On llama.cpp a
+result under 1,000 characters (`SMALL_RESULT_CHARS`) is never replaced, since
+a note would save nothing; thinking under that size is never an item either.
 Anthropic clears by count and can't skip short ones, but there a note costs
 about what a short result does.
 
@@ -3246,8 +3289,11 @@ written again (Anthropic, at 25 times the price of reading it) or processed
 again (llama.cpp, which costs time). Moving the cut changes the history
 partway in, so each move rewrites everything after it. The cut is therefore
 decided once per turn, saved with the chat (`toolResultCut` in
-`session.json`: how many old results are left out, and when the chat's last
-request went out), and moves only:
+`session.json`: how many old items are left out, and when the chat's last
+request went out), and moves only. The saved state also says what the count
+counts — results, or results and thinking together when thinking is sent
+back — so a state saved under one meaning is read as no saved count under
+the other, never converted:
 
 - when the chat has been idle 5 minutes or more (`IDLE_MS`): Anthropic's
   cache has expired, so the history is written again anyway, and a shorter
@@ -3302,8 +3348,9 @@ thought the request fitted, and the server refused it at 196,772 real tokens
 marks come from what the previous request really cost:
 
 1. **What cannot be hidden**, in real tokens, is that request's real total
-   (`contextTokens`) minus the results it carried whole (`keptResultTokens`, an
-   estimate, times the usage's `scale`, the real tokens per estimated one). It is
+   (`contextTokens`) minus the results and kept thinking it carried whole
+   (`keptResultTokens`, an estimate, times the usage's `scale`, the real
+   tokens per estimated one). It is
    the system text, the tools, the step's instructions and the model's own text
    and calls, which are never hidden.
 2. **The room** is the window minus that. The high mark is the smaller of 80,000
@@ -3311,7 +3358,8 @@ marks come from what the previous request really cost:
    40,000 and 50% of the window minus the same. The 80,000 / 40,000 caps stay as
    upper bounds, for cost. With a 196,608 window and 75,000 that cannot be
    hidden the marks are 62,625 and 23,304; with nothing, 80,000 and 40,000.
-3. **A floor**: never fewer than the newest three results, or 8,000 real tokens,
+3. **A floor**: never fewer than the newest three items (results, and thinking
+   too when it is counted), or 8,000 real tokens,
    whichever is more (`RESULTS_FLOOR_KEPT`, `RESULTS_FLOOR_TOKENS`).
 4. The marks are divided by the scale to go back to estimated tokens, which is
    what the cut counts.
@@ -3408,6 +3456,14 @@ the saving is roughly the cleared tokens at the cache-read price, less the
 history rewritten when the cut moves (the cache write of that turn's first
 request). Re-reads are what it cost. If they are often above 0, the cut is
 too eager. The server log's `cleared` field says the same per request.
+
+Thinking left out is measured the same way: `thinkingReads` on the turn's line
+is the `read_thinking` calls that named a dropped block's id, summed over the
+turn's requests, and each reply's saved `replyLog` keeps its own count (0
+included; a reply that makes no calls has none, meaning "not recorded"). A
+high count says the model needs the old thinking often; a low one says
+dropping it is safe. `npm run why` shows the same per chat and per plan step
+("thinking read back on …").
 
 **What it doesn't do yet.** Tool *inputs* stay in, which can be 10–19% of a
 heavy chat. The 30,000-token start is an estimate from message text, so it

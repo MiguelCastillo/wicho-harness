@@ -96,6 +96,11 @@ export interface TurnUsage {
   clearedResults: number;
   clearedTokens: number;
   rereads: number;
+  // Tool calls that read back thinking the turn's requests left out
+  // (read_thinking with a dropped id; shared/harness/toolResults.ts), summed
+  // over them the same way. The cost side of dropping the thinking, next to
+  // rereads.
+  thinkingReads: number;
   // How full the conversation was at the turn's last request, in tokens (the
   // size the cap for compaction is about). Left out when the provider gave none.
   contextTokens?: number;

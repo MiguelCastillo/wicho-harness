@@ -38,6 +38,7 @@ import { TODO_TOOLS, todoInstructions } from "../work/todos.ts";
 import { REPLY_NOTE_TOOLS, replyNoteInstructions } from "./replyNotes.ts";
 import { TERMINAL_TOOLS, exec } from "./terminal.ts";
 import { WEB_TOOLS } from "./web.ts";
+import { THINKING_TOOLS } from "./thinking.ts";
 import { WORKTREE_TOOLS } from "../work/worktree.ts";
 import { WRITE_TOOLS } from "./write.ts";
 
@@ -155,6 +156,18 @@ const GROUPS: Group[] = [
       "screenshot, whenever you need to look at that picture.",
   },
   {
+    id: "thinking",
+    label: "Thinking",
+    description:
+      "Reading back the thinking the size limit left out of old replies. When an earlier reply's thinking is taken " +
+      "out of a request to save space, its spot keeps a short note with an id, and read_thinking returns that " +
+      "thinking in full from the chat's own saved history. It reads what the chat already saved and changes nothing.",
+    // No group text: the tool's own definition and the app note that names its
+    // id tell the model how to use it, and the system prompt must not change
+    // per session (see toolsSystemPrompt).
+    instructions: "",
+  },
+  {
     id: "terminal",
     label: "Terminal",
     description:
@@ -189,6 +202,7 @@ const TOOLS: ToolSpec[] = withAudit([
   ...FETCH_TOOLS,
   ...INSPECT_TOOLS,
   ...IMAGE_TOOLS,
+  ...THINKING_TOOLS,
 ]);
 
 // The registry's (wrapped) specs, for tests that check every one is covered.

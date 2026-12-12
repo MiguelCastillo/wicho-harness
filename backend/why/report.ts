@@ -32,13 +32,17 @@ export function thinkingLine(t: ThinkingFacts): string {
   const efforts = Object.entries(t.efforts.values)
     .map(([e, k]) => `${e} ×${k}`)
     .join(", ");
-  return [
+  const line = [
     `thinking: ${t.requests} requests`,
     `asked on ${counted(t.asked.count, t.asked.recorded, t.requests)}`,
     `reasoning in ${t.withReasoning}`,
     `efforts ${t.efforts.recorded === 0 ? "not recorded" : `${efforts}${t.efforts.recorded < t.requests ? ` (not recorded on ${t.requests - t.efforts.recorded})` : ""}`}`,
     `earlier thinking sent back on ${counted(t.sentBack.count, t.sentBack.recorded, t.requests)}`,
-  ].join(", ");
+  ];
+  // Only when some reply recorded read-backs: the field is new, so chats
+  // without it say nothing rather than "not recorded" on every line.
+  if (t.readBacks.recorded > 0) line.push(`thinking read back on ${counted(t.readBacks.count, t.readBacks.recorded, t.requests)}`);
+  return line.join(", ");
 }
 
 function chatSection(c: ChatFacts): string[] {

@@ -47,6 +47,7 @@ describe("why: thinking per step", () => {
       withReasoning: 1,
       efforts: { values: {}, recorded: 0 },
       sentBack: { count: 0, recorded: 0 },
+      readBacks: { count: 0, recorded: 0 },
     });
     expect(thinkingLine(old)).toBe(
       "thinking: 2 requests, asked on 1 (not recorded on 1), reasoning in 1, efforts not recorded, earlier thinking sent back on not recorded",
@@ -56,6 +57,22 @@ describe("why: thinking per step", () => {
     expect(thinkingLine(rec)).toBe(
       "thinking: 3 requests, asked on 2, reasoning in 1, efforts medium ×1, none ×2, earlier thinking sent back on 1",
     );
+  });
+
+  it("names read-backs of dropped thinking only once a reply recorded them", () => {
+    const read = [
+      ...messages,
+      { role: "assistant", content: "f", planStep: "s2", replyLog: { thinking: true, thinkingReads: 2 } },
+      { role: "assistant", content: "g", planStep: "s2", replyLog: { thinking: true, thinkingReads: 0 } },
+    ];
+    const facts = thinkingFacts(read.filter((m) => m.planStep === "s2"));
+    expect(facts.readBacks).toEqual({ count: 2, recorded: 2 });
+    // The two replies that recorded it; the three before it did not.
+    expect(thinkingLine(facts)).toBe(
+      "thinking: 5 requests, asked on 4, reasoning in 1, efforts medium ×1, none ×2 (not recorded on 2), earlier thinking sent back on 1 (not recorded on 2), thinking read back on 2 (not recorded on 3)",
+    );
+    // A chat where no reply recorded them says nothing, not "not recorded".
+    expect(thinkingLine(thinkingFacts(messages))).not.toContain("read back");
   });
 
   it("shows a line per step that ran and one for the whole chat, with no message text", async () => {

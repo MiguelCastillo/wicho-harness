@@ -36,7 +36,7 @@ describe("tool effect flag", () => {
     for (const n of ["write_file", "edit_file", "add_todo", "complete_todo", "create_plan", "create_worktree", "remove_worktree"]) {
       expect(effect(n), n).toBe("change");
     }
-    for (const n of ["read_file", "list_directory", "find_files", "grep", "locate_path", "web_search", "fetch_url", "list_todos", "read_plan_results", "load_skill"]) {
+    for (const n of ["read_file", "list_directory", "find_files", "grep", "locate_path", "web_search", "fetch_url", "list_todos", "read_plan_results", "load_skill", "read_thinking"]) {
       expect(effect(n), n).toBe("none");
     }
   });

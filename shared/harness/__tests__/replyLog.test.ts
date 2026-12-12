@@ -134,6 +134,27 @@ describe("the facts of a reply's request, saved on the reply", () => {
     expect(log).not.toHaveProperty("effort");
   });
 
+  it("saves how many calls read back dropped thinking, 0 included", async () => {
+    mockStream
+      .mockImplementationOnce(async () => ({
+        toolCalls: [{ id: "t1", name: "read_thinking", arguments: '{"id":"th-0000000000000000"}' }],
+        usage: usage(6),
+        requestId: "rb1",
+        stopReason: "tool_use",
+        thinking: true,
+        thinkingReads: 1,
+      }))
+      .mockImplementationOnce(async (_req: any, onDelta: any) => {
+        onDelta({ content: "Read it." });
+        return { toolCalls: [], usage: usage(9), requestId: "rb2", stopReason: "end_turn", thinking: true, thinkingReads: 0 };
+      });
+    const t = setup();
+    const r = await runTurn(t.config, t.cb);
+    const replies = r.messages.filter((m) => m.role === "assistant");
+    expect(replies[0].replyLog).toMatchObject({ requestId: "rb1", thinkingReads: 1 });
+    expect(replies[1].replyLog).toMatchObject({ requestId: "rb2", thinkingReads: 0 });
+  });
+
   it("leaves both out when the wire didn't record them, and keeps an old message's record as it was", async () => {
     const old = {
       role: "assistant" as const,

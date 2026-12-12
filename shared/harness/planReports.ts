@@ -14,13 +14,13 @@
 //   only once it just finished (justFinishedPlan); while it runs or waits its
 //   steps go whole.
 // - withStepReports: the messages with each run of those steps' messages
-//   replaced by one user message listing the steps' reports, and which tool
-//   results went with them, so a result cut counted on the full history can
-//   be moved to the same results.
+//   replaced by one user message listing the steps' reports, and which cut
+//   items (tool results, and thinking when it counts) went with them, so a cut
+//   counted on the full history can be moved to the same items.
 import type { ChatMessage, PlanStep } from "../types/index.ts";
 import { stepLine } from "./plan.ts";
 import { finalMessage } from "./planThread.ts";
-import { justFinishedPlan } from "./toolResults.ts";
+import { type CutItems, isItem, justFinishedPlan } from "./toolResults.ts";
 
 // One step's report, keyed by the step's id (the id its messages carry).
 export interface StepReport {
@@ -62,41 +62,43 @@ function report(messages: ChatMessage[], step: PlanStep, label: string): StepRep
   return { stepId: step.id, text: lines.join("\n") };
 }
 
-type Message = { role: string; content: string; planStep?: string };
+type Message = { role: string; content: string; reasoning?: string; planStep?: string };
 
 // `messages` with each contiguous run of the reported steps' messages replaced
 // by one user message listing the reports of the steps in that run (a step
 // split by an aside is listed once, in its first run; a later run with nothing
-// new is just left out). Other messages stay, in order. `removedResults` holds
-// the positions, among all tool results of `messages` (0 = the oldest), of the
-// tool results that went. The input is not changed.
-export function withStepReports<M extends Message>(messages: M[], reports: StepReport[]): { messages: M[]; removedResults: number[] } {
-  if (!reports.length) return { messages, removedResults: [] };
+// new is just left out). Other messages stay, in order. `removedItems` holds
+// the positions, among all cut items of `messages` (0 = the oldest), of the
+// items that went: in the unit of the turn's count it adjusts (CutItems in
+// toolResults.ts), so tool results alone, or with `items.thinking` also each
+// reply's reasoning that counts as an item. The input is not changed.
+export function withStepReports<M extends Message>(messages: M[], reports: StepReport[], items: CutItems = {}): { messages: M[]; removedItems: number[] } {
+  if (!reports.length) return { messages, removedItems: [] };
   const byId = new Map(reports.map((r) => [r.stepId, r]));
   const out: M[] = [];
-  const removedResults: number[] = [];
+  const removedItems: number[] = [];
   const listed = new Set<string>();
-  let result = 0;
+  let item = 0;
   let run: string[] | null = null;
   const closeRun = () => {
     if (run?.length) out.push({ role: "user", content: [STEP_REPORTS_INTRO, ...run.map((id) => byId.get(id)!.text)].join("\n\n") } as M);
     run = null;
   };
   for (const m of messages) {
-    const isResult = m.role === "tool";
+    const counted = isItem(m, items);
     if (m.planStep && byId.has(m.planStep)) {
       run ??= [];
       if (!listed.has(m.planStep)) {
         listed.add(m.planStep);
         run.push(m.planStep);
       }
-      if (isResult) removedResults.push(result);
+      if (counted) removedItems.push(item);
     } else {
       closeRun();
       out.push(m);
     }
-    if (isResult) result++;
+    if (counted) item++;
   }
   closeRun();
-  return { messages: out, removedResults };
+  return { messages: out, removedItems };
 }

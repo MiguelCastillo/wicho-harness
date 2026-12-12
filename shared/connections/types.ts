@@ -259,12 +259,11 @@ export type ThinkingKind = "reasoning" | "progress" | "unknown";
 // - "signed": only the saved blocks the provider signed, as they came (Claude);
 //   unsigned thinking is never sent.
 // - "plain": the saved reasoning words, in the wire's own shape (thinking
-//   blocks on the Messages wire, reasoning_content on Completions).
-// `turns` limits it to that many of the newest assistant replies since the
-// last user message; older ones go without thinking. Left out: no limit.
+//   blocks on the Messages wire, reasoning_content on Completions). Which
+//   replies keep it is the size-based cut's choice (CutItems in
+//   shared/harness/toolResults.ts), not the connection's.
 export interface ThinkingBack {
   form: "none" | "signed" | "plain";
-  turns?: number;
 }
 
 // A message as the plain chat shape sends it: its text plus each tool call's
