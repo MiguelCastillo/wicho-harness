@@ -2005,6 +2005,46 @@ marks itself pending and keeps serving while it waits:
   only from the escape paths — **Stop**, a take-over, or a second shutdown
   signal that kills the process — never from a restart that waited and saved.
 
+The whole flow, top down, in the order it happens:
+
+```
+YOU ask in a chat.
+        │
+        ▼
+Chat / model  —  sends ONE request to the restart manager
+(POST http://127.0.0.1:5170/restart) and ends its reply.
+        │
+        ▼
+Restart manager  —  answers 202 at once (409 if a restart is
+already going), then builds the page. A failed build leaves
+the running app alone and the restart stops here.
+        │
+        ▼
+Old server  —  told a restart is coming: marks itself
+pending, tells the pages (restart event), refuses new
+runs ("restarting"); a message sent meanwhile queues.
+        │
+        ▼
+Drain  —  the manager asks the old server to drain. It
+waits: re-checks every 100 ms and on every run update;
+a run parked at a question never keeps the wait going
+(it waits on you, not on the model). Nothing is cut,
+there is no timeout.
+        │  drained
+        ▼
+Old server goes down  —  SIGTERM, no kill-after timer;
+it saves every run's last state and exits clean.
+        │
+        ▼
+New server  —  the manager starts it, telling it when the
+restart was asked for.
+        │
+        ▼
+Pages  —  the new server's first restart event says the
+restart is done; the event stream reconnects by itself.
+A chat a cut or crash interrupted waits for your Continue.
+```
+
 A stop that was *not* a restart is different: it ends its runs through the
 graceful path (as **Pause** does), with a 5-second grace for the connections;
 only a restart takes the drain path above.
@@ -3830,7 +3870,8 @@ changes it). It has two requests:
   event then names an ask older than its own start, which is the server's word
   that the restart is done (the event's `kind`, see [A restart waits](#a-restart-waits)).
   The manager outlives both app processes, so it is the only one that can say
-  when a restart began.
+  when a restart began. The whole flow, top down, is drawn under
+  [A restart waits](#a-restart-waits).
 - `GET /status` says whether the app is running, stopped, restarting or
   crashed, its process number, and when it last started, restarted and built.
 
