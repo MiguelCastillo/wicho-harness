@@ -151,31 +151,31 @@ describe("a llama.cpp request on both API styles and earlier thinking", () => {
     ]),
   ];
 
-  it("sends thinking on only the newest three replies since the last user message, on both styles", async () => {
+  it("sends thinking on every reply of a chain shorter than the limit since the last user message, on both styles", async () => {
     props = withTemplate({ supports_preserve_reasoning: true });
     for (const [style, sent] of Object.entries(await bothPromises("keeps", chain, true))) {
-      expect(thinkingIn(sent), style).toEqual(["thought 2", "thought 3", "thought 4"]);
+      expect(thinkingIn(sent), style).toEqual(["thought 1", "thought 2", "thought 3", "thought 4"]);
       expect(JSON.stringify(sent), style).toContain("earlier answer");
     }
   });
 
-  // Six replies in one tool chain since the last user message, plus a reply
-  // before an earlier user message: only the three newest of the chain carry
+  // Eight replies in one tool chain since the last user message, plus a reply
+  // before an earlier user message: only the six newest of the chain carry
   // their thinking, and nothing before the last user message does.
-  const sixChain: ChatMessage[] = [
+  const eightChain: ChatMessage[] = [
     { role: "user", content: "first" },
     { role: "assistant", content: "earlier answer", reasoning: "before the user spoke" },
     { role: "user", content: "fix it" },
-    ...[1, 2, 3, 4, 5, 6].flatMap((n): ChatMessage[] => [
+    ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap((n): ChatMessage[] => [
       { role: "assistant", content: "", reasoning: `thought ${n}`, toolCalls: [{ id: `c${n}`, name: "read_file", arguments: "{}" }] },
       { role: "tool", toolCallId: `c${n}`, content: "text" },
     ]),
   ];
 
-  it("sends thinking on only the last three of six replies since the last user message, on both styles", async () => {
+  it("sends thinking on only the last six of eight replies since the last user message, on both styles", async () => {
     props = withTemplate({ supports_preserve_reasoning: true });
-    for (const [style, sent] of Object.entries(await bothPromises("keeps", sixChain, true))) {
-      expect(thinkingIn(sent), style).toEqual(["thought 4", "thought 5", "thought 6"]);
+    for (const [style, sent] of Object.entries(await bothPromises("keeps", eightChain, true))) {
+      expect(thinkingIn(sent), style).toEqual(["thought 3", "thought 4", "thought 5", "thought 6", "thought 7", "thought 8"]);
       // The older replies still go with their text and tool calls, just
       // without their thinking; the reply before the last user message carries
       // none of its thinking either.

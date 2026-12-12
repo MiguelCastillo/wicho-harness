@@ -176,8 +176,10 @@ export function sendsThinkingBack(caps: Capabilities | undefined): boolean {
 // How many of the newest assistant replies since the last user message carry
 // their thinking back; older ones go without it, so a long tool chain does not
 // send every reply's thinking again (chat 8f94483b thought more than its
-// window in one step).
-export const THINKING_BACK_TURNS = 3;
+// window in one step). Raised from 3 to 6 to test whether a long step that
+// keeps more of its own thinking stops redoing it (Qwen finished tasks once its
+// thinking went back, and its thinking got much shorter).
+export const THINKING_BACK_TURNS = 6;
 
 // The plain reasoning words go back, on either API style, only when the user
 // turned the preference on and the template keeps thinking; else none.
@@ -240,7 +242,7 @@ export const llama: Connection = {
       key: "sendThinkingBack",
       label: "Send the model's thinking back",
       description:
-        "When the model's template keeps its thinking, send its thinking back on every API style, in the shape the connection uses. Only the 3 most recent replies since your last message carry thinking; older ones go without it. Larger requests. In tests it sped up a model that thinks a lot about a hidden choice, changed nothing on tool tasks, and scored lower on two no-tool tasks. Off by default. Numbers are in the guide.",
+        "When the model's template keeps its thinking, send its thinking back on every API style, in the shape the connection uses. Only the 6 most recent replies since your last message carry thinking; older ones go without it. Larger requests. In tests it sped up a model that thinks a lot about a hidden choice, changed nothing on tool tasks, and scored lower on two no-tool tasks. Off by default. Numbers are in the guide.",
     },
     {
       key: "reasoningEffort",

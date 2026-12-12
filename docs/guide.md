@@ -257,7 +257,7 @@ returned and is sent back as they were — Claude takes back its thinking only
 unchanged, and only signed. llama.cpp: when the toggle is on and the template
 keeps thinking, a reply's saved reasoning goes back as a thinking block on the
 Messages style (empty signature, which llama.cpp accepts) or as
-`reasoning_content` on the OpenAI style, with a 3-reply limit; details in "Llama
+`reasoning_content` on the OpenAI style, with a 6-reply limit; details in "Llama
 options" → "Sending thinking back".
 
 `streamChat` in `shared/api.ts` picks the API by the connector, and the options
@@ -2828,8 +2828,11 @@ in `shared/api.ts`).
 - **llama.cpp**: follows the Settings → Chat toggle "Send the model's thinking
   back" (`sendThinkingBack`, a global preference, default off) whenever the
   model's template keeps thinking (`keepsThinking`): "plain" form with
-  `THINKING_BACK_TURNS = 3`, so only the 3 most recent assistant replies since
-  the last user message carry thinking and older ones go without it. Toggle off,
+  `THINKING_BACK_TURNS = 6`, so only the 6 most recent assistant replies since
+  the last user message carry thinking and older ones go without it (raised
+  from 3 to test whether a long step that keeps more of its thinking stops
+  redoing it; Qwen finished tasks once thinking went back, with much shorter
+  thinking). Toggle off,
   or `keepsThinking` `false` or unknown, sends exactly what was sent before.
   This holds on either API style, not only the OpenAI one. Checked against the
   local llama.cpp server (build b13118): a request with one ~66,000-character
@@ -2898,7 +2901,7 @@ Three preferences belong only to llama.cpp connections. Two are switches that ar
   is not sent again. On: when the model's template keeps thinking, the latest
   replies carry it back on either API style, in the shape the connection uses
   (thinking blocks on the Anthropic style, `reasoning_content` on the OpenAI
-  style). Only the 3 most recent assistant replies since the last user message
+  style). Only the 6 most recent assistant replies since the last user message
   carry thinking; older ones go without it. The connection decides this, not the
   API style: the Anthropic connector always sends only Claude's signed blocks
   (never unsigned thinking, which Anthropic refuses) and ignores the toggle;
@@ -3067,7 +3070,7 @@ the kind; they ask:
   model's capabilities. Settings → Models shows exactly these.
 - **Thinking back** (`thinkingBack`): which form earlier assistant thinking
   goes back in ("none", "signed" or "plain") and a turn limit. Claude: always
-  signed, no limit. llama.cpp: plain with a 3-reply limit when the toggle is on
+  signed, no limit. llama.cpp: plain with a 6-reply limit when the toggle is on
   and the template keeps thinking. Details in "Llama options".
 - **Validation**: checks a settings object for that model. The settings route
   (`PATCH /api/model-settings`, with the `connectorId`) uses it for saved

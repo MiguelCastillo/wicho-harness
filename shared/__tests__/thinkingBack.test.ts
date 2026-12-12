@@ -6,9 +6,9 @@ import { THINKING_BACK_TURNS, llama } from "../connections/llama";
 const caps = (template: any) => ({ adaptiveThinking: false, efforts: [], template });
 
 describe("llama thinkingBack", () => {
-  it("sends plain thinking on the newest 3 replies only with the preference on and a template that keeps thinking", () => {
-    expect(THINKING_BACK_TURNS).toBe(3);
-    expect(llama.thinkingBack(caps({ keepsThinking: true }), true)).toEqual({ form: "plain", turns: 3 });
+  it("sends plain thinking on the newest 6 replies only with the preference on and a template that keeps thinking", () => {
+    expect(THINKING_BACK_TURNS).toBe(6);
+    expect(llama.thinkingBack(caps({ keepsThinking: true }), true)).toEqual({ form: "plain", turns: 6 });
   });
 
   it("sends none with the preference off or left out", () => {
