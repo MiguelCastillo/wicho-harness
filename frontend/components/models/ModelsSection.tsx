@@ -671,12 +671,13 @@ export default function ModelsSection() {
                       <ModelHeader
                         // The capability chips below are the labels now, so
                         // the row's right end carries no icons of its own.
-                        // The chevron sits there, at the row's right end on
-                        // the name's first line; the name wraps under itself
-                        // and never pushes the chevron down.
+                        // On a phone the chevron sits there, at the row's right
+                        // end on the name's first line; the name wraps under
+                        // itself and never pushes the chevron down. On a wider
+                        // screen it sits right after the name instead (below).
                         end={
                           <Box
-                            sx={{ display: "flex", alignItems: "center", cursor: "pointer" }}
+                            sx={{ display: { xs: "flex", sm: "none" }, alignItems: "center", cursor: "pointer" }}
                             onClick={() => setExpanded((s) => ({ ...s, [m.id]: !open }))}
                           >
                             {open ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
@@ -710,6 +711,11 @@ export default function ModelsSection() {
                           {/* The quant at the same size and color as the name,
                               by the user's choice. */}
                           {quant && <Typography sx={{ overflowWrap: "anywhere" }}>{quant}</Typography>}
+                          {/* On a wider screen the chevron stays next to the
+                              name, not at the row's far end. */}
+                          <Box sx={{ display: { xs: "none", sm: "flex" }, alignItems: "center" }}>
+                            {open ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
+                          </Box>
                         </Stack>
                         <Collapse in={open} unmountOnExit>
                           {/* Context and source on one wrapping line.
