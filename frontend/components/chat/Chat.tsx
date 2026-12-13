@@ -55,7 +55,6 @@ import SendIcon from "@mui/icons-material/Send";
 import StopIcon from "@mui/icons-material/Stop";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
-import BuildOutlinedIcon from "@mui/icons-material/BuildOutlined";
 import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
@@ -104,6 +103,7 @@ import { liveLine } from "../../state/liveLine";
 import Elapsed, { type StreamRate } from "./Elapsed";
 import { stepSummary } from "../../state/stepSummary";
 import { toolCallTitle } from "../../lib/toolCallTitle";
+import { toolCallIcon } from "../../lib/toolCallIcon";
 import { groupRounds } from "../../state/stepGroups";
 import { approvalWhy, canMakePlan, readOnlyLabel } from "../../state/approvalWhy";
 import CutOffNote from "./CutOffNote";
@@ -4953,6 +4953,7 @@ const ToolCallView = memo(function ToolCallView({
 }) {
   const result = resultMessage?.content;
   const title = toolCallTitle(call);
+  const ToolIcon = toolCallIcon(call.name);
   const failed = result?.startsWith("Error:");
   const [open, setOpen] = useState(false);
   return (
@@ -4971,7 +4972,7 @@ const ToolCallView = memo(function ToolCallView({
           {result === undefined && !stopped ? (
             <CircularProgress size="0.875rem" sx={{ flexShrink: 0 }} />
           ) : (
-            <BuildOutlinedIcon fontSize="small" color={failed ? "error" : "action"} sx={{ flexShrink: 0 }} />
+            <ToolIcon fontSize="small" color={failed ? "error" : "action"} sx={{ flexShrink: 0 }} />
           )}
           {/* Cut with "…" while collapsed; expanded, the whole command wraps. */}
           <Typography
