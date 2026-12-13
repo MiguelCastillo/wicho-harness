@@ -36,6 +36,11 @@ export default function StepsRow({
       slotProps={{ transition: { unmountOnExit: true } }}
       sx={{
         ...flatAccordionSx,
+        // The steps line belongs to the round's text above it, so it draws no
+        // hairline above itself: the reply's small gap and the divider the
+        // following text adds below are what pair it with the text above.
+        // (The doubled key replaces the look's, so it repeats its mt.)
+        "&&": { mt: 0, borderTop: 0 },
         // Open, the step rows fill the width with no padding of their own; the
         // first gets a hairline under the summary (the look's own rule drops it
         // for a first row). The doubled selector wins over the look's padding.
