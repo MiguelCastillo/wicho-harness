@@ -10,10 +10,10 @@
 //                                   askedAt, open, live }, plus a `kind` of
 //                                   "pending" or "done" when there is a restart
 //                                   to talk about, decided here, see restartKind)
-//                                   and one `update` (whether the
-//                                   built client changed since the server started,
-//                                   see buildFreshness.ts: { updateAvailable,
-//                                   builtAt }), then, as they happen: `status`
+//                                   and one `update` (the build on disk:
+//                                   whether it needs a restart, and which
+//                                   version, see buildFreshness.ts: { updateAvailable,
+//                                   builtAt, bundle }), then, as they happen: `status`
 //                                   (a run started, asked, ended: data.run
 //                                   is its state, or null), `saved` (data.summary is
 //                                   the list row, data.revision the new revision),
@@ -24,7 +24,7 @@
 //                                   id is "", data is the state, the counts and
 //                                   the same `kind`), and `update` (the update
 //                                   state changed: id is "", data is { updateAvailable,
-//                                   builtAt }). Never the chat itself.
+//                                   builtAt, bundle }). Never the chat itself.
 //   GET /api/sessions/<id>/events   one session, for the page that has it open.
 //                                   First event `snapshot`: { id, session, revision,
 //                                   run, actions } (run is null when nothing runs;
@@ -44,8 +44,11 @@
 // run calls the server's own /api and the proxy adds it), and the events are
 // made of the run's state, patches of the session, and list rows.
 
-import type { ServerResponse } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { HttpError, type Route } from "./http.ts";
+import { log } from "../platform/log.ts";
+import { whoOf } from "../platform/audit.ts";
+import { newId } from "../platform/auditContext.ts";
 import * as hub from "../sessions/runHub.ts";
 import * as restartState from "../sessions/restartState.ts";
 import { statusOf, distFolder } from "../sessions/buildFreshness.ts";
@@ -69,9 +72,9 @@ const actionsKey = (run: any, actions: string[]) =>
 
 // What the list-wide stream passes on. The rest (steps, the chat's changes,
 // asks) is for the page that has the session open. The `update` event
-// (whether the built client changed since the server started) belongs to this
-// stream too, like `restart`: every page listens to it, and it is sent as it
-// happens right after the snapshot.
+// (the set of file names in the build folder moved: a new version is on
+// disk) belongs to this stream too, like `restart`: every page listens to it,
+// and it is sent as it happens right after the snapshot.
 const GLOBAL_TYPES = new Set<hub.HubEventType>(["status", "saved", "removed", "thread", "work", "update"]);
 
 // What a `restart` event says, decided here (AGENTS.md: the server decides,
@@ -102,15 +105,51 @@ export function restartKind(data: { state?: string; askedAt?: number | null }, p
 
 type Send = (type: string, data: unknown) => void;
 
+// Each stream leaves an `events.open` line in the server log when it starts and
+// an `events.close` line when it ends, so a page that went quiet (a phone that
+// never came back after a restart) shows up afterwards: which stream, a short
+// connection id, the device (address and agent, as api.request's `who`), the
+// http version, and on close how long it lasted and why it closed (`page`: the
+// page went away; `shutdown`: this server is going down). No session ids,
+// titles or text. Logging only: nothing here changes how a stream behaves.
+export type StreamKind = "app" | "session";
+type CloseWhy = "page" | "shutdown";
+
+// The streams open now, each with what writes its close line (once).
+const openStreams = new Map<string, (why: CloseWhy) => void>();
+let shuttingDown = false;
+
+// Called by the server's shutdown (main.ts): streams that close from now on
+// closed because the server is going down, and the ones still open when the
+// process exits (it exits without closing them) get their line then.
+export function noteShutdown(): void {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  process.once("exit", logOpenStreamsClosed);
+}
+
+// Writes the close line of every stream still open, as closed by the shutdown.
+export function logOpenStreamsClosed(): void {
+  for (const close of [...openStreams.values()]) close("shutdown");
+}
+
 // Opens the stream and returns what writes to it. `onClose` runs once when the
 // page goes away (at once if it already has).
-function startStream(res: ServerResponse, heartbeatMs: number, onClose: () => void): Send {
+function startStream(res: ServerResponse, stream: StreamKind, heartbeatMs: number, onClose: () => void): Send {
   // HTTP/2 forbids a Connection header (Node warns and drops it).
   const http2 = res.req?.httpVersion === "2.0";
   if (res.destroyed) {
     onClose();
     return () => {};
   }
+  const conn = newId();
+  const opened = Date.now();
+  const facts = { stream, conn, device: whoOf((res.req ?? {}) as IncomingMessage), http: res.req?.httpVersion ?? "" };
+  log("events.open", facts);
+  openStreams.set(conn, (why) => {
+    if (!openStreams.delete(conn)) return;
+    log("events.close", { ...facts, ms: Date.now() - opened, why });
+  });
   const write = (text: string) => {
     if (!res.writableEnded && !res.destroyed) res.write(text);
   };
@@ -123,6 +162,7 @@ function startStream(res: ServerResponse, heartbeatMs: number, onClose: () => vo
   const timer = setInterval(() => write(": heartbeat\n\n"), heartbeatMs);
   res.once("close", () => {
     clearInterval(timer);
+    openStreams.get(conn)?.(shuttingDown ? "shutdown" : "page");
     onClose();
   });
   write("retry: 3000\n\n"); // how soon a dropped connection is tried again
@@ -162,18 +202,17 @@ export async function eventRoutes(
       // started, is still going, or is done (the new server's, see restartKind).
       if (e.type === "restart") send("restart", { id: "", kind: restartKind(e.data as any, processStartedAt), ...e.data });
     });
-    const send = startStream(res, heartbeatMs, stop);
+    const send = startStream(res, "app", heartbeatMs, stop);
     send("snapshot", { runs: hub.liveRuns().map((r) => withHolder(r)) });
     // Told the state as it is now, so a page that connects mid-restart doesn't
     // wait for the next change. The server decides it (see restartState.ts).
     const snap = snapshotRestart();
     send("restart", { id: "", kind: restartKind(snap, processStartedAt), ...snap });
-    // The same for the update state: whether the built client on disk is newer
-    // than this server (see buildFreshness.ts). The page is told it and never
-    // works it out itself; a folder that cannot be read says "no update",
-    // never an error.
+    // The same for the build on disk: which version the page should compare
+    // against (see buildFreshness.ts). The page is told it and never works it
+    // out itself; a folder that cannot be read says no bundle, never an error.
     const folder = distFolder();
-    const update = folder ? await statusOf(folder).catch(() => ({ updateAvailable: false, builtAt: 0 })) : { updateAvailable: false, builtAt: 0 };
+    const update = folder ? await statusOf(folder).catch(() => ({ bundle: null })) : { bundle: null };
     send("update", { id: "", ...update });
     return true;
   }
@@ -202,7 +241,7 @@ export async function eventRoutes(
   if (!watching) throw new HttpError(404, "No such session");
   const { session, revision, run, stop } = watching;
   let poll: ReturnType<typeof setInterval> | undefined;
-  send = startStream(res, heartbeatMs, () => {
+  send = startStream(res, "session", heartbeatMs, () => {
     if (poll) clearInterval(poll);
     stop();
   });

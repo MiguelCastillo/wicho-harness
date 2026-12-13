@@ -42,6 +42,7 @@ import { startSessionWatch } from "../sessions/sessionWatch.ts";
 import { whisperRoutes } from "../models/whisper.ts";
 import { scrollTraceRoutes } from "./scrollTrace.ts";
 import { pageWatchRoutes } from "./pageWatch.ts";
+import { pageConnectionRoutes } from "./pageConnection.ts";
 import { startUpdateWatch } from "../sessions/buildFreshness.ts";
 
 async function route(r: Route) {
@@ -69,6 +70,7 @@ async function route(r: Route) {
   if (await whisperRoutes(r)) return;
   if (await scrollTraceRoutes(r)) return;
   if (await pageWatchRoutes(r)) return;
+  if (await pageConnectionRoutes(r)) return;
   throw new HttpError(404, "Not found");
 }
 
@@ -255,8 +257,10 @@ export function whenServing(httpServer: Server | null, app?: RequestListener, ht
     // Changes the other server writes to the shared session files reach this
     // server's pages too (see sessionWatch.ts).
     httpServer.once("close", startSessionWatch());
-    // The update check watches the built client against this process's start
-    // (see buildFreshness.ts). Only when the caller names the folder: a test
+    // The update watch: plain watches on the build folder (and its assets
+    // subfolder), a debounced look when they fire, and an `update` event on
+    // the app-wide stream when the set of build file names moves (see
+    // buildFreshness.ts). Only when the caller names the folder: a test
     // server never reads the user's build folder, and the answer is then
     // "no update". The prod server names it in main.ts; the dev and preview
     // servers name it in api() below.

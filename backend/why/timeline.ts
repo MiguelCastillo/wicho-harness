@@ -9,6 +9,13 @@
 // few short plain fields from a fixed list. Arguments, paths, commands,
 // prompts, reply text and anything long are never copied.
 //
+// Connection lines (a live-updates stream opening or closing, a device refused
+// while the server starts, the settings read, a page's connection report) carry
+// no chat id. They are shown from the processes involved, or, with a time
+// window, from every process inside it, so a restart reads in order: one short
+// line each with the stream, the device's address, what happened and how long.
+// A page report is split into one line per moment, placed at the page's clock.
+//
 // `sources` is a named list. A new source (say, new run lifecycle lines) is
 // added by putting one more entry in it; nothing else changes.
 
@@ -30,11 +37,13 @@ export interface Window {
   to: number;
 }
 
-// What a source hands back: parsed lines that carry the chat id (`chat`), or
-// that are server lifecycle lines of any process (`lifecycle`).
+// What a source hands back: parsed lines that carry the chat id (`chat`), that
+// are server lifecycle lines of any process (`lifecycle`), or connection lines
+// of any process (`connection`).
 export interface Raw {
   chat: Record<string, unknown>[];
   lifecycle: Record<string, unknown>[];
+  connection?: Record<string, unknown>[];
 }
 
 export interface Source {
@@ -46,6 +55,8 @@ export interface Source {
 const FIELDS = ["mode", "reason", "kind", "request", "why", "op", "status", "step", "force", "port", "tool", "session"];
 const VALUE_MAX = 60;
 const LIFECYCLE = /^server\.(start|listening|shutdown|close|force-close)$/;
+const CONNECTION = /^(events\.(open|close)|network\.(refused|ready)|page\.connection)$/;
+const CONNECTION_TEXT = /"event":"(events\.(open|close)|network\.(refused|ready)|page\.connection)"/;
 
 const plain = (v: unknown): string | null => {
   if (typeof v === "boolean" || typeof v === "number") return String(v);
@@ -74,7 +85,7 @@ async function filesIn(dir: string, pattern: RegExp): Promise<string[]> {
 }
 
 async function readLines(files: string[], chatId: string): Promise<Raw> {
-  const raw: Raw = { chat: [], lifecycle: [] };
+  const raw: Raw = { chat: [], lifecycle: [], connection: [] };
   for (const file of files) {
     let text: string;
     try {
@@ -84,7 +95,7 @@ async function readLines(files: string[], chatId: string): Promise<Raw> {
     }
     for (const line of text.split("\n")) {
       const carries = line.includes(chatId);
-      if (!carries && !line.includes('"event":"server.')) continue;
+      if (!carries && !line.includes('"event":"server.') && !CONNECTION_TEXT.test(line)) continue;
       let rec: any;
       try {
         rec = JSON.parse(line);
@@ -94,9 +105,62 @@ async function readLines(files: string[], chatId: string): Promise<Raw> {
       if (!rec || typeof rec !== "object" || typeof rec.event !== "string") continue;
       if (carries) raw.chat.push(rec);
       else if (LIFECYCLE.test(rec.event)) raw.lifecycle.push(rec);
+      else if (CONNECTION.test(rec.event)) raw.connection!.push(rec);
     }
   }
   return raw;
+}
+
+// The device's address from a line's `device` ({ address, agent }) or the
+// refused line's `address`; the agent is long free text and is left out.
+const addressOf = (rec: Record<string, unknown>): string | null => {
+  const d = rec.device;
+  const a = d && typeof d === "object" ? (d as Record<string, unknown>).address : rec.address;
+  return plain(a) || null;
+};
+
+const pairs = (list: [string, unknown][]): string =>
+  list.flatMap(([k, v]) => {
+    const p = plain(v);
+    return p === null || p === "" ? [] : [`${k}=${p}`];
+  }).join(" ");
+
+const entryOf = (t: number, pid: number | null, source: string, event: string, fields: string): Entry => ({
+  t,
+  pid,
+  source,
+  event,
+  fields,
+  line: `${new Date(t).toISOString()} pid=${pid ?? "?"} ${event}${fields ? " " + fields : ""} [${source}]`,
+});
+
+// One short line per connection line, and one per moment of a page report.
+// Only the stream, device address, what happened and durations are copied.
+export function connectionEntries(rec: Record<string, unknown>, source: string): Entry[] {
+  const t = typeof rec.t === "string" ? Date.parse(rec.t) : NaN;
+  if (!Number.isFinite(t)) return [];
+  const pid = typeof rec.pid === "number" ? rec.pid : null;
+  const event = String(rec.event);
+  const device = addressOf(rec);
+  if (event === "page.connection") {
+    const list = Array.isArray(rec.entries) ? rec.entries : [];
+    const out = list.flatMap((x): Entry[] => {
+      if (!x || typeof x !== "object") return [];
+      const e = x as Record<string, unknown>;
+      const at = typeof e.t === "number" && Number.isFinite(e.t) ? e.t : typeof rec.receivedAt === "number" ? rec.receivedAt : t;
+      const fields = pairs([["stream", e.stream], ["device", device], ["kind", e.kind], ["state", e.readyState], ["sinceDrop", e.msSinceDrop]]);
+      return [entryOf(at, pid, source, event, fields)];
+    });
+    if (typeof rec.dropped === "number") out.push(entryOf(t, pid, source, event, pairs([["device", device], ["dropped", rec.dropped]])));
+    return out;
+  }
+  const fields =
+    event === "network.ready"
+      ? pairs([["ms", rec.ms], ["otherDevices", rec.otherDevices]])
+      : event === "network.refused"
+        ? pairs([["device", device], ["why", rec.why], ["ms", rec.ms], ["skipped", rec.skipped]])
+        : pairs([["stream", rec.stream], ["device", device], ["conn", rec.conn], ["http", rec.http], ["ms", rec.ms], ["why", rec.why]]);
+  return [entryOf(t, pid, source, event, fields)];
 }
 
 export const sources: Source[] = [
@@ -114,10 +178,7 @@ const toEntry = (rec: Record<string, unknown>, source: string, chatId: string): 
   const t = typeof rec.t === "string" ? Date.parse(rec.t) : NaN;
   if (!Number.isFinite(t)) return null;
   const pid = typeof rec.pid === "number" ? rec.pid : null;
-  const event = String(rec.event);
-  const fields = fieldsOf(rec, chatId);
-  const time = new Date(t).toISOString();
-  return { t, pid, source, event, fields, line: `${time} pid=${pid ?? "?"} ${event}${fields ? " " + fields : ""} [${source}]` };
+  return entryOf(t, pid, source, String(rec.event), fieldsOf(rec, chatId));
 };
 
 // Folds a run of consecutive lines that say the same thing (same process,
@@ -151,6 +212,7 @@ export async function collectTimeline(
 
   const chatEntries: Entry[] = [];
   const lifeEntries: Entry[] = [];
+  const connEntries: Entry[] = [];
   for (const src of list) {
     const raw = await src.read(root, chatId);
     for (const r of raw.chat) {
@@ -161,12 +223,17 @@ export async function collectTimeline(
       const e = toEntry(r, src.name, chatId);
       if (e) lifeEntries.push(e);
     }
+    for (const r of raw.connection ?? []) connEntries.push(...connectionEntries(r, src.name));
   }
 
   // Processes involved: any that wrote a line about the chat inside the window.
   const pids = [...new Set(chatEntries.filter((e) => inWindow(e.t) && e.pid !== null).map((e) => e.pid as number))];
+  const involved = (e: Entry) => e.pid !== null && pids.includes(e.pid);
+  // Connection lines: inside the window from any process (a restart's new
+  // server may have no line about the chat), or without one, the processes involved.
+  const connShown = connEntries.filter((e) => (win ? inWindow(e.t) : involved(e)));
   const seen = new Set<string>();
-  const sorted = [...chatEntries.filter((e) => inWindow(e.t)), ...lifeEntries.filter((e) => e.pid !== null && pids.includes(e.pid))]
+  const sorted = [...chatEntries.filter((e) => inWindow(e.t)), ...lifeEntries.filter(involved), ...connShown]
     .filter((e) => {
       const key = `${e.t}|${e.pid}|${e.event}|${e.fields}|${e.source}`;
       if (seen.has(key)) return false;

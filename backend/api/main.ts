@@ -27,10 +27,11 @@ import { liveRunIds, runOptionsOf, stopAllRuns } from "../sessions/runners.ts";
 import { cutAllRuns, drainUntilQuiet } from "../sessions/runHub.ts";
 import * as restartState from "../sessions/restartState.ts";
 import { takeRestartSecret } from "../platform/restartSecret.ts";
-import { setDistFolder, setServesBuiltPage, setStartedAt } from "../sessions/buildFreshness.ts";
+import { setServesBuiltPage, startUpdateWatch } from "../sessions/buildFreshness.ts";
 import { prepareLoginEnv } from "../tools/terminal.ts";
 import { loadExtraTools } from "../tools/tools.ts";
 import { openRequests } from "../platform/upstreamLog.ts";
+import { noteShutdown } from "./events.ts";
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -55,11 +56,9 @@ const TYPES: Record<string, string> = {
 
 const defaultDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "genfiles", "dist");
 
-// When this process started. The build folder is watched against this: a file
-// of the built client written after it means the page on disk was rebuilt
-// after the server started, so the running server still serves the old one
-// (it loads its own code once at start). Seen by the update check
-// (backend/sessions/buildFreshness.ts), which is the only reader.
+// When this process started. The app-wide stream (api/events.ts) reads it to
+// work out the restart event's `kind`: an ask older than this process's start
+// can only be the server that went down (see restartKind there).
 export const startedAt = Date.now();
 
 // The restart manager tells the app that comes back when the restart began
@@ -230,20 +229,22 @@ function limits(server: AppServer) {
 }
 
 // The server, not yet listening. `dist` is where the built client is.
-// `watchUpdate` (default true) lets the update check (buildFreshness.ts)
-// compare that folder against when this process started; a test passes false
-// so it never reads the user's build folder and the update answer stays
-// "no update".
+// `watchUpdate` (default true) starts the update watch (buildFreshness.ts):
+// the watch on the build folder and its assets subfolder, the `update`
+// announcements when the file-name set moves, and the slow safety-net poll;
+// a test passes false so it never watches the user's build folder and the
+// update answer stays "no update".
 export function createApp(dist: string = defaultDist, options: { https?: boolean; httpPort?: number; watchUpdate?: boolean } = {}): AppServer {
   const app = makeApp(dist);
   const server: AppServer = options.https ? createSecureServer({ ...selfSignedCert(), allowHTTP1: true }, app as unknown as Http2Listener) : createServer(app);
   limits(server);
   if (options.watchUpdate !== false) {
-    setStartedAt(startedAt);
-    setDistFolder(path.resolve(dist));
     // This server serves the built page from disk on every request, so the
     // update answer also names the bundle on disk (see buildFreshness.ts).
     setServesBuiltPage(true);
+    // Start the watch: the first look records the set silently, a change from
+    // here on is announced once on the app-wide stream.
+    startUpdateWatch(path.resolve(dist));
   }
   // whenServing and logServing take a plain http Server (Vite's own HTTP/2 server
   // goes through them the same way); they use only what both kinds share.
@@ -329,6 +330,8 @@ function main() {
       void cutAllRuns(runOptionsOf).finally(() => process.exit(1));
     }
     closing = true;
+    // Live-update streams that close from here on say `shutdown` in the log.
+    noteShutdown();
     // A restart was asked for: the shutdown waits for every open LLM request
     // of the process to close on its own, with NO TIMEOUT — a wedged request
     // is cleared only by a second signal (Stop or a take-over), never by a

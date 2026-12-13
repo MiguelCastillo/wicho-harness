@@ -81,6 +81,63 @@ describe("collectTimeline", () => {
     expect(exec[1].line).not.toContain("times");
   });
 
+  it("shows connection lines of involved processes, one short line each, without agents", async () => {
+    const root = fixture();
+    const device = { address: "192.168.1.20", agent: "Mozilla/5.0 (iPhone; CPU iPhone OS) SECRET-AGENT" };
+    writeFileSync(
+      path.join(root, "logs", "server-2026-11-17-b.log"),
+      [
+        j({ t: "2026-11-17T10:40:00.000Z", pid: 1, event: "events.open", stream: "app", conn: "ab12cd34", device, http: "2.0" }),
+        j({ t: "2026-11-17T10:48:00.500Z", pid: 1, event: "events.close", stream: "app", conn: "ab12cd34", device, http: "2.0", ms: 480500, why: "shutdown" }),
+        j({ t: "2026-11-17T10:49:00.100Z", pid: 3, event: "network.refused", why: "not-ready", address: "192.168.1.20", ms: 120 }),
+        j({ t: "2026-11-17T10:49:00.300Z", pid: 3, event: "network.ready", ms: 300, otherDevices: true }),
+        j({
+          t: "2026-11-17T10:49:20.000Z", pid: 3, event: "page.connection", receivedAt: Date.parse("2026-11-17T10:49:20.000Z"), device,
+          entries: [{ t: Date.parse("2026-11-17T10:48:00.600Z"), kind: "error", stream: "app", readyState: 0, msSinceDrop: null }],
+        }),
+      ].join("\n"),
+    );
+    const r = await collectTimeline(ID, { root });
+    const conn = r.entries.filter((e) => /^(events|network|page)\./.test(e.event));
+    // Only process 1 wrote about the chat, so process 3's lines are left out.
+    expect(conn.map((e) => e.event)).toEqual(["events.open", "events.close"]);
+    expect(conn[1].fields).toBe("stream=app device=192.168.1.20 conn=ab12cd34 http=2.0 ms=480500 why=shutdown");
+    expect(r.entries.map((e) => e.line).join("\n")).not.toContain("SECRET-AGENT");
+  });
+
+  it("with a window, shows connection lines of every process in order, a page report split per moment", async () => {
+    const root = fixture();
+    const device = { address: "192.168.1.20", agent: "phone" };
+    writeFileSync(
+      path.join(root, "logs", "server-2026-11-17-b.log"),
+      [
+        j({ t: "2026-11-17T10:30:00.000Z", pid: 1, event: "events.open", stream: "app", conn: "old00000", device, http: "2.0" }),
+        j({ t: "2026-11-17T10:48:00.500Z", pid: 1, event: "events.close", stream: "session", conn: "ab12cd34", device, http: "1.1", ms: 9000, why: "shutdown" }),
+        j({ t: "2026-11-17T10:49:00.100Z", pid: 3, event: "network.refused", why: "not-ready", address: "192.168.1.20", ms: 120, skipped: 2 }),
+        j({ t: "2026-11-17T10:49:00.300Z", pid: 3, event: "network.ready", ms: 300, otherDevices: true }),
+        j({
+          t: "2026-11-17T10:49:20.000Z", pid: 3, event: "page.connection", receivedAt: Date.parse("2026-11-17T10:49:20.000Z"), device,
+          entries: [
+            { t: Date.parse("2026-11-17T10:48:00.600Z"), kind: "error", stream: "app", readyState: 0, msSinceDrop: null },
+            { t: Date.parse("2026-11-17T10:49:14.000Z"), kind: "open", stream: "app", readyState: 1, msSinceDrop: 13400 },
+          ],
+          dropped: 3,
+        }),
+      ].join("\n"),
+    );
+    const win = { from: Date.parse("2026-11-17T10:43:00Z"), to: Date.parse("2026-11-17T10:53:00Z") };
+    const r = await collectTimeline(ID, { root, window: win });
+    const conn = r.entries.filter((e) => /^(events|network|page)\./.test(e.event)).map((e) => `${e.pid}:${e.event} ${e.fields}`);
+    expect(conn).toEqual([
+      "1:events.close stream=session device=192.168.1.20 conn=ab12cd34 http=1.1 ms=9000 why=shutdown",
+      "3:page.connection stream=app device=192.168.1.20 kind=error state=0",
+      "3:network.refused device=192.168.1.20 why=not-ready ms=120 skipped=2",
+      "3:network.ready ms=300 otherDevices=true",
+      "3:page.connection stream=app device=192.168.1.20 kind=open state=1 sinceDrop=13400",
+      "3:page.connection device=192.168.1.20 dropped=3",
+    ]);
+  });
+
   it("takes extra sources from a list", async () => {
     const extra = { name: "extra", read: async () => ({ chat: [{ t: "2026-11-17T11:00:00.000Z", pid: 9, event: "run.start", session: ID }], lifecycle: [] }) };
     const r = await collectTimeline(ID, { root: fixture(), sources: [extra] });

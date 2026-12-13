@@ -2146,6 +2146,17 @@ while the same program goes on (`npm run dev` after a change to its config)
 stops its runs first, as **Pause** does, so they end properly and are not left
 running with no server.
 
+To see how the pages got back after a restart (say a phone's restart banner
+stayed up), run `npm run why -- <chat id> --at HH:MM` with the restart's time.
+With `--at` the timeline takes every process in the 5-minute window, so it
+shows, in order: the old server's `events.close` lines with `why` `shutdown`,
+the new one's `server.listening`, any `network.refused` before
+`network.ready`, the new `events.open` from each device, and the page's own
+`page.connection` moments (its `error` drops and `open`) at the page's clock.
+A long gap between the shutdown and a device's next `events.open` with no
+refusals means the browser didn't try to connect. The lines are described in
+"The server's log".
+
 ### Who marks a step done
 
 Only the check. The model writes only the steps' text: statuses it sends are
@@ -2579,13 +2590,12 @@ step that was running when the page closed comes back as pending.
     discarded, and when a worktree is made or removed. It means only "ask the
     list again": it carries no list and no buttons, and it goes to this stream
     only, never to a session's own. It also sends `update` (no session, its id
-    is empty) right after every snapshot and whenever the answer moves: whether
-    the built client on disk is newer than the running server, so the server
-    needs a restart to pick up frontend changes (see
-    [The restart manager](#the-restart-manager)). The page draws no notice from
-    it yet — a long-open page hearing about a new version without reloading is a
-    later layer; today the check happens once on page load
-    (`GET /api/update-check`). The server clears its saved answer for the
+    is empty) right after every snapshot and whenever the set of build file
+    names moves: the answer to whether a new build is on disk (see "The page is
+    told when it runs an old build", below). Every open page re-fetches the
+    check (`GET /api/update-check`) on that event and draws the pinned reload
+    banner when the fresh answer differs; the event also carries the new bundle
+    name, but the endpoint stays the source of truth. The server clears its saved answer for the
     work list (shared for 5 seconds so many tabs cost one set of git calls)
     before it sends the event, so the page's reload right after is fresh. The
     work list in the page reads again on that event, when the tab becomes
@@ -3990,9 +4000,8 @@ version can fail to load its old script files; a reload fixes both. A change in
 `backend/`, `shared/` (which the app imports too, `shared/harness/` included) or
 the dependencies needs the full restart. When unsure, restart.
 
-**The page is told when it runs an old build.** `GET /api/update-check` answers
-whether the built client on disk is newer than the running server, and names the
-build on disk — `bundle` is the built page's main script filename (the hashed
+**The page is told when it runs an old build.** `GET /api/update-check` names
+the build on disk — `bundle` is the built page's main script filename (the hashed
 one read from the built `index.html`), or `null` when this server does not serve
 the built page (the dev and preview servers serve source) or there is no build.
 That answer is the server's alone (AGENTS.md: the server decides). On load the
@@ -4004,12 +4013,25 @@ up the new build and the banner is gone; a server-side change still goes
 through the restart manager's `POST /restart` (see
 [The restart manager](#the-restart-manager)). A dev page, no build, or an
 unreachable server all mean no banner: the page never works the answer out from
-anything else. The page checks once and never re-asks; the server itself
-re-checks the folder on a slow timer (30 s) and sends an `update` event on the
-app-wide stream (`GET /api/events`) when the answer moves, but the page draws no
-notice from that event yet — a long-open page hearing about the new version
-without reloading is a later layer. The check only reads: it never writes the
-build folder or any state.
+anything else.
+A page that stays open hears too. While the server runs, it watches the build
+folder: plain, non-recursive watches on the folder and its assets subfolder
+(the recursive option is unsupported on Linux, so nothing uses it — the same
+watches work on Windows, macOS and Linux alike). A watch event carries no
+meaning, it only says "look again": after a second of quiet the server re-reads
+the folder once and compares the set of file names against the last one it told
+the pages about — a build names every file by its content hash, so a changed
+set is a new version; modification times are never compared (some Windows file
+systems report them only coarsely). When the set moves, the server sends one
+`update` event on the app-wide stream (`GET /api/events`) carrying the current
+answer, and each open page re-fetches `GET /api/update-check` and lets the
+fresh answer drive the same banner: nothing reloads by itself, the banner stays
+until the user reloads, and the endpoint stays the only source of truth. A slow
+30 s poll runs beside the watches as a safety net for environments where an OS
+watch silently fails (a network drive, a folder replaced under the watcher).
+The first look after startup only records the set — a build that was already
+there is not news — and a folder that cannot be read announces nothing, never
+an error. The check only reads: it never writes the build folder or any state.
 
 To restart from a phone, ask a chat model to do it: it calls the restart tool,
 you approve, and its reply ends; the chat reconnects by itself when wicho is
@@ -4124,6 +4146,45 @@ the `tail -f` command that follows it, when it starts. Each line has `t` (time),
   `wentToZero`, `zeroAt` and `before`, the entry just before the jump to 0.
   Numbers and labels only, never text:
   `jq -c 'select(.event=="page.watch") | .summary' ~/.wicho/logs/server-<day>.log`.
+- `events.open`, `events.close`: a live-updates stream opening and closing
+  (`backend/api/events.ts`), for the app-wide one and each chat's. `stream` is
+  `app` (`GET /api/events`) or `session` (`GET /api/sessions/<id>/events`; the
+  chat id is not logged), `conn` an id that pairs the open line with its close
+  line, `device` the address and browser agent (the same as `api.request`'s
+  `who`), `http` the version (`2.0` or `1.1`). The close line adds `ms`, how
+  long the stream was open, and `why`: `page` (the page or network went away)
+  or `shutdown` (the server was going down; streams still open when a restart
+  ends the process get their line as it exits). One close line per stream.
+- `network.refused`: another device turned away while the server is starting,
+  before it has read whether "Let other devices connect" is on
+  (`backend/platform/lan.ts`). `why` is `not-ready`, `address` the device's,
+  `ms` the time since the process started. At most one line per address per
+  second; `skipped` counts the refusals held back since the last one. Refusals
+  after the setting is known are the setting working and aren't logged.
+- `network.ready`: the setting has been read; `ms` since the process started,
+  `otherDevices` whether other devices are let in. The gap between a restart's
+  `server.listening` line and this one is when phones are refused.
+- `page.connection`: a page's own report on its live-updates streams
+  (`frontend/state/connectionLog.ts`, sent to `POST /api/page-connection`
+  right after a stream opens, then every 10 s while there is something new).
+  `receivedAt` is the server's clock (epoch ms) and `device` as above, so the
+  page's moments can be set against the server's lines. `entries` are moments,
+  oldest first: `t` the page's clock (epoch ms), `kind` one of `open`,
+  `error` (the browser saw the stream drop), `closed` (the page closed it),
+  `visible`, `hidden` (the tab), `online`, `offline` (the network) or `other`;
+  `stream` `app` or `session`; `readyState` the browser's state of the stream
+  (0 retrying, 1 open, 2 given up); `msSinceDrop` the time since the last
+  `error`. At most 100 entries per report (`dropped` counts the rest); a report
+  over 16 KB is refused. The labels are listed in
+  `shared/state/pageConnection.ts`.
+
+  These five hold numbers and fixed labels only (plus the browser agent, as in
+  `api.request`), never page text, chat titles, ids or keys. To read a restart
+  in order: `grep -hE '"event":"(events\.(open|close)|network\.(refused|ready)|page\.connection|server\.(start|listening|shutdown))"' ~/.wicho/logs/server-<day>.log`,
+  or one device's drops:
+  `jq -c 'select(.event=="page.connection") | .entries[] | select(.kind=="error")' ~/.wicho/logs/server-<day>.log`.
+  `npm run why` puts all five in its timeline ("Finding out why a chat is in
+  its state").
 - `llama.watch`, `llama.down`, `llama.up`, `llama.model`: every 15 seconds the
   server asks each llama server for its models and writes a line only when
   something changed: it stopped answering, answered again (`downForMs` is how
@@ -4511,6 +4572,12 @@ It prints four sections:
 - **Timeline**: one line per event, oldest first, from the server logs and the
   audit that carry the chat id, plus the start, listening, shutdown and close
   lines of the processes involved. No arguments, prompts or reply text.
+  Connection lines (`events.open`, `events.close`, `network.refused`,
+  `network.ready`, `page.connection`) carry no chat id: they come from the
+  processes involved, or with `--at` from every process in the window, so a
+  restart reads in order. Each is one short line (stream, device address, what
+  happened, durations; never the agent text), and a `page.connection` report is
+  split into one line per moment, placed at the page's own clock.
 - **Missing**: what the command looked for and could not find. Read it as the
   limit of the answer: "no run started/ended events in any log" means the logs
   cannot say when the run began or ended, so only the saved record and the

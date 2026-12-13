@@ -13,7 +13,7 @@ const settle = () => new Promise((r) => setTimeout(r, 0));
 // The server's answer for /api/update-check: the built page's main script,
 // null when the server does not serve a built page.
 function answerBundle(bundle: string | null) {
-  const mock = vi.fn(async () => ({ ok: true, json: async () => ({ updateAvailable: true, builtAt: 123, bundle }) }));
+  const mock = vi.fn(async () => ({ ok: true, json: async () => ({ bundle }) }));
   vi.stubGlobal("fetch", mock);
   return mock;
 }

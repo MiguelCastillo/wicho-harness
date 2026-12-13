@@ -508,6 +508,12 @@ export function sendPageWatch(body: { summary: unknown; entries: unknown[] }): v
   call<void>("POST", "/api/page-watch", body).catch(() => {});
 }
 
+// The page's connection report (frontend/state/connectionLog.ts), for the server log's
+// page.connection line. Numbers and labels only; the caller decides what a failure means.
+export function sendPageConnection(body: { entries: unknown[] }): Promise<void> {
+  return call<void>("POST", "/api/page-connection", body);
+}
+
 export function loadModel(connectorId: string, model: string): Promise<void> {
   return call<void>("POST", `/api/c/${connectorId}/models/load`, { model });
 }

@@ -27,6 +27,7 @@
 import { ApiError, errorText, getSession, sendCommand, sessionHeaders } from "../../shared/api";
 import type { AutoKind, ImageRef, ModelOptions, Picked, Session } from "../../shared/types/index";
 import { openAppEvents, resetAppEvents } from "./appEvents";
+import { closeConnection, watchConnection } from "./connectionLog";
 import { applyPatch, type SessionPatch } from "../../shared/sessions/sessionPatch";
 import type { Answer, Ask } from "../../shared/harness/index";
 import { type RunnerView, needsYou } from "./runView";
@@ -228,7 +229,7 @@ function endRun(id: string, error?: string | null): Promise<void> {
   if (!l) return ending.get(id) ?? Promise.resolve();
   lives.delete(id);
   bump(id);
-  l.source?.close();
+  closeConnection(l.source);
   l.source = null;
   const last = l.session;
   const task = (async () => {
@@ -274,7 +275,7 @@ function dropped(id: string) {
   if (l) {
     lives.delete(id);
     bump(id);
-    l.source?.close();
+    closeConnection(l.source);
   }
   stopped.delete(id);
   notifyAll({ id, kind: "dismissed", view: null });
@@ -309,6 +310,8 @@ function syncWatch(id: string) {
   if (wanted && !l.source && typeof EventSource !== "undefined") {
     const source = new EventSource(`/api/sessions/${id}/events`);
     l.source = source;
+    // Its opens and drops are noted for the server log (connectionLog.ts).
+    watchConnection(source, "session");
     const current = () => lives.get(id) === l;
     listen(source, "snapshot", (data: { session: Session; run: WireRun | null; holder?: WireHolder; actions?: string[] }) => {
       if (!current()) return;
@@ -330,7 +333,7 @@ function syncWatch(id: string) {
     listen(source, "status", (data) => current() && onStatus(id, data));
     listen(source, "removed", () => dropped(id));
   } else if (!wanted && l.source) {
-    l.source.close();
+    closeConnection(l.source);
     l.source = null;
     // What it had is no longer kept current.
     l.session = null;
@@ -523,7 +526,7 @@ async function decide(id: string, askId: string, answerGiven: Answer, always?: A
 
 // For tests: closes every stream and forgets everything.
 export function resetRunClient() {
-  for (const l of lives.values()) l.source?.close();
+  for (const l of lives.values()) closeConnection(l.source);
   globalEvents?.release();
   globalEvents = null;
   resetAppEvents();

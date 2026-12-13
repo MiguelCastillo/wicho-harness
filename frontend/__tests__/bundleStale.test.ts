@@ -1,13 +1,40 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { resetAppEvents } from "../state/appEvents";
 import { getBundleStale, resetBundleStale, subscribeBundleStale } from "../state/bundleStale";
 
 // Lets the check's fetch and its promise chain settle.
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
-// The server's answer: `bundle` plus fields the module must ignore.
+// A stand-in for the browser's EventSource: records the listeners, lets a
+// test fire a named event, and notes when it is closed (the shared stream
+// in state/appEvents.ts closes it when the last listener lets go).
+class FakeSource {
+  static all: FakeSource[] = [];
+  closed = false;
+  readyState = 1;
+  private fns = new Map<string, ((e: any) => void)[]>();
+  constructor(public url: string) {
+    FakeSource.all.push(this);
+  }
+  addEventListener(type: string, fn: (e: any) => void) {
+    this.fns.set(type, [...(this.fns.get(type) ?? []), fn]);
+  }
+  removeEventListener(type: string, fn: (e: any) => void) {
+    this.fns.set(type, (this.fns.get(type) ?? []).filter((f) => f !== fn));
+  }
+  close() {
+    this.closed = true;
+  }
+  // Fires one named event the way the server's stream would.
+  fire(type: string, data: unknown = {}) {
+    for (const fn of this.fns.get(type) ?? []) fn({ data: JSON.stringify(data) });
+  }
+}
+
+// The server's answer: `bundle` plus a field the module must ignore.
 function answerBundle(bundle: string | null) {
-  const mock = vi.fn(async () => ({ ok: true, json: async () => ({ updateAvailable: true, builtAt: 123, bundle, futureField: "ignored" }) }));
+  const mock = vi.fn(async () => ({ ok: true, json: async () => ({ bundle, futureField: "ignored" }) }));
   vi.stubGlobal("fetch", mock);
   return mock;
 }
@@ -20,8 +47,11 @@ function loadPageScript(src: string | null) {
 
 beforeEach(() => {
   resetBundleStale();
-  loadPageScript(null);
+  resetAppEvents();
   vi.unstubAllGlobals();
+  FakeSource.all = [];
+  vi.stubGlobal("EventSource", FakeSource);
+  loadPageScript(null);
 });
 
 describe("the page's staleness against the server's bundle", () => {
@@ -75,7 +105,7 @@ describe("the page's staleness against the server's bundle", () => {
   it("reads only the bundle field, ignoring whatever else the answer holds", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => ({ ok: true, json: async () => ({ bundle: "index-a.js", updateAvailable: true, builtAt: 9, futureField: 1 }) })),
+      vi.fn(async () => ({ ok: true, json: async () => ({ bundle: "index-a.js", futureField: 1 }) })),
     );
     loadPageScript("/assets/index-b.js");
     subscribeBundleStale(() => {});
@@ -117,5 +147,72 @@ describe("the page's staleness against the server's bundle", () => {
     subscribeBundleStale((s) => seen.push(s));
     await settle();
     expect(seen).toEqual([false]);
+  });
+});
+
+describe("hearing the server's update event", () => {
+  it("opens the shared stream with the first listener and lets it go with the last", async () => {
+    answerBundle("index-same.js");
+    loadPageScript("/assets/index-same.js");
+    const off = subscribeBundleStale(() => {});
+    await settle();
+    expect(FakeSource.all).toHaveLength(1);
+    expect(FakeSource.all[0].url).toBe("/api/events");
+    off();
+    expect(FakeSource.all[0].closed).toBe(true);
+  });
+
+  it("re-checks when the server announces, and is stale when the new bundle differs", async () => {
+    answerBundle("index-oldhash.js");
+    loadPageScript("/assets/index-oldhash.js");
+    const seen: boolean[] = [];
+    subscribeBundleStale((s) => seen.push(s));
+    await settle();
+    expect(getBundleStale()).toBe(false);
+    const afterNews = answerBundle("index-newhash.js");
+    FakeSource.all[0].fire("update");
+    await settle();
+    expect(afterNews).toHaveBeenCalledTimes(1);
+    expect(getBundleStale()).toBe(true);
+    expect(seen).toEqual([false, true]);
+  });
+
+  it("re-checks, but stays not stale, when the announced bundle is the one the page loaded", async () => {
+    answerBundle("index-same.js");
+    loadPageScript("/assets/index-same.js");
+    subscribeBundleStale(() => {});
+    await settle();
+    const afterNews = answerBundle("index-same.js");
+    FakeSource.all[0].fire("update");
+    await settle();
+    expect(afterNews).toHaveBeenCalledTimes(1);
+    expect(getBundleStale()).toBe(false);
+  });
+
+  it("leaves the state unchanged when the re-check cannot be answered", async () => {
+    answerBundle("index-newhash.js");
+    loadPageScript("/assets/index-oldhash.js");
+    subscribeBundleStale(() => {});
+    await settle();
+    expect(getBundleStale()).toBe(true);
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      throw new Error("server down");
+    }));
+    FakeSource.all[0].fire("update");
+    await settle();
+    expect(getBundleStale()).toBe(true);
+  });
+
+  it("ignores every other event on the stream", async () => {
+    const fetchMock = answerBundle("index-same.js");
+    loadPageScript("/assets/index-same.js");
+    subscribeBundleStale(() => {});
+    await settle();
+    for (const type of ["snapshot", "status", "saved", "removed", "thread", "work", "restart"]) {
+      FakeSource.all[0].fire(type);
+    }
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(getBundleStale()).toBe(false);
   });
 });
