@@ -20,6 +20,7 @@ import {
   extractContext,
   extractPlanSummary,
   stepLine,
+  runningStep,
   parseQuestion,
   recoveryPrompt,
   stepOutput,
@@ -82,6 +83,26 @@ describe("stepLine", () => {
 
   it("joins a text's lines into one", () => {
     expect(stepLine({ text: "First line\n  second line" })).toBe("First line second line");
+  });
+});
+
+describe("runningStep", () => {
+  const step = (id: string, status: PlanStep["status"], summary?: string): PlanStep => ({ id, text: `Do ${id}`, summary, status });
+
+  it("is null for no plan, an empty plan or a plan with every step done", () => {
+    expect(runningStep(undefined)).toBeNull();
+    expect(runningStep([])).toBeNull();
+    expect(runningStep([step("a", "done"), step("b", "done")])).toBeNull();
+  });
+
+  it("is the running step, numbered, even when an earlier step is not done", () => {
+    const plan = [step("a", "waiting", "Blocked on a question"), step("b", "running", "Make the note spin"), step("c", "pending", "Later step")];
+    expect(runningStep(plan)).toEqual({ number: 2, total: 3, text: "Make the note spin" });
+  });
+
+  it("is the first not-done step when none is running", () => {
+    const plan = [step("a", "done"), step("b", "pending", undefined), step("c", "failed", "Fix the field")];
+    expect(runningStep(plan)).toEqual({ number: 2, total: 3, text: "Do b" });
   });
 });
 

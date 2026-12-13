@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Box, Button, Collapse, Paper, Stack, Typography } from "@mui/material";
-import { reportParts, threadStatusWord, type NoteView } from "../../../shared/harness/index";
+import { reportParts, threadStatusWord, type NoteView, type RunningStep } from "../../../shared/harness/index";
 import WorktreeLines from "./WorktreeLines";
 import MarkdownRenderer from "../chat/MarkdownRenderer";
 import { PanelAction } from "../shared/Panel";
@@ -33,6 +33,10 @@ function boldLabels(text: string): string {
 // While the thread waits on a question the note carries it: `prompt` is the
 // same prompt the thread shows, answered from here; a question the note can't
 // show (`needsYou`) says "Needs you" with a button that opens the thread.
+// While the thread runs, `step` is the step it is on now (its number, the
+// plan's length and the step's line, from the server's session plan), shown
+// under the summary as "Step 3 of 7: <text>"; nothing is drawn when the step
+// is unknown.
 export default function ThreadNote({
   summary,
   view,
@@ -40,6 +44,7 @@ export default function ThreadNote({
   prompt,
   needsYou,
   where,
+  step,
 }: {
   summary: string;
   view: NoteView;
@@ -48,6 +53,8 @@ export default function ThreadNote({
   needsYou?: boolean;
   // Where the thread's work lives (worktreeLines); none when it used no worktree.
   where?: string[];
+  // The step the thread is working on now (numbered, see runningStep); only while it runs.
+  step?: RunningStep;
 }) {
   const [showDetails, setShowDetails] = useState(false);
   const status = view.status;
@@ -86,6 +93,12 @@ export default function ThreadNote({
             // A long word in the summary breaks instead of running past the padding.
             <Typography variant="body1" sx={{ mt: 0.75, textAlign: "left", color: "text.secondary", overflowWrap: "anywhere" }}>
               {summary}
+            </Typography>
+          )}
+          {/* The step in progress, while the thread runs; nothing when unknown. */}
+          {view.running && step && (
+            <Typography variant="body1" sx={{ mt: 0.75, textAlign: "left", color: "text.secondary", overflowWrap: "anywhere" }}>
+              Step {step.number} of {step.total}: {step.text}
             </Typography>
           )}
         </Box>

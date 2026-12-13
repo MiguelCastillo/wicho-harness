@@ -185,7 +185,7 @@ import { NoticeAlert } from "../shared/NoticeAlert";
 import ErrorBanner from "./ErrorBanner";
 import { drawnActions, pastPlanActions, type Action } from "../../state/actions";
 import { PlanView } from "../plan/Plan";
-import { applyThreadEvent, noteAskKind, noteView, onlyVerdict, planResult, shownText, threadStatus, worktreeLines, type ThreadStatus } from "../../../shared/harness/index";
+import { applyThreadEvent, noteAskKind, noteView, onlyVerdict, planResult, runningStep, shownText, threadStatus, worktreeLines, type RunningStep, type ThreadStatus } from "../../../shared/harness/index";
 import {
   allViews,
   askAside,
@@ -2754,9 +2754,14 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // The question each thread is waiting on, with the way to answer it (the
   // same as the thread's own view has, a command to the thread's session).
   const [threadAsks, setThreadAsks] = useState<Record<string, NonNullable<RunnerView["ask"]>>>({});
+  // The step each running thread is on now (see runningStep), so its note can
+  // show the work in progress. Set only from the server's session plan;
+  // cleared when the run is stopped or the session is unknown, never guessed.
+  const [threadSteps, setThreadSteps] = useState<Record<string, RunningStep>>({});
   useEffect(() => {
     setThreadStatuses({});
     setThreadAsks({});
+    setThreadSteps({});
     if (!loaded || !loadedOk.current) return;
     let current = true;
     const fromView = (id: string, v: RunnerView) => {
@@ -2764,6 +2769,14 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
         const { [id]: old, ...rest } = m;
         if (old === v.ask) return m;
         return v.ask ? { ...rest, [id]: v.ask } : rest;
+      });
+      setThreadSteps((m) => {
+        const { [id]: _old, ...rest } = m;
+        // Only while the run is going and the server has the session: a
+        // stopped run or an unknown session shows no step.
+        if (v.status === "stopped" || !v.session) return rest;
+        const step = runningStep(v.session.plan);
+        return step ? { ...rest, [id]: step } : rest;
       });
       setThreadStatuses((m) => {
         const { [id]: _old, ...rest } = m;
@@ -2778,8 +2791,14 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
         continue;
       }
       getSession(t.sessionId)
-        // A child the server says is running spins; its end will bring the outcome.
-        .then((c): ThreadStatus | "running" => (c.run ? "running" : threadStatus(withSessionDefaults(c))))
+        .then((c) => {
+          // While its run is going, the child's own saved session shows the
+          // step it is on; a session with no plan shows none.
+          const step = c.run ? runningStep(c.plan) : null;
+          if (current && step) setThreadSteps((m) => ({ ...m, [t.sessionId]: step }));
+          // A child the server says is running spins; its end will bring the outcome.
+          return (c.run ? "running" : threadStatus(withSessionDefaults(c))) as ThreadStatus | "running";
+        })
         .catch((): ThreadStatus => "missing")
         .then((status) => {
           // A run may have started for it while this was read.
@@ -2790,7 +2809,13 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     const unsubscribe = subscribeAll((e) => {
       if (!current || !ids.has(e.id)) return;
       if (e.view) fromView(e.id, e.view);
-      else setThreadAsks(({ [e.id]: _gone, ...rest }) => rest);
+      else {
+        setThreadAsks(({ [e.id]: _gone, ...rest }) => rest);
+        setThreadSteps((m) => {
+          const { [e.id]: _step, ...restSteps } = m;
+          return restSteps;
+        });
+      }
     });
     return () => {
       current = false;
@@ -3035,6 +3060,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
           key={`thread-${t.sessionId}`}
           summary={t.summary}
           view={noteView(t, threadStatuses[t.sessionId])}
+          step={threadSteps[t.sessionId]}
           onOpen={() => openSession(t.sessionId, true, t.planId ?? "")}
           prompt={
             threadAsks[t.sessionId] && noteAskKind(threadAsks[t.sessionId].ask) === "answer" ? (

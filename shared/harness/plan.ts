@@ -84,6 +84,20 @@ export function stepLine(step: { text: string; summary?: string | null }): strin
   return step.text.replace(/\s+/g, " ").trim();
 }
 
+// The step a plan is on now, numbered: its position (1-based), the plan's
+// length, and its tidied line (stepLine). The step marked running, else the
+// first not-done step, else null (no plan, no steps, or all done). Used to show
+// what a running thread is doing while its run goes (the thread note in the
+// chat). A plan with nothing running shows its first unfinished step; there is
+// never a guess when the plan is unknown.
+export type RunningStep = { number: number; total: number; text: string };
+export function runningStep(plan: readonly PlanStep[] | undefined | null): RunningStep | null {
+  if (!plan || plan.length === 0) return null;
+  const running = plan.findIndex((s) => s.status === "running");
+  const i = running >= 0 ? running : plan.findIndex((s) => s.status !== "done");
+  return i < 0 ? null : { number: i + 1, total: plan.length, text: stepLine(plan[i]) };
+}
+
 // Whether a step offers "The check is wrong: mark it done": a step the check
 // rejected, whether the dispute flow left it disputed or failed. The check is
 // a model and can be wrong either way, so the user can override both.
