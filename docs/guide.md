@@ -2042,12 +2042,17 @@ marks itself pending and keeps serving while it waits:
   carries a `kind` the server decides: "pending" while the restart is this
   server's own, "done" when the event names an ask from before this process
   started — which can only be the server that went down, so it is the new
-  server's word that the restart is over. The chat's banner says so once
-  ("The server restarted. Everything was saved before it went down.") and
-  clears; the event stream reconnects by itself (the browser's own retry), so
-  a page that was away through the restart is told the new server's state
-  with its first snapshot. The page never works the "done" out itself: it
-  only draws the `kind` the server puts on the event.
+  server's word that the restart is over. The chat's banner says so once,
+  but only to a page that saw the restart go pending — the message is for
+  clients connected for the restart — and clears ("The server restarted.
+  Everything was saved before it went down."). A page that never saw the
+  pending is shown nothing: a stream that merely dropped and reconnected,
+  or a page that opened after the restart, gets no done banner. The event
+  stream reconnects by itself (the browser's own retry), so a page that was
+  away through the restart is told the new server's state with its first
+  snapshot. The page never works the "done" out itself: it only draws the
+  `kind` the server puts on the event, and never reads a dropped stream as
+  a restart.
 - The "The server restarted during this reply." line with **Continue** comes
   only from the escape paths — **Stop**, a take-over, or a second shutdown
   signal that kills the process — never from a restart that waited and saved.

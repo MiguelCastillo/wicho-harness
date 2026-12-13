@@ -8,9 +8,11 @@ import { NoticeAlert } from "../shared/NoticeAlert";
 // frontend/state/restartNotice.ts). The page only draws what the server's
 // event says: nothing at all before an event has been heard, and nothing for
 // "idle" — the new server's snapshot says idle, which clears the banner.
-// When the new server's event says the restart is done (its `kind: "done"`),
-// the banner says so and clears by itself after 5 seconds; the user can also
-// dismiss it with the button in the banner's actions row. The page never
+// The done banner is news only for a page that saw the restart go pending
+// (the state module decides that, not the component): a page that merely
+// reconnected after a dropped stream is never told "The server restarted."
+// The done word clears by itself after 5 seconds; the user can also dismiss
+// it with the button in the banner's actions row. The page never
 // works the restart state out itself: the banner appears and disappears only
 // on the server's events (the timer only takes the done word away).
 // While pending, an elapsed-seconds counter ticks once per second. It is a

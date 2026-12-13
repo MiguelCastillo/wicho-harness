@@ -111,22 +111,20 @@ describe("the restart done signal", () => {
     expect(done).toHaveLength(0);
   });
 
-  it("is told for a done event when the page's own stream dropped (a fast restart)", () => {
+  it("is not told for a done event when the page's own stream merely dropped", () => {
     subscribeRestart(() => {});
     const done: number[] = [];
     subscribeRestartDone(() => done.push(1));
-    // The page lived through the restart: its connection to the old server
-    // dropped (the browser fires `error`), then it reconnected to the new one.
+    // The page's connection dropped (the browser fires `error`) and reconnected
+    // to the same server, but this page never saw a restart go pending: it is
+    // not told the restart is done. The done news is only for clients
+    // connected for the restart.
     act(() => events().emit("error", {}));
-    // The new server's first word: done. Even though this page never heard a
-    // pending event (the restart was over in milliseconds), it was here for
-    // it, so it is told.
     act(() => events().emit("restart", { id: "", kind: "done", state: "idle", askedAt: 100, open: 0, live: 0 }));
-    expect(done).toHaveLength(1);
-    // Told once: the server keeps saying done on every event, the page is not
-    // told again.
+    expect(done).toHaveLength(0);
+    // Told again on every done event it would not be: the page is not told.
     act(() => events().emit("restart", { id: "", kind: "done", state: "idle", askedAt: 100, open: 0, live: 0 }));
-    expect(done).toHaveLength(1);
+    expect(done).toHaveLength(0);
   });
 
   it("lets go of the done listener without closing the stream others use", () => {
@@ -180,16 +178,15 @@ describe("the restart notice in the chat", () => {
     expect(el.textContent).not.toContain("The server is restarting");
   });
 
-  it("shows the green banner after a fast restart the page never saw go pending", () => {
+  it("draws nothing for a done event after a dropped stream the page saw no pending on", () => {
     const el = draw(<RestartNotice />);
-    // The restart is over in milliseconds: the page's connection drops before
-    // it ever hears a pending event, then it reconnects to the new server.
+    // The page's connection drops before it ever hears a pending event, then
+    // it reconnects to the same server, whose first word is done. The page
+    // never saw a restart go pending, so no banner shows: the done news is
+    // only for clients connected for the restart.
     act(() => events().emit("error", {}));
-    expect(el.textContent).toBe(""); // the drop alone draws nothing
-    // The new server's first word: done. The page was here for it, so the
-    // green banner shows even though no pending event was ever heard.
     act(() => events().emit("restart", { id: "", kind: "done", state: "idle", askedAt: 100, open: 0, live: 0 }));
-    expect(el.textContent).toContain("The server restarted");
+    expect(el.textContent).toBe("");
   });
 
   it("draws nothing for a done event when the page never saw a restart going", () => {
