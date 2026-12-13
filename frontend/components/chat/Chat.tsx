@@ -182,6 +182,7 @@ import HeldElsewhereLine from "./HeldElsewhereLine";
 import RestartNotice from "./RestartNotice";
 import BundleNotice from "./BundleNotice";
 import { NoticeAlert } from "../shared/NoticeAlert";
+import ErrorBanner from "./ErrorBanner";
 import { drawnActions, pastPlanActions, type Action } from "../../state/actions";
 import { PlanView } from "../plan/Plan";
 import { applyThreadEvent, noteAskKind, noteView, onlyVerdict, planResult, shownText, threadStatus, worktreeLines, type ThreadStatus } from "../../../shared/harness/index";
@@ -211,16 +212,20 @@ import ThreadNote from "../work/ThreadNote";
 import { StatusIcon } from "../plan/StatusMark";
 import {
   clearOnShow,
+  clearRecheck,
+  hasTransient,
   clearSendRefusal,
+  dismissVisible,
   dropSession,
   emptyChatErrors,
   leaveSession,
   mirrorRun,
   setGlobal,
   setSession as setSessionError,
-  visibleError,
+  visibleEntry,
   type ChatErrors,
 } from "../../state/chatErrors";
+import { LOADS, loadFailure, type LoadName } from "../../state/loadFailure";
 import { withSessionDefaults } from "../../../shared/state/sessionDefaults";
 import { CONTEXT_FULL_AT, CONTEXT_WARN_AT, contextShare } from "../../../shared/harness/index";
 import { emptySessionState, fromSession, stateKey, toSession } from "../../state/sessionState";
@@ -471,10 +476,15 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // session they belong to (see frontend/state/chatErrors.ts). The owner of a message is
   // kept in the same state as the message, so the banner follows the open session.
   const [errors, setErrors] = useState<ChatErrors>(emptyChatErrors);
-  const showGlobalError = (message: string | null) => setErrors((s) => setGlobal(s, message));
+  // A plain message is dismissible; a failed load goes through showLoadFailure,
+  // which decides its kind (frontend/state/loadFailure.ts).
+  const showGlobalError = (message: string | null) =>
+    setErrors((s) => setGlobal(s, message === null ? null : { message, kind: "dismissible" }));
+  const showLoadFailure = (load: LoadName, e: unknown) => setErrors((s) => setGlobal(s, loadFailure(load, e)));
   // Always pass the id of the session the action started in, so a failure that
   // comes late lands in its own session.
-  const showSessionError = (id: string, message: string | null) => setErrors((s) => setSessionError(s, id, message));
+  const showSessionError = (id: string, message: string | null) =>
+    setErrors((s) => setSessionError(s, id, message === null ? null : { message, kind: "dismissible" }));
   // The field problems of the open chat's last refusal (a create, a run or a
   // message the server refused for its connection or model), drawn as a mark on
   // the picker for each field (frontend/lib/fieldMarks.ts). The plain message still
@@ -1238,7 +1248,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // The banner under the chat: the open session's own message, else a global one.
-  const error = visibleError(errors, sessionId);
+  const error = visibleEntry(errors, sessionId);
   // What is in the message box (text and images), kept outside React state so
   // typing doesn't redraw the chat: only the box and the Edit buttons on
   // screen read it (see messageBox.ts). The chat puts text in the box with
@@ -1465,12 +1475,88 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     return subscribeAll(refresh);
   }, []);
 
+  // The loads a failed-load banner can name (frontend/state/loadFailure.ts). A
+  // load that works takes its own transient banner away; one that fails shows
+  // the banner again. Trying again, the chat showing and the signals that say
+  // things are back all run them together through reloadAll; recheckAction only
+  // says whether the page knows the check a banner names.
+  const loadSessions = () =>
+    listSessions()
+      .then((l) => {
+        setSessions(l);
+        setErrors((s) => clearRecheck(s, LOADS.sessions.recheck));
+      })
+      .catch((e) => showLoadFailure("sessions", e));
+  const loadConnectors = () =>
+    getConnectors()
+      .then((l) => {
+        setConnectors(l.connectors);
+        setConnectorsRead((n) => n + 1);
+        setErrors((s) => clearRecheck(s, LOADS.connectors.recheck));
+      })
+      .catch((e) => showLoadFailure("connectors", e));
+  const loadPreferences = () =>
+    getPreferences()
+      .then((p) => {
+        setPrefs(p);
+        setErrors((s) => clearRecheck(s, LOADS.preferences.recheck));
+      })
+      .catch((e) => showLoadFailure("preferences", e));
+  const loadModelSettings = () =>
+    getModelSettings()
+      .then((m) => {
+        setModelSettings(m);
+        setErrors((s) => clearRecheck(s, LOADS.modelSettings.recheck));
+      })
+      .catch((e) => showLoadFailure("modelSettings", e));
+  // The function that reruns the check an error names, or undefined when it
+  // names none or one this page doesn't know (unknown never gets a button).
+  const recheckAction = (recheck: string | undefined): (() => void) | undefined => {
+    const loads: Record<string, () => Promise<void>> = {
+      [LOADS.sessions.recheck]: loadSessions,
+      [LOADS.connectors.recheck]: loadConnectors,
+      [LOADS.preferences.recheck]: loadPreferences,
+      [LOADS.modelSettings.recheck]: loadModelSettings,
+    };
+    const load = recheck === undefined ? undefined : loads[recheck];
+    return load && (() => void load());
+  };
+  // Every load a failed-load banner can name. Used when the chat shows (a
+  // server that was down may be back, Settings may have changed things) and
+  // when a signal says things are back.
+  const reloadAll = () => {
+    loadSessions();
+    loadConnectors();
+    loadPreferences();
+    loadModelSettings();
+  };
+  // The signals arrive after this render is over, so they call the latest one.
+  const reloadAllRef = useRef(reloadAll);
+  reloadAllRef.current = reloadAll;
+  // What the signals need to decide whether anything is waiting to be rechecked.
+  const recheckWaiting = useRef({ visible, waiting: false });
+  recheckWaiting.current = { visible, waiting: hasTransient(errors) };
+  // The tab coming back to the foreground and the network coming back are the
+  // signals that things are normal again: if a transient banner is showing,
+  // everything is loaded again, and each load that works removes its own banner.
+  useEffect(() => {
+    const recheck = () => {
+      if (recheckWaiting.current.visible && recheckWaiting.current.waiting) reloadAllRef.current();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") recheck();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("online", recheck);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("online", recheck);
+    };
+  }, []);
+
   useEffect(() => {
     saveSessionId(sessionId);
     loadSession(sessionId);
-    listSessions()
-      .then(setSessions)
-      .catch((e) => showGlobalError(e.message));
   }, []);
 
   // The session as it is now, built from the current state.
@@ -1965,18 +2051,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   useEffect(() => {
     if (!visible) return;
     setErrors((s) => clearOnShow(s, openId.current));
-    getConnectors()
-      .then((l) => {
-        setConnectors(l.connectors);
-        setConnectorsRead((n) => n + 1);
-      })
-      .catch((e) => showGlobalError(e.message));
-    getPreferences()
-      .then(setPrefs)
-      .catch((e) => showGlobalError(e.message));
-    getModelSettings()
-      .then(setModelSettings)
-      .catch((e) => showGlobalError(e.message));
+    reloadAll();
     // A failure leaves them off: the message goes out as it did before experiments.
     getExperiments()
       .then(setExperiments)
@@ -3524,7 +3599,14 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
               </Alert>
             )}
             {folderNotice(folderProblems) && <Alert severity="warning">{folderNotice(folderProblems)}</Alert>}
-            {error && <Alert severity="error">{error}</Alert>}
+            {error && (
+              <ErrorBanner
+                error={error}
+                fromRun={"fromRun" in error && error.fromRun === true}
+                onTryAgain={error.kind === "transient" && recheckAction(error.recheck) ? reloadAll : undefined}
+                onDismiss={() => setErrors((s) => dismissVisible(s, openId.current))}
+              />
+            )}
           </Stack>
           {/* Room for a just-sent message to reach the top (see pinRef). Its
               height is measured from the page, so it is in px; 0 draws nothing. */}

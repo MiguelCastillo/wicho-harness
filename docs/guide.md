@@ -4661,6 +4661,46 @@ directory has an `AGENTS.md`, its text goes into the model's system prompt whole
 characters), most important principles first. Loading is not enforcement, so
 each principle also needs a test that fails when it is broken.
 
+### Error banners say how they end
+
+Every error banner says how it ends: transient ones recheck and clear
+themselves, others can be dismissed; the kind is set where the error is made.
+
+- **Why.** On a phone, a banner reading just "Load failed" (the browser's raw
+  network error) once stayed up until a page reload, with no hint of what had
+  failed, no button and no sign that things had recovered.
+- **Two kinds** (`frontend/state/chatErrors.ts`). *Transient*: a signal tells
+  when things are back to normal; the banner rechecks by itself on that signal,
+  removes itself on success, has a Try again button, and its text says what
+  couldn't be done. *Dismissible*: not transient; the user closes it with
+  Dismiss. Every entry, global or per chat, is made with a kind, and the types
+  refuse one without it.
+- **The kind is decided where the error is made**, never guessed from the
+  message text. A request that gets no answer fails with
+  `ServerUnreachableError` (`shared/api.ts`) instead of the browser's raw
+  message; `loadFailure` (`frontend/state/loadFailure.ts`) turns it into a
+  transient entry that names the load ("Can't reach the wicho server, so the
+  chat list didn't load") and any other failure into a dismissible one. A
+  transient entry names its recheck by id (`load:sessions` and the like).
+- **Signals.** The tab coming back to the foreground (`visibilitychange`) and
+  the browser's `online` event rerun the loads while a transient banner shows.
+  A successful load removes its own banner; a failed one shows it again.
+- **Drawing** (`frontend/components/chat/ErrorBanner.tsx`). The buttons go in
+  the banner's actions row. An error copied from the server's run (`fromRun`)
+  belongs to the server and is drawn as before, without buttons. A transient
+  entry whose recheck the page doesn't know gets Dismiss, so no banner is left
+  with nothing to press.
+- **Left as they were:** banners derived from live state (an unreachable
+  connection, a chat not loaded, a missing model, the folder notice) already
+  recover by themselves; server-sent refusals keep their own wording and are
+  dismissible.
+- **Later:** a slow retry timer while a transient banner shows, and an audit of
+  the other banners (restart notice, bundle notice, held-elsewhere line, voice
+  error).
+- **Guard:** `frontend/__tests__/errorBannersSayHowTheyEnd.test.ts` fails if the
+  chat draws its error as a bare `<Alert>{error}</Alert>` again, or if an error
+  entry can be written without a kind.
+
 ### API keys (full wording)
 
 A saved key lives encrypted in `~/.wicho/.keys` (AES-256-GCM, `backend/platform/secrets.ts`)

@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { ApiError, getConnectors } from "../api";
+import { ApiError, ServerUnreachableError, getConnectors } from "../api";
 
 // The message of an ApiError comes from the body's `error`: our own server
 // sends a plain string, a llama server sends an object with a `message`.
@@ -44,5 +44,23 @@ describe("ApiError message", () => {
     answer(500, "Internal Server Error", {});
     const e = await failure();
     expect(e.message).toBe("GET /api/connectors: 500 Internal Server Error");
+  });
+});
+
+describe("a request that got no answer", () => {
+  it("becomes ServerUnreachableError, whatever the browser called it", async () => {
+    for (const raw of ["Load failed", "Failed to fetch"]) {
+      vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError(raw); }));
+      const e = await failure();
+      expect(e).toBeInstanceOf(ServerUnreachableError);
+      expect(e).not.toBeInstanceOf(ApiError);
+      expect(e.message).toBe("Can't reach the wicho server.");
+    }
+  });
+
+  it("lets an abort through unchanged", async () => {
+    const abort = new DOMException("The operation was aborted.", "AbortError");
+    vi.stubGlobal("fetch", vi.fn(async () => { throw abort; }));
+    expect(await failure()).toBe(abort);
   });
 });

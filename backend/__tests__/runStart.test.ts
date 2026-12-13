@@ -272,7 +272,7 @@ describe("the run command's starter", () => {
       throw new TypeError("fetch failed");
     });
     const e = await refusal(start("a"));
-    expect(e).toMatchObject({ status: 502, message: "The plan didn't start: couldn't read the list of servers. fetch failed" });
+    expect(e).toMatchObject({ status: 502, message: "The plan didn't start: couldn't read the list of servers. Can't reach the wicho server." });
   });
 
   it("refuses a second start before asking anything", async () => {

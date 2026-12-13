@@ -274,13 +274,32 @@ export function errorText(data: unknown, fallback: string): string {
   return fallback;
 }
 
+// A request that got no answer at all (the server is down, the network is off,
+// the phone was asleep). The browser's own wording for this differs and says
+// nothing useful ("Load failed" in Safari, "Failed to fetch" in Chrome), so the
+// caller gets one plain sentence instead. An aborted request is not this.
+export class ServerUnreachableError extends Error {
+  constructor() {
+    super("Can't reach the wicho server.");
+    this.name = "ServerUnreachableError";
+  }
+}
+
 async function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(apiOrigin ? apiOrigin + path : path, {
-    method,
-    headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...sessionHeaders() },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal,
-  });
+  let res: Response;
+  try {
+    res = await fetch(apiOrigin ? apiOrigin + path : path, {
+      method,
+      headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...sessionHeaders() },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
+    });
+  } catch (e) {
+    // fetch rejects with a TypeError when it got no answer; an abort is a
+    // DOMException (AbortError) and passes through unchanged.
+    if (e instanceof TypeError) throw new ServerUnreachableError();
+    throw e;
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(errorText(data, `${method} ${path}: ${res.status} ${res.statusText}`), res.status, data);
   return data;

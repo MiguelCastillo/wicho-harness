@@ -62,6 +62,12 @@ human to catch a violation is itself a failure of the principle.
   clears a required item. Runs use the stored connection and model, never the
   page's. Tests: `newChatEnvironment`, `runStart`, `commands`, `chatOnServer`.
   Details: docs/guide.md, "Principles: full wording (from AGENTS.md)".
+- **Every error banner says how it ends.** Transient ones recheck and clear
+  themselves (on the tab returning or the network coming back) and have Try
+  again; the others have Dismiss. The kind is set where the error is made, never
+  guessed from its text. A banner with free text and no way out is a bug. Test:
+  `errorBannersSayHowTheyEnd`.
+  Details: docs/guide.md, "Error banners say how they end".
 - **The app never clears or cuts a chat's history by itself** — not on its own
   and not as a side effect (starting a todo, opening a chat, restarting). To
   begin fresh, make a new chat. Only the compaction the user turns on may move
