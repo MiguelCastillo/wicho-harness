@@ -95,9 +95,23 @@ export default function ThreadNote({
               {summary}
             </Typography>
           )}
-          {/* The step in progress, while the thread runs; nothing when unknown. */}
+          {/* The step in progress, while the thread runs; nothing when unknown.
+              Separated from the summary by a hairline (as elsewhere in the app,
+              borders are px) and set in bold grey so it stands out. */}
           {view.running && step && (
-            <Typography variant="body1" sx={{ mt: 0.75, textAlign: "left", color: "text.secondary", overflowWrap: "anywhere" }}>
+            <Typography
+              variant="body1"
+              sx={{
+                mt: 0.75,
+                pt: 1,
+                borderTop: 1,
+                borderColor: "divider",
+                textAlign: "left",
+                color: "text.secondary",
+                fontWeight: 700,
+                overflowWrap: "anywhere",
+              }}
+            >
               Step {step.number} of {step.total}: {step.text}
             </Typography>
           )}
