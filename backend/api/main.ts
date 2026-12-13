@@ -26,7 +26,7 @@ import { handler, whenServing } from "./plugin.ts";
 import { liveRunIds, runOptionsOf, stopAllRuns } from "../sessions/runners.ts";
 import { cutAllRuns, drainUntilQuiet } from "../sessions/runHub.ts";
 import * as restartState from "../sessions/restartState.ts";
-import { setDistFolder, setStartedAt } from "../sessions/buildFreshness.ts";
+import { setDistFolder, setServesBuiltPage, setStartedAt } from "../sessions/buildFreshness.ts";
 import { prepareLoginEnv } from "../tools/terminal.ts";
 import { openRequests } from "../platform/upstreamLog.ts";
 
@@ -234,6 +234,9 @@ export function createApp(dist: string = defaultDist, options: { https?: boolean
   if (options.watchUpdate !== false) {
     setStartedAt(startedAt);
     setDistFolder(path.resolve(dist));
+    // This server serves the built page from disk on every request, so the
+    // update answer also names the bundle on disk (see buildFreshness.ts).
+    setServesBuiltPage(true);
   }
   // whenServing and logServing take a plain http Server (Vite's own HTTP/2 server
   // goes through them the same way); they use only what both kinds share.

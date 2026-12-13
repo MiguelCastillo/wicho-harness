@@ -180,7 +180,7 @@ import {
 import type { NoteKindId } from "../../../shared/harness/index";
 import HeldElsewhereLine from "./HeldElsewhereLine";
 import RestartNotice from "./RestartNotice";
-import UpdateNotice from "./UpdateNotice";
+import BundleNotice from "./BundleNotice";
 import { NoticeAlert } from "../shared/NoticeAlert";
 import { drawnActions, pastPlanActions, type Action } from "../../state/actions";
 import { PlanView } from "../plan/Plan";
@@ -3396,9 +3396,10 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
             {/* The server says a restart was asked for (its `restart` event);
                 the component clears itself when the new server says idle. */}
             <RestartNotice />
-            {/* The server says the built client is newer than itself (its
-                `update` event): frontend changes need a restart. */}
-            <UpdateNotice />
+            {/* The server's update-check says its built bundle is a different
+                one than the bundle this page loaded: reload for the new version.
+                Pinned and never self-clearing, like the restart banner. */}
+            <BundleNotice />
             {connector === null ? (
               <Stack spacing={2} sx={{ alignItems: "center", mt: 8 }}>
                 {(connectors ?? []).length === 0 ? (

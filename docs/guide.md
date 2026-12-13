@@ -2521,8 +2521,10 @@ step that was running when the page closed comes back as pending.
     is empty) right after every snapshot and whenever the answer moves: whether
     the built client on disk is newer than the running server, so the server
     needs a restart to pick up frontend changes (see
-    [The restart manager](#the-restart-manager)). The page draws a notice from
-    it and never works the answer out itself. The server clears its saved answer for the
+    [The restart manager](#the-restart-manager)). The page draws no notice from
+    it yet — a long-open page hearing about a new version without reloading is a
+    later layer; today the check happens once on page load
+    (`GET /api/update-check`). The server clears its saved answer for the
     work list (shared for 5 seconds so many tabs cost one set of git calls)
     before it sends the event, so the page's reload right after is fresh. The
     work list in the page reads again on that event, when the tab becomes
@@ -3890,18 +3892,26 @@ version can fail to load its old script files; a reload fixes both. A change in
 `backend/`, `shared/` (which the app imports too, `shared/harness/` included) or
 the dependencies needs the full restart. When unsure, restart.
 
-**The page is told when a rebuild needs a restart.** The server compares the
-built client against when it started: a file of `genfiles/dist` written after
-the start means the running server still serves the page it started with. That
-answer is the server's alone (AGENTS.md: the server decides). The page hears it
-two ways — an `update` event on the app-wide stream (`GET /api/events`, sent
-right after every snapshot and whenever the answer moves), and
-`GET /api/update-check` for an ordinary answer — and draws a notice in the chat
-("the page was rebuilt while the server was running"). The page never works the
-answer out itself. Acting on it stays the restart manager's job: the notice has
-no button, and the restart is asked for through the manager's `POST /restart`.
-The check is read-only and re-runs on a slow timer (30 s), so a build made
-while no page asks is still announced.
+**The page is told when it runs an old build.** `GET /api/update-check` answers
+whether the built client on disk is newer than the running server, and names the
+build on disk — `bundle` is the built page's main script filename (the hashed
+one read from the built `index.html`), or `null` when this server does not serve
+the built page (the dev and preview servers serve source) or there is no build.
+That answer is the server's alone (AGENTS.md: the server decides). On load the
+page asks the check once and compares `bundle` against the script filename it
+loaded itself: when the two differ, a pinned banner sits at the top of the chat
+— the same look as the restart banner, never dismissing itself — saying a new
+version of the page is available and offering a Reload button. Reloading picks
+up the new build and the banner is gone; a server-side change still goes
+through the restart manager's `POST /restart` (see
+[The restart manager](#the-restart-manager)). A dev page, no build, or an
+unreachable server all mean no banner: the page never works the answer out from
+anything else. The page checks once and never re-asks; the server itself
+re-checks the folder on a slow timer (30 s) and sends an `update` event on the
+app-wide stream (`GET /api/events`) when the answer moves, but the page draws no
+notice from that event yet — a long-open page hearing about the new version
+without reloading is a later layer. The check only reads: it never writes the
+build folder or any state.
 
 To restart from a phone, ask a chat model to do it: its commands run on this
 computer, so it calls `curl -X POST http://127.0.0.1:5170/restart`, then checks

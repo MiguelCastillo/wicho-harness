@@ -17,7 +17,7 @@
 // api/main.ts and api/plugin.ts); until it says, nothing is watched and the
 // answer is "no update".
 
-import { readdir, stat } from "node:fs/promises";
+import { readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import * as hub from "./runHub.ts";
 
@@ -33,6 +33,23 @@ export const CHECK_MS = 30_000;
 export interface UpdateStatus {
   updateAvailable: boolean;
   builtAt: number;
+  // The filename of the built page's main script (e.g. "index-abc123.js"),
+  // read from the built index.html on disk: the page reads its own identity
+  // from the src of its script tag, and this is the identity of the page as
+  // built. Null when this server does not serve the built client (the dev and
+  // preview servers serve source) or when there is no build to read.
+  bundle: string | null;
+}
+
+// Whether this server serves the built client from disk on every request (the
+// prod server does; the dev and preview servers serve from source and only
+// watch the folder for changes). Only when it does, the answer names the
+// bundle on disk: a dev server whose folder happens to hold an old build must
+// still answer bundle null, or a dev page would compare itself against a
+// build it never loads.
+let servesBuiltPage = false;
+export function setServesBuiltPage(yes: boolean): void {
+  servesBuiltPage = yes;
 }
 
 // Where the built client lives for this server. Set once at startup by the
@@ -95,11 +112,27 @@ export async function newestBuildFile(dir: string): Promise<number> {
   return newest;
 }
 
+// The filename of the main script the built index.html loads (the src of its
+// first script tag, reduced to the file's own name), or null when there is no
+// build to read: a missing or unreadable index.html, or one that names no
+// script. A read never throws: "no bundle", never an error on the page.
+export async function bundleScriptName(dir: string): Promise<string | null> {
+  let html: string;
+  try {
+    html = await readFile(path.join(dir, "index.html"), "utf8");
+  } catch {
+    return null;
+  }
+  const match = html.match(/<script\b[^>]*\bsrc\s*=\s*"([^"]+)"/i);
+  return match ? path.basename(match[1]) : null;
+}
+
 // What the server would answer right now: a newer build exists when some file
 // of the built client was written after this process started.
 export async function statusOf(dir: string): Promise<UpdateStatus> {
   const builtAt = await newestBuildFile(dir);
-  return { updateAvailable: startedAt > 0 && builtAt > startedAt, builtAt };
+  const bundle = servesBuiltPage ? await bundleScriptName(dir) : null;
+  return { updateAvailable: startedAt > 0 && builtAt > startedAt, builtAt, bundle };
 }
 
 // The timer that re-checks and announces changes, started once the server is
@@ -114,7 +147,7 @@ function announce(status: UpdateStatus) {
 
 // Re-checks the folder and, if the answer moved, says so on the hub.
 export async function recheck(): Promise<UpdateStatus> {
-  if (!dist) return { updateAvailable: false, builtAt: 0 };
+  if (!dist) return { updateAvailable: false, builtAt: 0, bundle: null };
   const status = await statusOf(dist);
   if (announced !== status.updateAvailable) {
     announced = status.updateAvailable;
