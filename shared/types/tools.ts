@@ -47,6 +47,10 @@ export type ToolOutcome =
       // message. It is printed in the note that replaces the result when the
       // result is left out of a request (llama.cpp); never read for meaning.
       outline?: string;
+      // Set by the server when the tool's spec says a call that worked ends
+      // the reply (ToolSpec.endsReply). The turn loop ends the reply after
+      // this round, as a note does; it never decides this from the tool's name.
+      endsReply?: boolean;
     }
   | { needsAccess: AccessRequest }
   | { needsLocation: { description: string; kind: AttachmentTarget["kind"]; canSetWorkingDir?: boolean } }

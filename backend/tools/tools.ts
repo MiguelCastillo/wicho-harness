@@ -39,6 +39,7 @@ import { REPLY_NOTE_TOOLS, replyNoteInstructions } from "./replyNotes.ts";
 import { TERMINAL_TOOLS, exec } from "./terminal.ts";
 import { WEB_TOOLS } from "./web.ts";
 import { THINKING_TOOLS } from "./thinking.ts";
+import { TOOL_SOURCES, loadToolSources } from "./toolSources.ts";
 import { WORKTREE_TOOLS } from "../work/worktree.ts";
 import { WRITE_TOOLS } from "./write.ts";
 
@@ -188,6 +189,7 @@ const wrapped = new WeakSet<ToolSpec>();
 // True for a spec that withAudit has wrapped (the coverage test checks it).
 export const isAudited = (t: ToolSpec): boolean => wrapped.has(t);
 
+// Built-in tools; those of the extra sources are added by loadExtraTools.
 const TOOLS: ToolSpec[] = withAudit([
   ...PLAN_TOOLS,
   ...TODO_TOOLS,
@@ -204,6 +206,23 @@ const TOOLS: ToolSpec[] = withAudit([
   ...IMAGE_TOOLS,
   ...THINKING_TOOLS,
 ]);
+
+let extraLoad: Promise<void> | null = null;
+
+// Adds the tools of the extra sources that are present (toolSources.ts) after
+// the built-in ones, wrapped for the audit log alike. The server calls it once
+// as it starts, next to prepareLoginEnv; later calls wait for the first. Not a
+// top-level await: Vite bundles this file into its config, where one stops the
+// config loading.
+export function loadExtraTools(): Promise<void> {
+  extraLoad ??= loadToolSources(TOOL_SOURCES, {
+    names: TOOLS.map((t) => t.name),
+    groups: GROUPS.map((g) => g.id),
+  }).then((extra) => {
+    TOOLS.push(...withAudit(extra));
+  });
+  return extraLoad;
+}
 
 // The registry's (wrapped) specs, for tests that check every one is covered.
 export const toolSpecs = (): readonly ToolSpec[] => TOOLS;
@@ -466,7 +485,7 @@ const contextFor = async (body: any): Promise<ToolContext> => ({
 // carrying images the session's store holds (references; the turn loop reads
 // their bytes per request, see ToolOutcome.images in shared/types/tools.ts).
 type Outcome =
-  | { result: string; images?: { id: string; mediaType: string }[]; outline?: string }
+  | { result: string; images?: { id: string; mediaType: string }[]; outline?: string; endsReply?: boolean }
   | { needsAccess: AccessRequest }
   | { needsLocation: { description: string; kind: AttachmentTarget["kind"]; canSetWorkingDir?: boolean } }
   | { needsApproval: Approval };
@@ -669,13 +688,16 @@ async function runToolChecked(
   try {
     const result = await tool.run(ctx, args);
     missingPaths.delete(ctx.chatId);
+    // A spec marked endsReply ends the reply after a call that worked; an
+    // error result never does.
+    const ends = (r: string) => (tool.endsReply && !r.startsWith("Error:") ? { endsReply: true } : {});
     // A tool may answer with images to put on the tool message (a saved
     // screenshot asked back); anything else is plain text.
     if (result !== null && typeof result === "object") {
       const { images, text, outline } = result as { images?: { id: string; mediaType: string }[]; text?: string; outline?: string };
-      return { result: text ?? "", ...(images?.length ? { images } : {}), ...(outline ? { outline } : {}) };
+      return { result: text ?? "", ...(images?.length ? { images } : {}), ...(outline ? { outline } : {}), ...ends(text ?? "") };
     }
-    return text(result);
+    return { result, ...ends(result) };
   } catch (e: any) {
     if (e instanceof AccessNeeded) {
       if (e.target.kind === null) {

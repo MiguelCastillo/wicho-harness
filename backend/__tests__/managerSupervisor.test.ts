@@ -145,6 +145,27 @@ describe("Supervisor", () => {
     expect(Number(envs[2]?.WICHO_RESTART_ASKED_AT)).toBeGreaterThanOrEqual(Number(told));
   });
 
+  it("hands the restart secret to every app it starts, restarts included", async () => {
+    // The manager's secret lives in the environment it gives the supervisor:
+    // the app that comes back after a restart must still hold it, or the
+    // restart tool would be locked out after the first restart.
+    const envs: (NodeJS.ProcessEnv | undefined)[] = [];
+    const sup = new Supervisor({
+      program: "node",
+      args: ["backend/api/main.ts"],
+      env: { PATH: "/usr/bin", WICHO_RESTART_SECRET: "abc" },
+      spawn: (_p, _a, options) => {
+        envs.push(options?.env);
+        return new FakeChild(500 + envs.length);
+      },
+      build: async () => {},
+    });
+    sup.start();
+    expect((await sup.restart({ build: false })).ok).toBe(true);
+    expect(envs).toHaveLength(2);
+    expect(envs.map((e) => e?.WICHO_RESTART_SECRET)).toEqual(["abc", "abc"]);
+  });
+
   it("keeps the old child when the build fails", async () => {
     const { sup, events, children } = setup({ build: () => Promise.reject(new Error("vite exploded\nmore")) });
     sup.start();

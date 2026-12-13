@@ -198,3 +198,28 @@ describe("the restart manager's tell", () => {
     }
   });
 });
+
+// The manager's restart secret, in WICHO_RESTART_SECRET: the server keeps it
+// in memory for the restart tool and removes the variable at start, so no
+// command it runs inherits it. With no manager there is none.
+describe("the restart manager's secret", () => {
+  it("is kept in memory and removed from the environment at start", async () => {
+    process.env.WICHO_RESTART_SECRET = "from-the-manager";
+    try {
+      vi.resetModules(); // a fresh load of the server, the way a new process reads it
+      await import("../api/main.ts");
+      const { restartSecret } = await import("../platform/restartSecret.ts");
+      expect(restartSecret()).toBe("from-the-manager");
+      expect(process.env).not.toHaveProperty("WICHO_RESTART_SECRET");
+    } finally {
+      delete process.env.WICHO_RESTART_SECRET;
+    }
+  });
+  it("is nothing when no manager started the server", async () => {
+    delete process.env.WICHO_RESTART_SECRET;
+    vi.resetModules();
+    await import("../api/main.ts");
+    const { restartSecret } = await import("../platform/restartSecret.ts");
+    expect(restartSecret()).toBeUndefined();
+  });
+});

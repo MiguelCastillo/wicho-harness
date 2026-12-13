@@ -27,9 +27,12 @@ function fake() {
   };
 }
 
+const SECRET = "s3cret-from-the-manager";
+const withSecret = { "x-wicho-restart-secret": SECRET };
+
 let server: http.Server | undefined;
 async function boot(sup: ReturnType<typeof fake>, delay = 2000) {
-  server = createManagerServer(sup, delay);
+  server = createManagerServer(sup, SECRET, delay);
   await new Promise<void>((r) => server!.listen(0, "127.0.0.1", r));
   return (server.address() as AddressInfo).port;
 }
@@ -63,7 +66,7 @@ describe("manager http", () => {
     const sup = fake();
     const port = await boot(sup);
     vi.useFakeTimers({ toFake: ["setTimeout"] });
-    const r = await call(port, "POST", "/restart");
+    const r = await call(port, "POST", "/restart", withSecret);
     expect(r.code).toBe(202);
     expect(r.body).toEqual({ restarting: true, inSeconds: 2 });
     expect(sup.restart).not.toHaveBeenCalled();
@@ -77,19 +80,60 @@ describe("manager http", () => {
     const sup = fake();
     const port = await boot(sup);
     vi.useFakeTimers({ toFake: ["setTimeout"] });
-    expect((await call(port, "POST", "/restart")).code).toBe(202);
-    const again = await call(port, "POST", "/restart");
+    expect((await call(port, "POST", "/restart", withSecret)).code).toBe(202);
+    const again = await call(port, "POST", "/restart", withSecret);
     expect(again.code).toBe(409);
     expect(again.body.error).toBe("already restarting");
     await vi.advanceTimersByTimeAsync(2000);
     expect(sup.restart).toHaveBeenCalledTimes(1);
   });
 
+  it("refuses POST /restart without the secret, and says to use the restart tool", async () => {
+    const sup = fake();
+    const port = await boot(sup);
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const r = await call(port, "POST", "/restart");
+    expect(r.code).toBe(403);
+    expect(r.body.error).toMatch(/restart tool/);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(sup.restart).not.toHaveBeenCalled();
+  });
+
+  it("refuses POST /restart with a wrong secret", async () => {
+    const sup = fake();
+    const port = await boot(sup);
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    for (const wrong of ["nope", SECRET + "x", SECRET.slice(0, -1), ""]) {
+      const r = await call(port, "POST", "/restart", { "x-wicho-restart-secret": wrong });
+      expect(r.code).toBe(403);
+      expect(r.body.error).toMatch(/restart tool/);
+    }
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(sup.restart).not.toHaveBeenCalled();
+    // A refused call leaves nothing pending: the right secret still gets through.
+    expect((await call(port, "POST", "/restart", withSecret)).code).toBe(202);
+  });
+
+  it("refuses every call when the manager was given an empty secret", async () => {
+    const sup = fake();
+    server = createManagerServer(sup, "", 2000);
+    await new Promise<void>((r) => server!.listen(0, "127.0.0.1", r));
+    const port = (server.address() as AddressInfo).port;
+    const r = await call(port, "POST", "/restart", { "x-wicho-restart-secret": "" });
+    expect(r.code).toBe(403);
+    expect(sup.restart).not.toHaveBeenCalled();
+  });
+
+  it("GET /status needs no secret", async () => {
+    const port = await boot(fake());
+    expect((await call(port, "GET", "/status")).code).toBe(200);
+  });
+
   it("refuses a call carrying a proxy header", async () => {
     const sup = fake();
     const port = await boot(sup);
     for (const h of ["x-forwarded-for", "forwarded", "x-real-ip"]) {
-      const r = await call(port, "POST", "/restart", { [h]: "1.2.3.4" });
+      const r = await call(port, "POST", "/restart", { ...withSecret, [h]: "1.2.3.4" });
       expect(r.code).toBe(403);
     }
     expect((await call(port, "GET", "/status", { "x-forwarded-for": "1.2.3.4" })).code).toBe(403);

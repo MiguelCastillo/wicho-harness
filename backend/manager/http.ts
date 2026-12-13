@@ -5,6 +5,7 @@
 // Kept small: node builtins and the log only, no app code.
 
 import http from "node:http";
+import { timingSafeEqual } from "node:crypto";
 import type { RestartResult, Status } from "./supervisor.ts";
 import { log } from "../platform/log.ts";
 
@@ -16,14 +17,28 @@ export interface Restartable {
 
 export const RESTART_DELAY_MS = 2000;
 
+// POST /restart must carry the manager's secret in this header. The manager
+// makes the secret at start and hands it only to the app it spawns, so a bare
+// call (a curl from a shell) is refused: restarts go through wicho's restart tool.
+export const RESTART_SECRET_HEADER = "x-wicho-restart-secret";
+
 const PROXY_HEADERS = ["x-forwarded-for", "forwarded", "x-real-ip"];
+
+// True when the request carries exactly the expected secret.
+function hasSecret(req: http.IncomingMessage, secret: string): boolean {
+  const given = req.headers[RESTART_SECRET_HEADER];
+  if (typeof given !== "string" || secret === "") return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(secret);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 
 export function isLoopbackAddress(addr: string | undefined): boolean {
   if (!addr) return false;
   return addr === "127.0.0.1" || addr === "::1" || addr.startsWith("127.") || addr === "::ffff:127.0.0.1";
 }
 
-export function createManagerServer(supervisor: Restartable, delayMs = RESTART_DELAY_MS): http.Server {
+export function createManagerServer(supervisor: Restartable, secret: string, delayMs = RESTART_DELAY_MS): http.Server {
   // True from the moment a restart is accepted until it has finished.
   let pending = false;
 
@@ -44,6 +59,9 @@ export function createManagerServer(supervisor: Restartable, delayMs = RESTART_D
     }
     if (path === "/restart") {
       if (req.method !== "POST") return send(res, 405, { error: "Use POST." }, { allow: "POST" });
+      if (!hasSecret(req, secret)) {
+        return send(res, 403, { error: "Restarts go through wicho's restart tool; ask the model in a chat to restart wicho." });
+      }
       if (pending || supervisor.status().state === "restarting") {
         return send(res, 409, { error: "already restarting" });
       }

@@ -6,6 +6,7 @@
 // manager files. It must not import app code.
 
 import path from "node:path";
+import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { execFile } from "../io/exec.ts";
 import { Supervisor } from "./supervisor.ts";
@@ -28,11 +29,31 @@ export function managerPortIsInvalid(env: NodeJS.ProcessEnv = process.env): bool
   return readManagerPort(env) === DEFAULT_MANAGER_PORT && Number(raw) !== DEFAULT_MANAGER_PORT;
 }
 
-// The app's environment: the manager's own, so HTTPS_PORT and HTTP_PORT pass through.
-// The manager's port is not the app's business.
-export function appEnvironment(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+// Where the app finds the manager's restart secret. The app reads it once at
+// start and deletes it from its environment, so commands it runs never inherit it.
+export const RESTART_SECRET_ENV = "WICHO_RESTART_SECRET";
+// Where the app finds the port to send that secret to. Not MANAGER_PORT: a
+// command the app runs must not inherit it (a test copy started from a shell
+// would take the manager's own port), and the app takes this one away likewise.
+export const RESTART_PORT_ENV = "WICHO_RESTART_PORT";
+
+// A fresh random secret, made once per manager start and never written anywhere.
+export function makeRestartSecret(): string {
+  return randomBytes(32).toString("hex");
+}
+
+// The app's environment: the manager's own, so HTTPS_PORT and HTTP_PORT pass through,
+// plus the restart secret and the port it goes to. MANAGER_PORT stays out, and a
+// secret or port inherited from outside never passes through: only this manager's own.
+export function appEnvironment(env: NodeJS.ProcessEnv = process.env, secret?: string, port?: number): NodeJS.ProcessEnv {
   const copy = { ...env };
   delete copy.MANAGER_PORT;
+  delete copy[RESTART_SECRET_ENV];
+  delete copy[RESTART_PORT_ENV];
+  if (secret) {
+    copy[RESTART_SECRET_ENV] = secret;
+    if (port !== undefined) copy[RESTART_PORT_ENV] = String(port);
+  }
   return copy;
 }
 
@@ -52,10 +73,11 @@ async function run(): Promise<void> {
     process.exit(1);
   }
 
+  const secret = makeRestartSecret();
   const supervisor = new Supervisor({
     program: process.execPath,
     args: ["backend/api/main.ts"],
-    env: appEnvironment(),
+    env: appEnvironment(process.env, secret, port),
     cwd: root,
   });
   supervisor.start();
@@ -73,7 +95,7 @@ async function run(): Promise<void> {
   process.on("SIGINT", onSignal);
   process.on("SIGTERM", onSignal);
 
-  const server = createManagerServer(supervisor);
+  const server = createManagerServer(supervisor, secret);
   server.on("error", (err: NodeJS.ErrnoException) => {
     if (err.code === "EADDRINUSE") {
       console.error(`Port ${port} is already in use, so the restart manager can't start. Free it or set MANAGER_PORT to another port.`);
@@ -84,7 +106,7 @@ async function run(): Promise<void> {
     void shutdown(1);
   });
   server.listen(port, "127.0.0.1", () => {
-    console.log(`Restart manager listening on http://127.0.0.1:${port} (app pid ${supervisor.status().pid}). POST /restart to restart the app.`);
+    console.log(`Restart manager listening on http://127.0.0.1:${port} (app pid ${supervisor.status().pid}). Restarts go through wicho's restart tool.`);
   });
 }
 

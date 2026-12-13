@@ -56,6 +56,8 @@ Other top-level folders:
 
 - `content/prompts/` and `content/personas/`: text the app loads and sends.
 - `docs/` (this guide), `docs/bench/` (the kept bench summaries) and `scripts/`.
+- `dev/tools/`: the repo-only tools folder (the restart tool), loaded through
+  [Extra tool sources](#extra-tool-sources). Never shipped.
 - `genfiles/`: **every artifact the server uses**, such as the built page in
   `genfiles/dist/`. Generated, not committed.
 - `tmp/`: every other generated file, such as bench runs
@@ -816,6 +818,50 @@ its file path — so the model decides when to look, with `read_image`.
 A `script` runs in the page before the picture is taken, so the screenshot
 shows a changed state; `width`, `height` and `fullPage` shape what it
 captures.
+
+### Tools that end the reply
+
+A tool can carry an ends-the-reply marker: `endsReply` on its spec
+(`backend/tools/toolkit.ts`). When a call to it works, the server's tool
+runner (`backend/tools/tools.ts`) puts `endsReply: true` on the result, and
+the turn loop ends the reply after that round, the same way a note or a saved
+plan ends it. The harness reads only that flag on the result and never checks
+a tool's name. A call that returns an `Error:` doesn't end the reply, other
+calls in the same round still run first, and in a plan step the flag does
+nothing (as with notes, a step ends with a written reply). Today only the
+restart tool sets it ([The restart manager](#the-restart-manager)). Test:
+`shared/harness/__tests__/toolEndsReply.test.ts`.
+
+### Extra tool sources
+
+Tools that aren't built in come from a short list of sources,
+`TOOL_SOURCES` in `backend/tools/toolSources.ts`: the smallest attachment
+point for tools from elsewhere; a full plugin system is a later layer that
+would grow from this list (more sources, a manifest), not replace it.
+
+- A source is a folder in **wicho's own install location, never a chat's
+  working folder**: what a chat has open never adds tools. Its `index.ts`
+  exports `tools(kit)`, which returns tool specs.
+- The one source today is **`dev/tools/`, the repo-only tools folder**: tools
+  for working on wicho itself, such as the restart tool. **It must never be
+  shipped**: when wicho is packaged for npm, `dev/` stays out of the package,
+  and a missing folder is skipped quietly.
+- The sources load once at server start (`loadExtraTools()` in `backend/tools/tools.ts`,
+  called from the Node entry point and from both hooks of the dev plugin), not
+  while the module loads. Their tools go after the built-in ones, each wrapped
+  for the audit log like every tool.
+- Anything that isn't a usable tool is ignored: no name, a name that doesn't
+  match its definition, no run or effect, a group Settings doesn't have, or a
+  name already taken (built-ins win). A module that fails to load is skipped
+  with one line in the server log.
+- A source throws approvals and tool errors from the `kit` it is handed, not
+  from its own import of the toolkit: the dev server can load the folder as a
+  second copy of the app's modules, and the registry knows those errors by
+  their class. The kit also answers `planRunning(chatId)` from the server's
+  own run list.
+
+Tests: `backend/__tests__/toolSources.test.ts` and, for the restart tool,
+`backend/__tests__/restartTool.test.ts`.
 
 ### The image store and the Images group
 
@@ -1966,8 +2012,9 @@ split into smaller parts; for now the store is made and read in the chat page.
 
 ### A restart waits
 
-A restart request is a drain, not a cut. When it is asked for (the manager's
-`POST /restart`, see [The restart manager](#the-restart-manager)), the server
+A restart request is a drain, not a cut. When it is asked for (the restart
+tool, which sends the manager's `POST /restart` with the app's secret, see
+[The restart manager](#the-restart-manager)), the server
 marks itself pending and keeps serving while it waits:
 
 - **Nothing is cut.** The server waits for every open LLM request of the
@@ -2011,13 +2058,27 @@ The whole flow, top down, in the order it happens:
 YOU ask in a chat.
         │
         ▼
-Chat / model  —  sends ONE request to the restart manager
-(POST http://127.0.0.1:5170/restart) and ends its reply.
+Chat / model  —  calls the restart tool (restart_wicho) once.
+A plan step is refused ("a restart belongs to the chat").
         │
         ▼
-Restart manager  —  answers 202 at once (409 if a restart is
-already going), then builds the page. A failed build leaves
-the running app alone and the restart stops here.
+YOU approve  —  declined: nothing restarts.
+        │
+        ▼
+Restart tool  —  sends ONE request to the restart manager
+(POST http://127.0.0.1:5170/restart) with the app's secret.
+        │
+        ▼
+Restart manager  —  checks the secret: missing or wrong
+(a bare curl) gets 403 and nothing happens. Otherwise it
+answers 202 at once (409 if a restart is already going),
+then builds the page. A failed build leaves the running
+app alone and the restart stops here.
+        │
+        ▼
+Chat / model  —  on 202 its reply ends right after the call
+(the tool's ends-the-reply marker), so it doesn't hold the
+drain up.
         │
         ▼
 Old server  —  told a restart is coming: marks itself
@@ -3860,7 +3921,10 @@ The manager listens on port 5170, on this computer only (`MANAGER_PORT`
 changes it). It has two requests:
 
 - `POST /restart` answers at once, then builds the page and restarts the app.
-  If the build fails, the running app is left alone. Before the signal the
+  It needs the manager's secret (below): without it, or with a wrong one, it
+  answers 403 ("Restarts go through wicho's restart tool; ask the model in a
+  chat to restart wicho."), so a bare curl is refused. While a restart is
+  already pending it answers 409. If the build fails, the running app is left alone. Before the signal the
   app is asked to drain: it tells the pages a restart is pending, waits for
   every open LLM request to close on its own (no timeout), saves every run's
   last state, and then goes down. The manager waits for that with no timeout —
@@ -3876,6 +3940,40 @@ changes it). It has two requests:
   [A restart waits](#a-restart-waits).
 - `GET /status` says whether the app is running, stopped, restarting or
   crashed, its process number, and when it last started, restarted and built.
+  It needs no secret.
+
+**The restart secret.** Each time the manager starts it makes a new random
+secret and hands it only to the app it starts, in the app's environment
+(`WICHO_RESTART_SECRET`, with the manager's port in `WICHO_RESTART_PORT`); a
+secret already set outside the manager is dropped, never passed on. The app
+reads both once at start and deletes them from its own environment
+(`backend/platform/restartSecret.ts`, before the login shell is read), so no
+command it runs — shell tools, git, the commit hook's check — inherits them.
+`MANAGER_PORT` stays out of the app's environment as before. The caller sends
+the secret in the `x-wicho-restart-secret` header; the only caller is the
+restart tool.
+
+**The restart tool (`restart_wicho`).** A model restarts wicho with this tool,
+never with curl. It is a dev-only tool in the repo-only tools folder
+(`dev/tools/restart.ts`, see [Extra tool sources](#extra-tool-sources)), in
+the Terminal group:
+
+- It asks you to approve each restart (restarting is your call). The approval
+  shows as a command, "Restart wicho (POST http://127.0.0.1:<port>/restart)",
+  so a chat where you approved all commands restarts without asking again.
+- In a plan step it is refused with an `Error:` saying a restart belongs to
+  the chat; the server checks its own run list for that, not anything the
+  call says. A wicho not started by the manager (dev mode, `npm run
+  prod:direct`) has no secret, and the tool says so with an `Error:`. Both
+  refusals come before you are asked.
+- Once approved it sends `POST /restart` with the secret through the audited
+  fetch. A 202 ends the reply right there (the tool's
+  [ends-the-reply marker](#tools-that-end-the-reply)): the restart waits for
+  running replies, so the model going on would only hold it up. A 409, a 403,
+  no answer or any other status comes back as an `Error:` saying what to do;
+  none ends the reply.
+- Other chats' replies are not affected: they are drained as
+  [A restart waits](#a-restart-waits) describes.
 
 It never passes page or API traffic along, so the app's own check of which
 devices may connect stays in charge. It refuses a request that is not from this
@@ -3913,9 +4011,10 @@ notice from that event yet — a long-open page hearing about the new version
 without reloading is a later layer. The check only reads: it never writes the
 build folder or any state.
 
-To restart from a phone, ask a chat model to do it: its commands run on this
-computer, so it calls `curl -X POST http://127.0.0.1:5170/restart`, then checks
-`/status`.
+To restart from a phone, ask a chat model to do it: it calls the restart tool,
+you approve, and its reply ends; the chat reconnects by itself when wicho is
+back. The restart skill (`.wicho/skills/restart-server/SKILL.md`) says the
+same and what to do with each `Error:` the tool gives.
 
 ### Main, worktrees and the ports
 

@@ -31,7 +31,7 @@ import { contextCountRoutes } from "../models/contextCount.ts";
 import { sessionRoutes } from "../sessions/sessions.ts";
 import { workInProgressRoutes } from "./workInProgressRoutes.ts";
 import { updateRoutes } from "./updateRoutes.ts";
-import { toolRoutes } from "../tools/tools.ts";
+import { loadExtraTools, toolRoutes } from "../tools/tools.ts";
 import { modelAdminRoutes } from "../models/modelAdmin.ts";
 import { log } from "../platform/log.ts";
 import { audit, noteSession, sessionExists, whoOf } from "../platform/audit.ts";
@@ -311,12 +311,14 @@ export function api(): Plugin {
       server.middlewares.use("/api", handler);
       whenServing(server.httpServer as Server | null, server.middlewares as unknown as RequestListener, Number(process.env.HTTP_PORT ?? 5174), builtClientDist);
       prepareLoginEnv();
+      void loadExtraTools();
       void loadOtherDevices();
     },
     configurePreviewServer(server) {
       server.middlewares.use("/api", handler);
       whenServing(server.httpServer as Server | null, server.middlewares as unknown as RequestListener, 0, builtClientDist);
       prepareLoginEnv();
+      void loadExtraTools();
       void loadOtherDevices();
     },
   };

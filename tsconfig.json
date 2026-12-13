@@ -15,5 +15,5 @@
     "isolatedModules": true,
     "types": ["vite/client", "node"]
   },
-  "include": ["frontend", "backend", "shared", "vite.config.ts"]
+  "include": ["frontend", "backend", "shared", "dev", "vite.config.ts"]
 }

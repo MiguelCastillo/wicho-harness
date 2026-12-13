@@ -67,6 +67,10 @@ export interface ToolSpec {
   // crash can tell whether it may have run. May depend on the arguments.
   // Required, so a new tool has to decide.
   effect: ToolEffect | ((args: any) => ToolEffect);
+  // Optional: a call that works ends the reply after its round, as a note
+  // does (a restart, say, after which the model must not go on). An error
+  // result never ends it. Passed on as ToolOutcome.endsReply.
+  endsReply?: boolean;
 }
 
 export type ToolEffect = "none" | "change";

@@ -166,6 +166,13 @@ const store = new Map<string, Entry>();
 
 export const isRunning = (id: string) => store.has(id);
 
+// What kind of run the session has going in this process: a plan, one chat
+// reply, or none. For a tool that must not run inside a plan (see TOOL_KIT).
+export function runKindOf(id: string): Entry["kind"] | null {
+  const e = store.get(id);
+  return e && !e.ended ? e.kind : null;
+}
+
 const notRunning = () => new HttpError(409, "No plan is running in this session.", { reason: "not running" });
 const alreadyRunning = () => new HttpError(409, "This plan is already running.", { reason: "already running" });
 const busy = () =>

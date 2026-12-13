@@ -26,8 +26,10 @@ import { handler, whenServing } from "./plugin.ts";
 import { liveRunIds, runOptionsOf, stopAllRuns } from "../sessions/runners.ts";
 import { cutAllRuns, drainUntilQuiet } from "../sessions/runHub.ts";
 import * as restartState from "../sessions/restartState.ts";
+import { takeRestartSecret } from "../platform/restartSecret.ts";
 import { setDistFolder, setServesBuiltPage, setStartedAt } from "../sessions/buildFreshness.ts";
 import { prepareLoginEnv } from "../tools/terminal.ts";
+import { loadExtraTools } from "../tools/tools.ts";
 import { openRequests } from "../platform/upstreamLog.ts";
 
 const TYPES: Record<string, string> = {
@@ -77,6 +79,11 @@ delete process.env.WICHO_RESTART_ASKED_AT;
 if (Number.isFinite(restartAskedAtEnv) && restartAskedAtEnv > 0) {
   restartState.setAskedAt(restartAskedAtEnv);
 }
+
+// The manager's restart secret (WICHO_RESTART_SECRET), taken into memory for
+// the restart tool and removed from the environment here, before anything is
+// started, so no command the server runs inherits it (see restartSecret.ts).
+takeRestartSecret();
 
 function plain(res: ServerResponse, status: number, text: string) {
   res.statusCode = status;
@@ -283,6 +290,7 @@ const GRACE_MS = 5_000;
 function main() {
   // Read now, so a slow or broken login profile shows up at startup (see terminal.ts).
   prepareLoginEnv();
+  void loadExtraTools();
   void loadOtherDevices();
   const host = "0.0.0.0";
   const httpsPort = Number(process.env.HTTPS_PORT ?? 5173);

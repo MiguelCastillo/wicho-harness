@@ -297,10 +297,13 @@ Details: docs/guide.md, "Before designing a change (full wording)".
   **only inside `frontend/`** needs just `npm run build:frontend` in the project
   folder, then a page reload; no restart, runs in progress not interrupted. A
   change in `backend/`, `shared/` (including `shared/harness/`) or the
-  dependencies needs the full restart through the manager (skill
-  `restart-server`) — and that restart follows the rule in "Servers, ports and
-  protocols": the user's call, never the model's. If unsure, rebuild and say a
+  dependencies needs the full restart through the manager (the
+  `restart_wicho` tool, never curl; skill `restart-server`) — and that restart
+  follows the rule in "Servers, ports and protocols": the user's call, never
+  the model's. If unsure, rebuild and say a
   restart is needed.
+- **Dev-only tools live in `dev/tools/` and must never be shipped**; they load
+  through the extra tool sources list (`backend/tools/toolSources.ts`).
 - **The open chat's data lives only in the session store**
   (`frontend/state/sessionStore.ts`); don't keep a second copy in a ref
   (`frontend/__tests__/noSessionRefs.test.ts`).

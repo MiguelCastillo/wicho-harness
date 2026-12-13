@@ -420,6 +420,8 @@ export async function runTurn(
     let planned = false;
     // True when a call put a note on the reply this round.
     let noted = false;
+    // True when a call that worked said it ends the reply (ToolOutcome.endsReply).
+    let ended = false;
     // True once a plan step has been asked to write its reply after an empty one.
     let nudged = false;
 
@@ -592,6 +594,8 @@ export async function runTurn(
         let outcomeImages: { id: string; mediaType: string }[] | undefined;
         // The outline the tool supplied, saved on the tool message as given.
         let outcomeOutline: string | undefined;
+        // Whether the app said this call ends the reply (ToolOutcome.endsReply).
+        let outcomeEnds = false;
 
         const key = callKey(call);
         // Notes are not counted: each one is a new note.
@@ -741,6 +745,7 @@ export async function runTurn(
           result = outcome.result;
           outcomeImages = "images" in outcome ? outcome.images : undefined;
           outcomeOutline = "outline" in outcome ? outcome.outline : undefined;
+          outcomeEnds = "endsReply" in outcome && outcome.endsReply === true;
         } catch (e: any) {
           result = killSignal?.aborted
             ? "Error: the user stopped everything while this ran, so it was cut short and may have done part of its work"
@@ -795,6 +800,12 @@ export async function runTurn(
           if (!planStep) noted = true;
           else result = NOTE_KEPT_FOR_PLAN_ANSWER;
         }
+
+        // A tool the app marked as ending the reply (a restart, say) ends it
+        // after this round when the call worked, as a note does; the harness
+        // never decides that from the tool's name. An error goes back to the
+        // model as usual. A plan step runs on to its own end, as with notes.
+        if (outcomeEnds && !result.startsWith("Error:") && !planStep) ended = true;
 
         // A create_plan call during a run never gets here: it was refused above
         // and nothing in the plan changed.
@@ -875,7 +886,7 @@ export async function runTurn(
         if (records) await callbacks.flush!().catch(() => {});
       }
 
-      if (planned || noted) {
+      if (planned || noted || ended) {
         ok = true;
         break;
       }
