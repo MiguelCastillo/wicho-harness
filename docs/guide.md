@@ -2600,7 +2600,7 @@ step that was running when the page closed comes back as pending.
     told when it runs an old build", below). Every open page re-fetches the
     check (`GET /api/update-check`) on that event and draws the pinned reload
     banner when the fresh answer differs; the event also carries the new bundle
-    name, but the endpoint stays the source of truth. The server clears its saved answer for the
+    name and the build's version label, but the endpoint stays the source of truth. The server clears its saved answer for the
     work list (shared for 5 seconds so many tabs cost one set of git calls)
     before it sends the event, so the page's reload right after is fresh. The
     work list in the page reads again on that event, when the tab becomes
@@ -4009,11 +4009,20 @@ the dependencies needs the full restart. When unsure, restart.
 the build on disk — `bundle` is the built page's main script filename (the hashed
 one read from the built `index.html`), or `null` when this server does not serve
 the built page (the dev and preview servers serve source) or there is no build.
-That answer is the server's alone (AGENTS.md: the server decides). On load the
+It also names two version labels: `version`, the label the build stamped into
+the folder (`version.json`, see below), and `serverVersion`, the running
+server's own label computed the same way once when the process started
+(`backend/platform/serverVersion.ts`). Both are `null` when there is nothing to
+say — unknown, never a guess, and never a fallback to the other. That answer is
+the server's alone (AGENTS.md: the server decides). On load the
 page asks the check once and compares `bundle` against the script filename it
 loaded itself: when the two differ, a pinned banner sits at the top of the chat
 — the same look as the restart banner, never dismissing itself — saying a new
-version of the page is available and offering a Reload button. Reloading picks
+version of the page is available and offering a Reload button. When the answer
+names the arriving build's version (`version`), the banner says which one is
+arriving — "A new version (20261214-a1b2c3d4) is available. Reload to use it."
+— and when that version is unknown (no stamp, a mis-shaped label) it falls back
+to the wording without a number. Reloading picks
 up the new build and the banner is gone; a server-side change still goes
 through the restart manager's `POST /restart` (see
 [The restart manager](#the-restart-manager)). A dev page, no build, or an
@@ -4037,6 +4046,38 @@ watch silently fails (a network drive, a folder replaced under the watcher).
 The first look after startup only records the set — a build that was already
 there is not news — and a folder that cannot be read announces nothing, never
 an error. The check only reads: it never writes the build folder or any state.
+
+**Every build wears its age.** A build stamps a version label into the page
+bundle: `<YYYYMMDD>-<8-char-git-hash>` — the build day and the repo's HEAD,
+read at stamp time (`backend/platform/buildStamp.ts`; the shape and its checks
+in `shared/lib/buildVersion.ts`). The stamp is read once when the build config
+loads: `vite build` stamps the built bundle, and the dev server computes the
+same value at startup. The page reads it through `appVersion()`
+(`frontend/lib/appVersion.ts`), which answers null when no build stamped one —
+no git, no repo, or a test run. A build also writes the stamp into the build
+folder as one small file beside the bundles (`version.json`, written by
+`vite build` only; the dev server and test runs never write it), so the server
+can name the version the page SHOULD run from the folder it serves,
+independently of the running server's own version
+(`readStampedVersion`, `backend/platform/buildStamp.ts`). The server reports
+both labels in the update check: `version` is the folder's stamped label,
+`serverVersion` is the running server's own — computed the same way once when
+the process starts (`backend/platform/serverVersion.ts`, started by every
+serving server, so it never changes while the process runs) — and each is
+null when there is no label to give. A missing or corrupt
+file reads as unknown — null, never an error, and never a fallback to another
+version source. When the update check announces a new build, the page's banner
+names the folder's label (above), so the person can see which build is arriving.
+The settings page also names both labels at the bottom of every section
+(`VersionFooter`, frontend/components/settings/VersionFooter.tsx): the version
+stamped into the bundle this browser loaded ("this page", `appVersion()`) and
+the running server's own (`serverVersion`, asked once with `getUpdateCheck`,
+shared/api.ts) — the per-device answer, since two devices on one server can
+still run different pages. Unknown on either side is drawn as "unknown", and
+until the check answers nothing is drawn. The label is only a label: it says
+how old a build is.
+Staleness stays decided by the bundle's file-name set alone (above); an
+unknown version never means stale, and nothing compares versions.
 
 To restart from a phone, ask a chat model to do it: it calls the restart tool,
 you approve, and its reply ends; the chat reconnects by itself when wicho is

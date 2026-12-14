@@ -607,6 +607,20 @@ export const updatePreferences = (changes: Partial<Preferences>) => call<Prefere
 export const getExperiments = () => call<Experiments>("GET", "/api/experiments");
 export const updateExperiments = (changes: Partial<Experiments>) => call<Experiments>("PATCH", "/api/experiments", changes);
 
+// The update check's answer (GET /api/update-check, backend/api/updateRoutes.ts):
+// which build is on disk — its main script name (`bundle`) and the version
+// label that build stamped (`version`) — and the running server's own version
+// (`serverVersion`). Each is null when the server has no answer; a field a
+// page does not know is simply not read (state/bundleStale.ts ignores unknown
+// fields). The labels are names only: staleness stays decided by the bundle's
+// file-name comparison, never by these.
+export interface UpdateCheckAnswer {
+  bundle: string | null;
+  version: string | null;
+  serverVersion: string | null;
+}
+export const getUpdateCheck = () => call<UpdateCheckAnswer>("GET", "/api/update-check");
+
 // Personas: how the agent is told to work. `problems` are plain messages about
 // persona files that couldn't be used, or a default that no longer exists.
 export interface PersonaInfo {

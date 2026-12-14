@@ -7,9 +7,9 @@
 // that changed is a new version. The server decides (AGENTS.md: the server
 // decides, the page only draws what it says): when the set changes, an
 // `update` event goes out once on the app-wide stream (see api/events.ts),
-// carrying the new main script name so a page can compare it against the
-// bundle it loaded; open pages re-check (GET /api/update-check, see
-// api/updateRoutes.ts) and show their banner.
+// carrying the new main script name and the build's version label so a page
+// can compare the name against the bundle it loaded; open pages re-check
+// (GET /api/update-check, see api/updateRoutes.ts) and show their banner.
 //
 // The watch is portable to Windows, macOS and Linux alike:
 //  - plain, non-recursive fs.watch on the build folder and on the assets
@@ -34,6 +34,7 @@
 import { watch, type FSWatcher } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
+import { readStampedVersion } from "../platform/buildStamp.ts";
 import * as hub from "./runHub.ts";
 
 // How often the server re-checks on its own, so a build that lands while no
@@ -49,7 +50,8 @@ export const CHECK_MS = 30_000;
 export const DEBOUNCE_MS = 1_000;
 
 // The answer as the page hears it: which build is on disk, named by the
-// built page's main script.
+// built page's main script, and the version label that build stamped into
+// the folder.
 export interface UpdateStatus {
   // The filename of the built page's main script (e.g. "index-abc123.js"),
   // read from the built index.html on disk: the page reads its own identity
@@ -57,6 +59,12 @@ export interface UpdateStatus {
   // built. Null when this server does not serve the built client (the dev and
   // preview servers serve source) or when there is no build to read.
   bundle: string | null;
+  // The version label the build stamped into the folder (version.json, see
+  // platform/buildStamp.ts): `<YYYYMMDD>-<8-char-git-hash>`, a label of how
+  // old the build is — never what decides staleness (the file-name set
+  // decides that, above). Null for the same servers and reasons as `bundle`,
+  // and also when the folder holds no stamp: unknown, never invented.
+  version: string | null;
 }
 
 // Whether this server serves the built client from disk on every request (the
@@ -129,17 +137,22 @@ export async function bundleScriptName(dir: string): Promise<string | null> {
 }
 
 // What the server would answer right now: the bundle on disk, named by the
-// built page's main script. Null when this server serves source or there is
-// no build to read.
+// built page's main script, and the version label the build stamped into the
+// folder. Null when this server serves source or there is no build to read.
 export async function statusOf(dir: string): Promise<UpdateStatus> {
   const bundle = servesBuiltPage ? await bundleScriptName(dir) : null;
-  return { bundle };
+  // The same gate as the bundle: a server that serves source answers no
+  // build, so it answers no label for one either (see setServesBuiltPage).
+  const version = servesBuiltPage ? await readStampedVersion(dir) : null;
+  return { bundle, version };
 }
 
 // Says a changed build on the app-wide stream, once: the current status,
-// with the bundle name the page compares against its own loaded script.
+// with the bundle name the page compares against its own loaded script and
+// the version label the arriving build stamped (a label only — the page's
+// staleness stays the bundle comparison's, see frontend/state/bundleStale.ts).
 function announce(status: UpdateStatus) {
-  hub.publish({ type: "update", id: "", data: { bundle: status.bundle } });
+  hub.publish({ type: "update", id: "", data: { bundle: status.bundle, version: status.version } });
 }
 
 // The name set the pages were last told about (joined for a cheap compare),
@@ -154,7 +167,7 @@ let baselined = false;
 // that lands after the folder was cleaned is still compared against what
 // was last told.
 export async function recheck(): Promise<UpdateStatus> {
-  if (!dist) return { bundle: null };
+  if (!dist) return { bundle: null, version: null };
   const status = await statusOf(dist);
   const set = await buildFileSet(dist);
   const key = set ? set.join("\n") : null;

@@ -56,6 +56,7 @@ import PairedSessionsSection from "./PairedSessionsSection";
 import { StatusIcon } from "../plan/StatusMark";
 import ToolsSection from "./ToolsSection";
 import UsageSection from "./UsageSection";
+import VersionFooter from "./VersionFooter";
 import { hasWelcomeMarker, WELCOME_HASH, afterSave, setWelcomeHidden, settingsHash, welcomeBannerStep } from "../../state/welcomeState";
 
 // Settings sections, shown in the left nav. Add new ones here.
@@ -209,6 +210,8 @@ export default function Settings({
             {current && <current.Component />}
           </Box>
         </Stack>
+        {/* The version line every section shows: what this device runs. */}
+        <VersionFooter />
       </Container>
     </Box>
   );

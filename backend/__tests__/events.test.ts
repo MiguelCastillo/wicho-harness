@@ -202,9 +202,9 @@ describe("GET /api/events", () => {
     expect(stream.events[1].type).toBe("restart");
     expect(stream.events[1].data).toEqual({ id: "", state: "idle", askedAt: null, open: 0, live: 1 });
     // The build state right after it: this server names no build folder, so
-    // the answer is no bundle, never a guess and never an error.
+    // the answer is no bundle and no version, never a guess and never an error.
     expect(stream.events[2].type).toBe("update");
-    expect(stream.events[2].data).toEqual({ id: "", bundle: null });
+    expect(stream.events[2].data).toEqual({ id: "", bundle: null, version: null });
 
     hub.publish({ type: "step", id: "g-a", data: { step: "1" } });
     hub.publish({ type: "session", id: "g-a", data: { patch: { fields: {}, removed: [] } } });

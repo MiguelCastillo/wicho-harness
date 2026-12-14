@@ -44,6 +44,7 @@ import { scrollTraceRoutes } from "./scrollTrace.ts";
 import { pageWatchRoutes } from "./pageWatch.ts";
 import { pageConnectionRoutes } from "./pageConnection.ts";
 import { startUpdateWatch } from "../sessions/buildFreshness.ts";
+import { startServerVersion } from "../platform/serverVersion.ts";
 
 async function route(r: Route) {
   if (await pairedSessionRoutes(r)) return;
@@ -233,6 +234,11 @@ const builtClientDist = path.resolve(process.cwd(), "genfiles", "dist");
 // handles them. If `httpPort` is taken, the listener uses a free port instead
 // and the log and console say so.
 export function whenServing(httpServer: Server | null, app?: RequestListener, httpPort = 0, dist?: string) {
+  // The server's own version label, computed once here — at process start,
+  // the same way a build stamps one (platform/serverVersion.ts) — so the
+  // update check can name what runs beside what is on disk. It never fails
+  // the server: no git, no repo, the answer is simply null.
+  startServerVersion();
   // Starting a server never rewrites a session another server runs: a record
   // whose owner is alive is left alone, now and at start-up. A run whose owner
   // is gone is settled (marked interrupted) and what can go on goes on again

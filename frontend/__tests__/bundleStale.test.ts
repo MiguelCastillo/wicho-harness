@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetAppEvents } from "../state/appEvents";
-import { getBundleStale, resetBundleStale, subscribeBundleStale } from "../state/bundleStale";
+import { getArrivingVersion, getBundleStale, resetBundleStale, subscribeBundleStale } from "../state/bundleStale";
 
 // Lets the check's fetch and its promise chain settle.
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -35,6 +35,14 @@ class FakeSource {
 // The server's answer: `bundle` plus a field the module must ignore.
 function answerBundle(bundle: string | null) {
   const mock = vi.fn(async () => ({ ok: true, json: async () => ({ bundle, futureField: "ignored" }) }));
+  vi.stubGlobal("fetch", mock);
+  return mock;
+}
+
+// The server's answer with a version label beside the bundle: `version` is
+// the arriving build's stamp, null when the build stamped none.
+function answerWithVersion(bundle: string | null, version: string | null) {
+  const mock = vi.fn(async () => ({ ok: true, json: async () => ({ bundle, version }) }));
   vi.stubGlobal("fetch", mock);
   return mock;
 }
@@ -147,6 +155,77 @@ describe("the page's staleness against the server's bundle", () => {
     subscribeBundleStale((s) => seen.push(s));
     await settle();
     expect(seen).toEqual([false]);
+  });
+});
+
+describe("the arriving build's version label", () => {
+  it("reports the version beside the staleness answer", async () => {
+    answerWithVersion("index-newhash.js", "20260101-a1b2c3d4");
+    loadPageScript("/assets/index-oldhash.js");
+    const seen: Array<[boolean, string | null]> = [];
+    subscribeBundleStale((s, v) => seen.push([s, v]));
+    await settle();
+    expect(seen).toEqual([[true, "20260101-a1b2c3d4"]]);
+    expect(getArrivingVersion()).toBe("20260101-a1b2c3d4");
+  });
+
+  it("reports null when the answer names no version", async () => {
+    answerBundle("index-newhash.js");
+    loadPageScript("/assets/index-oldhash.js");
+    const seen: Array<[boolean, string | null]> = [];
+    subscribeBundleStale((s, v) => seen.push([s, v]));
+    await settle();
+    expect(seen).toEqual([[true, null]]);
+    expect(getArrivingVersion()).toBe(null);
+  });
+
+  it("ignores a value that is not a version's shape", async () => {
+    answerWithVersion("index-newhash.js", "not-a-version");
+    loadPageScript("/assets/index-oldhash.js");
+    subscribeBundleStale(() => {});
+    await settle();
+    expect(getArrivingVersion()).toBe(null);
+  });
+
+  it("reports the new version after the server announces a build", async () => {
+    answerWithVersion("index-oldhash.js", "20260101-aaaaaaaa");
+    loadPageScript("/assets/index-oldhash.js");
+    const seen: Array<[boolean, string | null]> = [];
+    subscribeBundleStale((s, v) => seen.push([s, v]));
+    await settle();
+    expect(seen).toEqual([[false, "20260101-aaaaaaaa"]]);
+    answerWithVersion("index-newhash.js", "20260102-bbbbbbbb");
+    FakeSource.all[0].fire("update");
+    await settle();
+    expect(seen).toEqual([
+      [false, "20260101-aaaaaaaa"],
+      [true, "20260102-bbbbbbbb"],
+    ]);
+    expect(getArrivingVersion()).toBe("20260102-bbbbbbbb");
+  });
+
+  it("leaves the version unchanged when the re-check cannot be answered", async () => {
+    answerWithVersion("index-newhash.js", "20260101-a1b2c3d4");
+    loadPageScript("/assets/index-oldhash.js");
+    subscribeBundleStale(() => {});
+    await settle();
+    expect(getArrivingVersion()).toBe("20260101-a1b2c3d4");
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      throw new Error("server down");
+    }));
+    FakeSource.all[0].fire("update");
+    await settle();
+    expect(getArrivingVersion()).toBe("20260101-a1b2c3d4");
+  });
+
+  it("forgets the version with the rest on a reset", async () => {
+    answerWithVersion("index-newhash.js", "20260101-a1b2c3d4");
+    loadPageScript("/assets/index-oldhash.js");
+    subscribeBundleStale(() => {});
+    await settle();
+    expect(getArrivingVersion()).toBe("20260101-a1b2c3d4");
+    resetBundleStale();
+    expect(getArrivingVersion()).toBe(null);
   });
 });
 

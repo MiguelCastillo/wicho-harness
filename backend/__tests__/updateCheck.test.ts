@@ -4,8 +4,13 @@
 //
 //  - statusOf: the answer names the bundle on disk — the built page's main
 //    script filename, only for a server that serves the built page (the dev
-//    and preview servers answer null, even when the folder holds a build);
-//    a folder that cannot be read answers null (never an error, never a guess).
+//    and preview servers answer null, even when the folder holds a build) —
+//    and the version label the build stamped into the folder (version.json),
+//    with the same gate and the same "unknown, never invented" for a folder
+//    that cannot be read or holds no stamp (never an error, never a guess);
+//  - serverVersion: the running server's own label, computed once when the
+//    process starts (platform/serverVersion.ts) and answered beside the
+//    folder's — null when nothing started one;
 //  - the watch: the version identity is the set of file names under the
 //    build folder (assets included). A change of the set goes out once on
 //    the hub as an `update` event carrying the new main script name; the
@@ -49,29 +54,33 @@ describe("the freshness check", () => {
     const m = await freshModule();
     const dist = path.join(root, "e");
     mkdirSync(dist, { recursive: true });
-    // What the page build writes: a hashed main script named in index.html.
+    // What the page build writes: a hashed main script named in index.html,
+    // and the version stamp beside it (version.json, see buildStamp.ts).
     writeFileSync(path.join(dist, "index.html"), '<!doctype html>\n<html><head><script type="module" crossorigin src="/assets/index-R7mtX99_.js"></script></head><body><div id="root"></div></body></html>');
+    writeFileSync(path.join(dist, "version.json"), '{"version":"20261213-a1b2c3d4"}\n');
 
-    // A server that serves the built page: the main script's filename.
+    // A server that serves the built page: the main script's filename, and
+    // the stamp the build left in the folder.
     m.setServesBuiltPage(true);
-    expect(await m.statusOf(dist)).toEqual({ bundle: "index-R7mtX99_.js" });
+    expect(await m.statusOf(dist)).toEqual({ bundle: "index-R7mtX99_.js", version: "20261213-a1b2c3d4" });
 
     // A server that serves source (the dev and preview servers) answers null
-    // even when the folder holds a build: its page never loads it.
+    // even when the folder holds a build: its page never loads it, so it
+    // names neither the bundle nor its stamp.
     m.setServesBuiltPage(false);
-    expect((await m.statusOf(dist)).bundle).toBeNull();
+    expect(await m.statusOf(dist)).toEqual({ bundle: null, version: null });
   });
 
   it("says no bundle for a folder that cannot be read, never an error", async () => {
     const m = await freshModule();
     m.setServesBuiltPage(true);
     // No folder at all: no build, and no error.
-    expect(await m.statusOf(path.join(root, "no-build"))).toEqual({ bundle: null });
+    expect(await m.statusOf(path.join(root, "no-build"))).toEqual({ bundle: null, version: null });
     // A folder whose index.html names no script: no bundle, and no error.
     const bare = path.join(root, "f");
     mkdirSync(bare, { recursive: true });
     writeFileSync(path.join(bare, "index.html"), "<html/>");
-    expect(await m.statusOf(bare)).toEqual({ bundle: null });
+    expect(await m.statusOf(bare)).toEqual({ bundle: null, version: null });
   });
 
   it("announces once when the set of file names changes, and stays silent for the same set", async () => {
@@ -85,6 +94,9 @@ describe("the freshness check", () => {
     const page = (main: string) => `<!doctype html>\n<html><head><script type="module" crossorigin src="/assets/${main}"></script></head><body><div id="root"></div></body></html>`;
     writeFileSync(path.join(dist, "index.html"), page("index-1.js"));
     writeFileSync(path.join(dist, "assets", "index-1.js"), "console.log(1)");
+    // The stamp the build leaves beside the bundles: the announce carries it
+    // as the version label of the build that lands.
+    writeFileSync(path.join(dist, "version.json"), '{"version":"20261213-abcdef12"}\n');
     m.setServesBuiltPage(true);
 
     const seen: any[] = [];
@@ -113,6 +125,8 @@ describe("the freshness check", () => {
       await sleep(m.DEBOUNCE_MS + 800);
       expect(seen).toHaveLength(1);
       expect(seen[0].bundle).toBe("index-2.js");
+      // And the version label the landing build stamped, beside the name.
+      expect(seen[0].version).toBe("20261213-abcdef12");
 
       // A check that finds the same set says nothing again.
       await m.recheck();
@@ -192,7 +206,7 @@ describe("the freshness check", () => {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("the update-check route", () => {
-  it("answers the bundle on disk, and only with GET", async () => {
+  it("answers the bundle and version on disk, and only with GET", async () => {
     // The modules reset first, so the route and the freshness module share
     // one copy of the state (a reset after the import would split them).
     await freshModule();
@@ -201,12 +215,15 @@ describe("the update-check route", () => {
     const dist = path.join(root, "d");
     mkdirSync(dist, { recursive: true });
     writeFileSync(path.join(dist, "index.html"), '<html><head><script type="module" crossorigin src="/assets/index-abc123_.js"></script></head></html>');
+    writeFileSync(path.join(dist, "version.json"), '{"version":"20261213-a1b2c3d4"}\n');
     m.setDistFolder(dist);
     m.setServesBuiltPage(true);
 
     const answer = await callRoute(updateRoutes, "GET", ["update-check"]);
     expect(answer.status).toBe(200);
-    expect(JSON.parse(answer.body)).toEqual({ bundle: "index-abc123_.js" });
+    // No server version started in this process: unknown (null), never a
+    // fallback to the folder's.
+    expect(JSON.parse(answer.body)).toEqual({ bundle: "index-abc123_.js", version: "20261213-a1b2c3d4", serverVersion: null });
     expect((await callRoute(updateRoutes, "POST", ["update-check"])).status).toBe(405);
   });
 
@@ -215,7 +232,65 @@ describe("the update-check route", () => {
     const { updateRoutes } = await import("../api/updateRoutes.ts");
     const answer = await callRoute(updateRoutes, "GET", ["update-check"]);
     expect(answer.status).toBe(200);
-    expect(JSON.parse(answer.body)).toEqual({ bundle: null });
+    expect(JSON.parse(answer.body)).toEqual({ bundle: null, version: null, serverVersion: null });
+  });
+
+  it("names the running server's version beside the build's, once started", async () => {
+    await freshModule();
+    const { updateRoutes } = await import("../api/updateRoutes.ts");
+    const { startServerVersion } = await import("../platform/serverVersion.ts");
+    const m = await import("../sessions/buildFreshness.ts");
+    const dist = path.join(root, "sv");
+    mkdirSync(dist, { recursive: true });
+    writeFileSync(path.join(dist, "index.html"), '<html><head><script type="module" crossorigin src="/assets/index-abc123_.js"></script></head></html>');
+    writeFileSync(path.join(dist, "version.json"), '{"version":"20261213-a1b2c3d4"}\n');
+    m.setDistFolder(dist);
+    m.setServesBuiltPage(true);
+    // What a serving process does at start (plugin.ts whenServing): the
+    // running server's own label, computed once, answered beside the folder's.
+    startServerVersion(async () => "20261213-bbbbbbbb");
+
+    const answer = await callRoute(updateRoutes, "GET", ["update-check"]);
+    expect(JSON.parse(answer.body)).toEqual({ bundle: "index-abc123_.js", version: "20261213-a1b2c3d4", serverVersion: "20261213-bbbbbbbb" });
+  });
+});
+
+describe("the running server's version", () => {
+  it("starts once and keeps the first computation", async () => {
+    await freshModule();
+    const { startServerVersion, serverVersion, resetServerVersion } = await import("../platform/serverVersion.ts");
+    let calls = 0;
+    const first = await startServerVersion(async () => (calls++, "20261213-a1b2c3d4"));
+    // A second start (another server passing through the same process) keeps
+    // the first promise: the label names this process's start, not the latest.
+    const second = await startServerVersion(async () => (calls++, "20261213-bbbbbbbb"));
+    expect(first).toBe("20261213-a1b2c3d4");
+    expect(second).toBe(first);
+    expect(calls).toBe(1);
+    // Before anything starts one: unknown, and a failed read stays unknown.
+    resetServerVersion();
+    expect(await serverVersion()).toBeNull();
+    expect(await startServerVersion(async () => {
+      throw new Error("no git");
+    })).toBeNull();
+    resetServerVersion();
+  });
+
+  it("computes through the build stamp when nothing stands in", async () => {
+    await freshModule();
+    const { fakeGit } = await import("./support/fakeGit.ts");
+    const { HEAD_HASH_ARGS } = await import("../../shared/lib/buildVersion.ts");
+    // The default computation asks git exactly HEAD_HASH_ARGS (buildStamp);
+    // the fake answers, so no program starts (project rule).
+    const fake = fakeGit([{ args: [...HEAD_HASH_ARGS], stdout: "a1b2c3d4\n" }]);
+    try {
+      const { startServerVersion } = await import("../platform/serverVersion.ts");
+      const version = await startServerVersion();
+      expect(version).toMatch(/^\d{8}-a1b2c3d4$/);
+      expect(fake.calls.map((c) => c.args)).toEqual([[...HEAD_HASH_ARGS]]);
+    } finally {
+      fake.restore();
+    }
   });
 });
 

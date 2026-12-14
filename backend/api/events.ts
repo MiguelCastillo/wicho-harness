@@ -11,9 +11,8 @@
 //                                   "pending" or "done" when there is a restart
 //                                   to talk about, decided here, see restartKind)
 //                                   and one `update` (the build on disk:
-//                                   whether it needs a restart, and which
-//                                   version, see buildFreshness.ts: { updateAvailable,
-//                                   builtAt, bundle }), then, as they happen: `status`
+//                                   which version, see buildFreshness.ts:
+//                                   { bundle, version }), then, as they happen: `status`
 //                                   (a run started, asked, ended: data.run
 //                                   is its state, or null), `saved` (data.summary is
 //                                   the list row, data.revision the new revision),
@@ -23,8 +22,8 @@
 //                                   `restart` (the restart state changed:
 //                                   id is "", data is the state, the counts and
 //                                   the same `kind`), and `update` (the update
-//                                   state changed: id is "", data is { updateAvailable,
-//                                   builtAt, bundle }). Never the chat itself.
+//                                   state changed: id is "", data is { bundle,
+//                                   version }). Never the chat itself.
 //   GET /api/sessions/<id>/events   one session, for the page that has it open.
 //                                   First event `snapshot`: { id, session, revision,
 //                                   run, actions } (run is null when nothing runs;
@@ -212,7 +211,7 @@ export async function eventRoutes(
     // against (see buildFreshness.ts). The page is told it and never works it
     // out itself; a folder that cannot be read says no bundle, never an error.
     const folder = distFolder();
-    const update = folder ? await statusOf(folder).catch(() => ({ bundle: null })) : { bundle: null };
+    const update = folder ? await statusOf(folder).catch(() => ({ bundle: null, version: null })) : { bundle: null, version: null };
     send("update", { id: "", ...update });
     return true;
   }

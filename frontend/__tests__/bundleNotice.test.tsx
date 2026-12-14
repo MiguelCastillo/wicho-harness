@@ -18,6 +18,14 @@ function answerBundle(bundle: string | null) {
   return mock;
 }
 
+// The same answer with the arriving build's version label beside it, null
+// when the build stamped none.
+function answerWithVersion(bundle: string | null, version: string | null) {
+  const mock = vi.fn(async () => ({ ok: true, json: async () => ({ bundle, version }) }));
+  vi.stubGlobal("fetch", mock);
+  return mock;
+}
+
 // Puts the page's own main script tag in the document, the way the built
 // index.html has it. Only script tags are touched: the head also holds the
 // style tags the component library injects, and wiping those would take the
@@ -102,6 +110,33 @@ describe("the new-version banner in the chat", () => {
     expect(el.textContent).toContain("A new version of the page is available");
     expect(el.textContent).toContain("Reload");
     expect(el.querySelector(".MuiAlert-action")).toBeNull(); // the banner rule: no action slot
+  });
+
+  it("names the arriving version when the server says one", async () => {
+    answerWithVersion("index-newhash.js", "20260101-a1b2c3d4");
+    loadPageScript("/assets/index-oldhash.js");
+    const el = draw(<BundleNotice />);
+    await act(settle);
+    expect(el.textContent).toContain("A new version (20260101-a1b2c3d4) is available. Reload to use it.");
+    expect(el.textContent).toContain("Reload");
+  });
+
+  it("falls back to the wording without a number when the version is unknown", async () => {
+    answerWithVersion("index-newhash.js", null);
+    loadPageScript("/assets/index-oldhash.js");
+    const el = draw(<BundleNotice />);
+    await act(settle);
+    expect(el.textContent).toContain("A new version of the page is available");
+    expect(el.textContent).not.toContain("(");
+  });
+
+  it("falls back to the wording without a number when the version is mis-shaped", async () => {
+    answerWithVersion("index-newhash.js", "not-a-version");
+    loadPageScript("/assets/index-oldhash.js");
+    const el = draw(<BundleNotice />);
+    await act(settle);
+    expect(el.textContent).toContain("A new version of the page is available");
+    expect(el.textContent).not.toContain("not-a-version");
   });
 
   it("never clears on its own", async () => {
