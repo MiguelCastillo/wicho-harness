@@ -104,6 +104,11 @@ describe("the tool context for a model that can't take tools", () => {
 describe("the working directory in the tool context", () => {
   beforeAll(setUpFolders);
 
+  // The note is kept for a prompt fixed to a different dir: a chat saved
+  // before a folder change unfixed promptDir (see sessionFolder.ts), whose
+  // system prompt still names the old folder. A current chat never hits this:
+  // the page and a run re-fix promptDir to the new folder before the next
+  // reply, so the dir matches and the note stays out (checked below).
   it("is named by the chat update, which lists only the attachments under 'Also attached'", async () => {
     const { update } = await post("context", { workingDir: work, attachments: [docs], promptDir: null });
     expect(update).toContain(`The working directory is now ${work}.`);
@@ -142,6 +147,37 @@ describe("the working directory in the tool context", () => {
     const { update } = await post("context", { workingDir: null, attachments: [docs], promptDir: work });
     expect(update).toContain("There's no working directory now.");
     expect(update).toContain(`Also attached:\n- ${docs}`);
+  });
+
+  it("stops announcing the directory once the next reply rebuilds the prompt with it", async () => {
+    // The reported bug: a chat sent its first message with no folder, so the
+    // prompt named none and the update said the directory is now work. A
+    // folder change unfreezes promptDir (sessionFolder.ts), so the next
+    // request sends the new folder as promptDir: the rebuilt prompt names it
+    // and the note must not double up with it.
+    const before = await post("context", { workingDir: work, attachments: [], promptDir: null });
+    expect(before.update).toContain(`The working directory is now ${work}.`);
+    const after = await post("context", { workingDir: work, attachments: [], promptDir: work });
+    expect(after.update).not.toContain("working directory");
+    expect(after.systemPrompt).toContain(`Working directory: ${work}`);
+  });
+
+  it("loads the chosen folder's instructions with it, not as a chat update", async () => {
+    await writeFile(path.join(work, "AGENTS.md"), "Folder rules of wd-work.\n");
+    const { update, systemPrompt } = await post("context", { workingDir: work, attachments: [], promptDir: work });
+    expect(systemPrompt).toContain("Folder rules of wd-work.");
+    expect(update).not.toContain("Folder rules");
+    expect(update).not.toContain("working directory");
+  });
+
+  it("stays quiet when the folder is cleared back to none", async () => {
+    // An unfixed chat that clears its folder sends promptDir null with
+    // workingDir null: both name no directory, so the update says nothing and
+    // the rebuilt prompt says there is none.
+    const { update, systemPrompt } = await post("context", { workingDir: null, attachments: [], promptDir: null });
+    expect(update).not.toContain("working directory");
+    expect(update).toContain("Nothing else is attached.");
+    expect(systemPrompt.endsWith("There's no working directory: use absolute paths.")).toBe(true);
   });
 
   it("is dropped, as if there were none, when it is not a folder that exists", async () => {

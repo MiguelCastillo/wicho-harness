@@ -662,9 +662,11 @@ When the chat has no working directory, a folder asked for this way comes
 with a checkbox, "Make it the working directory", ticked: choosing a folder
 (Choose folder… or one under Recent) then makes it the working directory
 instead of attaching it, so `run_command` and relative paths start there for
-the rest of that reply and every one after it, and the model is told so (the
-next message carries "The working directory is now …"; the system prompt, fixed
-at the first reply, is not rewritten). Untick it and the folder is attached as
+the rest of that reply and every one after it, and the model is told so. An
+explicit change to the working directory unfreezes the prompt's folder and the
+project instructions, so the next reply rebuilds the system prompt with the new
+folder and loads that folder's instructions file (the persona stays fixed; it
+is not project-specific). Untick it and the folder is attached as
 usual. With a working directory already set there is no checkbox and the
 folder is attached; a file is always attached. This is the user's choice only:
 the model's own requests never change the working directory.
@@ -991,7 +993,10 @@ reprocess everything after it (measured: about a minute for a 40k-token chat).
   instructions and the plan rules, just before the working directory line, so
   every chat in one project shares the same cached start. They are sent with
   tools on or off. The whole file is always sent, never cut. A chat fixes them at its first reply, like its persona: editing the
-  file later doesn't change a running chat, only new chats. When a chat fixes
+  file later doesn't change a running chat, only new chats. An explicit change
+  to the working directory mid-chat is the exception: it unfreezes them, and
+  the next reply reads the new folder's file (the rebuilt prompt breaks the
+  model server's prompt cache from that point on). When a chat fixes
   them, the chat shows "Project instructions loaded: <file>" (and, over 20,000
   characters, a gentle line "Project instructions are long (N characters);
   keeping <file> under 20,000 is recommended"). The lines are drawn once, under

@@ -83,6 +83,29 @@ describe("sessionState", () => {
     expect(fromSession(saved)).toEqual(state);
   });
 
+  it("keeps a mid-chat folder change unfixed across a save, so the next reply reads the new folder", () => {
+    // A folder change unfreezes the prompt's folder and the instructions
+    // (folderChangeUnfreezes). A save carries them as JSON, which drops keys
+    // with no value: opening must keep "unfixed, read it again", never turn
+    // it into "fixed: none" (null) — that was the bug this unfreeze fixes.
+    const state = {
+      ...emptySessionState(),
+      workingDir: "/new",
+      promptDir: undefined,
+      projectInstructions: undefined,
+      persona: "Builder",
+      personaText: "Look, don't touch.",
+    } as ReturnType<typeof emptySessionState>;
+    const saved = JSON.parse(JSON.stringify(toSession(state, { id: "x", model: "m" })));
+    const opened = fromSession(saved);
+    expect(opened.workingDir).toBe("/new");
+    expect(opened.promptDir).toBeUndefined();
+    expect(opened.projectInstructions).toBeUndefined();
+    // The fixed persona survives the save unchanged.
+    expect(opened.persona).toBe("Builder");
+    expect(opened.personaText).toBe("Look, don't touch.");
+  });
+
   it("titles the session by the model's name, else the hint, else the first message", () => {
     const messages = [{ role: "user", content: "a".repeat(100) }] as Session["messages"];
     const base = { ...emptySessionState(), messages };

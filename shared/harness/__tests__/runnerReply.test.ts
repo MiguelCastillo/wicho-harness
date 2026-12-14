@@ -236,6 +236,46 @@ describe("makeReply", () => {
     expect(bare.session().promptDir).toBeNull();
   });
 
+  it("loads the folder's instructions after a cancelled first reply and a mid-chat folder change", async () => {
+    const withProject = (project: unknown): RunnerEnv =>
+      ({ ...env, toolContext: { ...env.toolContext, projectInstructions: project } }) as RunnerEnv;
+
+    // The first reply starts with no folder, and is cancelled: the fixes
+    // happen at the reply's start, before the request, so both stand fixed
+    // as "none" afterwards (the bug: the instructions then never load).
+    const h = makeHandle({ workingDir: null, attachments: [], persona: "Builder" });
+    h.handle.env = withProject(null);
+    mockRunTurn.mockImplementation(async (config: RunTurnConfig, cb: RunTurnCallbacks) => {
+      cb.setAbort(new AbortController());
+      cb.setFailed("interrupted");
+      cb.setAbort(null);
+      return { ok: false, messages: [user(config.text)], attached: [], error: "interrupted" };
+    });
+    const reply = makeReply(h.handle);
+    const first = await reply("go", []);
+    expect(first.ok).toBe(false);
+    expect(h.session().promptDir).toBeNull();
+    expect(h.session().projectInstructions).toBeNull();
+    expect(h.session().persona).toBe("Builder");
+
+    // The user sets a folder mid-chat: the page unfreezes the prompt's folder
+    // and the instructions (frontend/sessionFolder folderChangeUnfreezes), and
+    // the tool context now carries the folder's instructions file.
+    h.handle.edit((s) => ({ ...s, workingDir: "/chosen", promptDir: undefined, projectInstructions: undefined }));
+    h.handle.env = withProject({ file: "AGENTS.md", text: "Be kind." });
+
+    okTurn();
+    await reply("again", []);
+    // The next reply rebuilds the prompt: the new folder is fixed, and the
+    // instructions file is loaded into the session.
+    expect(h.session().promptDir).toBe("/chosen");
+    expect(h.session().projectInstructions).toEqual({ file: "AGENTS.md", text: "Be kind." });
+    // The persona stays the one the chat started with.
+    expect(h.session().persona).toBe("Builder");
+    // And the folder the next request runs in is the new one.
+    expect(mockRunTurn.mock.calls[1][0]).toMatchObject({ workingDir: "/chosen" });
+  });
+
   it("saves the prompt's persona by name at the first reply, and never changes it", async () => {
     const withPersona = (name: string): RunnerEnv => ({ ...env, toolContext: { ...env.toolContext, persona: name } });
     const h = makeHandle();

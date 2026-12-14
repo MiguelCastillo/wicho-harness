@@ -145,7 +145,7 @@ import { newId } from "../../../shared/lib/uuid";
 import FolderChip, { AttachmentIcon } from "./FolderChip";
 import ApprovalsMarker from "./ApprovalsMarker";
 import DangerousNote, { offersSessionWide } from "../settings/DangerousNote";
-import { ATTACHMENTS_LOCKED_NOTE, folderForNewChat, folderIsFrozen } from "../../state/sessionFolder";
+import { ATTACHMENTS_LOCKED_NOTE, folderChangeUnfreezes, folderForNewChat, folderIsFrozen } from "../../state/sessionFolder";
 import { reuseOrNew } from "../../state/newSessionId";
 import SessionsPanel from "../work/SessionsPanel";
 import { useWorkInProgress } from "../../hooks/useWorkInProgress";
@@ -2155,11 +2155,14 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     }
   };
   // Replaces the working directory (null clears it). The old one is not kept
-  // as an attachment.
+  // as an attachment. An explicit change unfreezes the prompt's folder and the
+  // project instructions (folderChangeUnfreezes), so the next reply rebuilds
+  // the system prompt with the new folder; folders still can't change while a
+  // reply or plan runs.
   const changeWorkingDir = (dir: string | null) => {
     if (runnerActive(sessionId)) showSessionError(sessionId, ATTACHMENTS_LOCKED_NOTE);
     else {
-      void chooseFolders("workingDir", dir, () => updateSession({ workingDir: dir }));
+      void chooseFolders("workingDir", dir, () => updateSession({ workingDir: dir, ...folderChangeUnfreezes() }));
       // Remembered for the picker; if that fails the folder is still set.
       if (dir) rememberFolder(dir).catch(() => {});
     }
