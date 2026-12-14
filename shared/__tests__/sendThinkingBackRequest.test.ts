@@ -168,7 +168,8 @@ describe("a llama.cpp request on both API styles and earlier thinking", () => {
     }
   });
 
-  // A long chat (one big result, past the 30k start): the cut leaves out the
+  // A long chat (one big result, 180k tokens, past the start line with no
+  // window known, 160,000): the cut leaves out the
   // items before the second-to-last user message. Reply A's thinking is one of
   // them and goes; reply B's is under 1,000 characters, so it is not an item and
   // stays; the newer replies' thinking is kept.
@@ -176,7 +177,7 @@ describe("a llama.cpp request on both API styles and earlier thinking", () => {
   const long: ChatMessage[] = [
     { role: "user", content: "first" },
     { role: "assistant", content: "", reasoning: pad("thought A"), toolCalls: [{ id: "c1", name: "read_file", arguments: "{}" }] },
-    { role: "tool", toolCallId: "c1", content: "y".repeat(130_000) },
+    { role: "tool", toolCallId: "c1", content: "y".repeat(720_000) },
     { role: "assistant", content: "earlier answer", reasoning: "thought B" },
     { role: "user", content: "fix it" },
     { role: "assistant", content: "", reasoning: pad("thought C"), toolCalls: [{ id: "c2", name: "read_file", arguments: "{}" }] },

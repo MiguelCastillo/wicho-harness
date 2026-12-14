@@ -5,8 +5,8 @@ import { SKILL_TOOL } from "./contextBuckets.ts";
 // tool results (whole files, command output) the model needed once, while it
 // acted on them. Its reply already says what mattered.
 //
-// The rule, the same for every connection, once the chat is past
-// CLEAR_AFTER_TOKENS: the tool results of replies before the last one may be
+// The rule, the same for every connection, once the whole request reaches the
+// start line (requestLines, reachesStart): the tool results of replies before the last one may be
 // replaced by a one-line stub saying what each was and to call the tool again
 // if needed (so the model looks again instead of guessing). The last reply's
 // results stay whole, for a follow-up like "fix that error", and so do the
@@ -31,11 +31,11 @@ import { SKILL_TOOL } from "./contextBuckets.ts";
 // has its oldest results stubbed: when the ones kept pass the window's high
 // mark, the oldest go until those kept are under its low mark (replyWindow).
 // The gap between the two means the cut moves rarely, for the same reason.
-// Where the model's context size is known, on every connection, the marks are
-// REPLY_HIGH_SHARE and REPLY_LOW_SHARE of it, each held under a cap, so a big
-// window isn't emptied of results the model still needs (it read them again).
-// When no size is known they are REPLY_HIGH_TOKENS and REPLY_LOW_TOKENS, as
-// they always were. On llama.cpp a
+// The marks follow from one measure, the whole request against the window
+// (requestLines): high is the start line minus the request's fixed part, low
+// the cut-back line minus it, never below the floor. On a reply's first
+// request the fixed part is estimated (replyWindow); after it, it comes from
+// the real count (nextResultsWindow). On llama.cpp a
 // result under SMALL_RESULT_CHARS is never stubbed (Anthropic clears by count
 // and can't tell; there a stub costs about what a short result does).
 //
@@ -44,22 +44,10 @@ import { SKILL_TOOL } from "./contextBuckets.ts";
 // requestCount.
 // llama.cpp: clearOldToolResults below, when the request is built.
 
-export const CLEAR_AFTER_TOKENS = 30_000;
 // Anthropic's prompt cache lives five minutes from the request that last used it.
 export const IDLE_MS = 5 * 60_000;
 export const WARM_MOVE_TOKENS = 50_000;
-export const REPLY_HIGH_TOKENS = 30_000;
-export const REPLY_LOW_TOKENS = 10_000;
 export const SMALL_RESULT_CHARS = 1_000;
-// The same two marks as a share of the model's context size.
-export const REPLY_HIGH_SHARE = 0.4;
-export const REPLY_LOW_SHARE = 0.2;
-// The most the two marks can reach, however big the window. About 20,000 tokens
-// of every request are fixed overhead, so a share alone is unsafe on a small
-// window; and on a huge one more results only cost more per request (the
-// largest reply seen on Claude held 80,000 tokens of results).
-export const REPLY_HIGH_CAP_TOKENS = 80_000;
-export const REPLY_LOW_CAP_TOKENS = 40_000;
 
 // Where one reply's results start to be left out (high) and how far they are
 // cut back to (low), in tokens.
@@ -67,43 +55,116 @@ export interface ReplyWindow {
   high: number;
   low: number;
 }
-export const DEFAULT_REPLY_WINDOW: ReplyWindow = { high: REPLY_HIGH_TOKENS, low: REPLY_LOW_TOKENS };
 
-// The window for a model whose context size is known; the fixed one when it
-// isn't (missing, zero or not a number). The share of the size, held under its
-// cap. It never looks at which vendor it is.
-export function replyWindow(contextSize?: number): ReplyWindow {
-  if (typeof contextSize !== "number" || !Number.isFinite(contextSize) || contextSize <= 0) return DEFAULT_REPLY_WINDOW;
+// The two lines for a whole request, in real tokens (or the calibrated
+// estimate when no real count is known yet): past the start line, items start
+// to be left out; they are cut back until the request is under the cut-back
+// line. One measure, the whole request against the window, instead of a gate
+// on message text plus separate marks on the items: the items' marks follow
+// from these lines minus the fixed part of the request. The gap between the
+// lines means the cut moves rarely (fewer cache rewrites), and the caps keep a
+// big window from carrying more than a request is worth paying for. With no
+// known window the lines are the caps themselves. The start line is high (80%)
+// so a request whose fixed part alone is large still has room before cutting:
+// at 60% a third of a heavy chat's requests were past it with no items at all.
+export const START_LINE_SHARE = 0.8;
+export const START_LINE_CAP_TOKENS = 160_000;
+export const CUT_BACK_LINE_SHARE = 0.4;
+export const CUT_BACK_LINE_CAP_TOKENS = 80_000;
+export interface RequestLines {
+  start: number;
+  cutBack: number;
+}
+export function requestLines(contextSize?: number): RequestLines {
+  if (typeof contextSize !== "number" || !Number.isFinite(contextSize) || contextSize <= 0) {
+    return { start: START_LINE_CAP_TOKENS, cutBack: CUT_BACK_LINE_CAP_TOKENS };
+  }
   return {
-    high: Math.min(Math.floor(contextSize * REPLY_HIGH_SHARE), REPLY_HIGH_CAP_TOKENS),
-    low: Math.min(Math.floor(contextSize * REPLY_LOW_SHARE), REPLY_LOW_CAP_TOKENS),
+    start: Math.min(Math.floor(contextSize * START_LINE_SHARE), START_LINE_CAP_TOKENS),
+    cutBack: Math.min(Math.floor(contextSize * CUT_BACK_LINE_SHARE), CUT_BACK_LINE_CAP_TOKENS),
   };
 }
 
-// What the results may take in a reply once the real size of everything that
-// can't be hidden is known (nonResultReal: system, tools, step instructions, the
-// model's own text and calls, in real tokens). Hide above 70% of the window and
-// keep after 50%, counted after that; the caps stay as upper bounds (cost) and
-// floor (real tokens) is the least ever kept. Real tokens, not the estimate:
-// the caller scales its estimates first. With no known window, or no usable
-// count, the fixed window, as replyWindow gives it.
-export const RESULTS_HIGH_SHARE = 0.7;
-export const RESULTS_LOW_SHARE = 0.5;
+// What the items may take in a request, in real tokens, once the fixed part is
+// known (nonResultReal: system, tools, step instructions, the model's own text
+// and calls): the start line minus it (high) and the cut-back line minus it
+// (low), so the whole request starts to be cut past the start line and is cut
+// back under the cut-back line. Never below `floor` (real tokens), the least
+// ever kept. Real tokens, not the estimate: the caller scales its estimates
+// first. With no known window the lines are their caps (requestLines); a fixed
+// part that isn't a number counts as none.
 export function replyBudget({ window, nonResultReal, floor = 0 }: { window?: number; nonResultReal?: number; floor?: number }): ReplyWindow {
   const usable = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
-  if (!usable(window) || window <= 0 || !usable(nonResultReal)) return DEFAULT_REPLY_WINDOW;
   const least = usable(floor) ? Math.max(0, Math.floor(floor)) : 0;
-  const rest = Math.max(0, nonResultReal);
+  const rest = usable(nonResultReal) ? Math.max(0, nonResultReal) : 0;
+  const lines = requestLines(window);
   return {
-    high: Math.max(Math.floor(Math.min(REPLY_HIGH_CAP_TOKENS, RESULTS_HIGH_SHARE * window - rest)), least),
-    low: Math.max(Math.floor(Math.min(REPLY_LOW_CAP_TOKENS, RESULTS_LOW_SHARE * window - rest)), least),
+    high: Math.max(Math.floor(lines.start - rest), least),
+    low: Math.max(Math.floor(lines.cutBack - rest), least),
   };
 }
+
+// The marks when nothing is known (no window, no fixed part): the lines' caps.
+// What cutWithinReply, heavyCount and requestCount use when not given marks.
+export const DEFAULT_REPLY_WINDOW: ReplyWindow = replyBudget({});
 
 // The least a reply keeps of its own results, in real tokens: the last three
 // results, or this many, whichever is more.
 export const RESULTS_FLOOR_TOKENS = 8_000;
 export const RESULTS_FLOOR_KEPT = 3;
+
+// The budget for a fixed part of `rest` real tokens, as marks in estimated
+// tokens (what cutWithinReply counts): divided by `scale`, the real tokens per
+// estimated one. The floor is the newest items of the reply (`resultSizes`, in
+// characters) or RESULTS_FLOOR_TOKENS, whichever is more.
+function marksFor(contextSize: number | undefined, rest: number, scale: number, resultSizes: number[]): ReplyWindow {
+  const budget = replyBudget({ window: contextSize, nonResultReal: rest, floor: Math.max(RESULTS_FLOOR_TOKENS, newestReal(resultSizes, scale)) });
+  return { high: Math.floor(budget.high / scale), low: Math.floor(budget.low / scale) };
+}
+
+// What a reply's first request knows of its fixed part: no real count yet, so
+// it is estimated from the request itself. `messages` as sent (system prompt
+// included), `items` as the request counts them, the tool definitions (or
+// their size from an earlier request, `toolsTokens`), and `scale`, the real
+// tokens per estimated one from an earlier real count when the caller has one.
+export interface FixedPart {
+  messages: Message[];
+  items?: CutItems;
+  tools?: unknown[];
+  toolsTokens?: number;
+  scale?: number;
+}
+
+// The fixed part of a request, in estimated tokens: every message's text and
+// tool calls except the items (tool results, and thinking items), the
+// reasoning that goes back but is too small to be an item, and the tools.
+// Counted the way countBuckets counts (about four characters to a token).
+export function fixedEstimate({ messages, items = RESULTS_ONLY, tools, toolsTokens }: FixedPart): number {
+  const chars = messages.reduce((n, m) => {
+    if (m.role === "tool") return n;
+    const calls = (m.toolCalls ?? []).reduce((c, t) => c + t.name.length + (t.arguments ?? "").length, 0);
+    const reasoning = items.thinking && !isThinkingItem(m, items) ? (m.reasoning?.length ?? 0) : 0;
+    return n + m.content.length + calls + reasoning;
+  }, 0);
+  const toolDefs = typeof toolsTokens === "number" && Number.isFinite(toolsTokens) ? Math.max(0, toolsTokens) : tools?.length ? tokensOf(JSON.stringify(tools).length) : 0;
+  return tokensOf(chars) + toolDefs;
+}
+
+// The marks for a reply's first request, before any real count: the same lines
+// as every later request (replyBudget), with the fixed part estimated from the
+// request (fixedEstimate) and calibrated by `fixed.scale` when the caller has
+// one (an earlier request's real tokens per estimated one); with none, the
+// estimate is taken as real. The floor is the current reply's own items (after
+// its user message), so a first request, which has none yet, keeps
+// RESULTS_FLOOR_TOKENS. Without `fixed` the fixed part counts as none, and
+// without a window the lines are their caps. Never looks at which vendor it is.
+export function replyWindow(contextSize?: number, fixed?: FixedPart): ReplyWindow {
+  if (!fixed) return marksFor(contextSize, 0, 1, []);
+  const scale = typeof fixed.scale === "number" && Number.isFinite(fixed.scale) && fixed.scale > 0 ? fixed.scale : 1;
+  const users = userIndices(fixed.messages);
+  const reply = fixed.messages.slice(users.length ? users[users.length - 1] + 1 : 0);
+  return marksFor(contextSize, fixedEstimate(fixed) * scale, scale, itemSizes(reply, fixed.items));
+}
 
 // The marks for a reply's next request, in estimated tokens (what cutWithinReply
 // counts), from what its last request really cost. `usage` is that request's
@@ -111,12 +172,13 @@ export const RESULTS_FLOOR_KEPT = 3;
 // that is not a kept result (system, tools, instructions, the model's own text
 // and calls, and the reply just made) is what can't be left out. The kept
 // results are estimated (keptResultTokens) and scaled by `scale` to real tokens;
-// replyBudget turns what is left of the window into marks, and they are divided
-// by the same scale to be in estimates again. `resultSizes` are this reply's
+// replyBudget turns the lines minus that fixed part into marks (the same lines
+// as a first request, replyWindow), and they are divided by the same scale to
+// be in estimates again. `resultSizes` are this reply's
 // items in characters, oldest first (itemSizes, with the same CutItems the cut
 // uses: the floor is the newest items whatever their kind). Without a window, or
-// without a real count, undefined: the caller keeps the fixed marks. Never looks
-// at which vendor it is.
+// without a real count, undefined: the caller keeps the first request's marks
+// (replyWindow). Never looks at which vendor it is.
 // `newestThinkingChars`: the reasoning of the reply just made, in characters,
 // when it is an item (thinkingItemChars), else 0. contextTokens already holds
 // that reply, so without taking it off here its thinking would count once in
@@ -125,9 +187,7 @@ export const RESULTS_FLOOR_KEPT = 3;
 export function nextResultsWindow({ contextSize, usage, resultSizes, newestThinkingChars = 0 }: { contextSize?: number; usage?: Pick<Usage, "contextTokens" | "scale" | "keptResultTokens">; resultSizes: number[]; newestThinkingChars?: number }): ReplyWindow | undefined {
   const split = realSplit(contextSize, usage, newestThinkingChars);
   if (!split) return undefined;
-  const { scale, rest } = split;
-  const budget = replyBudget({ window: contextSize, nonResultReal: rest, floor: Math.max(RESULTS_FLOOR_TOKENS, newestReal(resultSizes, scale)) });
-  return { high: Math.floor(budget.high / scale), low: Math.floor(budget.low / scale) };
+  return marksFor(contextSize, split.rest, split.scale, resultSizes);
 }
 
 // The last request's real size split in two, in real tokens: `rest` is what can't
@@ -181,7 +241,7 @@ export const tokensOf = (chars: number) => Math.ceil(chars / 4);
 // (the connector's thinkingBack form 'plain'; the caller asks it and passes
 // `thinking: true`, this file never looks at the vendor), each assistant
 // reply's reasoning is one too, placed where that reply is, before its own
-// results. They share one budget and one rule: the 30k start, the moments the
+// results. They share one budget and one rule: the start line, the moments the
 // cut moves, the within-reply marks and the floor all count items, and the
 // oldest go first whatever their kind. Reasoning under SMALL_RESULT_CHARS (or
 // none) is not an item: a note in its place would cost about as much. Left
@@ -227,15 +287,15 @@ export function cutWithinReply(sizes: number[], window: ReplyWindow = DEFAULT_RE
   return cut;
 }
 
-// About four characters to a token, which is close enough to decide when to start.
-// Reasoning counts when it is sent back (CutItems), since the request carries it.
-const roughTokens = (messages: { content?: string; reasoning?: string }[], items: CutItems = RESULTS_ONLY) =>
-  Math.ceil(messages.reduce((n, m) => n + (m.content?.length ?? 0) + (items.thinking ? (m.reasoning?.length ?? 0) : 0), 0) / 4);
-
-// Whether a request is long enough to leave old results out at all. Decided
-// here for every connection, from the history as sent (which only grows until
-// a compaction moves contextStart to its request), so it starts once and stays on.
-export const isLong = (messages: { content?: string; reasoning?: string }[], afterTokens = CLEAR_AFTER_TOKENS, items: CutItems = RESULTS_ONLY) => roughTokens(messages, items) > afterTokens;
+// Whether the whole request, with nothing left out, reaches the start line: the
+// only gate on leaving items out at all, in chats and plan steps alike. The
+// marks are the start line minus the request's fixed part, in estimated tokens
+// (calibrated: replyWindow, nextResultsWindow), so the items at full size
+// passing the high mark is the request passing the start line. Decided for
+// every connection, from the history as sent (which only grows until a
+// compaction moves contextStart), so once reached it stays reached.
+export const reachesStart = (messages: Message[], window: ReplyWindow = DEFAULT_REPLY_WINDOW, items: CutItems = RESULTS_ONLY) =>
+  itemSizes(messages, items).reduce((n, chars) => n + tokensOf(chars), 0) > window.high;
 
 // Where replies start. A check-in (checkIn.ts) is a user message inside a
 // reply, not the start of a new one: the reply's results keep being cut as one.
@@ -243,17 +303,18 @@ const userIndices = (messages: Message[]) => messages.flatMap((m, i) => (m.role 
 const itemsBefore = (messages: Message[], index: number, items: CutItems) => itemIndices(messages, items).filter((i) => i < index).length;
 
 // How many of the oldest items the replies before the last one hold:
-// what the cut would leave out if it moved now.
-export function crossReplyCount(messages: Message[], items: CutItems = RESULTS_ONLY): number {
-  if (!isLong(messages, CLEAR_AFTER_TOKENS, items)) return 0;
+// what the cut would leave out if it moved now. 0 until the request reaches
+// the start line (reachesStart, with `window` the reply's marks).
+export function crossReplyCount(messages: Message[], window: ReplyWindow = DEFAULT_REPLY_WINDOW, items: CutItems = RESULTS_ONLY): number {
+  if (!reachesStart(messages, window, items)) return 0;
   const users = userIndices(messages);
   return users.length >= 2 ? itemsBefore(messages, users[users.length - 2], items) : 0;
 }
 
 // For a turn whose own items are heavy: everything before the turn, and its
-// oldest items by weight (cutWithinReply). 0 when the turn isn't heavy.
+// oldest items by weight (cutWithinReply). 0 when the turn isn't heavy: its
+// items alone past the high mark, so the request is past the start line too.
 export function heavyCount(messages: Message[], window: ReplyWindow = DEFAULT_REPLY_WINDOW, items: CutItems = RESULTS_ONLY): number {
-  if (!isLong(messages, CLEAR_AFTER_TOKENS, items)) return 0;
   const users = userIndices(messages);
   const from = users.length ? users[users.length - 1] : -1;
   const cut = cutWithinReply(itemSizes(messages.slice(from + 1), items), window);
@@ -274,9 +335,11 @@ export const cutState = (from: number, count: number, lastRequestAt: number, ite
 // out. `messages` is the history since `from`, the new message included.
 // A saved count in another unit than `items` (an old count of results with
 // thinking on, or the reverse) is treated as no saved count: the cut starts
-// from what the history proposes, never from a misread number.
-export function turnCount(messages: Message[], saved: CutState | undefined, from: number, now: number, items: CutItems = RESULTS_ONLY): number {
-  const proposal = crossReplyCount(messages, items);
+// from what the history proposes, never from a misread number. `window` is the
+// turn's first request's marks (replyWindow), which say when the request
+// reaches the start line; left out, the fixed ones.
+export function turnCount(messages: Message[], saved: CutState | undefined, from: number, now: number, items: CutItems = RESULTS_ONLY, window: ReplyWindow = DEFAULT_REPLY_WINDOW): number {
+  const proposal = crossReplyCount(messages, window, items);
   const stored = saved && saved.from === from && saved.unit === cutUnit(items) ? saved.count : undefined;
   if (stored === undefined) return proposal;
   if (proposal <= stored) return stored;
@@ -301,7 +364,7 @@ export function justFinishedPlan(messages: Message[], steps: { id: string; statu
 // from the history alone, as if the cut moved at every user message. `window`
 // is the reply's (replyWindow); left out, the fixed one. Counted in items.
 export function requestCount(messages: Message[], turn?: number, window: ReplyWindow = DEFAULT_REPLY_WINDOW, items: CutItems = RESULTS_ONLY): number {
-  if (turn === undefined) return Math.max(crossReplyCount(messages, items), heavyCount(messages, window, items));
+  if (turn === undefined) return Math.max(crossReplyCount(messages, window, items), heavyCount(messages, window, items));
   return Math.max(turn, heavyCount(messages, window, items));
 }
 

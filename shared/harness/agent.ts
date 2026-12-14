@@ -202,6 +202,10 @@ export interface RunTurnConfig {
   // The model's context size, passed on to every request (ChatRequest.contextSize);
   // set only where the connection clears old results here.
   contextSize?: number;
+  // Real tokens per estimated one from the chat's last real count (Usage.scale),
+  // so a first request's estimate of its fixed part is calibrated
+  // (ChatRequest.fixedScale). Each real count the turn gets replaces it.
+  fixedScale?: number;
   // One report per step of a plan that just finished (stepReports in
   // shared/harness/planReports.ts): each request of this turn sends them in
   // place of the steps' messages. Left out, the history goes as it is.
@@ -347,6 +351,9 @@ export async function runTurn(
     history: baseHistory, forgotten, attached: attachedBase,
     chatId, controller, started, text, images, imagesBase64, readImage, replyTo, clearCount, contextSize, stepReports, cutItems, reasoningEffort,
   } = config;
+  // The calibration for an estimated fixed part: the chat's last one, then each
+  // real count this turn reports.
+  let fixedScale = config.fixedScale;
   const { host, setMessages, setError, setFailed, setUsage, setAbort, killSignal, refreshModels, askUser, attach, setWorkingDir, setPlanProposal, setPastPlans, setPlanAnchor, setPlanContext, setPlanSummary, changePlan, todosRef, changeTodos, planRef, planRunningRef, planAnchor, planContext, planSummary } = callbacks;
 
   const tag = {
@@ -435,7 +442,9 @@ export async function runTurn(
       // go with it too, on every round: when a call repeats, the model
       // gets the error result and decides what to do next.
       const sent: ChatMessage[] = systemPrompt ? [{ role: "system" as const, content: systemPrompt }, ...history] : history;
-      forgetDropped(watch, sent, clearCount, resultsWindow ?? replyWindow(contextSize), cutItems);
+      // The first request's marks estimate its fixed part from what it sends,
+      // as streamChat does, so both count the same items.
+      forgetDropped(watch, sent, clearCount, resultsWindow ?? replyWindow(contextSize, { messages: sent, items: cutItems, tools: toolsOn ? toolDefinitions : undefined, toolsTokens, scale: fixedScale }), cutItems);
       let streamed: Awaited<ReturnType<Host["streamChat"]>>;
       try {
       streamed = await host.streamChat(
@@ -452,6 +461,7 @@ export async function runTurn(
           ...(clearCount !== undefined ? { clearCount } : {}),
           ...(contextSize ? { contextSize } : {}),
           ...(resultsWindow ? { resultsWindow } : {}),
+          ...(fixedScale ? { fixedScale } : {}),
           ...(stepReports?.length ? { stepReports } : {}),
           ...(reasoningEffort ? { reasoningEffort } : {}),
           tools: toolsOn ? toolDefinitions : undefined,
@@ -488,6 +498,7 @@ export async function runTurn(
       const toolCalls: ToolCall[] = asked;
       if (replyUsage) setUsage(replyUsage);
       if (replyUsage?.buckets && toolsOn) toolsTokens = replyUsage.buckets.tools;
+      if (replyUsage?.scale) fixedScale = replyUsage.scale;
       // This reply's own items, oldest first, for the floor of the marks. The
       // count already holds this round's reasoning; when it is an item it is
       // taken off what can't be left out, so it counts once.

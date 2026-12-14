@@ -3045,7 +3045,8 @@ One preference belongs only to llama.cpp connections: Reasoning effort, a choice
   template keeps thinking, its replies carry it back on either API style, in the shape the connection uses
   (thinking blocks on the Anthropic style, `reasoning_content` on the OpenAI
   style). Earlier thinking counts in the same size budget as old tool results:
-  once the chat is long, the oldest thinking is left out first and the newest
+  once the request passes the start line (see Tool result trimming), the
+  oldest thinking is left out first and the newest
   is always kept. Each block left out leaves one short app-written note naming
   its id, and the model can read it back with the read-only `read_thinking`
   tool; how often it does so is counted per reply and summed per turn, like
@@ -3378,10 +3379,12 @@ again instead of guessing. The chat you see and the saved chat keep
 everything; only the requests change. The code is `shared/harness/toolResults.ts`; the
 numbers below are its constants.
 
-**Which results.** Only once the chat's history is past about 30,000 tokens
-(`CLEAR_AFTER_TOKENS`, estimated as characters ÷ 4); when thinking is sent
-back as plain text it counts toward that same start, since it is part of the
-budget (see "Sending thinking back" under Llama options). Then the results of the
+**Which results.** Only once the whole request, with nothing left out, passes
+the **start line** (below: 80% of the window, at most 160,000 tokens), counted
+as the system text, tools, messages and items together, in real tokens or the
+calibrated estimate (`reachesStart`); when thinking is sent back as plain text
+it counts toward that same line, since it is part of the budget (see "Sending
+thinking back" under Llama options). Then the results of the
 replies *before the last one* may become notes. The last reply's results
 stay whole, for a follow-up like "fix that error", and so do the current
 reply's while it works. Only results are replaced with such notes: tool calls
@@ -3418,32 +3421,43 @@ starts exactly as it did. A new history start (a compaction) starts the cut afre
 whose own results are heavy also has its oldest results replaced: when the
 results kept pass the high mark, the oldest go until those kept are under the
 low mark (`replyWindow`). The gap between the two marks keeps that cut from
-moving often. These are the **starting marks**, used for a reply's first
-request and for any reply with no real count (see below). On every connection,
-when the model's context size is known, the high mark is the smaller of 40% of
-that size and 80,000 estimated tokens, and the low mark the smaller of 20% of it
-and 40,000 (`REPLY_HIGH_SHARE`, `REPLY_LOW_SHARE`, `REPLY_HIGH_CAP_TOKENS`,
-`REPLY_LOW_CAP_TOKENS`; rounded down). Examples:
+moving often.
 
-| Context size | High mark | Low mark |
+**Two lines for the whole request (`requestLines`).** One measure decides all
+of it: the whole request against the model's window. The **start line** is the
+smaller of 80% of the window and 160,000 tokens; the **cut-back line** the
+smaller of 40% of it and 80,000 (`START_LINE_SHARE`, `START_LINE_CAP_TOKENS`,
+`CUT_BACK_LINE_SHARE`, `CUT_BACK_LINE_CAP_TOKENS`; rounded down). The start line
+leaves about 20% of the window for the next reply (its text, calls and the
+results they bring) before the server would refuse a request; it was 60% and
+120,000 until a replay showed a third of a heavy chat's requests already past
+it before any result was counted. With no window known (missing, 0, not a
+number) the lines are the caps themselves:
+
+| Context size | Start line | Cut-back line |
 |---|---|---|
-| 64,000 | 25,600 | 12,800 |
-| 128,000 | 51,200 | 25,600 |
-| 196,608 | 78,643 | 39,321 |
-| 200,000 | 80,000 | 40,000 |
-| 1,000,000 | 80,000 | 40,000 |
-| unknown (missing, 0, not a number) | 30,000 | 10,000 |
+| 32,000 | 25,600 | 12,800 |
+| 128,000 | 102,400 | 51,200 |
+| 196,608 | 157,286 | 78,643 |
+| 1,000,000 | 160,000 | 80,000 |
+| unknown | 160,000 | 80,000 |
 
-So a big window isn't emptied of results the model then reads again, and a
-small one isn't filled by them. Why: in a replay of 312 local-model replies,
-6.0% of calls re-asked for something already read at the old 30,000 / 10,000
-limits, against 1.3% at 80,000 / 40,000. In 242 saved Claude chats it fell from
-0.7% to 0%, at about 1,600 more tokens per request on average, and no Claude
-reply had over 80,000 tokens of results. The model's own text is never hidden
-(a median of 131 tokens per call) and fixed overhead is about 20,000 tokens, so
-a share above 40% is unsafe on a small window, and the caps stop a huge window
-from keeping results it doesn't need. With no size known the marks are the fixed
-30,000 and 10,000 tokens (`REPLY_HIGH_TOKENS`, `REPLY_LOW_TOKENS`). The limit is
+The items' marks follow from the lines (`replyBudget`): the high mark is the
+start line minus the request's **fixed part** (system text, tools, the step's
+instructions, and the model's own text and tool calls, which are never hidden),
+the low mark the cut-back line minus the same, and neither goes below the floor
+(below). So items start to go when the whole request passes the start line and
+are cut back until it is under the cut-back line. The gap between the lines
+keeps the cut from moving often, so the cache is rewritten rarely; the caps
+keep a big window from carrying more than a request is worth paying for. There
+are no separate caps on the items.
+
+On a reply's first request there is no real count yet, so the fixed part is
+estimated from the request itself (`fixedEstimate`, about four characters a
+token, or the tools' size from an earlier request) and calibrated by the chat's
+last measured real tokens per estimated one (`fixedScale` on the request; with
+none, the estimate is taken as real), and the same lines apply (`replyWindow`).
+The limit is
 the app's on both connections: on llama.cpp the app removes the results itself;
 on Claude the app works out how many results go (`requestCount`) and tells
 Anthropic to keep that many, and Anthropic carries it out. The reply runner
@@ -3452,12 +3466,12 @@ where the cut ended with the marks the turn's last request used (see below).
 Plan steps and side questions start with short histories of their own and decide
 from their history alone.
 
-**The marks follow the room left (`nextResultsWindow`, `replyBudget`).** The
-starting marks count estimated tokens, and the estimate is low for code-heavy
-content: in a plan step of 287 tool calls on a 196,608-token window the app
-thought the request fitted, and the server refused it at 196,772 real tokens
-(a factor of 1.414 over the estimate). So from a reply's second request on, the
-marks come from what the previous request really cost:
+**Later requests use the real count (`nextResultsWindow`, `replyBudget`).**
+The estimate is low for code-heavy content: in a plan step of 287 tool calls on
+a 196,608-token window the app thought the request fitted, and the server
+refused it at 196,772 real tokens (a factor of 1.414 over the estimate). So from
+a reply's second request on, the fixed part comes from what the previous
+request really cost:
 
 1. **What cannot be hidden**, in real tokens, is that request's real total
    (`contextTokens`) minus the results and kept thinking it carried whole
@@ -3465,23 +3479,34 @@ marks come from what the previous request really cost:
    tokens per estimated one). It is
    the system text, the tools, the step's instructions and the model's own text
    and calls, which are never hidden.
-2. **The room** is the window minus that. The high mark is the smaller of 80,000
-   and 70% of the window minus what cannot be hidden; the low mark the smaller of
-   40,000 and 50% of the window minus the same. The 80,000 / 40,000 caps stay as
-   upper bounds, for cost. With a 196,608 window and 75,000 that cannot be
-   hidden the marks are 62,625 and 23,304; with nothing, 80,000 and 40,000.
+2. **The marks** are the start line and the cut-back line minus that. With a
+   196,608 window and 75,000 that cannot be hidden the high mark is 82,286 and
+   the low mark would be 3,643, so the floor (8,000 or more) applies; with
+   nothing, 157,286 and 78,643.
 3. **A floor**: never fewer than the newest three items (results, and thinking
    too when it is counted), or 8,000 real tokens,
    whichever is more (`RESULTS_FLOOR_KEPT`, `RESULTS_FLOOR_TOKENS`).
 4. The marks are divided by the scale to go back to estimated tokens, which is
    what the cut counts.
 
-With no window, no real count or no kept-results figure (the first request, a
-connection that reports none), nothing is worked out and the starting marks apply
-exactly as before. Nothing in it asks which vendor it is: the same marks go to
-llama.cpp and, as the count to keep, to Anthropic. On the refused run's numbers
-the starting marks leave the last request at about 94% of the window, the new
-marks at about 52% (`toolResults.test.ts`, `resultsWindowTurn.test.ts`).
+With no window, no real count or no kept-results figure (a connection that
+reports none), the first request's marks stay in force. Nothing in it asks
+which vendor it is: the same marks go to llama.cpp and, as the count to keep, to
+Anthropic. On the refused run's numbers, the old fixed marks it ran under pass
+92% of the window, and marks from the real count keep every request under it
+(`toolResults.test.ts`, `resultsWindowTurn.test.ts`).
+
+Replayed over step 3 of two real plan steps (196,608 window), the lines cut
+about as often as the old marks (40 against 34, 54 against 51) with fewer
+requests over the start line (93 against 106, 114 against 162). Cuts stayed
+frequent there because, at a 60% start line, the model's own text and calls
+alone passed it in about a third of the requests, which leaves the items at the
+floor whatever the lines. At 80% the same replay cut 26 and 39 times instead
+of 40 and 54, and the fixed part alone passed the line in 7% and 3% of the
+requests. The second chat also had requests past the window at both lines (5
+at 60%, 13 at 80%), all in a step's second reply, which carries the first
+reply's results whole because a step's first reply is never cut; that is a
+separate gap, and the higher line leans on it more.
 
 **When the window is full (`windowIsFull`).** If, even with this reply's results
 hidden down to the floor, the next request is projected above 92% of the window
@@ -3578,8 +3603,9 @@ dropping it is safe. `npm run why` shows the same per chat and per plan step
 ("thinking read back on …").
 
 **What it doesn't do yet.** Tool *inputs* stay in, which can be 10–19% of a
-heavy chat. The 30,000-token start is an estimate from message text, so it
-ignores the system prompt and tool definitions. Compaction (below) is what
+heavy chat. When the model's own text and calls alone pass the start line, the
+items sit at the floor and the cut moves about every second reply; the gap
+between the lines only helps when items fill the request. Compaction (below) is what
 shortens a chat for good.
 
 ### After a finished plan: one report per step
@@ -3734,8 +3760,8 @@ the text can go.
   skills exist.
 - **The text of an opened skill is an ordinary tool result.** Nothing marks it
   as special, so it goes the way any tool result goes:
-  - **Old tool results being left out** (the clearing described above): past
-    about 30,000 tokens the app stops sending old results and sends the note
+  - **Old tool results being left out** (the clearing described above): once
+    the request passes the start line the app stops sending old results and sends the note
     "Removed to save space... Call the tool again if you need it" in their place.
     On Claude, Anthropic does this on its side and the app can't exempt a tool.
   - **Compaction**: the opened skill is in the stretch the summary replaces. The

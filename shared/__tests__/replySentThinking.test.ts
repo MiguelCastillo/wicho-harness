@@ -52,14 +52,15 @@ const history: ChatMessage[] = [
 ];
 // The same turns before a newer user message: a short chat, so nothing is cut.
 const older: ChatMessage[] = [...history, { role: "assistant", content: "done" }, { role: "user", content: "thanks" }];
-// The same turns made long (a big result, each thinking an item), before two
-// newer user messages: the cut leaves out both replies' thinking, and only the
-// reply after them, kept, goes with its thinking.
+// The same turns made long (a big result, 180k tokens, past the start line
+// with no window known; each thinking an item), before two newer user
+// messages: the cut leaves out both replies' thinking, and only the reply
+// after them, kept, goes with its thinking.
 const think = (label: string) => `${label} ${"x".repeat(1_200)}`;
 const long: ChatMessage[] = [
   { role: "user", content: "read it" },
   { role: "assistant", content: "", reasoning: think("need the file"), toolCalls: [{ id: "c1", name: "read_file", arguments: "{}" }] },
-  { role: "tool", toolCallId: "c1", content: "y".repeat(130_000) },
+  { role: "tool", toolCallId: "c1", content: "y".repeat(720_000) },
   { role: "assistant", content: "", reasoning: think("all good"), toolCalls: [{ id: "c2", name: "read_file", arguments: "{}" }] },
   { role: "tool", toolCallId: "c2", content: "more" },
   { role: "assistant", content: "done" },

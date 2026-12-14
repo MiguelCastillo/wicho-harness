@@ -287,7 +287,8 @@ describe("makeReply", () => {
   });
 
   it("decides the cut of old tool results once per turn, passes it on, and saves where it stands", async () => {
-    // Two earlier replies of ten 6k-character reads each: long enough to cut.
+    // Two earlier replies of ten 6k-character reads each: 30k tokens, past the
+    // start line of a 30,000 window (24,000), under that of an unknown one (160,000).
     const reads: ChatMessage[] = [];
     for (let r = 0; r < 2; r++) {
       reads.push(user(`message ${r}`));
@@ -304,17 +305,25 @@ describe("makeReply", () => {
       cb.setUsage({ contextTokens: 10, inputTokens: 10 });
       return { ok: true, messages: [...config.history, user(config.text)], attached: [] };
     });
+    const small = { ...env, models: [{ id: "m", contextSize: 30_000 }] as any[] };
     // Warm: the last request was a minute ago, and the cut stood at 0.
     const warm = makeHandle({ messages: reads, toolResultCut: { from: 0, count: 0, lastRequestAt: Date.now() - 60_000 } });
+    warm.handle.env = small;
     await makeReply(warm.handle)("next", reads);
     expect(passed).toBe(0);
     expect(warm.session().toolResultCut).toMatchObject({ from: 0, count: 0 });
     expect(warm.session().toolResultCut!.lastRequestAt).toBeGreaterThan(Date.now() - 5_000);
     // Idle ten minutes: it moves to the replies before the last one.
     const idle = makeHandle({ messages: reads, toolResultCut: { from: 0, count: 0, lastRequestAt: Date.now() - 600_000 } });
+    idle.handle.env = small;
     await makeReply(idle.handle)("next", reads);
     expect(passed).toBe(10);
     expect(idle.session().toolResultCut).toMatchObject({ from: 0, count: 10 });
+    // Idle too, but with no known window: under the start line, nothing goes.
+    const under = makeHandle({ messages: reads, toolResultCut: { from: 0, count: 0, lastRequestAt: Date.now() - 600_000 } });
+    await makeReply(under.handle)("next", reads);
+    expect(passed).toBe(0);
+    expect(under.session().toolResultCut).toMatchObject({ from: 0, count: 0 });
   });
 
   it("sizes one reply's window by the model's context size on every connection, and keeps the fixed one with no size", async () => {
@@ -337,21 +346,21 @@ describe("makeReply", () => {
       return h.session().toolResultCut?.count;
     };
     const big = [{ id: "m", contextSize: 196_608 }] as any[];
-    // llama.cpp, size known: the size goes on, and 35k is under 78,643, so nothing is cut.
+    // llama.cpp, size known: the size goes on, and 35k is under the start line (157,286), so nothing is cut.
     expect(await run("llama", big)).toBe(0);
     expect(passed!.contextSize).toBe(196_608);
-    // Size unknown, or the model not in the list: the fixed 30,000 / 10,000, which cut five.
-    expect(await run("llama", [])).toBe(5);
+    // Size unknown, or the model not in the list: the lines' caps (160,000), still nothing cut.
+    expect(await run("llama", [])).toBe(0);
     expect(passed!.contextSize).toBeUndefined();
-    expect(await run("llama", [{ id: "m" }] as any[])).toBe(5);
+    expect(await run("llama", [{ id: "m" }] as any[])).toBe(0);
     expect(passed!.contextSize).toBeUndefined();
     // Claude: the same size goes on, and the same window applies.
     expect(await run("anthropic", big)).toBe(0);
     expect(passed!.contextSize).toBe(196_608);
-    // Claude with no size in the models list: the fixed window, which cut five.
-    expect(await run("anthropic", [{ id: "m" }] as any[])).toBe(5);
+    // Claude with no size in the models list: the caps too.
+    expect(await run("anthropic", [{ id: "m" }] as any[])).toBe(0);
     expect(passed!.contextSize).toBeUndefined();
-    // A smaller size cuts sooner on both: 40% of 40,000 is 16,000, so a 35k reply is cut.
+    // A smaller size cuts sooner on both: 80% of 40,000 is 32,000, so a 35k reply is cut.
     const small = [{ id: "m", contextSize: 40_000 }] as any[];
     expect(await run("llama", small)).toBe(await run("anthropic", small));
     expect(await run("anthropic", small)).toBeGreaterThan(0);

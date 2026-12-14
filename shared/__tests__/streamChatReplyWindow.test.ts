@@ -6,9 +6,10 @@ import { toolResultStub } from "../harness/index";
 
 // How heavy one reply's tool results may get before the oldest are left out
 // follows the model's context size on every connection (the request's
-// contextSize), capped at 80,000 / 40,000 tokens, and stays 30,000 / 10,000
-// without a size. On Claude the app still decides the count, and Anthropic is
-// told to keep that many.
+// contextSize): the whole request's start line (80%, at most 160,000) and
+// cut-back line (40%, at most 80,000), minus its fixed part, never below the
+// newest three results; without a size, the caps. On Claude the app still
+// decides the count, and Anthropic is told to keep that many.
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -78,30 +79,30 @@ async function claudeKeep(extra: object) {
 }
 
 describe("the window of one reply in a request", () => {
-  it("llama.cpp with a big context size keeps all seven results whole: 35k is under 40% of 196,608", async () => {
+  it("llama.cpp with a big context size keeps all seven results whole: 35k is under the start line of 196,608", async () => {
     expect(await llamaSent({ contextSize: 196_608 })).toBe(7);
   });
 
-  it("llama.cpp with no size known leaves out the oldest five, as the fixed 30,000 / 10,000 always did", async () => {
-    expect(await llamaSent({})).toBe(2);
+  it("llama.cpp with no size known keeps all seven too: 35k is under the 160,000 cap", async () => {
+    expect(await llamaSent({})).toBe(7);
   });
 
   it("llama.cpp with a small context size cuts sooner", async () => {
-    // 40% of 40,000 is 16,000 and 20% is 8,000: the cut moves twice, and only the newest result is whole.
-    expect(await llamaSent({ contextSize: 40_000 })).toBe(1);
+    // 80% of 40,000 is 32,000 and 40% is 16,000: the seventh result passes it, four go at once, and the newest three are whole.
+    expect(await llamaSent({ contextSize: 40_000 })).toBe(3);
   });
 
   it("Claude follows the model's context size too: the same count to keep as llama.cpp leaves whole", async () => {
     // Big size: nothing is cut, so no keep count is sent.
     expect(await claudeKeep({ contextSize: 196_608 })).toBeUndefined();
     expect(await claudeKeep({ contextSize: 1_000_000 })).toBeUndefined();
-    // 40,000: the cut moves twice and only the newest result stays, as on llama.cpp.
-    expect(await claudeKeep({ contextSize: 40_000 })).toBe(1);
+    // 40,000: the cut moves once and the newest three stay, as on llama.cpp.
+    expect(await claudeKeep({ contextSize: 40_000 })).toBe(3);
   });
 
-  it("Claude with no size known keeps the fixed 30,000 / 10,000: the newest two", async () => {
-    expect(await claudeKeep({})).toBe(2);
-    expect(await claudeKeep({ contextSize: 0 })).toBe(2);
+  it("Claude with no size known uses the caps: nothing is cut, so no keep count is sent", async () => {
+    expect(await claudeKeep({})).toBeUndefined();
+    expect(await claudeKeep({ contextSize: 0 })).toBeUndefined();
   });
 });
 
@@ -129,33 +130,37 @@ describe("marks worked out from a real count (resultsWindow)", () => {
 describe("the outline of a result left out", () => {
   const notes = () => sentBodies[0].messages.filter((m: any) => m.role === "tool" && m.content.startsWith("[Removed to save space")).map((m: any) => m.content as string);
 
+  // A 40,000 window, so the seven results pass its start line and four go.
+  const small = { contextSize: 40_000 };
+
   it("llama.cpp puts the outline the tool supplied into the note that replaces the result", async () => {
-    expect(await llamaSent({ messages: withOutlines(true) })).toBe(2);
+    expect(await llamaSent({ ...small, messages: withOutlines(true) })).toBe(3);
     const out = notes();
-    expect(out).toHaveLength(5);
+    expect(out).toHaveLength(4);
     expect(out[0]).toContain("the result of read_file (20000 characters)");
     expect(out[0]).toContain("What it held, in outline: outline of c0");
-    expect(out[4]).toContain("outline of c4");
+    expect(out[3]).toContain("outline of c3");
   });
 
   it("a chat saved before outlines existed gets the plain note, as before", async () => {
-    await llamaSent({ messages: withOutlines(false) });
+    await llamaSent({ ...small, messages: withOutlines(false) });
     const out = notes();
-    expect(out).toHaveLength(5);
+    expect(out).toHaveLength(4);
     expect(out.every((n: string) => !n.includes("What it held"))).toBe(true);
     expect(out[0]).toBe(toolResultStub("read_file", 20_000));
   });
 
   it("results kept whole carry no outline", async () => {
-    await llamaSent({ messages: withOutlines(true) });
+    await llamaSent({ ...small, messages: withOutlines(true) });
     const whole = sentBodies[0].messages.filter((m: any) => m.role === "tool" && m.content.length === 20_000);
-    expect(whole).toHaveLength(2);
+    expect(whole).toHaveLength(3);
     expect(JSON.stringify(whole)).not.toContain("outline");
   });
 
   it("Claude's request has no outline: the keep count is the same and the body never mentions it", async () => {
-    const without = await claudeKeep({});
-    expect(await claudeKeep({ messages: withOutlines(true) })).toBe(without);
+    const without = await claudeKeep(small);
+    expect(without).toBe(3);
+    expect(await claudeKeep({ ...small, messages: withOutlines(true) })).toBe(without);
     expect(JSON.stringify(sentBodies[0])).not.toContain("outline of");
   });
 });

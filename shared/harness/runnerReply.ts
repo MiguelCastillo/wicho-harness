@@ -97,13 +97,16 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
     // here, from where the cut stood after the chat's last turn, so every
     // request of the turn starts as the one before it did. A plan step has a
     // history of its own, and its requests decide for themselves.
-    const clearCount = planStep
-      ? undefined
-      : turnCount([...history, { role: "user", content: text }], first.toolResultCut, start, Date.now(), items);
     // The model's context size, on every connection: it sets how heavy one
     // reply's results may get before the oldest go, and the end of the turn must
     // use the same window the requests did. Unknown keeps the fixed window.
     const contextSize = h.env.models.find((m) => m.id === model)?.contextSize;
+    // Nothing is left out until the whole request reaches the start line: the
+    // turn's first request's marks, its fixed part estimated from what it will
+    // send and calibrated by the chat's last real count (replyWindow).
+    const turnHistory = [...history, { role: "user", content: text }];
+    const turnFixed = { messages: [...(toolContext.systemPrompt ? [{ role: "system", content: toolContext.systemPrompt }] : []), ...turnHistory], items, tools: toolsOn ? toolContext.definitions : undefined, scale: first.usage?.scale };
+    const clearCount = planStep ? undefined : turnCount(turnHistory, first.toolResultCut, start, Date.now(), items, replyWindow(contextSize, turnFixed));
     if (clearCount !== undefined) {
       h.edit((s) => ({ ...s, toolResultCut: cutState(start, clearCount, s.toolResultCut?.lastRequestAt ?? 0, items) }));
     }
@@ -351,6 +354,9 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
         readImage: h.readImage,
         ...(clearCount !== undefined ? { clearCount } : {}),
         ...(contextSize ? { contextSize } : {}),
+        // The chat's last real tokens per estimated one (its saved usage), so
+        // the first request's estimate of its fixed part is calibrated.
+        ...(first.usage?.scale ? { fixedScale: first.usage.scale } : {}),
         ...(reports.length ? { stepReports: reports } : {}),
       },
       callbacks,
@@ -358,8 +364,13 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
 
     // Where the cut ended: further on if the turn was heavy on its own, so the
     // next turn goes on from there instead of sending those results again.
+    // Without marks from a real count, the first request's marks, from the same
+    // estimate of the fixed part its request made (system prompt, tools, text).
     if (clearCount !== undefined) {
-      const ended = requestCount(result.messages.slice(start), clearCount, result.resultsWindow ?? replyWindow(contextSize), items);
+      const turnMessages = result.messages.slice(start);
+      const scale = h.getSession().usage?.scale ?? first.usage?.scale;
+      const fixed = { messages: [...(sent.systemPrompt ? [{ role: "system", content: sent.systemPrompt }] : []), ...turnMessages], items, tools: toolsOn ? sent.definitions : undefined, scale };
+      const ended = requestCount(turnMessages, clearCount, result.resultsWindow ?? replyWindow(contextSize, fixed), items);
       h.edit((s) => (s.toolResultCut && ended > s.toolResultCut.count ? { ...s, toolResultCut: { ...s.toolResultCut, count: ended } } : s));
     }
 

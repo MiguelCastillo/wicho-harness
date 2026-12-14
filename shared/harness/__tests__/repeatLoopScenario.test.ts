@@ -186,6 +186,8 @@ describe("the looping step's repeat patterns, replayed", () => {
       read("n1", "/w/src/one.ts", 1, 80),
       read("n2", "/w/src/two.ts", 1, 80),
       read("n3", "/w/src/three.ts", 1, 80),
+      // The newest three are always kept (the floor): a fourth lets the first go.
+      read("n4", "/w/src/four.ts", 1, 80),
       // The first two results are left out of this request: not rereads.
       read("d1", "/w/src/one.ts", 1, 80),
       read("d2", "/w/src/two.ts", 20, 100),
@@ -195,11 +197,13 @@ describe("the looping step's repeat patterns, replayed", () => {
       edit("e3", A), read("x3", A, 1, 80),
       edit("e4", B), read("x4", B, 1, 60),
     ]);
+    // A 40,000 window: its start line (24,000) is passed by the third read.
     const t = setup();
+    t.config.contextSize = 40_000;
     const r = await runTurn(t.config, t.cb);
 
     const results = r.messages.filter((m) => m.role === "tool");
-    expect(results).toHaveLength(13);
+    expect(results).toHaveLength(14);
     for (const m of results) {
       expect(m.content).not.toContain("Note:");
       expect(m.content).not.toMatch(/^Error:/);

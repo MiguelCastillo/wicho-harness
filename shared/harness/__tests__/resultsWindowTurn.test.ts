@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { testHost } from "../../__tests__/testHost.ts";
 import type { RunTurnCallbacks, RunTurnConfig } from "../agent";
 import type { ChatMessage, ChatRequest } from "../../types/index";
-import { replyWindow, requestCount, tokensOf } from "../toolResults";
+import { requestCount, requestLines, tokensOf } from "../toolResults";
 import { failureLine } from "../helpers";
 
 const { mockStream, mockRunTool } = vi.hoisted(() => ({ mockStream: vi.fn(), mockRunTool: vi.fn() }));
@@ -89,26 +89,29 @@ describe("the marks of a reply's requests", () => {
     expect(requests.slice(1).every((r) => r.resultsWindow && r.resultsWindow.high >= r.resultsWindow.low)).toBe(true);
   });
 
-  it("code-heavy content (1.4) hides more than prose (1.1), and keeps the reply under the window", async () => {
+  it("code-heavy content (1.4) hides more than prose (1.1), and keeps the whole request under the start line", async () => {
     const code = (await run({ scale: 1.4 })).requests;
     const prose = (await run({ scale: 1.1 })).requests;
     const lastCode = code[code.length - 1];
     const lastProse = prose[prose.length - 1];
     expect(lastCode.resultsWindow!.high).toBeLessThan(lastProse.resultsWindow!.high);
-    expect(leftOut(lastCode)).toBeGreaterThan(leftOut(lastProse));
     const real = (req: ChatRequest, scale: number) => {
       const results = req.messages.filter((m) => m.role === "tool");
       const kept = results.slice(leftOut(req)).reduce((t, m) => t + tokensOf(m.content.length), 0);
       return FIXED + kept * scale;
     };
-    expect(real(lastCode, 1.4)).toBeLessThan(WINDOW);
-    expect(real(lastProse, 1.1)).toBeLessThan(WINDOW);
+    // How many go depends on where in its cut-back cycle each run ends; what
+    // holds is that every request, results kept at their real size, is under
+    // the start line.
+    for (const [requests, scale] of [[code, 1.4], [prose, 1.1]] as const) {
+      requests.slice(1).forEach((req) => expect(real(req, scale)).toBeLessThanOrEqual(requestLines(WINDOW).start));
+    }
   });
 
-  it("the marks it hands on keep the real size of the results within 70% of the window less what can't go", async () => {
+  it("the marks it hands on keep the real size of the results within the start line less what can't go", async () => {
     const { requests } = await run({ scale: 1.4 });
     const w = requests[requests.length - 1].resultsWindow!;
-    expect(w.high * 1.4).toBeLessThanOrEqual(0.7 * WINDOW - FIXED);
+    expect(w.high * 1.4).toBeLessThanOrEqual(requestLines(WINDOW).start - FIXED);
   });
 
   it("the turn reports its last marks, so the saved cut ends where the requests did", async () => {
@@ -195,10 +198,12 @@ describe("the guard against a request that cannot fit", () => {
 // 118k estimated tokens, the model's own text and calls 41k estimated, the prompt
 // 12,000 characters, system 11,227 and tools 5,809 real. The saved usage's total is
 // more than those parts add up to; the rest (call ids, role markers) is OTHER. The
-// fixed marks keep at most 78,643 estimated (111k real) of the results, so the
+// fixed marks it ran under (40% and 20% of the window, OLD_MARKS; the app no longer
+// has them) keep at most 78,643 estimated (111k real) of the results, so the
 // refused request could pass the window only by a hair; the result size is chosen
 // so the last request is at that top, as it was in the refused run.
 describe("the run that was refused, replayed", () => {
+  const OLD_MARKS = { high: 78_643, low: 39_321 };
   const CALLS = 287;
   const SCALE = 1.414;
   const SYSTEM = 11_227;
@@ -229,7 +234,7 @@ describe("the run that was refused, replayed", () => {
   it("under the fixed marks the projected real request passes the window", async () => {
     const { requests } = await replay();
     expect(requests.length).toBe(CALLS + 1);
-    const old = requests.map(withoutCheckIns).map((req, n) => real(req, n, requestCount(req.messages as ChatMessage[], undefined, replyWindow(WINDOW))));
+    const old = requests.map(withoutCheckIns).map((req, n) => real(req, n, requestCount(req.messages as ChatMessage[], undefined, OLD_MARKS)));
     const last = old[old.length - 1];
     expect(last).toBeGreaterThan(WINDOW);
     expect(Math.abs(last - 196_772)).toBeLessThan(0.03 * 196_772);

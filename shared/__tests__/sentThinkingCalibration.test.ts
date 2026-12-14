@@ -7,7 +7,7 @@
 // the reasoning counted, the factor is near the true 1.25 and 'rest' near 40k.
 // Plain fixtures: no programs, no server.
 import { describe, expect, it } from "vitest";
-import { calibrationScale, cutItemsFor, itemSizes, keptItemTokens, nextResultsWindow } from "../harness/index";
+import { calibrationScale, cutItemsFor, itemSizes, keptItemTokens, nextResultsWindow, requestLines } from "../harness/index";
 import type { ChatMessage } from "../types/index";
 import { countRequest } from "../api";
 import { connection } from "../connections/index";
@@ -27,11 +27,10 @@ const messages: ChatMessage[] = [
 // What the server counted: the prompt, and the reply on top of it.
 const REAL_PROMPT = 88_900;
 const OUTPUT = 1_373;
-// A window where neither mark reaches its cap, so the marks show 'rest'.
+// A window where neither line reaches its cap, so the marks show 'rest'.
 const WINDOW = 131_072;
-// The marks' shares of the window (replyBudget: hide above 70%, keep after 50%).
-const RESULTS_HIGH_SHARE = 0.7;
-const RESULTS_LOW_SHARE = 0.5;
+// The whole request's lines (requestLines): the marks are these minus 'rest'.
+const LINES = requestLines(WINDOW);
 
 const back = { form: "plain" as const };
 const items = cutItemsFor(back);
@@ -44,7 +43,7 @@ function marks(scale: number) {
   const usage = { contextTokens: REAL_PROMPT + OUTPUT, scale, keptResultTokens };
   const window = nextResultsWindow({ contextSize: WINDOW, usage, resultSizes: itemSizes(messages, items) })!;
   // Back in real tokens; what the window leaves after them is 'rest'.
-  return { keptResultTokens, highReal: window.high * scale, restFromHigh: RESULTS_HIGH_SHARE * WINDOW - window.high * scale, restFromLow: RESULTS_LOW_SHARE * WINDOW - window.low * scale };
+  return { keptResultTokens, highReal: window.high * scale, restFromHigh: LINES.start - window.high * scale, restFromLow: LINES.cutBack - window.low * scale };
 }
 
 describe("thinking sent back calibrates the size guess on llama.cpp", () => {
@@ -72,9 +71,9 @@ describe("thinking sent back calibrates the size guess on llama.cpp", () => {
       expect(rest).toBeLessThan(41_000);
     }
     // Before: the inflated factor made the kept items outweigh the whole
-    // prompt, so 'rest' fell to nothing and the high mark hit its cap.
+    // prompt, so 'rest' fell to nothing and the high mark took nearly the whole start line.
     const old = marks(calibrationScale(countRequest(messages, undefined, undefined, conn), REAL_PROMPT, false));
-    expect(old.highReal).toBeGreaterThan(79_000);
+    expect(old.highReal).toBeGreaterThan(LINES.start - 13_000);
     expect(old.restFromHigh).toBeLessThan(13_000);
   });
 });

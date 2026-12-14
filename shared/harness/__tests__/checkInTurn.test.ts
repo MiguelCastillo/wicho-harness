@@ -156,7 +156,8 @@ describe("a check-in in a turn", () => {
   });
 
   it("does not start a new reply for the cut of old results", () => {
-    const big = "x".repeat(400_000);
+    // 200k tokens: past the start line with nothing known (160,000).
+    const big = "x".repeat(800_000);
     const call = (id: string) => ({ role: "assistant" as const, content: "", toolCalls: [{ id, name: "read_file", arguments: "{}" }] });
     const chat: ChatMessage[] = [
       { role: "user", content: "first question" }, call("a"), { role: "tool", content: big, toolCallId: "a" },

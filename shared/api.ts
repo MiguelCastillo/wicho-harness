@@ -1082,10 +1082,13 @@ export async function streamChat(req: ChatRequest, onDelta: (d: StreamDelta) => 
   const here = connection(req.kind).clearsToolResultsHere;
   // The reply's window follows the model's context size on every connection:
   // the app decides how many results go, and on Claude that count is what
-  // Anthropic is told to keep. Without a size it is the fixed window. Once the
-  // reply has measured what its last request really cost, the harness sends
-  // marks worked out from that instead (resultsWindow).
-  const count = requestCount(repaired.messages, clearCount, req.resultsWindow ?? replyWindow(req.contextSize), items);
+  // Anthropic is told to keep. On a reply's first request the fixed part of
+  // the request (system, tools, text and calls) is estimated from what is sent
+  // (replyWindow), calibrated by the caller's last real count (fixedScale).
+  // Once the reply has measured what its last request really cost, the
+  // harness sends marks worked out from that instead (resultsWindow).
+  const fixed = { messages: repaired.messages, items, tools: req.tools, toolsTokens: req.toolsTokens, scale: req.fixedScale };
+  const count = requestCount(repaired.messages, clearCount, req.resultsWindow ?? replyWindow(req.contextSize, fixed), items);
   const cleared = clearedBy(repaired.messages, count, { skipSmall: here, outlines: here, items });
   if (here) repaired = { ...repaired, messages: clearOldToolResults(repaired.messages, count, items) };
   // Anthropic is told how many tool results to keep: the count is in items, so

@@ -276,6 +276,11 @@ export interface ChatRequest {
   // ones contextSize gives, on every connection. Left out on a reply's first
   // request and wherever no real count was reported.
   resultsWindow?: { high: number; low: number };
+  // Real tokens per estimated one, from the last real count the caller has
+  // (Usage.scale): it calibrates the estimate of the fixed part when no
+  // resultsWindow is given (replyWindow in shared/harness/toolResults.ts).
+  // Left out, the estimate is taken as real.
+  fixedScale?: number;
   // One report per step of a plan that just finished (stepReports in
   // shared/harness/planReports.ts): the request sends these in place of the
   // steps' messages; the saved chat keeps them. clearCount above is counted on
