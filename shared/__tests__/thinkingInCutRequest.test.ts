@@ -160,3 +160,33 @@ describe("read-backs of dropped thinking are counted on the reply", () => {
     expect("thinkingReads" in reply).toBe(false);
   });
 });
+
+// A plan step has no turn's count: after a retry note its first reply's items
+// are cut across the whole history (wholeCount in toolResults.ts). The cut
+// first-reply result gets its note and the cut thinking its id note, the same
+// way a chat's cut does, and a read_thinking of that id is a read-back.
+describe("a retried plan step: the first reply's cut items get their notes", () => {
+  const step: ChatMessage[] = [
+    { role: "user", content: "Do step 3" },
+    ...history.slice(1),
+    { role: "user", content: "The check said the step isn't done; finish it." },
+    { role: "assistant", content: "", toolCalls: [{ id: "light", name: "read_file", arguments: "{}" }] },
+    { role: "tool", toolCallId: "light", content: "l".padEnd(6_000, "x") },
+  ];
+  const noteIds = (body: any) => [...JSON.stringify(body.messages).matchAll(/id (th-[0-9a-f]{16})\)/g)].map((m) => m[1]);
+
+  it("no turn's count: the first result is a note, the first thinking an id note, the newest stay whole", async () => {
+    props = keeps;
+    responseFor = (body) => toolCalls([{ name: "read_thinking", arguments: JSON.stringify({ id: noteIds(body)[0] }) }]);
+    const reply = await llama({ contextSize: 80_000, messages: step, clearCount: undefined });
+    const sent = bodies[0].messages;
+    const first = sent.find((m: any) => m.role === "tool" && m.tool_call_id === "c0");
+    expect(first.content).toContain("[Removed to save space: the result of read_file");
+    expect(JSON.stringify(sent)).not.toContain("0:".padEnd(20_000, "t"));
+    expect(noteIds(bodies[0]).length).toBeGreaterThan(0);
+    expect(reply.thinkingReads).toBe(1);
+    // The newest items are kept: the light reply's result and the last read.
+    expect(sent.find((m: any) => m.tool_call_id === "light").content).toBe("l".padEnd(6_000, "x"));
+    expect(sent.find((m: any) => m.tool_call_id === "c6").content).toBe("6:".padEnd(20_000, "x"));
+  });
+});

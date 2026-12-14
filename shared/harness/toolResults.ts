@@ -364,8 +364,18 @@ export function justFinishedPlan(messages: Message[], steps: { id: string; statu
 // from the history alone, as if the cut moved at every user message. `window`
 // is the reply's (replyWindow); left out, the fixed one. Counted in items.
 export function requestCount(messages: Message[], turn?: number, window: ReplyWindow = DEFAULT_REPLY_WINDOW, items: CutItems = RESULTS_ONLY): number {
-  if (turn === undefined) return Math.max(crossReplyCount(messages, window, items), heavyCount(messages, window, items));
+  if (turn === undefined) return Math.max(crossReplyCount(messages, window, items), heavyCount(messages, window, items), wholeCount(messages, window, items));
   return Math.max(turn, heavyCount(messages, window, items));
+}
+
+// Without a turn's count, the oldest items of the whole history by weight
+// (cutWithinReply) once the request reaches the start line. A plan step's
+// history starts at its own message, so after a retry note crossReplyCount
+// leaves nothing out and heavyCount only cuts a heavy newest reply: the step's
+// earlier replies were never cut and the request could pass the window.
+function wholeCount(messages: Message[], window: ReplyWindow, items: CutItems): number {
+  if (!reachesStart(messages, window, items)) return 0;
+  return cutWithinReply(itemSizes(messages, items), window);
 }
 
 // The most of a tool's outline the note carries: the tool keeps its own well

@@ -3464,7 +3464,19 @@ Anthropic to keep that many, and Anthropic carries it out. The reply runner
 hands the size to the request (`contextSize`) on every connection, and saves
 where the cut ended with the marks the turn's last request used (see below).
 Plan steps and side questions start with short histories of their own and decide
-from their history alone.
+from their history alone. They have no turn count, so the reply boundaries above
+don't settle them: a step's history starts at its own "Do step" message, and
+after a retry (the check said not done, a dispute, a recovery) its first reply
+sits behind the retry note, where neither the before-the-last-reply rule nor the
+one-heavy-turn cut reaches it. So for these requests (plan steps, side
+questions, page requests) the whole history is also trimmed as one pile
+(`wholeCount`, inside `requestCount`): once the whole request reaches the start line, the
+oldest items across all of it go, by weight, until those kept are under the low
+mark, with the floor kept, and the request leaves out the most of this count
+and the two above. A retried step's first-reply results are cut too. A replay
+of a real step 3 on a 196,608 window went from 13 requests over the window (up
+to about 249,000 tokens) to none. Chats, which have a turn count, are
+unchanged. Check-ins are not new replies here either.
 
 **Later requests use the real count (`nextResultsWindow`, `replyBudget`).**
 The estimate is low for code-heavy content: in a plan step of 287 tool calls on

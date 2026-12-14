@@ -220,6 +220,36 @@ describe("nothing is left out until the whole request reaches the start line", (
   });
 });
 
+describe("a retried plan step: its first reply's results are cut too", () => {
+  // A step's history starts at its own "Do step" message. Its first reply read
+  // 12 results of about 5k tokens (60k, past W30's 30k), then a retry note (a
+  // check said not done) started a light second reply. With no turn count,
+  // the oldest items of the whole history go by weight, down to the low mark.
+  const ms: M[] = [
+    ...chat([12]),
+    { role: "user", content: "The check said this step is not done yet; finish it." },
+    { role: "assistant", content: "", toolCalls: [{ id: "light", name: "read_file", arguments: `{"path":"g"}` }] },
+    { role: "tool", content: "y".repeat(6_000), toolCallId: "light" },
+  ];
+  const tokens = (sizes: string[]) => sizes.reduce((n, r) => n + tokensOf(r.length), 0);
+
+  it("leaves out the oldest first-reply results so what is kept is under the high mark, floor kept", () => {
+    const count = requestCount(ms, undefined, W30);
+    const all = results(ms);
+    const kept = all.slice(count);
+    expect(count).toBeGreaterThan(0);
+    expect(tokens(kept)).toBeLessThanOrEqual(W30.high);
+    // The floor: the newest three items always stay, the light reply's among them.
+    expect(kept.length).toBeGreaterThanOrEqual(3);
+    expect(kept[kept.length - 1]).toBe(all[all.length - 1]);
+  });
+
+  it("a chat, with its turn count, is unchanged: the count it was given, the light reply not heavy", () => {
+    expect(requestCount(ms, 0, W30)).toBe(0);
+    expect(requestCount(ms, 4, W30)).toBe(4);
+  });
+});
+
 describe("the start and cut-back lines of a whole request follow the window", () => {
   it("are 80% and 40% of a known size, held under 160,000 and 80,000", () => {
     expect(requestLines(32_000)).toEqual({ start: 25_600, cutBack: 12_800 });

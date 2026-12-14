@@ -17,7 +17,7 @@ vi.mock("../../api", async (importOriginal) => {
 import { runTurn, CHECK_INS } from "../agent";
 import { FEEDBACK_NOTE_HITS } from "../progress";
 import { CHECKIN_REFUSAL } from "../checkIn";
-import { requestCount } from "../toolResults";
+import { crossReplyCount, requestCount } from "../toolResults";
 
 // Commands that fail the same way until the same-failure signal makes a
 // check-in due: the first failure, its noted repeats, then one more.
@@ -166,7 +166,10 @@ describe("a check-in in a turn", () => {
     const withCheckIn: ChatMessage[] = [...chat, { role: "user", content: "Check-in: …", checkIn: true }, call("c"), { role: "tool", content: "z", toolCallId: "c" }];
     const asUser = withCheckIn.map((m) => ({ ...m, checkIn: undefined }));
     // A real user message moves the cut past the first reply's results; a check-in doesn't.
-    expect(requestCount(asUser)).toBeGreaterThan(requestCount(chat));
+    // Asked of where replies start: without a turn's count the whole request
+    // past the start line already cuts the heavy result (requestCount).
+    expect(crossReplyCount(asUser)).toBeGreaterThan(crossReplyCount(chat));
+    expect(crossReplyCount(withCheckIn)).toBe(crossReplyCount(chat));
     expect(requestCount(withCheckIn)).toBe(requestCount(chat));
   });
 
