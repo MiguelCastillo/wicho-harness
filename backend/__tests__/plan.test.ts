@@ -124,6 +124,26 @@ describe("create_plan", () => {
     expect(planInstructions).toContain("A call without it is refused");
   });
 
+  it("tells the model to gather requirements from every user message", () => {
+    expect(planInstructions).toContain("across ALL of their messages in the conversation");
+    expect(planInstructions).toContain("later messages added to or modified still counts");
+    expect(planInstructions).toContain("the plan's goal and steps must account for all of them");
+    const params = (updatePlan.definition as any).function.parameters;
+    expect(params.properties.context.description).toContain("across ALL of the user's messages");
+  });
+
+  it("tells the model the goal is in the user's terms, unchosen methods become end constraints, and plan-made decisions are labeled", () => {
+    expect(planInstructions).toContain("phrased in the user's own terms");
+    expect(planInstructions).toContain("never write a solution you picked into it");
+    expect(planInstructions).toContain("ask the user first, or write the step as end constraints");
+    expect(planInstructions).toContain("what must be true at the end, verified by a check");
+    expect(planInstructions).toContain("split it into pieces, each with its own check");
+    expect(planInstructions).toContain("Label decisions the plan itself made separately from what the user stated");
+    const params = (updatePlan.definition as any).function.parameters;
+    expect(params.properties.summary.description).toContain("phrased in the user's own terms");
+    expect(params.properties.context.description).toContain("Label decisions the plan itself made separately");
+  });
+
   it("tells the model how to write summaries", () => {
     expect(planInstructions).toContain("Make a stuck step retry twice");
     expect(planInstructions).toContain("Repair chats with unfinished calls");

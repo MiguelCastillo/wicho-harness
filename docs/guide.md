@@ -1349,7 +1349,9 @@ and "Principles: full wording").
 
 - **The model decides**, when it writes the plan. Its only guidance is the
   tool's instructions: each step is "one change you can make in one turn,
-  written so someone could check it from the diff alone".
+  written so someone could check it from the diff alone", and a step that
+  means "build the entire complex thing from scratch" is not one turn: the
+  model is told to split it into pieces, each with its own check.
 - **Limits**: at most 12 steps, and none empty. A plan over that, or with a
   step missing its text or summary, is refused with an error such as "at most
   12 steps; merge some", and the model has to try again.
@@ -1392,7 +1394,10 @@ and "Principles: full wording").
   job instead of doing its own instruction. The goal is still required, shown on
   the plan card, and used for the thread's title and first message. So the plan
   context must carry what you asked for: the
-  requirements, constraints and choices a step would need. The thread gets that
+  requirements, constraints and choices a step would need, gathered across
+  every message you sent, not only the last one — and any choice the plan
+  itself made has to be labeled as such, so the model's own decision never
+  reaches a step as something you asked for. The thread gets that
   first message, the plan context and the plan, but not the rest of the chat.
   It has the same working
   folder and model, and is titled from the plan summary until the model names
@@ -1442,8 +1447,11 @@ and "Principles: full wording").
   ignored.)
 - The plan may also include a `context` field: a brief description of the
   decisions, constraints, and other details from the conversation that each
-  step needs (since each step starts without the chat). It shows in the plan
-  card behind a quiet "Context" line at the top, closed until you click it.
+  step needs (since each step starts without the chat), gathered from every
+  message you sent. The instructions tell the model to label decisions the
+  plan itself made separately from what you stated, so a locked-in choice is
+  visible as the plan's, not yours. It shows in the plan card behind a quiet
+  "Context" line at the top, closed until you click it.
 - Then chat runs the **check command** of the working directory, if it has
   one, once the plan has changed files. It's set per folder in **Chat
   settings**, in the Working directory section (for this repo,

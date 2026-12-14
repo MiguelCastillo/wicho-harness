@@ -44,6 +44,11 @@ function logOver(over: Over[], steps: number, refused: boolean): void {
 // The tool that writes a plan. A plan step's request is built without it.
 export const PLAN_TOOL = "create_plan";
 
+// Why the goal, choice and splitting rules below exist: a cube-solver plan
+// locked onto one beginner algorithm the user never chose and wrote it into
+// the goal and the steps' context as if the user had asked for it, and one
+// step demanded the whole solver at once, which could not finish in a turn.
+
 export const planInstructions =
   "Before calling create_plan, write two or three plain sentences to the user, as if to someone who hasn't read the code: " +
   "what is wrong or missing as they see it, what will look or work differently afterwards, and what stays the same. " +
@@ -53,8 +58,13 @@ export const planInstructions =
   "someone could check it from the diff alone. One step is one change with one check: don't combine a change, a live run and a user approval in one step. " +
   "Verify results yourself with the tools you have, and ask the user only for what only they can judge. When a message says \"Do step N\", do only that step, then " +
   "reply with one line saying what you changed. A change to an underway plan is a proposal the user decides on. " +
+  "Before writing a plan, gather every requirement the user stated across ALL of their messages in the conversation, not only the most recent one: " +
+  "a requirement stated early that later messages added to or modified still counts, and the plan's goal and steps must account for all of them. " +
+  "The goal must be phrased in the user's own terms; never write a solution you picked into it. " +
+  "If writing a step needs an implementation choice the user never made, ask the user first, or write the step as end constraints — what must be true at the end, verified by a check — instead of a chosen method. " +
+  "A step that means \"build the entire complex thing from scratch\" is not one turn: split it into pieces, each with its own check. " +
   "You may also include a `context` field: a brief description of the decisions, constraints, and other details from the conversation that each step needs (each step starts without the chat and does not see the user's messages). " +
-  "It must carry every requirement, constraint and choice the user stated that a step would need. Keep it short. " +
+  "It must carry every requirement, constraint and choice the user stated that a step would need. Label decisions the plan itself made separately from what the user stated, so a decision is never presented to a step as a user requirement. Keep it short. " +
   "Give every step a `summary`: a to-do line the user reads, a short imperative phrase of at most about 8 words " +
   "saying what gets done in everyday words, with no file paths unless the step is about one. " +
   "Examples: \"Make a stuck step retry twice\", \"Stop asking before making a worktree\", \"Repair chats with unfinished calls\". " +
@@ -100,12 +110,12 @@ const updatePlan: ToolSpec = {
         summary: {
           type: "string",
           description:
-            "Required. The goal: one plain sentence saying what will be different for the user once the plan is done. Written before the work; don't list steps in it. It is shown on the plan card and titles the thread; steps are not told it.",
+            "Required. The goal: one plain sentence saying what will be different for the user once the plan is done, phrased in the user's own terms. Written before the work; don't list steps in it. It is shown on the plan card and titles the thread; steps are not told it.",
         },
         context: {
           type: "string",
           description:
-            "Brief description of the decisions, constraints, and other details from the conversation that each step needs. Each step starts without the chat and does not see the user's messages, so this must carry every requirement, constraint and choice the user stated that a step would need.",
+            "Brief description of the decisions, constraints, and other details from the conversation that each step needs. Each step starts without the chat and does not see the user's messages, so this must carry every requirement, constraint and choice the user stated that a step would need, gathered across ALL of the user's messages, not only the most recent one. Label decisions the plan itself made separately from what the user stated, so a decision is never presented to a step as a user requirement.",
         },
       },
       required: ["steps", "summary"],
