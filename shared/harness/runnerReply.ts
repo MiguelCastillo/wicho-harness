@@ -427,7 +427,14 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
     // next save (attaching a folder in Session settings, say) was refused as stale
     // and dropped, with the message behind the dialog.
     if (result.ok && !h.getSession().modelName) {
-      const name = await askForSessionName(h.env.host, result.messages, connector.id, model, controller.signal, connector.api, connector.kind);
+      // A naming step that bails leaves a trace in the server's log, when the
+      // runner injected one: a silent skip is what hid the earlier "New
+      // session" mystery, and it must be findable afterwards. The facts only —
+      // no prompt, no answer text.
+      const trace = h.logEvent
+        ? (fields: Record<string, unknown>) => h.logEvent!("session.naming", { chat: h.sessionId, connector: connector.name, model, ...fields })
+        : undefined;
+      const name = await askForSessionName(h.env.host, result.messages, connector.id, model, controller.signal, connector.api, connector.kind, trace);
       if (name) h.edit((s: Session) => ({ ...s, modelName: name, title: name }));
     }
 

@@ -19,7 +19,10 @@ vi.mock("../agent", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../agent")>();
   return { ...actual, runTurn: mockRunTurn };
 });
-vi.mock("../sessionNaming", () => ({ askForSessionName: mockName }));
+vi.mock("../sessionNaming", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../sessionNaming")>();
+  return { ...actual, askForSessionName: mockName };
+});
 
 import { attachedPaths, makeReply } from "../runnerReply";
 
@@ -868,6 +871,62 @@ describe("makeReply", () => {
       const none = makeHandle();
       await makeReply(none.handle)("go", []);
       expect(none.session().modelName).toBeUndefined();
+    });
+
+    // A bail must be findable afterwards: the trace goes to the server's log
+    // through the handle's logEvent, with the chat's id and plain facts only.
+    it("leaves a trace in the log when the naming step bails", async () => {
+      const logEvent = vi.fn();
+      const h = makeHandle();
+      h.handle.logEvent = logEvent;
+      // The ask bailed and hands its facts to the trace the reply built.
+      mockName.mockImplementation(async (...args: any[]) => {
+        args[7]?.({ result: "unparsed", reason: "no-json", answerChars: 3 });
+        return null;
+      });
+      okTurn();
+      await makeReply(h.handle)("go", []);
+      expect(logEvent).toHaveBeenCalledWith(
+        "session.naming",
+        expect.objectContaining({ chat: "a", model: "m", result: "unparsed", reason: "no-json" }),
+      );
+      expect(h.session().modelName).toBeUndefined();
+    });
+
+    it("passes no trace when the handle has no logger", async () => {
+      const h = makeHandle();
+      mockName.mockImplementation(async (...args: any[]) => {
+        expect(args[7]).toBeUndefined();
+        return "Fix the login";
+      });
+      okTurn();
+      await makeReply(h.handle)("go", []);
+      expect(h.session()).toMatchObject({ modelName: "Fix the login", title: "Fix the login" });
+    });
+
+    // The parse itself lives in sessionNaming; wired through here, it shows what
+    // the reply does with each outcome: a parsed name is stored, a prompt echo
+    // (which parses to null) stores nothing.
+    it("stores a parsed name, and stores nothing when the answer echoes the prompt", async () => {
+      const { namingPrompt, parseNamingAnswer } = await import("../sessionNaming");
+      // The reply's messages with no history: what the naming ask receives.
+      const prompt = namingPrompt([user("go"), assistant("Done.")]);
+      const answer = (raw: string) => parseNamingAnswer(raw, prompt);
+
+      mockName.mockImplementation(async () => answer('{"name": "Fix the login"}'));
+      const good = makeHandle();
+      okTurn();
+      await makeReply(good.handle)("go", []);
+      expect(good.session()).toMatchObject({ modelName: "Fix the login", title: "Fix the login" });
+
+      // The model echoed the prompt instead of answering: null, nothing stored.
+      mockName.mockImplementation(async () => answer(prompt));
+      const echoed = makeHandle();
+      okTurn();
+      await makeReply(echoed.handle)("go", []);
+      expect(mockName).toHaveBeenCalledTimes(2);
+      expect(echoed.session().modelName).toBeUndefined();
+      expect(echoed.session().title).toBe("a");
     });
   });
 });

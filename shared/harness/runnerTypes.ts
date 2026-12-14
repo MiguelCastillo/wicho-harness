@@ -70,6 +70,12 @@ export interface RunnerHandle {
   // backend/platform/usageLog.ts). Injected by the server's runner; a handle without it
   // records nothing. It never throws: a log that can't be written is skipped.
   recordUsage?: (rec: TurnUsage) => void | Promise<void>;
+  // Writes one line to the server's log (backend/platform/log.ts) for a
+  // background event that left a trace but no other mark — a naming ask that
+  // bailed, say. Injected by the server's runner; a handle without it (tests,
+  // the page) records nothing. Only plain facts go in: never a prompt, a reply
+  // or a key.
+  logEvent?: (event: string, fields: Record<string, unknown>) => void;
   // Saves the run's copy of the chat now, to the disk for good, and resolves
   // once it is written; rejects if the save failed. Injected by the server's
   // runner; a handle without it (tests, the page) records nothing around calls.

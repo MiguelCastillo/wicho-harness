@@ -45,28 +45,53 @@ describe("namingPrompt", () => {
 // ── parseNamingAnswer ───────────────────────────────────────────────────────
 
 describe("parseNamingAnswer", () => {
-  it("returns the trimmed line for a clean answer", () => {
-    expect(parseNamingAnswer("Llama chat about code")).toBe("Llama chat about code");
+  it("reads the name from a JSON object", () => {
+    expect(parseNamingAnswer('{"name": "Llama chat about code"}')).toBe("Llama chat about code");
   });
 
-  it("returns null for too few words", () => {
+  it("takes the first object when the model adds prose around it", () => {
+    const answer = `Sure, here is a name:
+{"name": "Llama chat about code"}
+Hope that helps!`;
+    expect(parseNamingAnswer(answer)).toBe("Llama chat about code");
+  });
+
+  it("handles a fenced JSON block", () => {
+    const answer = '```json\n{"name": "Llama chat about code"}\n```';
+    expect(parseNamingAnswer(answer)).toBe("Llama chat about code");
+  });
+
+  it("handles JSON spread over lines", () => {
+    const answer = `{
+  "name": "Llama chat about code"
+}`;
+    expect(parseNamingAnswer(answer)).toBe("Llama chat about code");
+  });
+
+  it("returns null when there is no JSON object", () => {
+    expect(parseNamingAnswer("Llama chat about code")).toBeNull();
     expect(parseNamingAnswer("Hi there")).toBeNull();
   });
 
-  it("returns null for too many words", () => {
-    expect(parseNamingAnswer("One two three four five six seven")).toBeNull();
+  it("returns null when the JSON has no usable name", () => {
+    expect(parseNamingAnswer('{"title": "Llama chat about code"}')).toBeNull();
+    expect(parseNamingAnswer('{"name": 42}')).toBeNull();
+    expect(parseNamingAnswer('{"name": "   "}')).toBeNull();
   });
 
-  it("strips surrounding quotes", () => {
-    expect(parseNamingAnswer('"Llama chat about code"')).toBe("Llama chat about code");
-    expect(parseNamingAnswer("'Llama chat about code'")).toBe("Llama chat about code");
+  it("returns null for broken JSON", () => {
+    expect(parseNamingAnswer('{"name": "broken"')).toBeNull();
+    expect(parseNamingAnswer("{not json}")).toBeNull();
   });
 
-  it("handles multi-line answers (takes first line)", () => {
-    const answer = `Sure, here is a name:
-Llama chat about code
-Hope that helps!`;
-    expect(parseNamingAnswer(answer)).toBe("Llama chat about code");
+  it("returns null when the model echoes the prompt as prose, with no JSON", () => {
+    const messages: ChatMessage[] = [{ role: "user" as const, content: "Help me name things" }];
+    const prompt = namingPrompt(messages);
+    // The instruction echoed back, minus its example object: prose only.
+    const echo = prompt.replace(/\{[^}]*\}/g, "");
+    expect(echo).not.toContain("{");
+    expect(parseNamingAnswer(echo)).toBeNull();
+    expect(parseNamingAnswer(echo, prompt)).toBeNull();
   });
 
   it("returns null for blank answer", () => {
@@ -74,16 +99,27 @@ Hope that helps!`;
     expect(parseNamingAnswer("\n\n")).toBeNull();
   });
 
-  it("handles 3 words exactly", () => {
-    expect(parseNamingAnswer("three words here")).toBe("three words here");
+  it("rejects a name that appears in the prompt text", () => {
+    const messages: ChatMessage[] = [
+      { role: "user" as const, content: "Help me name things" },
+      { role: "assistant" as const, content: "Sure, ask away" },
+    ];
+    const prompt = namingPrompt(messages);
+    // The model echoed the prompt: the first {...} is the example from the
+    // instruction, whose name is part of the prompt itself.
+    expect(parseNamingAnswer(prompt, prompt)).toBeNull();
+    // A name lifted from the prompt's fixed wording is rejected too.
+    expect(parseNamingAnswer('{"name": "Conversation so far"}', prompt)).toBeNull();
+    expect(parseNamingAnswer('{"name": "Conversation so far"}')).toBe("Conversation so far");
   });
 
-  it("handles 6 words exactly", () => {
-    expect(parseNamingAnswer("one two three four five six")).toBe("one two three four five six");
-  });
-
-  it("strips leading dash", () => {
-    expect(parseNamingAnswer("- Llama chat about code")).toBe("Llama chat about code");
+  it("accepts a fresh name when the prompt is given", () => {
+    const messages: ChatMessage[] = [
+      { role: "user" as const, content: "Tell me about the weather" },
+      { role: "assistant" as const, content: "Sunny today" },
+    ];
+    const prompt = namingPrompt(messages);
+    expect(parseNamingAnswer('{"name": "Sunny weather chat"}', prompt)).toBe("Sunny weather chat");
   });
 });
 
@@ -96,7 +132,7 @@ describe("askForSessionName", () => {
 
   it("returns the parsed name when streamChat succeeds", async () => {
     mockStreamChat.mockImplementation(async (_params: any, callback: (d: { content?: string }) => void) => {
-      callback({ content: "Llama chat about code" });
+      callback({ content: '{"name": "Llama chat about code"}' });
     });
 
     const messages: ChatMessage[] = [
@@ -137,14 +173,70 @@ describe("askForSessionName", () => {
 
   it("collects multiple streamed pieces", async () => {
     mockStreamChat.mockImplementation(async (_params: any, callback: (d: { content?: string }) => void) => {
-      callback({ content: "Llama" });
-      callback({ content: " chat" });
-      callback({ content: " about" });
-      callback({ content: " code" });
+      callback({ content: '{"name": "Llama' });
+      callback({ content: ' chat' });
+      callback({ content: ' about' });
+      callback({ content: ' code"}' });
     });
 
     const messages: ChatMessage[] = [{ role: "user", content: "Hello" }];
     const name = await askForSessionName(testHost, messages, "test-connector", "test-model", new AbortController().signal);
     expect(name).toBe("Llama chat about code");
+  });
+
+  // A bail must be findable afterwards: the silent catch is what hid the
+  // earlier "New session" mystery. The trace carries plain facts only — never
+  // the prompt or the answer's text.
+  describe("tracing a bail", () => {
+    it("traces the error when the call fails", async () => {
+      mockStreamChat.mockRejectedValue(new Error("Network error"));
+      const trace = vi.fn();
+
+      const messages: ChatMessage[] = [{ role: "user", content: "Hello" }];
+      const name = await askForSessionName(testHost, messages, "test-connector", "test-model", new AbortController().signal, undefined, undefined, trace);
+
+      expect(name).toBeNull();
+      expect(trace).toHaveBeenCalledTimes(1);
+      expect(trace).toHaveBeenCalledWith({ result: "error", error: "Network error" });
+    });
+
+    it("traces the reason when the answer does not parse", async () => {
+      mockStreamChat.mockImplementation(async (_params: any, callback: (d: { content?: string }) => void) => {
+        callback({ content: "Sure! Llama chat about code" });
+      });
+      const trace = vi.fn();
+
+      const messages: ChatMessage[] = [{ role: "user", content: "Hello" }];
+      const name = await askForSessionName(testHost, messages, "test-connector", "test-model", new AbortController().signal, undefined, undefined, trace);
+
+      expect(name).toBeNull();
+      expect(trace).toHaveBeenCalledTimes(1);
+      const fields = trace.mock.calls[0][0];
+      expect(fields.result).toBe("unparsed");
+      expect(fields.reason).toBe("no-json");
+      expect(fields.answerChars).toBe("Sure! Llama chat about code".length);
+      // No answer text in the trace, only its length.
+      expect(JSON.stringify(fields)).not.toContain("Llama");
+    });
+
+    it("traces nothing when a name parses", async () => {
+      mockStreamChat.mockImplementation(async (_params: any, callback: (d: { content?: string }) => void) => {
+        callback({ content: '{"name": "Llama chat about code"}' });
+      });
+      const trace = vi.fn();
+
+      const messages: ChatMessage[] = [{ role: "user", content: "Hello" }];
+      const name = await askForSessionName(testHost, messages, "test-connector", "test-model", new AbortController().signal, undefined, undefined, trace);
+
+      expect(name).toBe("Llama chat about code");
+      expect(trace).not.toHaveBeenCalled();
+    });
+
+    it("stays silent without a trace, as before", async () => {
+      mockStreamChat.mockRejectedValue(new Error("Network error"));
+      const messages: ChatMessage[] = [{ role: "user", content: "Hello" }];
+      const name = await askForSessionName(testHost, messages, "test-connector", "test-model", new AbortController().signal);
+      expect(name).toBeNull();
+    });
   });
 });

@@ -67,6 +67,7 @@ import * as hub from "./runHub.ts";
 import { readSession, revisionOf } from "./sessionFile.ts";
 import { type AskReport, askModel, reportToParent } from "../work/threadReport.ts";
 import { appendUsage } from "../platform/usageLog.ts";
+import { log } from "../platform/log.ts";
 import { effectOfCall } from "../tools/tools.ts";
 
 export interface RunnerDeps {
@@ -768,6 +769,7 @@ async function launch(
     planRef,
     readImage: resolved.readImage,
     recordUsage: (rec) => appendUsage({ ...rec }),
+    logEvent: (event, fields) => log(event, fields),
   };
 
   const reply = resolved.reply(e.handle);
