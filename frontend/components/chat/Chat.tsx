@@ -3,6 +3,7 @@ import ChatUsageButton from "./ChatUsageButton";
 import ContextBreakdown from "./ContextBreakdown";
 import ProjectInstructionsLine from "../settings/ProjectInstructionsLine";
 import { projectLineTurnStart } from "../../state/projectLineTurn";
+import { groupTurns, stepCompactionDone } from "../../state/messageTurns";
 import type { WorkEntry } from "../../../shared/api";
 import type { ProjectInstructionsFixed, ChatMessage, ToolCall, Attachment, AccessRequest, AttachmentTarget, Picked, Approval, ToolContext, PlanStep, AutoKind, Todo, ImageRef, QueuedMessage, Session, SessionSummary, Usage, Connector, Model, FolderProblem, EndKind } from "../../../shared/types/index";
 import { StopButton } from "./StopButton";
@@ -2887,14 +2888,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // steps of one reply share a bubble.
   const toolResults = new Map(messages.filter((m) => m.role === "tool").map((m) => [m.toolCallId!, m]));
   // `start` is each turn's first message index, to place the divider.
-  const grouped: { parts: ChatMessage[]; start: number }[] = [];
-  messages.forEach((m, i) => {
-    if (m.role === "tool") return;
-    const prev = grouped[grouped.length - 1];
-    // A side question's answer is a bubble of its own, never part of the plan's reply.
-    if (m.role === "assistant" && prev?.parts[0].role === "assistant" && !prev.parts[0].aside === !m.aside && i !== contextStart) prev.parts.push(m);
-    else grouped.push({ parts: [m], start: i });
-  });
+  const grouped = groupTurns(messages, contextStart);
   // Each turn as its bubble gets it: its messages, the results of its own
   // tool calls, and whether it has note boxes. A turn whose messages and
   // results are the same objects as last render keeps last render's arrays,
@@ -3039,12 +3033,18 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     // A reply that was only a verdict line (STEP DONE / STEP NOT DONE) draws no bubble.
     // The message sent to the model at the step's start is not drawn (trial: StepPromptRow draws it as a closed row).
     // A progress check-in in the step is drawn as its one line, like in the chat.
+    // A compaction inside the step is the chat's compaction line too, done once
+    // the step has moved past it; neither its request nor its summary is drawn.
     const own = turns.flatMap((t, i) =>
-      t.parts[0].planStep === id && isCheckIn(t.parts[0])
-        ? isCheckInResume(t.parts[0])
-          ? []
-          : [<VerificationLine key={t.start} message={t.parts[0]} />]
-        : t.parts[0].planStep === id && !onlyVerdict(t.parts) && t.parts[0].role !== "user" ? [bubble(t, i)] : [],
+      t.parts[0].planStep === id && t.parts[0].compaction
+        ? isCompactionTurn(t.parts[0])
+          ? [<CompactionLine key={t.start} done={stepCompactionDone(messages, t.start, id)} />]
+          : []
+        : t.parts[0].planStep === id && isCheckIn(t.parts[0])
+          ? isCheckInResume(t.parts[0])
+            ? []
+            : [<VerificationLine key={t.start} message={t.parts[0]} />]
+          : t.parts[0].planStep === id && !onlyVerdict(t.parts) && t.parts[0].role !== "user" ? [bubble(t, i)] : [],
     );
     return own.length ? own : null;
   };

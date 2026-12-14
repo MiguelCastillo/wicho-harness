@@ -37,6 +37,11 @@ export interface Host {
   // in the size budget with the tool results (cutItemsFor in toolResults.ts).
   // Missing, or no answer, counts as results alone.
   thinkingBack?(connectorId: string, model: string, kind: Kind | undefined, purpose: Purpose): Promise<{ form: "none" | "plain" | "signed" } | undefined>;
+  // The text that asks for a compaction summary (the server reads it from
+  // prompts/compaction-instructions.md each time). Used by a plan step that
+  // compacts inside itself (`stepContext` "compact"); missing, or one that
+  // throws, makes that compaction fail, and the request is cut instead.
+  compactInstruction?(): Promise<string>;
   // Runs one tool call, with the approvals and limits the app applies.
   runTool(call: ToolCall, context: ToolCallContext, signal?: AbortSignal): Promise<ToolOutcome>;
   // Runs the working directory's check command; `folder` must be `workingDir`.

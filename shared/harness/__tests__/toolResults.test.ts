@@ -66,10 +66,10 @@ describe("what the cut would leave out now", () => {
     expect(JSON.stringify(ms)).toBe(before);
   });
 
-  it("keeps short results whole: a stub in their place would save nothing", () => {
+  it("stubs short results too: every result older than the cut is left out with its note", () => {
     const ms = chat([3, 3, 3]);
-    ms[2] = { ...ms[2], content: "short output ".repeat(50) };
-    expect(results(clearOldToolResults(ms, 3))[0]).toBe("short output ".repeat(50));
+    ms[2] = { ...ms[2], content: "short output" };
+    expect(results(clearOldToolResults(ms, 3))[0]).toBe(toolResultStub("read_file", "short output".length));
   });
 });
 
@@ -329,13 +329,13 @@ describe("a reply's first request: the same lines, minus the estimated fixed par
     expect(fixedEstimate({ messages: ms, tools, toolsTokens: 5_000 })).toBe(16_100);
   });
 
-  it("counts reasoning that goes back but is too small to be an item; a thinking item is not fixed", () => {
+  it("never counts reasoning as fixed: with thinking on, every reasoning is an item, small or not", () => {
     const ms = [
       { role: "user", content: "" },
       { role: "assistant", content: "", reasoning: "r".repeat(400) },
       { role: "assistant", content: "", reasoning: "r".repeat(4_000) },
     ];
-    expect(fixedEstimate({ messages: ms, items: { thinking: true } })).toBe(100);
+    expect(fixedEstimate({ messages: ms, items: { thinking: true } })).toBe(0);
     expect(fixedEstimate({ messages: ms })).toBe(0);
   });
 
@@ -419,7 +419,7 @@ describe("a plan that just finished", () => {
 
 describe("counting what was left out, for the usage log", () => {
   it("counts the results and roughly the tokens left out, net of their stubs", () => {
-    const c = clearedBy(chat([3, 3, 2]), 3, { skipSmall: true });
+    const c = clearedBy(chat([3, 3, 2]), 3);
     expect(c.results).toBe(3);
     // 20k characters is 5,000 tokens; a stub is a few dozen.
     expect(c.tokens).toBeGreaterThan(3 * 4_900);
@@ -427,15 +427,15 @@ describe("counting what was left out, for the usage log", () => {
     expect(c.calls[0]).toEqual({ name: "read_file", arguments: '{"path":"f0"}' });
   });
 
-  it("on llama.cpp, a short result kept whole isn't counted; Anthropic clears it, so it is there", () => {
+  it("counts a short result left out like any other, on every connection", () => {
     const ms = chat([3, 3, 2]);
     ms[2] = { ...ms[2], content: "short" };
-    expect(clearedBy(ms, 3, { skipSmall: true }).results).toBe(2);
-    expect(clearedBy(ms, 3, { skipSmall: false }).results).toBe(3);
+    expect(clearedBy(ms, 3).results).toBe(3);
+    expect(clearedBy(ms, 3, { outlines: true }).results).toBe(3);
   });
 
   it("a re-read is the same tool with the same arguments as one left out, whatever the spacing", () => {
-    const c = clearedBy(chat([3, 3, 2]), 3, { skipSmall: true });
+    const c = clearedBy(chat([3, 3, 2]), 3);
     expect(
       rereads(c, [
         { name: "read_file", arguments: '{ "path": "f1" }' },

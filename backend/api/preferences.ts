@@ -2,7 +2,7 @@
 // verification kind (Settings → Agent).
 
 import { HttpError, type Route, readJson, sendJson } from "./http.ts";
-import { type Preferences, load, save } from "../sessions/store.ts";
+import { type Preferences, isStepContext, load, save } from "../sessions/store.ts";
 import { VERIFICATION_KINDS, isVerificationKind } from "../sessions/verificationKinds.ts";
 import type { PreferencesAnswer } from "../../shared/api.ts";
 
@@ -16,6 +16,9 @@ const VALIDATORS: Record<keyof Preferences, (v: unknown) => boolean> = {
   answerVerification: isVerificationKind,
   // A level name; "" clears it back to unset.
   reasoningEffort: (v) => typeof v === "string",
+  // How plan steps keep their requests under the window: "trim" or "compact".
+  // No Settings row yet: set in settings.json or by PATCH.
+  stepContext: isStepContext,
 };
 
 // The saved preferences with the server's list of verification kinds, which the

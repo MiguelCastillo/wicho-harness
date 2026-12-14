@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MODELS } from "./capabilityFixtures";
 import { forgetCapabilities, streamChat } from "../api";
+import { STEP_CONTINUE_NOTE, stepHistory, thinkingId } from "../harness/index";
 import type { ChatMessage, ChatReply } from "../types/index";
 
 // A request counts thinking in the tool results' budget only when the
@@ -188,5 +189,58 @@ describe("a retried plan step: the first reply's cut items get their notes", () 
     // The newest items are kept: the light reply's result and the last read.
     expect(sent.find((m: any) => m.tool_call_id === "light").content).toBe("l".padEnd(6_000, "x"));
     expect(sent.find((m: any) => m.tool_call_id === "c6").content).toBe("6:".padEnd(20_000, "x"));
+  });
+
+  // A step whose stepContext is "compact" compacts instead (shared/harness/compact.ts):
+  // its requests carry keepAll and cut nothing, the same history included.
+  it("keepAll: nothing is cut, every result and thinking goes whole", async () => {
+    props = keeps;
+    const reply = await llama({ contextSize: 80_000, messages: step, clearCount: undefined, keepAll: true });
+    const sent = JSON.stringify(bodies[0].messages);
+    expect(sent).not.toContain("[Removed to save space");
+    expect(noteIds(bodies[0])).toEqual([]);
+    for (let i = 0; i < 7; i++) {
+      expect(sent).toContain(`${i}:`.padEnd(20_000, "x"));
+      expect(sent).toContain(`${i}:`.padEnd(20_000, "t"));
+    }
+    expect(reply.usage!.clearedResults ?? 0).toBe(0);
+  });
+});
+
+// After a step's own compaction it is sent from its summary on (stepHistory in
+// shared/harness/compact.ts). When such a request is cut (the compaction after
+// it failed, so that one request is cut as in trim mode), the items after the
+// summary get their notes and ids as any others, and a read-back still counts.
+describe("a step sent from its summary: the cut items after it get their notes", () => {
+  const rounds = (tag: string): ChatMessage[] =>
+    Array.from({ length: 7 }, (_, i) => [
+      { role: "assistant", content: "", reasoning: `${tag}${i}:`.padEnd(20_000, "t"), toolCalls: [{ id: `${tag}${i}`, name: "read_file", arguments: "{}" }], planStep: "s1" },
+      { role: "tool", toolCallId: `${tag}${i}`, content: `${tag}${i}:`.padEnd(20_000, "x"), planStep: "s1" },
+    ] as ChatMessage[]).flat();
+  const saved: ChatMessage[] = [
+    { role: "user", content: "Do step 3", planStep: "s1" },
+    ...rounds("old"),
+    { role: "user", content: "Summarize.", compaction: true, planStep: "s1" },
+    { role: "assistant", content: "The summary.", compaction: true, planStep: "s1" },
+    ...rounds("new"),
+  ];
+  const noteIds = (body: any) => [...JSON.stringify(body.messages).matchAll(/id (th-[0-9a-f]{16})\)/g)].map((m) => m[1]);
+
+  it("nothing before the summary is sent; the oldest after it are notes with ids of their thinking", async () => {
+    props = keeps;
+    responseFor = (body) => toolCalls([{ name: "read_thinking", arguments: JSON.stringify({ id: noteIds(body)[0] }) }]);
+    const reply = await llama({ contextSize: 80_000, messages: stepHistory(saved, "s1"), clearCount: undefined });
+    const sent = bodies[0].messages;
+    const text = JSON.stringify(sent);
+    expect(text).not.toContain("old0:");
+    expect(text).toContain("The summary.");
+    expect(text).toContain(STEP_CONTINUE_NOTE);
+    expect(sent.find((m: any) => m.tool_call_id === "new0").content).toContain("[Removed to save space: the result of read_file");
+    const ids = noteIds(bodies[0]);
+    expect(ids.length).toBeGreaterThan(0);
+    const after = new Set(saved.slice(-14).flatMap((m) => (m.reasoning ? [thinkingId(m.reasoning)] : [])));
+    expect(ids.every((id) => after.has(id))).toBe(true);
+    expect(reply.thinkingReads).toBe(1);
+    expect(sent.find((m: any) => m.tool_call_id === "new6").content).toBe("new6:".padEnd(20_000, "x"));
   });
 });

@@ -23,7 +23,7 @@ export { readUsage } from "./connections/wires/completions.ts";
 import { closeOpenToolCalls, countBuckets, scaleBuckets, toolResultSizes, clearOldToolResults, clearedBy, cutItemsFor, keptItemTokens, oldResults, replyWindow, requestCount, rereads, resultCount, thinkingReadBacks, withStepReports, withoutOldThinking } from "./harness/index.ts";
 import { type Connection, type Experiments, type ThinkingBack, type VendorPreferences, capabilitiesFromList, connection } from "./connections/index.ts";
 import { installedDetails } from "./models/modelCapabilities.ts";
-import type { ToolCall, ChatMessage, StreamDelta, ChatRequest, ChatReply, Kind, Api, Buckets, ToolResultSize, Cleared, Model, Connector, ModelDetails, ModelOptions, Purpose, Capabilities, ToolOutcome, ToolCallContext, ToolContext, ProjectInstructionsFixed, Attachment, AttachmentTarget, Session, FolderProblem, SessionSummary, Todo, WorktreeStatus, Effort } from "./types/index.ts";
+import type { ToolCall, ChatMessage, StreamDelta, ChatRequest, ChatReply, Kind, Api, Buckets, ToolResultSize, Cleared, Model, Connector, ModelDetails, ModelOptions, Purpose, Capabilities, ToolOutcome, ToolCallContext, ToolContext, ProjectInstructionsFixed, Attachment, AttachmentTarget, Session, FolderProblem, SessionSummary, Todo, WorktreeStatus, Effort, StepContext } from "./types/index.ts";
 export { EFFORTS, isEffort, type Experiments } from "./connections/index.ts";
 
 export interface SearchResult {
@@ -590,6 +590,9 @@ export interface Preferences {
   // default (medium where the model lists it) when it builds a request. The
   // default is not saved here. Send "" to go back to that.
   reasoningEffort?: string;
+  // How plan steps keep their requests under the window: "trim" or
+  // "compact". No Settings row draws it yet.
+  stepContext: StepContext;
 }
 // One verification kind the server offers. The server owns the list;
 // the page only draws it.
@@ -1088,8 +1091,9 @@ export async function streamChat(req: ChatRequest, onDelta: (d: StreamDelta) => 
   // Once the reply has measured what its last request really cost, the
   // harness sends marks worked out from that instead (resultsWindow).
   const fixed = { messages: repaired.messages, items, tools: req.tools, toolsTokens: req.toolsTokens, scale: req.fixedScale };
-  const count = requestCount(repaired.messages, clearCount, req.resultsWindow ?? replyWindow(req.contextSize, fixed), items);
-  const cleared = clearedBy(repaired.messages, count, { skipSmall: here, outlines: here, items });
+  // A request that keeps everything (a plan step that compacts instead) cuts nothing.
+  const count = req.keepAll ? 0 : requestCount(repaired.messages, clearCount, req.resultsWindow ?? replyWindow(req.contextSize, fixed), items);
+  const cleared = clearedBy(repaired.messages, count, { outlines: here, items });
   if (here) repaired = { ...repaired, messages: clearOldToolResults(repaired.messages, count, items) };
   // Anthropic is told how many tool results to keep: the count is in items, so
   // the results among the oldest ones are taken off, not the count itself.

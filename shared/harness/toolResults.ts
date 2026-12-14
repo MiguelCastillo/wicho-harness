@@ -35,9 +35,10 @@ import { SKILL_TOOL } from "./contextBuckets.ts";
 // (requestLines): high is the start line minus the request's fixed part, low
 // the cut-back line minus it, never below the floor. On a reply's first
 // request the fixed part is estimated (replyWindow); after it, it comes from
-// the real count (nextResultsWindow). On llama.cpp a
-// result under SMALL_RESULT_CHARS is never stubbed (Anthropic clears by count
-// and can't tell; there a stub costs about what a short result does).
+// the real count (nextResultsWindow). Every result is an item whatever its
+// size, short ones too: the cut goes oldest first over one ordered list, so
+// the results and thinking before the cut go together, in message order, each
+// leaving its note, and nothing older is left behind to be sent.
 //
 // Claude: Anthropic does the clearing on its side (clear_tool_uses, see
 // connections/anthropic.ts), told how many to keep: the rest after
@@ -47,7 +48,6 @@ import { SKILL_TOOL } from "./contextBuckets.ts";
 // Anthropic's prompt cache lives five minutes from the request that last used it.
 export const IDLE_MS = 5 * 60_000;
 export const WARM_MOVE_TOKENS = 50_000;
-export const SMALL_RESULT_CHARS = 1_000;
 
 // Where one reply's results start to be left out (high) and how far they are
 // cut back to (low), in tokens.
@@ -136,8 +136,8 @@ export interface FixedPart {
 }
 
 // The fixed part of a request, in estimated tokens: every message's text and
-// tool calls except the items (tool results, and thinking items), the
-// reasoning that goes back but is too small to be an item, and the tools.
+// tool calls except the items (tool results, and thinking items), and the
+// tools.
 // Counted the way countBuckets counts (about four characters to a token).
 export function fixedEstimate({ messages, items = RESULTS_ONLY, tools, toolsTokens }: FixedPart): number {
   const chars = messages.reduce((n, m) => {
@@ -243,9 +243,9 @@ export const tokensOf = (chars: number) => Math.ceil(chars / 4);
 // reply's reasoning is one too, placed where that reply is, before its own
 // results. They share one budget and one rule: the start line, the moments the
 // cut moves, the within-reply marks and the floor all count items, and the
-// oldest go first whatever their kind. Reasoning under SMALL_RESULT_CHARS (or
-// none) is not an item: a note in its place would cost about as much. Left
-// out, or `thinking` off, the items are the tool results alone, as before.
+// oldest go first whatever their kind and size, so a cut drops results and
+// thinking together in message order. A reply with no reasoning has no
+// thinking item. With `thinking` off, the items are the tool results alone.
 // Counts are in items: with thinking on, a count means something else than a
 // count of results, so a saved count must say which it is (CutState).
 export interface CutItems {
@@ -258,7 +258,7 @@ const RESULTS_ONLY: CutItems = {};
 // text. Signed thinking (Claude) and none leave the cut on results alone, and
 // so does no answer: a doubt never adds items.
 export const cutItemsFor = (back?: { form: string }): CutItems => (back?.form === "plain" ? { thinking: true } : RESULTS_ONLY);
-const isThinkingItem = (m: Message, items: CutItems) => !!items.thinking && m.role === "assistant" && (m.reasoning?.length ?? 0) >= SMALL_RESULT_CHARS;
+const isThinkingItem = (m: Message, items: CutItems) => !!items.thinking && m.role === "assistant" && (m.reasoning?.length ?? 0) > 0;
 // Exported for withStepReports (planReports.ts), which counts removed items
 // in the same unit as the turn's count it adjusts.
 export const isItem = (m: Message, items: CutItems = RESULTS_ONLY) => m.role === "tool" || isThinkingItem(m, items);
@@ -412,14 +412,13 @@ export const keptItemTokens = (messages: (Message & { sentChars?: number })[], c
 // `outlines`: the note that replaces a result carries its outline (llama.cpp);
 // on Claude Anthropic makes the note, so it has none. Counts tool results
 // only; a reasoning item among the `count` oldest is passed over here.
-export function clearedBy(messages: Message[], count: number, { skipSmall, outlines = false, items = RESULTS_ONLY }: { skipSmall: boolean; outlines?: boolean; items?: CutItems }): Cleared {
+export function clearedBy(messages: Message[], count: number, { outlines = false, items = RESULTS_ONLY }: { outlines?: boolean; items?: CutItems } = {}): Cleared {
   const calls = new Map<string, { name: string; arguments: string }>();
   for (const m of messages) for (const c of m.toolCalls ?? []) calls.set(c.id, { name: c.name, arguments: c.arguments ?? "" });
   const out: Cleared = { results: 0, tokens: 0, calls: [] };
   for (const i of oldResults(messages, count, items)) {
     const m = messages[i];
     if (m.role !== "tool") continue;
-    if (skipSmall && m.content.length < SMALL_RESULT_CHARS) continue;
     const call = calls.get(m.toolCallId ?? "") ?? { name: "a tool", arguments: "" };
     out.results++;
     out.tokens += Math.max(0, tokensOf(m.content.length) - tokensOf(toolResultStub(call.name, m.content.length, outlines ? m.outline : undefined).length));
@@ -449,7 +448,8 @@ export const rereads = (cleared: Cleared, replyCalls: { name: string; arguments:
   replyCalls.filter((c) => cleared.calls.some((o) => o.name === c.name && sameArguments(o.arguments, c.arguments))).length;
 
 // The messages with the tool results among the `count` oldest items replaced
-// by a stub. Short ones stay, and so, here, does a reasoning item's text.
+// by a stub, short ones too. A reasoning item's text stays here
+// (withoutOldThinking takes it off).
 export function clearOldToolResults<M extends Message>(messages: M[], count: number, items: CutItems = RESULTS_ONLY): M[] {
   const old = new Set(oldResults(messages, count, items));
   if (!old.size) return messages;
@@ -457,7 +457,6 @@ export function clearOldToolResults<M extends Message>(messages: M[], count: num
   for (const m of messages) for (const c of m.toolCalls ?? []) names.set(c.id, c.name);
   return messages.map((m, i) => {
     if (!old.has(i) || m.role !== "tool") return m;
-    if (m.content.length < SMALL_RESULT_CHARS) return m;
     return { ...m, content: toolResultStub(names.get(m.toolCallId ?? "") ?? "a tool", m.content.length, m.outline) };
   });
 }
@@ -527,8 +526,8 @@ function noteSpot(messages: Message[], reply: number): number {
 
 // The messages with the reasoning taken off each reply whose thinking item is
 // among the `count` oldest, so a wire sends a reply's thinking exactly when the
-// cut keeps it (the wires format whatever reasoning is left). Reasoning that is
-// not an item (small, or thinking off) stays. Each one taken off leaves exactly
+// cut keeps it (the wires format whatever reasoning is left). With thinking
+// off, reasoning is not an item and stays. Each one taken off leaves exactly
 // one note (thinkingNote) at its spot (noteSpot): before a tool result's
 // content, or in a user message's update (sent after its text, like a chat
 // update, never as the user's words). Both are the conversation bucket. The

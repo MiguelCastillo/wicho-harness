@@ -60,12 +60,12 @@ describe("clearing old results", () => {
 
   it("counts the outline in what the note saves only where the note carries it", () => {
     const ms = chat("o".repeat(600));
-    const plain = clearedBy(ms, 2, { skipSmall: true });
-    const withOutline = clearedBy(ms, 2, { skipSmall: true, outlines: true });
+    const plain = clearedBy(ms, 2);
+    const withOutline = clearedBy(ms, 2, { outlines: true });
     expect(withOutline.results).toBe(plain.results);
     expect(withOutline.tokens).toBeLessThan(plain.tokens);
     // Claude: Anthropic makes the note, so the figure is the plain one.
-    expect(clearedBy(ms, 2, { skipSmall: false })).toEqual(clearedBy(ms, 2, { skipSmall: false, outlines: false }));
+    expect(clearedBy(ms, 2)).toEqual(clearedBy(ms, 2, { outlines: false }));
   });
 });
 

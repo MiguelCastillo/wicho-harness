@@ -814,6 +814,38 @@ describe("makeReply", () => {
       expect(recordUsage.mock.calls[1][0]).toMatchObject({ round: "step", step: 2 });
     });
 
+    it("writes a step's own compaction as a compaction line with the step's number, apart from the step's line", async () => {
+      const plan = [
+        { id: "n1", text: "One", status: "done" },
+        { id: "n2", text: "Two", status: "running" },
+      ] as any;
+      const h = makeHandle({ plan });
+      const recordUsage = vi.fn();
+      h.handle.recordUsage = recordUsage;
+      mockRunTurn.mockImplementation(async (config: RunTurnConfig, cb: RunTurnCallbacks) => {
+        cb.setUsage({ contextTokens: 10, inputTokens: 10, outputTokens: 5 });
+        cb.setUsage({ contextTokens: 90, inputTokens: 40, outputTokens: 6, cacheReadTokens: 50 }, "compaction");
+        cb.setUsage({ contextTokens: 30, inputTokens: 20, outputTokens: 7 });
+        return { ok: true, messages: [user(config.text)], attached: [] };
+      });
+      await makeReply(h.handle)("Do step 2", [], { planStep: "n2" });
+      expect(recordUsage).toHaveBeenCalledTimes(2);
+      expect(recordUsage).toHaveBeenCalledWith(expect.objectContaining({ round: "compaction", compaction: true, step: 2, input: 40, output: 6, cacheRead: 50, contextTokens: 90 }));
+      expect(recordUsage).toHaveBeenCalledWith(expect.objectContaining({ round: "step", step: 2, input: 30, output: 12, cacheRead: 0, contextTokens: 30 }));
+      const stepLine = recordUsage.mock.calls.map((c) => c[0]).find((r) => r.round === "step");
+      expect(stepLine).not.toHaveProperty("compaction");
+    });
+
+    it("hands the stepContext preference to a plan step's turn only", async () => {
+      const h = makeHandle();
+      h.handle.env = { ...env, stepContext: "compact" };
+      okTurn();
+      await makeReply(h.handle)("Do step", [], { planStep: "s1" });
+      expect(mockRunTurn.mock.calls[0][0].stepContext).toBe("compact");
+      await makeReply(h.handle)("hi", []);
+      expect(mockRunTurn.mock.calls[1][0]).not.toHaveProperty("stepContext");
+    });
+
     it("leaves the step number out when the plan no longer holds the step", async () => {
       const h = makeHandle();
       const recordUsage = vi.fn();

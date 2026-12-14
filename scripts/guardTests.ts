@@ -34,6 +34,7 @@ export const guardTests = [
   "frontend/__tests__/noContextClear.test.ts",
   "frontend/__tests__/noSessionRefs.test.ts",
   "frontend/__tests__/reasoningNeverChatText.test.ts",
+  "frontend/__tests__/stepCompactionLine.test.ts",
   "frontend/__tests__/stepVerdictHidden.test.ts",
   "frontend/__tests__/toolCallIconCoverage.test.ts",
   "frontend/__tests__/verifyButton.test.ts",

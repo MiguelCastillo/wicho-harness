@@ -134,6 +134,20 @@ describe("the run command's starter", () => {
       await save({ ...settings });
     }
   });
+  it("hands the saved step context to the run, trim by default", async () => {
+    saved("sc1");
+    await start("sc1");
+    expect(envs[0]!.stepContext).toBe("trim");
+    const settings = await load();
+    await save({ ...settings, preferences: { ...settings.preferences, stepContext: "compact" } });
+    try {
+      saved("sc2");
+      await start("sc2");
+      expect(envs[1]!.stepContext).toBe("compact");
+    } finally {
+      await save({ ...settings });
+    }
+  });
   it("runs the single check by default and names its kind, and no verification when the saved verification kind is off", async () => {
     saved("ac1");
     await start("ac1");

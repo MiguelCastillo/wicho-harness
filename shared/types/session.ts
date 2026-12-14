@@ -4,6 +4,12 @@ import type { ChatMessage, ImageRef, Usage, EndKind } from "./chat.ts";
 import type { ModelOptions } from "./model.ts";
 import type { ProjectInstructionsFixed, Attachment } from "./tools.ts";
 
+// How a plan step keeps its own requests under the model's window (the
+// `stepContext` preference, read when a run starts). "trim": old tool results
+// and thinking are cut back to notes, as chats do. "compact": the step's
+// history is summarised in place instead, and the saved chat keeps every message.
+export type StepContext = "trim" | "compact";
+
 export interface Session {
   id: string;
   title: string;

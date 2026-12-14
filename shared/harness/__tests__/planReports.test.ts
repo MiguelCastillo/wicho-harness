@@ -159,8 +159,8 @@ describe("withStepReports", () => {
   });
 
   // With thinking sent back as plain text the turn's count is in items (tool
-  // results and each reply's reasoning of SMALL_RESULT_CHARS or more), so the
-  // removed positions are items too; with results only they stay results.
+  // results and each reply's reasoning, whatever its size), so the removed
+  // positions are items too; with results only they stay results.
   describe("with thinking items", () => {
     const long = "t".repeat(1_500);
     const messages: ChatMessage[] = [
@@ -172,20 +172,20 @@ describe("withStepReports", () => {
       { role: "tool", content: "file 1", toolCallId: "a", planStep: "s1" }, // item 2, result 1
       { role: "assistant", content: "Step 1 finished.", reasoning: long, planStep: "s1" }, // item 3
       { role: "user", content: "Do step 2", planStep: "s2" },
-      { role: "assistant", content: "", reasoning: "short", toolCalls: [{ id: "b", name: "read_file", arguments: "{}" }], planStep: "s2" }, // not an item
-      { role: "tool", content: "file 2", toolCallId: "b", planStep: "s2" }, // item 4, result 2
+      { role: "assistant", content: "", reasoning: "short", toolCalls: [{ id: "b", name: "read_file", arguments: "{}" }], planStep: "s2" }, // item 4: short reasoning is an item too
+      { role: "tool", content: "file 2", toolCallId: "b", planStep: "s2" }, // item 5, result 2
       { role: "user", content: "What changed?" },
-      { role: "assistant", content: "Here is what changed.", reasoning: long }, // item 5
+      { role: "assistant", content: "Here is what changed.", reasoning: long }, // item 6
     ];
     const reports = [
       { stepId: "s1", text: "Step 1 (done): x" },
       { stepId: "s2", text: "Step 2 (done): y" },
     ];
 
-    it("gives the removed positions among items, so a count of 5 of the 6 items shrinks to 1", () => {
+    it("gives the removed positions among items, so a count of 6 of the 7 items shrinks to 1", () => {
       const { messages: sent, removedItems } = withStepReports(messages, reports, { thinking: true });
-      expect(removedItems).toEqual([1, 2, 3, 4]);
-      const count = 5;
+      expect(removedItems).toEqual([1, 2, 3, 4, 5]);
+      const count = 6;
       expect(count - removedItems.filter((i) => i < count).length).toBe(1);
       expect(sent).toEqual(withStepReports(messages, reports).messages);
     });

@@ -54,6 +54,32 @@ export interface StepFacts {
   summary: string | null;
   note: string | null;
   thinking: ThinkingFacts;
+  compaction: StepCompactionFacts;
+}
+
+// A plan step's own compactions (`stepContext` "compact"): how many got a
+// summary (one saved compaction request each; one that got none is taken back
+// out), and the requests cut as in trim mode because every try failed
+// (replyLog.compactionFallback), by the last try's reason.
+export interface StepCompactionFacts {
+  summaries: number;
+  fellBack: number;
+  reasons: Record<string, number>;
+}
+
+const REASON_MAX = 40;
+
+export function stepCompactionFacts(messages: any[]): StepCompactionFacts {
+  const c: StepCompactionFacts = { summaries: 0, fellBack: 0, reasons: {} };
+  for (const m of messages) {
+    if (m?.role === "user" && m.compaction === true) c.summaries++;
+    const f = m?.role === "assistant" && m.replyLog && typeof m.replyLog === "object" ? m.replyLog.compactionFallback : null;
+    if (!f || typeof f !== "object") continue;
+    c.fellBack++;
+    const r = typeof f.reason === "string" && f.reason ? f.reason.slice(0, REASON_MAX) : "unknown";
+    c.reasons[r] = (c.reasons[r] ?? 0) + 1;
+  }
+  return c;
 }
 
 export interface RunFacts {
@@ -193,13 +219,17 @@ async function factsOf(root: string, s: any, now: number): Promise<ChatFacts> {
       .filter((t: any) => typeof t?.sessionId === "string")
       .map((t: any) => ({ sessionId: t.sessionId, summary: clip(t.summary), outcome: outcomeOf(t) })),
     plan: Array.isArray(s.plan)
-      ? s.plan.map((p: any, i: number) => ({
-          n: i + 1,
-          status: str(p?.status) ?? "unknown",
-          summary: clip(p?.summary),
-          note: clip(p?.note),
-          thinking: thinkingFacts(typeof p?.id === "string" ? messages.filter((m) => m?.planStep === p.id) : []),
-        }))
+      ? s.plan.map((p: any, i: number) => {
+          const own = typeof p?.id === "string" ? messages.filter((m) => m?.planStep === p.id) : [];
+          return {
+            n: i + 1,
+            status: str(p?.status) ?? "unknown",
+            summary: clip(p?.summary),
+            note: clip(p?.note),
+            thinking: thinkingFacts(own),
+            compaction: stepCompactionFacts(own),
+          };
+        })
       : null,
     thinking: thinkingFacts(messages),
     endedBy: str(s.endedBy),

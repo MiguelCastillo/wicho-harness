@@ -171,10 +171,11 @@ describe("the newest reply's thinking is counted once", () => {
     { role: "tool", content: "x".repeat(4_000), toolCallId: "a" },
   ];
 
-  it("is an item only when thinking counts and it is not small", () => {
+  it("is an item whenever thinking counts and there is reasoning, whatever its size", () => {
     expect(thinkingItemChars(reply, ON)).toBe(40_000);
     expect(thinkingItemChars(reply)).toBe(0);
-    expect(thinkingItemChars({ ...reply, reasoning: "t".repeat(999) }, ON)).toBe(0);
+    expect(thinkingItemChars({ ...reply, reasoning: "t".repeat(999) }, ON)).toBe(999);
+    expect(thinkingItemChars({ ...reply, reasoning: "" }, ON)).toBe(0);
   });
 
   it("the next request's marks take it off what can't be left out", () => {
@@ -203,15 +204,39 @@ describe("the newest reply's thinking is counted once", () => {
   });
 });
 
-describe("small or absent reasoning is not an item", () => {
-  it("reasoning under 1,000 characters, or none, counts as nothing", () => {
-    for (const thinking of [0, 500, 999]) {
+describe("every reasoning is an item whatever its size; none is not", () => {
+  it("absent reasoning counts as nothing, small reasoning counts like big", () => {
+    const none = chat([3, 3, 1], { thinking: 0, open: true });
+    expect(crossReplyCount(none, W30, ON)).toBe(3);
+    expect(resultCount(none, ON)).toBe(7);
+    expect(itemSizes(none, ON)).toEqual(Array(7).fill(20_000));
+    for (const thinking of [1, 500, 999, 1_000]) {
       const ms = chat([3, 3, 1], { thinking, open: true });
-      expect(crossReplyCount(ms, W30, ON)).toBe(3);
-      expect(resultCount(ms, ON)).toBe(7);
-      expect(itemSizes(ms, ON)).toEqual(Array(7).fill(20_000));
+      expect(resultCount(ms, ON)).toBe(14);
+      expect(crossReplyCount(ms, W30, ON)).toBe(6);
     }
-    expect(resultCount(chat([3, 3, 1], { thinking: 1_000, open: true }), ON)).toBe(14);
+  });
+});
+
+describe("a cut drops results and thinking together, in message order", () => {
+  it("a small result and a small thinking block older than the cut both leave their note", () => {
+    // Items in order: r0 (small), t0 (small), r1, t1 | r2, t2.
+    const ms = chat([2, 1], { open: true });
+    ms[1] = { ...ms[1], reasoning: "tiny thought" };
+    ms[2] = { ...ms[2], content: "ok" };
+    const count = 2;
+    expect(oldResults(ms, count, ON)).toEqual([1, 2]);
+    // In the order a request is built (shared/api.ts): results, then thinking.
+    const thinking = withoutOldThinking(clearOldToolResults(ms, count, ON), count, ON);
+    const sent = thinking.messages;
+    expect(thinking.dropped).toBe(1);
+    expect(thinking.ids).toEqual([thinkingId("tiny thought")]);
+    expect(sent[1].reasoning).toBeUndefined();
+    // The small result: its own stub, after the small thinking's note.
+    expect(sent[2].content).toBe(`${thinkingNote(thinkingId("tiny thought"))}\n\n${toolResultStub("read_file", 2)}`);
+    // Everything newer is sent whole.
+    expect(sent[3].reasoning).toBe(ms[3].reasoning);
+    expect(sent[4].content).toBe(ms[4].content);
   });
 });
 

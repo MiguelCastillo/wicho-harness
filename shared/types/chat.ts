@@ -44,7 +44,18 @@ export interface ReplyLog {
   // out (read_thinking with one of the dropped ids). Saved even when 0; a
   // missing value means "not recorded", never zero.
   thinkingReads?: number;
+  // A plan step that compacts (`stepContext` "compact") reached the start
+  // line before this request, its compaction got no summary in `tries` tries
+  // (MAX_COMPACT_TRIES at most, in shared/harness/compact.ts), and so this
+  // request was cut as in trim mode. `reason` is the last try's failure.
+  // Left out on every other reply.
+  compactionFallback?: { tries: number; reason: StepCompactionFailure };
 }
+
+// Why a plan step's own compaction got no summary: the server has no
+// instruction text for it, reading it failed, the request failed, or the
+// replies held no summary text (MAX_COMPACT_ROUNDS of them calling tools counts here).
+export type StepCompactionFailure = "no instruction" | "instruction unreadable" | "request failed" | "no summary";
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant" | "tool";
@@ -287,6 +298,11 @@ export interface ChatRequest {
   // the full history and is moved to match. A list, so other plans' steps can
   // be added later. Left out or empty, the messages are sent as they are.
   stepReports?: { stepId: string; text: string }[];
+  // Leave nothing out: no old tool result or thinking is cut, whatever the
+  // request's size. Set for a plan step when the `stepContext` preference is
+  // "compact": the step compacts its history instead (shared/harness/compact.ts).
+  // Left out, the request cuts as usual.
+  keepAll?: boolean;
   // The level the user saved (Settings → Llama). Left out means the user chose
   // nothing, and the llama connector then applies its own default (medium
   // where the model lists it); the page never fills the default in. Only a

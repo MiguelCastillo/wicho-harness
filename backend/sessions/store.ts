@@ -11,7 +11,7 @@ import path from "node:path";
 import { dataDir } from "../platform/dataDir.ts";
 import { openKeys, sealKeys } from "../platform/secrets.ts";
 import type { Experiments } from "../../shared/api.ts";
-import type { Effort } from "../../shared/types/index.ts";
+import type { Effort, StepContext } from "../../shared/types/index.ts";
 import { DEFAULT_VERIFICATION, resolveVerification } from "./verificationKinds.ts";
 
 export interface Connector {
@@ -67,7 +67,16 @@ export interface Preferences {
   // here, so old files stay as they are. A saved level always wins; whether it
   // is sent is the connector's call (it must be one the template lists).
   reasoningEffort?: string;
+  // How plan steps keep their requests under the model's window: "trim" (old
+  // tool results and thinking cut back to notes) or "compact" (the step's
+  // history summarised in place). "trim" by default; anything else in the file
+  // reads as "trim". Set only in settings.json for now: no Settings row.
+  stepContext: StepContext;
 }
+
+// The values stepContext may hold, for the preferences route to check against.
+export const STEP_CONTEXTS: readonly StepContext[] = ["trim", "compact"];
+export const isStepContext = (v: unknown): v is StepContext => STEP_CONTEXTS.includes(v as StepContext);
 
 // Features still being tried, each a switch that is off until the user turns
 // it on (Settings → Models, "Experimental"). One named key each, so another is
@@ -152,7 +161,7 @@ const empty = (): Store => ({
   connectors: [],
   toolsEnabled: true,
   disabledTools: [],
-  preferences: { showContextMeter: true, renderMarkdown: true, showModelName: false, answerVerification: DEFAULT_VERIFICATION },
+  preferences: { showContextMeter: true, renderMarkdown: true, showModelName: false, answerVerification: DEFAULT_VERIFICATION, stepContext: "trim" },
   experiments: { ...EXPERIMENT_DEFAULTS },
   models: {},
   checkCommands: {},
@@ -225,6 +234,8 @@ async function loadNow(): Promise<Store> {
   delete (preferences as any).checkChatAnswers;
   // Effort is a non-empty string or absent; anything else in the file reads as unset.
   if (typeof preferences.reasoningEffort !== "string" || preferences.reasoningEffort === "") delete preferences.reasoningEffort;
+  // A step mode this version doesn't know reads as "trim".
+  if (!isStepContext(preferences.stepContext)) preferences.stepContext = "trim";
   // Known experiments only, each a boolean; anything else in the file is dropped.
   const experiments = { ...EXPERIMENT_DEFAULTS };
   for (const key of Object.keys(EXPERIMENT_DEFAULTS) as (keyof Experiments)[]) {

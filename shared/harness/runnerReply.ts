@@ -163,6 +163,9 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
     // check uses `:check`.
     const consumed = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, clearedResults: 0, clearedTokens: 0, rereads: 0, thinkingReads: 0 };
     let counted = false;
+    // What a plan step's own compactions consumed (compact.ts): a line of its
+    // own, round "compaction", so the step's line is its work alone.
+    const compacting = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, contextTokens: 0, counted: false };
     // What verification consumed: added into `consumed` too, so the turn's
     // record, the daily totals and the daily limit count it, and kept apart so
     // the usage report can say which part was verification.
@@ -228,8 +231,20 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
         failed = f;
         syncFailed();
       },
-      setUsage: (u) => {
+      setUsage: (u, round) => {
         if (!u) return;
+        if (round === "compaction") {
+          h.edit((s) => ({ ...s, usage: u }));
+          if (u.contextTokens > 0) compacting.contextTokens = u.contextTokens;
+          if (u.inputTokens !== undefined || u.outputTokens !== undefined || u.cacheReadTokens !== undefined || u.cacheWriteTokens !== undefined) {
+            compacting.input += u.inputTokens ?? 0;
+            compacting.output += u.outputTokens ?? 0;
+            compacting.cacheRead += u.cacheReadTokens ?? 0;
+            compacting.cacheWrite += u.cacheWriteTokens ?? 0;
+            compacting.counted = true;
+          }
+          return;
+        }
         if (u.contextTokens > 0) contextTokens = u.contextTokens;
         // A request has just finished: the cache lives five minutes from now.
         h.edit((s) => ({
@@ -347,6 +362,8 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
         images,
         replyTo,
         ...(compact ? { compact: true } : {}),
+        // A plan step compacts instead of cutting when the user chose it.
+        ...(planStep && h.env.stepContext ? { stepContext: h.env.stepContext } : {}),
         ...(verifyAnswers ? { verifyAnswers: true } : {}),
         imagesBase64: Object.keys(imageMap).length > 0 ? imageMap : undefined,
         // So a tool that saves an image mid-turn can add its bytes to imageMap
@@ -402,13 +419,40 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
       }
     }
 
+    // The step's place in the plan, so a line can be matched to the step's
+    // messages; a step the plan no longer holds has none.
+    const stepNumber = planStep ? (h.planRef.current ?? []).findIndex((s) => s.id === planStep) + 1 : 0;
+
+    // A plan step's own compactions, summed over the turn, as one compaction
+    // line with the step's number, beside the step's line.
+    if (compacting.counted && h.recordUsage) {
+      try {
+        await h.recordUsage({
+          sessionId: h.sessionId,
+          provider: connector.name,
+          model,
+          input: compacting.input,
+          output: compacting.output,
+          cacheRead: compacting.cacheRead,
+          cacheWrite: compacting.cacheWrite,
+          clearedResults: 0,
+          clearedTokens: 0,
+          rereads: 0,
+          thinkingReads: 0,
+          ...(compacting.contextTokens > 0 ? { contextTokens: compacting.contextTokens } : {}),
+          round: "compaction",
+          ...(stepNumber > 0 ? { step: stepNumber } : {}),
+          compaction: true,
+        });
+      } catch {
+        // The log is not worth failing a reply for.
+      }
+    }
+
     // One usage record per turn, even one that failed or was stopped: the
     // tokens were used. Nothing is written when the provider gave no counts.
     if (counted && h.recordUsage) {
       try {
-        // The step's place in the plan, so a line can be matched to the step's
-        // messages; a step the plan no longer holds has none.
-        const stepNumber = planStep ? (h.planRef.current ?? []).findIndex((s) => s.id === planStep) + 1 : 0;
         await h.recordUsage({
           sessionId: h.sessionId,
           provider: connector.name,

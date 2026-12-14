@@ -220,3 +220,41 @@ describe("the reasoning effort preference", () => {
     await expect(invoke("PATCH", { reasoningEffort: 3 })).rejects.toThrow(/Invalid preference/);
   });
 });
+
+describe("the step context preference", () => {
+  const settingsFile = () => path.join(dataDir(home.dir), "settings.json");
+  const writeSettings = (preferences: object) => {
+    mkdirSync(dataDir(home.dir), { recursive: true });
+    writeFileSync(settingsFile(), JSON.stringify({ preferences }));
+  };
+  const savedPreferences = () => JSON.parse(readFileSync(settingsFile(), "utf8")).preferences;
+
+  it("is trim by default and for an old file", async () => {
+    writeSettings({ renderMarkdown: false });
+    expect((await load()).preferences.stepContext).toBe("trim");
+    expect((await invoke("GET")).body.stepContext).toBe("trim");
+  });
+
+  it("reads a value it doesn't know as trim", async () => {
+    writeSettings({ stepContext: "summarise" });
+    expect((await load()).preferences.stepContext).toBe("trim");
+    writeSettings({ stepContext: true });
+    expect((await load()).preferences.stepContext).toBe("trim");
+  });
+
+  it("saves compact through the route, and back to trim", async () => {
+    writeSettings({});
+    expect((await invoke("PATCH", { stepContext: "compact" })).body.stepContext).toBe("compact");
+    expect(savedPreferences().stepContext).toBe("compact");
+    expect((await load()).preferences.stepContext).toBe("compact");
+    expect((await invoke("PATCH", { stepContext: "trim" })).body.stepContext).toBe("trim");
+  });
+
+  it("refuses any other value, and saves nothing", async () => {
+    writeSettings({ stepContext: "compact" });
+    await expect(invoke("PATCH", { stepContext: "summarise" })).rejects.toThrow(/Invalid preference: stepContext/);
+    await expect(invoke("PATCH", { stepContext: 1 })).rejects.toThrow(/Invalid preference: stepContext/);
+    await expect(invoke("PATCH", { stepContext: "" })).rejects.toThrow(/Invalid preference: stepContext/);
+    expect(savedPreferences()).toEqual({ stepContext: "compact" });
+  });
+});

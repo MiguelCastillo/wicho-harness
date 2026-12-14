@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forgetCapabilities, streamChat } from "../api";
+import { thinkingId } from "../harness/index.ts";
 import type { ChatMessage, Purpose } from "../types/index";
 
 // The request a llama.cpp chat sends: earlier assistant turns carry their
 // reasoning (reasoning_content on the OpenAI style, thinking blocks on the
 // Anthropic style) only when the model's /props says its template keeps
-// thinking, and only for the replies whose thinking the size-based cut keeps
+// thinking, and only for the replies whose thinking the cut keeps
 // (the same budget as old tool results). No profile, or false, sends what was
 // always sent.
 
@@ -170,9 +171,9 @@ describe("a llama.cpp request on both API styles and earlier thinking", () => {
 
   // A long chat (one big result, 180k tokens, past the start line with no
   // window known, 160,000): the cut leaves out the
-  // items before the second-to-last user message. Reply A's thinking is one of
-  // them and goes; reply B's is under 1,000 characters, so it is not an item and
-  // stays; the newer replies' thinking is kept.
+  // items before the second-to-last user message. Reply A's thinking and reply
+  // B's (short, but an item all the same) are among them and go, together with
+  // the result between them; the newer replies' thinking is kept.
   const pad = (label: string) => `${label} ${"x".repeat(1_200)}`;
   const long: ChatMessage[] = [
     { role: "user", content: "first" },
@@ -186,10 +187,12 @@ describe("a llama.cpp request on both API styles and earlier thinking", () => {
     { role: "user", content: "thanks" },
   ];
 
-  it("sends a reply's thinking only when the size-based cut keeps it, on both styles", async () => {
+  it("sends a reply's thinking only when the cut keeps it, short or long, on both styles", async () => {
     props = withTemplate({ supports_preserve_reasoning: true });
     for (const [style, sent] of Object.entries(await bothPromises("keeps", long))) {
-      expect(thinkingIn(sent).map((t) => t.slice(0, 9)), style).toEqual(["thought B", "thought C", "thought D"]);
+      expect(thinkingIn(sent).map((t) => t.slice(0, 9)), style).toEqual(["thought C", "thought D"]);
+      expect(JSON.stringify(sent), style).not.toContain("thought B");
+      expect(JSON.stringify(sent), style).toContain(thinkingId("thought B"));
       // The reply that lost its thinking still goes with its text and call.
       const text = JSON.stringify(sent);
       expect(text, style).toContain("earlier answer");

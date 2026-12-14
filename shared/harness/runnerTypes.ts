@@ -3,7 +3,7 @@
 // either importing the other. No React in this file.
 
 import type { Host } from "./host.ts";
-import type { AccessRequest, VerificationResult, VerificationUsage, Approval, AttachmentTarget, Picked, Connector, Model, ModelOptions, PlanStep, Session, ToolContext } from "../types/index.ts";
+import type { AccessRequest, VerificationResult, VerificationUsage, Approval, AttachmentTarget, Picked, Connector, Model, ModelOptions, PlanStep, Session, StepContext, ToolContext } from "../types/index.ts";
 
 // What a tool call can wait on the user for, and their answer: allow or deny,
 // or, for a path, the files or folders they picked in its place. "plan" is for a
@@ -40,6 +40,9 @@ export interface RunnerEnv {
   // as an id from the server's list. The harness doesn't interpret it: it is
   // stamped as `kind` on the verification result and on the turn's usage record.
   verificationKind?: string;
+  // How plan steps keep their requests under the window (the `stepContext`
+  // preference, read when the run starts). Left out means "trim".
+  stepContext?: StepContext;
 }
 
 // What a reply needs from its runner: the live session, a way to change it,

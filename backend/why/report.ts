@@ -5,7 +5,7 @@
 // sources (chat, timeline) and prints four sections: Chat, Run record,
 // Timeline, Missing. It never prints message text.
 
-import { defaultRoot, findChat, type ChatFacts, type ThinkingFacts } from "./chat.ts";
+import { defaultRoot, findChat, type ChatFacts, type StepCompactionFacts, type ThinkingFacts } from "./chat.ts";
 import { collectTimeline, type Window } from "./timeline.ts";
 
 const WINDOW_MS = 5 * 60 * 1000;
@@ -45,6 +45,16 @@ export function thinkingLine(t: ThinkingFacts): string {
   return line.join(", ");
 }
 
+// A step's own compactions, only when it made some or fell back from one:
+// a step in trim mode says nothing.
+export function stepCompactionLine(c: StepCompactionFacts): string | null {
+  if (!c.summaries && !c.fellBack) return null;
+  const reasons = Object.entries(c.reasons)
+    .map(([r, k]) => `${r} ×${k}`)
+    .join(", ");
+  return `step compaction: ${c.summaries} summaries, cut as in trim mode on ${c.fellBack} requests${c.fellBack ? ` (${reasons})` : ""}`;
+}
+
 function chatSection(c: ChatFacts): string[] {
   const out = ["Chat", `  title: ${c.title}`, `  id: ${c.id}`, `  last saved: ${iso(c.updatedAt)}`];
   if (c.thread) out.push(`  thread of: ${c.thread.parentTitle ?? "(unknown)"} (${c.thread.parentId}), outcome ${c.thread.outcome ?? "unknown"}`);
@@ -61,6 +71,8 @@ function chatSection(c: ChatFacts): string[] {
     for (const s of c.plan) {
       out.push(`    ${s.n}. [${s.status}] ${s.summary ?? ""}${s.note ? ` (note: ${s.note})` : ""}`);
       if (s.thinking.requests) out.push(`       ${thinkingLine(s.thinking)}`);
+      const line = stepCompactionLine(s.compaction);
+      if (line) out.push(`       ${line}`);
     }
   }
   return out;

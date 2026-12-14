@@ -107,6 +107,8 @@ export async function buildEnv(session: any, options: RunOptions): Promise<Runne
     // Settings → Agent, "Verification loop": the chosen verification kind, resolved by id.
     ...answerVerificationEnv(preferences),
     ...(typeof preferences.reasoningEffort === "string" && preferences.reasoningEffort !== "" ? { reasoningEffort: preferences.reasoningEffort } : {}),
+    // How plan steps keep their requests under the window, fixed for this run.
+    stepContext: preferences.stepContext,
   };
 }
 

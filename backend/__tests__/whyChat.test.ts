@@ -52,11 +52,12 @@ describe("findChat", () => {
     expect(c.endedBy).toBe("restart");
     expect(c.failed).toBeNull();
     expect(c.queue).toEqual({ length: 1, paused: true });
-    expect(c.plan?.map(({ thinking, ...s }) => s)).toEqual([
+    expect(c.plan?.map(({ thinking, compaction, ...s }) => s)).toEqual([
       { n: 1, status: "done", summary: "Add module", note: null },
       { n: 2, status: "pending", summary: "Add source", note: "Paused" },
     ]);
     expect(c.plan?.every((s) => s.thinking.requests === 0)).toBe(true);
+    expect(c.plan?.every((s) => s.compaction.summaries === 0 && s.compaction.fellBack === 0)).toBe(true);
     expect(c.run).toEqual({
       status: "running",
       kind: "plan",
