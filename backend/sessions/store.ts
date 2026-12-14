@@ -53,9 +53,6 @@ export interface Preferences {
   renderMarkdown: boolean;
   // The model's name in the line under a finished reply.
   showModelName: boolean;
-  // Send the model's earlier thinking back with each turn (only where the
-  // model's template keeps it). Off by default.
-  sendThinkingBack: boolean;
   thinkAllSteps: boolean;
   // How the agent verifies its own main-chat replies (Settings → Agent,
   // "Verification loop"): the id of a verification kind in
@@ -156,7 +153,7 @@ const empty = (): Store => ({
   connectors: [],
   toolsEnabled: true,
   disabledTools: [],
-  preferences: { showContextMeter: true, renderMarkdown: true, showModelName: false, sendThinkingBack: false, thinkAllSteps: false, answerVerification: DEFAULT_VERIFICATION },
+  preferences: { showContextMeter: true, renderMarkdown: true, showModelName: false, thinkAllSteps: false, answerVerification: DEFAULT_VERIFICATION },
   experiments: { ...EXPERIMENT_DEFAULTS },
   models: {},
   checkCommands: {},
@@ -217,10 +214,12 @@ async function loadNow(): Promise<Store> {
   const connectors: any[] = Array.isArray(raw.connectors) ? raw.connectors : [];
   // Merge preferences key by key so ones added later get their defaults. "Show
   // steps" was a preference once; an old file may still hold it, so it's dropped.
-  // So is "fresh context for each plan step", which is now how plans always run.
+  // So is "fresh context for each plan step", which is now how plans always run,
+  // and "send the model's thinking back", which is now always done where it can be.
   const preferences: Preferences = { ...base.preferences, ...raw.preferences };
   delete (preferences as any).showSteps;
   delete (preferences as any).freshPlanSteps;
+  delete (preferences as any).sendThinkingBack;
   // The verification kind: a saved id (under its earlier name answerValidation
   // in an older file), or chosen from an even older file's checkChatAnswers
   // switch. The old keys are then dropped so they are never written again.

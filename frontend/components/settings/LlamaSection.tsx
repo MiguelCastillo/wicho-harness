@@ -74,7 +74,7 @@ export default function LlamaSection() {
                   ) : (
                     <Switch
                       edge="end"
-                      checked={prefs[r.key as "sendThinkingBack" | "thinkAllSteps"] === true}
+                      checked={prefs[r.key as "thinkAllSteps"] === true}
                       onChange={(e) => set({ [r.key]: e.target.checked })}
                       slotProps={{ input: { "aria-label": r.label } }}
                     />

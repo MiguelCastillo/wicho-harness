@@ -51,7 +51,7 @@ export function vendorPreferences(thinkAllSteps?: boolean, reasoningEffort?: str
 // one model lists a level. `levels` reads them from a model's capabilities, so
 // the vendor's field names stay in its connector.
 export interface PreferenceRow {
-  key: "sendThinkingBack" | "thinkAllSteps" | "reasoningEffort";
+  key: "thinkAllSteps" | "reasoningEffort";
   label: string;
   description: string;
   levels?: (caps: Capabilities | undefined) => string[];
@@ -236,11 +236,11 @@ export interface Connection {
   sendsThinkingBack(caps: Capabilities | undefined): boolean;
   // How earlier assistant thinking goes back in a request, whichever wire
   // sends it: in what form, and on how many of the newest assistant replies
-  // since the last user message (see ThinkingBack). `sendThinkingBack` is the
-  // user's preference (Settings → Llama), left out when off. Every connection
-  // answers; a wire only formats what this says, and shared code never reads
-  // a signature or template field to decide it.
-  thinkingBack(caps: Capabilities | undefined, sendThinkingBack?: boolean): ThinkingBack;
+  // since the last user message (see ThinkingBack). Thinking always goes back
+  // where the model can take it; there is no user preference for it. Every
+  // connection answers; a wire only formats what this says, and shared code
+  // never reads a signature or template field to decide it.
+  thinkingBack(caps: Capabilities | undefined): ThinkingBack;
   // Whether this model gets no tool definitions at all, because its template
   // said it can't take them. Only a plain "no" from the template counts:
   // unknown answers false, so tools are sent as they always were. Every

@@ -30,33 +30,37 @@ const invoke = async (method: string, body?: unknown) => {
   return { status: res.statusCode, body: text ? JSON.parse(text) : {} };
 };
 
-describe("the send-thinking-back preference", () => {
+// Thinking is now always sent back where the model can take it, so the old
+// switch is gone: a saved value is ignored and never written again.
+describe("the removed send-thinking-back preference", () => {
+  const settingsFile = () => path.join(dataDir(home.dir), "settings.json");
   const writeSettings = (preferences: object) => {
-    const dir = dataDir(home.dir);
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ preferences }));
+    mkdirSync(dataDir(home.dir), { recursive: true });
+    writeFileSync(settingsFile(), JSON.stringify({ preferences }));
   };
+  const savedPreferences = () => JSON.parse(readFileSync(settingsFile(), "utf8")).preferences;
 
-  it("is off by default", async () => {
+  it("is not among the defaults", async () => {
     writeSettings({});
-    expect((await load()).preferences.sendThinkingBack).toBe(false);
+    expect((await load()).preferences).not.toHaveProperty("sendThinkingBack");
   });
 
-  it("is off for an old settings file without it, and saving another preference keeps it off", async () => {
+  it("loads a settings file that still holds it, ignores it, doesn't return it and stops writing it", async () => {
+    for (const old of [true, false]) {
+      writeSettings({ sendThinkingBack: old, renderMarkdown: false });
+      const prefs = (await load()).preferences;
+      expect(prefs).not.toHaveProperty("sendThinkingBack");
+      expect(prefs.renderMarkdown).toBe(false);
+      expect((await invoke("GET")).body).not.toHaveProperty("sendThinkingBack");
+      expect((await invoke("PATCH", { renderMarkdown: true })).body).not.toHaveProperty("sendThinkingBack");
+      expect(savedPreferences()).not.toHaveProperty("sendThinkingBack");
+    }
+  });
+
+  it("is refused through the route like any unknown preference, and saves nothing", async () => {
     writeSettings({ renderMarkdown: false });
-    expect((await load()).preferences.sendThinkingBack).toBe(false);
-    expect((await invoke("PATCH", { renderMarkdown: true })).body.sendThinkingBack).toBe(false);
-    expect((await load()).preferences.sendThinkingBack).toBe(false);
-  });
-
-  it("reads true when saved true", async () => {
-    writeSettings({ sendThinkingBack: true });
-    expect((await load()).preferences.sendThinkingBack).toBe(true);
-    expect((await invoke("GET")).body.sendThinkingBack).toBe(true);
-  });
-
-  it("must be a boolean", async () => {
-    await expect(invoke("PATCH", { sendThinkingBack: "yes" })).rejects.toThrow(/Invalid preference/);
+    await expect(invoke("PATCH", { sendThinkingBack: true })).rejects.toThrow(/Invalid preference: sendThinkingBack/);
+    expect(savedPreferences()).not.toHaveProperty("sendThinkingBack");
   });
 });
 

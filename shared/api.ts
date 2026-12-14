@@ -420,13 +420,20 @@ export function getCapabilities(connectorId: string, model: string, kind?: Kind)
   }
   return pending;
 }
+// The requests that send earlier thinking back: a chat reply, a plan step and
+// a side question. A set, so another purpose can be added by name.
+const THINKING_PURPOSES: ReadonlySet<Purpose["kind"]> = new Set(["reply", "planStep", "aside"]);
 // How earlier thinking goes back in a request to this model: the connection's
 // answer (thinkingBack), with the model's capabilities where it needs them, the
 // same question the wires ask. The cut counts thinking from it (streamChat
 // here, the harness through Host.thinkingBack); never decided from the vendor.
-export async function thinkingSentBack(connectorId: string, model: string, kind: Kind | undefined, sendThinkingBack?: boolean): Promise<ThinkingBack> {
+// Thinking always goes back where the model takes it, but only in the
+// requests that carry the conversation on (THINKING_PURPOSES); checks and
+// background requests (naming, reports) send none, by their purpose.
+export async function thinkingSentBack(connectorId: string, model: string, kind: Kind | undefined, purpose: Purpose): Promise<ThinkingBack> {
+  if (!THINKING_PURPOSES.has(purpose.kind)) return { form: "none" };
   const conn = connection(kind);
-  return conn.thinkingBack(conn.needsCapabilities ? await getCapabilities(connectorId, model, kind) : undefined, sendThinkingBack);
+  return conn.thinkingBack(conn.needsCapabilities ? await getCapabilities(connectorId, model, kind) : undefined);
 }
 // For tests: forget what was learned.
 export function forgetCapabilities() {
@@ -576,7 +583,6 @@ export interface Preferences {
   showContextMeter: boolean;
   renderMarkdown: boolean;
   showModelName: boolean;
-  sendThinkingBack: boolean;
   thinkAllSteps: boolean;
   // How the agent verifies its own chat replies (Settings → Agent, "Verification loop"):
   // the id of one of the server's verification kinds. "off" means no verification.
@@ -1064,7 +1070,7 @@ export async function streamChat(req: ChatRequest, onDelta: (d: StreamDelta) => 
   // turn's count, so both count the same items, here and in the cut below.
   // The same answer sizes the messages below: a reply's reasoning left after
   // the cut weighs exactly when this form sends it.
-  const back = await thinkingSentBack(req.connectorId, req.model, req.kind, req.sendThinkingBack);
+  const back = await thinkingSentBack(req.connectorId, req.model, req.kind, req.purpose);
   const items = cutItemsFor(back);
   let clearCount = req.clearCount;
   if (req.stepReports?.length) {

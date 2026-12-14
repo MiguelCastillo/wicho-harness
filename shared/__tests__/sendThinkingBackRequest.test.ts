@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forgetCapabilities, streamChat } from "../api";
-import type { ChatMessage } from "../types/index";
+import type { ChatMessage, Purpose } from "../types/index";
 
 // The request a llama.cpp chat sends: earlier assistant turns carry their
 // reasoning (reasoning_content on the OpenAI style, thinking blocks on the
@@ -57,15 +57,19 @@ const history: ChatMessage[] = [
   { role: "user", content: "thanks" },
 ];
 
-async function send(model: string, messages: ChatMessage[], sendThinkingBack?: boolean) {
-  await streamChat({ connectorId: "c1", kind: "llama", api: "openai", model, purpose: { kind: "reply", round: 0 }, messages, ...(sendThinkingBack === undefined ? {} : { sendThinkingBack }) } as any, () => {}, new AbortController().signal);
+// A chat reply unless a test says otherwise: thinking goes back only in the
+// requests that carry the conversation on, never in a check or background one.
+const REPLY: Purpose = { kind: "reply", round: 0 };
+
+async function send(model: string, messages: ChatMessage[], purpose: Purpose = REPLY) {
+  await streamChat({ connectorId: "c1", kind: "llama", api: "openai", model, purpose, messages } as any, () => {}, new AbortController().signal);
   return bodyOf("/v1/chat/completions").messages as any[];
 }
 
 // The same request on the Anthropic style, so both paths can be checked with
 // the same expectations.
-async function sendMessages(kind: "llama" | "anthropic", model: string, messages: ChatMessage[], sendThinkingBack?: boolean) {
-  await streamChat({ connectorId: "c1", kind, api: "anthropic", model, purpose: { kind: "reply", round: 0 }, messages, ...(sendThinkingBack === undefined ? {} : { sendThinkingBack }) } as any, () => {}, new AbortController().signal);
+async function sendMessages(kind: "llama" | "anthropic", model: string, messages: ChatMessage[], purpose: Purpose = REPLY) {
+  await streamChat({ connectorId: "c1", kind, api: "anthropic", model, purpose, messages } as any, () => {}, new AbortController().signal);
   return bodyOf("/v1/messages").messages as any[];
 }
 
@@ -82,9 +86,9 @@ const withTemplate = (caps: object) => ({ chat_template_caps: caps });
 
 // Both styles, one after the other, so the shared capabilities cache and the
 // captured bodies can't be read mid-flight by the other style.
-async function bothPromises(model: string, messages: ChatMessage[], sendThinkingBack?: boolean) {
-  const openai = await send(model, messages, sendThinkingBack);
-  const anthropic = await sendMessages("llama", model, messages, sendThinkingBack);
+async function bothPromises(model: string, messages: ChatMessage[], purpose: Purpose = REPLY) {
+  const openai = await send(model, messages, purpose);
+  const anthropic = await sendMessages("llama", model, messages, purpose);
   return { openai, anthropic } as const;
 }
 
@@ -92,47 +96,48 @@ describe("a llama.cpp request on both API styles and earlier thinking", () => {
   // The connection decides and each wire only formats it, so the same
   // expectations hold on either style.
 
-  it("sends no reasoning_content when the model has no profile, flag on", async () => {
-    const sent = await send("none", history, true);
+  it("sends no reasoning_content when the model has no profile", async () => {
+    const sent = await send("none", history);
     expect(JSON.stringify(sent)).not.toContain("reasoning_content");
   });
 
-  it("sends exactly the same when keepsThinking is false as when nothing is known, flag on", async () => {
-    const unknown = await send("none", history, true);
+  it("sends exactly the same when keepsThinking is false as when nothing is known", async () => {
+    const unknown = await send("none", history);
     props = withTemplate({ supports_preserve_reasoning: false, supports_tools: true });
-    const off = await send("off", history, true);
+    const off = await send("off", history);
     expect(off).toEqual(unknown);
   });
 
-  it("sends no thinking with the flag off or left out, or when the template does not keep it", async () => {
+  it("sends no thinking in a check or background request, or when the template does not keep it", async () => {
     props = withTemplate({ supports_preserve_reasoning: true });
-    for (const [style, sent] of Object.entries(await bothPromises("keeps", history, false))) {
-      expect(thinkingIn(sent), style).toEqual([]);
-    }
-    for (const [style, sent] of Object.entries(await bothPromises("keeps", history))) {
-      expect(thinkingIn(sent), style).toEqual([]);
+    for (const purpose of [{ kind: "background" }, { kind: "stepCheck", round: 0 }, { kind: "verification", round: 0 }] as Purpose[]) {
+      for (const [style, sent] of Object.entries(await bothPromises("keeps", history, purpose))) {
+        expect(thinkingIn(sent), `${purpose.kind} ${style}`).toEqual([]);
+      }
     }
     props = withTemplate({ supports_preserve_reasoning: false });
-    for (const [style, sent] of Object.entries(await bothPromises("off", history, true))) {
+    for (const [style, sent] of Object.entries(await bothPromises("off", history))) {
       expect(thinkingIn(sent), style).toEqual([]);
     }
   });
 
-  it("sends each reply's reasoning back on both styles when the flag is on and keepsThinking is true", async () => {
+  it("sends each reply's reasoning back on both styles when keepsThinking is true, in a reply, a plan step and a side question", async () => {
     props = withTemplate({ supports_preserve_reasoning: true });
     // A short chat: nothing is cut, so replies before the last user message
     // carry their thinking too.
-    for (const [style, sent] of Object.entries(await bothPromises("keeps", history, true))) {
-      expect(thinkingIn(sent), style).toEqual(["need the file", "all good"]);
+    for (const purpose of [REPLY, { kind: "planStep", round: 0 }, { kind: "aside", round: 0 }] as Purpose[]) {
+      for (const [style, sent] of Object.entries(await bothPromises("keeps", history, purpose))) {
+        expect(thinkingIn(sent), `${purpose.kind} ${style}`).toEqual(["need the file", "all good"]);
+      }
     }
-    for (const [style, sent] of Object.entries(await bothPromises("keeps", history.slice(0, 4), true))) {
+    for (const [style, sent] of Object.entries(await bothPromises("keeps", history.slice(0, 4)))) {
       expect(thinkingIn(sent), style).toEqual(["need the file", "all good"]);
     }
   });
 
   it("sends each reply's reasoning in the wire's own shape", async () => {
     props = withTemplate({ supports_preserve_reasoning: true });
-    const { openai, anthropic } = await bothPromises("keeps", history.slice(0, 4), true);
+    const { openai, anthropic } = await bothPromises("keeps", history.slice(0, 4));
     // OpenAI style: reasoning_content on the assistant turns, none elsewhere.
     expect(openai[1].reasoning_content).toBe("need the file");
     expect(openai[3].reasoning_content).toBe("all good");
@@ -157,7 +162,7 @@ describe("a llama.cpp request on both API styles and earlier thinking", () => {
 
   it("sends thinking on every reply of a short chat, before the last user message too, on both styles", async () => {
     props = withTemplate({ supports_preserve_reasoning: true });
-    for (const [style, sent] of Object.entries(await bothPromises("keeps", chain, true))) {
+    for (const [style, sent] of Object.entries(await bothPromises("keeps", chain))) {
       expect(thinkingIn(sent), style).toEqual(["before the user spoke", "thought 1", "thought 2", "thought 3", "thought 4"]);
       expect(JSON.stringify(sent), style).toContain("earlier answer");
     }
@@ -182,7 +187,7 @@ describe("a llama.cpp request on both API styles and earlier thinking", () => {
 
   it("sends a reply's thinking only when the size-based cut keeps it, on both styles", async () => {
     props = withTemplate({ supports_preserve_reasoning: true });
-    for (const [style, sent] of Object.entries(await bothPromises("keeps", long, true))) {
+    for (const [style, sent] of Object.entries(await bothPromises("keeps", long))) {
       expect(thinkingIn(sent).map((t) => t.slice(0, 9)), style).toEqual(["thought B", "thought C", "thought D"]);
       // The reply that lost its thinking still goes with its text and call.
       const text = JSON.stringify(sent);
@@ -194,7 +199,7 @@ describe("a llama.cpp request on both API styles and earlier thinking", () => {
 });
 
 describe("a Claude request and earlier thinking", () => {
-  it("never sends an unsigned thinking block, flag on or off; its signed blocks go back as they were", async () => {
+  it("never sends an unsigned thinking block; its signed blocks always go back in a reply, and none in a background request", async () => {
     const signed = [
       { type: "thinking" as const, thinking: "Plan.", signature: "sig" },
       { type: "text" as const, text: "done" },
@@ -205,11 +210,13 @@ describe("a Claude request and earlier thinking", () => {
       { role: "tool", toolCallId: "c1", content: "text" },
       { role: "assistant", content: "done", reasoning: "Plan.", blocks: signed },
     ];
-    for (const flag of [undefined, false, true]) {
-      const sent = await sendMessages("anthropic", "claude-sonnet-5-5", claude, flag);
-      expect(sent.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((b: any) => b.type === "thinking" || b.type === "redacted_thinking")).toEqual([signed[0]]);
-      expect(JSON.stringify(sent)).not.toContain("unsigned words");
-    }
+    const blocks = (sent: any[]) => sent.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((b: any) => b.type === "thinking" || b.type === "redacted_thinking");
+    const sent = await sendMessages("anthropic", "claude-sonnet-5-5", claude);
+    expect(blocks(sent)).toEqual([signed[0]]);
+    expect(JSON.stringify(sent)).not.toContain("unsigned words");
+    const background = await sendMessages("anthropic", "claude-sonnet-5-5", claude, { kind: "background" });
+    expect(blocks(background)).toEqual([]);
+    expect(JSON.stringify(background)).not.toContain("unsigned words");
   });
 });
 

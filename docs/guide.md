@@ -257,8 +257,8 @@ What earlier thinking goes back in is the connection's decision, answered by
 `thinkingBack` (`types.ts`) and formatted by the wire, never decided in shared
 code. Claude: a reply with signed thinking keeps its content blocks exactly as
 returned and is sent back as they were — Claude takes back its thinking only
-unchanged, and only signed. llama.cpp: when the toggle is on and the template
-keeps thinking, a reply's saved reasoning goes back as a thinking block on the
+unchanged, and only signed. llama.cpp: whenever the template keeps thinking
+(there is no setting), a reply's saved reasoning goes back as a thinking block on the
 Messages style (empty signature, which llama.cpp accepts) or as
 `reasoning_content` on the OpenAI style; which replies keep theirs is the same
 size budget as old tool results, and one left out leaves a note naming a
@@ -2947,9 +2947,9 @@ with fixtures and request-body tests only. Whether a real template that refuses
 tools can still chat well without them is not known.
 
 Sending thinking back is decided by the **connection**, not by the API style.
-The connector answers one question, `thinkingBack(caps, sendThinkingBack)`
-(`types.ts`): which form earlier thinking goes back in ("none", "signed" or
-"plain"). Each wire only formats the answer: the Messages style puts it in
+There is no setting for it: thinking always goes back where the model can take
+it. The connector answers one question, `thinkingBack(caps)` (`types.ts`):
+which form earlier thinking goes back in ("none", "signed" or "plain"). Each wire only formats the answer: the Messages style puts it in
 thinking blocks, the OpenAI style in `reasoning_content`. Which replies keep
 their plain thinking is decided before the wires, by the same size budget as
 old tool results (`CutItems` in `shared/harness/toolResults.ts`): `streamChat`
@@ -2975,14 +2975,12 @@ model's capabilities, the way the request does. Only "plain" makes thinking an
 item (`cutItemsFor`); a host without the member, or a failed ask, counts results
 alone.
 
-- **llama.cpp**: follows the Settings → Chat toggle "Send the model's thinking
-  back" (`sendThinkingBack`, a global preference, default off) whenever the
-  model's template keeps thinking (`keepsThinking`): "plain" form. Each reply's
+- **llama.cpp**: "plain" form whenever the model's template keeps thinking
+  (`keepsThinking`). Each reply's
   thinking (1,000 characters or more) is one item in the tool-result budget,
   so a short chat sends all of it and a long one leaves the oldest out first;
   this replaced a fixed count of the 6 newest replies since the last user
-  message. Toggle off,
-  or `keepsThinking` `false` or unknown, sends exactly what was sent before.
+  message. With `keepsThinking` `false` or unknown, no thinking goes back.
   This holds on either API style, not only the OpenAI one. Checked against the
   local llama.cpp server (build b13118): a request with one ~66,000-character
   thinking block was counted 16,971 tokens against 81 without it
@@ -2990,11 +2988,14 @@ alone.
   behaviour inside a real reply was not re-measured.
 - **Anthropic (Claude)**: always "signed", with no limit: Claude's own signed
   thinking blocks go back unchanged and never unsigned thinking, which
-  Anthropic refuses. The toggle does not apply to it.
+  Anthropic refuses.
 
-The page reads the toggle from its preferences and the server's thread runs read it from the stored
-preferences; both put it on the request. Background requests (chat naming, thread
-reports) never send thinking back. The bench sends thinking back explicitly
+The request's purpose decides whether thinking goes back at all
+(`thinkingSentBack` in `shared/api.ts`): a chat reply, a plan step and a side
+question send it; background requests (chat naming, thread reports), step
+checks and reply verification never do. An old `sendThinkingBack` value left in
+`settings.json` from when this was a Settings toggle is dropped on load and
+never written again. The bench sends thinking back explicitly
 and showed about twice the prompt tokens sent, better reuse in plain replies, but much more
 fresh processing right after tool calls, so no clear gain overall
 (`docs/bench/send-thinking-back-summary.md`); on one hidden-choice task it made the
@@ -3044,10 +3045,11 @@ app and a model server. Captures go to `tmp/wire/<label>-<date>/`.
 
 ## Llama options
 
-Three preferences belong only to llama.cpp connections. Two are switches that are off by default; the third, Reasoning effort, is a choice list that is unset by default and, when unset, uses medium where the model offers it (details below).
+Two preferences belong only to llama.cpp connections: a switch that is off by default, and Reasoning effort, a choice list that is unset by default and, when unset, uses medium where the model offers it (details below). Sending thinking back is not a preference.
 
-- **Send the model's thinking back** (`sendThinkingBack`). Off: earlier thinking
-  is not sent again. On: when the model's template keeps thinking, the latest
+- **Sending thinking back** (no setting; until recently the Settings toggle
+  "Send the model's thinking back", `sendThinkingBack`, now removed). Whenever
+  the model's template keeps thinking, the latest
   replies carry it back on either API style, in the shape the connection uses
   (thinking blocks on the Anthropic style, `reasoning_content` on the OpenAI
   style). Earlier thinking counts in the same size budget as old tool results:
@@ -3058,8 +3060,9 @@ Three preferences belong only to llama.cpp connections. Two are switches that ar
   re-reads (see "Measuring it as you go" under Tool result trimming).
   The connection decides this, not the
   API style: the Anthropic connector always sends only Claude's signed blocks
-  (never unsigned thinking, which Anthropic refuses) and ignores the toggle;
-  see "Sending thinking back" above. Requests get 13-56% bigger. In the bench it made a model that
+  (never unsigned thinking, which Anthropic refuses); a template that drops
+  thinking gets none, and background requests send none; see "Sending thinking
+  back" above. Requests get 13-56% bigger. In the bench it made a model that
   thinks a lot about a hidden choice about 5 times faster (12 s vs 53 s), changed
   nothing on tool tasks, and scored lower on two no-tool tasks (10/12 and 8/12
   vs 12/12, mostly empty replies).
@@ -3077,7 +3080,7 @@ Three preferences belong only to llama.cpp connections. Two are switches that ar
   measured quality gain. At medium it changes nothing for the cache. It only matters when the model's own think switch
   (Settings → Models) is on. Background calls never use it.
 
-A third preference, **Reasoning effort** (`reasoningEffort`), is a choice list
+The second preference, **Reasoning effort** (`reasoningEffort`), is a choice list
 instead of a switch. The page lists only the levels the model's template offers
 (for the test model: low, medium, xhigh).
 
@@ -3183,8 +3186,8 @@ style it uses (`thinkingBack`, see the llama options above); each wire only
 formats the answer.
 
 - llama.cpp: an earlier assistant turn carries its thinking only when the
-  template says it keeps thinking (llama.cpp's `supports_preserve_reasoning`)
-  and **Send the model's thinking back** is on. On Chat Completions it goes as
+  template says it keeps thinking (llama.cpp's `supports_preserve_reasoning`),
+  always, with no setting. On Chat Completions it goes as
   `reasoning_content`, on the Messages API as a thinking block with an empty
   signature. Which replies keep theirs is the same size budget as old tool
   results ("Tool result trimming" below): the oldest go first, each dropped
@@ -3226,8 +3229,8 @@ the kind; they ask:
   model's capabilities. Settings → Models shows exactly these.
 - **Thinking back** (`thinkingBack`): which form earlier assistant thinking
   goes back in ("none", "signed" or "plain"); there is no turn limit. Claude:
-  always signed, none left out. llama.cpp: plain when the toggle is on
-  and the template keeps thinking, with the size budget deciding how many
+  always signed, none left out. llama.cpp: plain when the template keeps
+  thinking, none otherwise, with the size budget deciding how many
   replies keep theirs. Details in "Llama options".
 - **Validation**: checks a settings object for that model. The settings route
   (`PATCH /api/model-settings`, with the `connectorId`) uses it for saved

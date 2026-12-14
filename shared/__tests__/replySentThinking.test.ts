@@ -86,38 +86,38 @@ describe("the Completions wire reports what it sent", () => {
     expect(reply.thinking).toBe(true);
   });
 
-  it("thinkingBack counts the turns sent with reasoning when the template keeps it and the flag is on", async () => {
+  it("thinkingBack counts the turns sent with reasoning when the template keeps it", async () => {
     props = levels([], true);
-    expect((await send({ api: "openai", sendThinkingBack: true })).thinkingBack).toBe(2);
+    expect((await send({ api: "openai" })).thinkingBack).toBe(2);
   });
 
-  it("thinkingBack is 0 with the flag off, or when the template does not keep thinking", async () => {
+  it("thinkingBack is 0 for a background request, or when the template does not keep thinking", async () => {
     props = levels([], true);
-    expect((await send({ api: "openai", sendThinkingBack: false })).thinkingBack).toBe(0);
+    expect((await send({ api: "openai", purpose: { kind: "background" } })).thinkingBack).toBe(0);
     props = levels([], false);
-    expect((await send({ api: "openai", model: "q2", sendThinkingBack: true })).thinkingBack).toBe(0);
+    expect((await send({ api: "openai", model: "q2" })).thinkingBack).toBe(0);
   });
 
   it("thinkingBack counts turns before the last user message in a short chat, and only the kept ones in a long one", async () => {
     props = levels([], true);
-    expect((await send({ api: "openai", sendThinkingBack: true, messages: older })).thinkingBack).toBe(2);
-    expect((await send({ api: "openai", sendThinkingBack: true, messages: long })).thinkingBack).toBe(1);
+    expect((await send({ api: "openai", messages: older })).thinkingBack).toBe(2);
+    expect((await send({ api: "openai", messages: long })).thinkingBack).toBe(1);
   });
 });
 
 describe("the Messages wire reports what it sent", () => {
   it("a llama connection: the effort it sent, and thinkingBack counts turns sent with plain thinking", async () => {
     props = levels(["low", "medium"], true);
-    const reply = await send({ api: "anthropic", sendThinkingBack: true });
+    const reply = await send({ api: "anthropic" });
     expect(reply.effort).toBe("medium");
     expect(reply.thinkingBack).toBe(2);
   });
 
-  it("a llama connection with the flag off: thinkingBack 0; on, only the replies the cut keeps count", async () => {
+  it("a llama connection: thinkingBack 0 for a background request; for a reply, only the replies the cut keeps count", async () => {
     props = levels(["low", "medium"], true);
-    expect((await send({ api: "anthropic", sendThinkingBack: false })).thinkingBack).toBe(0);
-    expect((await send({ api: "anthropic", sendThinkingBack: true, messages: older })).thinkingBack).toBe(2);
-    expect((await send({ api: "anthropic", sendThinkingBack: true, messages: long })).thinkingBack).toBe(1);
+    expect((await send({ api: "anthropic", purpose: { kind: "background" } })).thinkingBack).toBe(0);
+    expect((await send({ api: "anthropic", messages: older })).thinkingBack).toBe(2);
+    expect((await send({ api: "anthropic", messages: long })).thinkingBack).toBe(1);
   });
 
   it("a llama connection with no effort listed: none reported", async () => {

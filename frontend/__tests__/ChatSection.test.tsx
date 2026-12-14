@@ -7,7 +7,7 @@ import ChatSection from "../components/settings/ChatSection";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const LABEL = "Send the model's thinking back";
-const saved = { showContextMeter: true, renderMarkdown: true, showModelName: false, sendThinkingBack: false, answerVerification: "singleCheck" };
+const saved = { showContextMeter: true, renderMarkdown: true, showModelName: false, answerVerification: "singleCheck" };
 
 let root: Root | undefined;
 let host: HTMLElement | undefined;
@@ -32,7 +32,7 @@ async function mount(calls: unknown[][]) {
 }
 
 describe("the Chat section", () => {
-  it("no longer holds the thinking-back toggle (it moved to Settings → Llama)", async () => {
+  it("holds no thinking-back toggle (thinking is always sent back where it can be)", async () => {
     await mount([]);
     expect(document.querySelector('input[aria-label="Show context meter"]')).toBeTruthy();
     expect(document.querySelector(`input[aria-label="${LABEL}"]`)).toBeNull();

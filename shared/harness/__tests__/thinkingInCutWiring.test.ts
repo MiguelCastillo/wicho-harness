@@ -33,8 +33,7 @@ const env = {
   host: testHost,
   toolsOn: true,
   modelOptions: {},
-  sendThinkingBack: true,
-} as RunnerEnv;
+} as unknown as RunnerEnv;
 
 function makeHandle(host: Host) {
   let session: Session = { id: "a", title: "a", model: "m", messages: [], contextStart: 0, attachments: [], usage: null, failed: null } as any;
@@ -87,7 +86,7 @@ describe("thinking in the cut, decided from the connection's answer", () => {
     const { host, asked } = answering(async () => ({ form: "plain" }));
     const h = makeHandle(host);
     await makeReply(h.handle)("go", []);
-    expect(asked).toEqual([["c", "m", "llama", true]]);
+    expect(asked).toEqual([["c", "m", "llama", { kind: "reply", round: 0 }]]);
     expect(passed!.cutItems).toEqual({ thinking: true });
     // Fourteen items (seven thinking of 5k, seven tiny results) under marks of
     // 12k / 6k: the cut goes down to the floor, the newest three (result 5,
@@ -111,12 +110,12 @@ describe("thinking in the cut, decided from the connection's answer", () => {
     expect(h.session().toolResultCut!.count).toBe(0);
   });
 
-  it("the setting off is passed on as off: the connection answers for it", async () => {
+  it("no switch decides it: the connection is asked with the reply's purpose, and the turn carries no switch", async () => {
     const { host, asked } = answering(async () => ({ form: "none" }));
     const h = makeHandle(host);
-    h.handle.env = { ...h.handle.env, sendThinkingBack: undefined };
     await makeReply(h.handle)("go", []);
-    expect(asked).toEqual([["c", "m", "llama", false]]);
+    expect(asked).toEqual([["c", "m", "llama", { kind: "reply", round: 0 }]]);
+    expect(passed!).not.toHaveProperty("sendThinkingBack");
   });
 
   it("no answer never adds items: a host without the member, or one that fails, counts results alone", async () => {

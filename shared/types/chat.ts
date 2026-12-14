@@ -282,10 +282,6 @@ export interface ChatRequest {
   // the full history and is moved to match. A list, so other plans' steps can
   // be added later. Left out or empty, the messages are sent as they are.
   stepReports?: { stepId: string; text: string }[];
-  // Send earlier assistant turns' thinking back (Settings → Chat). Off when
-  // left out. Only a reply sets it, never a background call; the connector
-  // still has to say its template keeps thinking.
-  sendThinkingBack?: boolean;
   // Keep thinking on in every request of a reply (Settings → Llama). Off when
   // left out; only a reply sets it, and only the llama connector reads it.
   thinkAllSteps?: boolean;

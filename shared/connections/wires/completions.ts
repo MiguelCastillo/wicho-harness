@@ -2,7 +2,7 @@
 // serves. Builds the request and reads the stream into text, reasoning, tool
 // calls and usage. Same placeholder key as the Messages wire.
 import OpenAI from "openai";
-import { getCapabilities, originOf, requestParts, sessionHeaders } from "../../api.ts";
+import { originOf, requestParts, sessionHeaders, thinkingSentBack } from "../../api.ts";
 import type { ChatMessage, ChatReply, ChatRequest, StreamDelta, ToolCall, Usage } from "../../types/index.ts";
 import { connection } from "../index.ts";
 import { REQUEST_ID_HEADER, completionsTap } from "../tap.ts";
@@ -94,7 +94,7 @@ export function readUsage(chunk: any): Usage | undefined {
 // as parsed JSON, so llama.cpp's own fields (reasoning_content, timings) are
 // there, just not in its types.
 export async function streamCompletions(
-  { connectorId, kind, model, messages, options, purpose, tools, images, sendThinkingBack, thinkAllSteps, reasoningEffort }: ChatRequest,
+  { connectorId, kind, model, messages, options, purpose, tools, images, thinkAllSteps, reasoningEffort }: ChatRequest,
   onDelta: (d: StreamDelta) => void,
   signal: AbortSignal,
 ): Promise<ChatReply> {
@@ -109,8 +109,9 @@ export async function streamCompletions(
   // What earlier thinking goes back is the connection's answer; this wire
   // only formats it (reasoning_content). Unknown sends what was always sent.
   // Which replies still have their reasoning is the cut's choice, made before
-  // the wire (withoutOldThinking in streamChat).
-  const back = conn.thinkingBack(conn.needsCapabilities ? await getCapabilities(connectorId, model, kind) : undefined, sendThinkingBack);
+  // the wire (withoutOldThinking in streamChat). A check or background request
+  // sends none, by its purpose (thinkingSentBack).
+  const back = await thinkingSentBack(connectorId, model, kind, purpose);
   const sentFields = (await requestParts(connectorId, kind, model, options, purpose, undefined, vendorPreferences(thinkAllSteps, reasoningEffort))).fields;
   const sent = messages.map((m) => toWire(m, images, back.form === "plain"));
   // Earlier assistant turns that went with their reasoning, for the reply's log.

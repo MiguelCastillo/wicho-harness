@@ -4,7 +4,7 @@
 // the user's own data folder (settings, keys, chats) is never read or written.
 //
 //   npm run wire:chats -- [--app <checkout>] [--target <url>] [--model <id>] [--api anthropic|openai]
-//       [--prompts <file>] [--label <name>] [--think-all-steps true] [--send-thinking-back false]
+//       [--prompts <file>] [--label <name>] [--think-all-steps true]
 //       [--effort xhigh] [--verification singleCheck] [--planning true]
 //       [--relay-port 9940] [--http-port 5156] [--https-port 5157] [--timeout-min 20] [--keep-home]
 //
@@ -28,7 +28,7 @@ const CHECKOUT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const USAGE =
   "Usage: npm run wire:chats -- [--app <checkout>] [--target <url>] [--model <id>] [--api anthropic|openai] [--prompts <file>] [--label <name>]\n" +
-  "  [--think-all-steps true] [--send-thinking-back false] [--effort xhigh] [--verification singleCheck] [--planning true]\n" +
+  "  [--think-all-steps true] [--effort xhigh] [--verification singleCheck] [--planning true]\n" +
   "  [--relay-port 9940] [--http-port 5156] [--https-port 5157] [--timeout-min 20] [--keep-home]";
 
 // Prompts that need the model to look around the project before answering.
@@ -75,7 +75,6 @@ function parseArgs(args: string[]) {
     prompts: args.includes("--prompts") ? resolve(value("--prompts", "")) : null,
     label: value("--label", "chats"),
     thinkAllSteps: bool("--think-all-steps", true),
-    sendThinkingBack: bool("--send-thinking-back", false),
     reasoningEffort: value("--effort", "xhigh"),
     answerVerification: value("--verification", "singleCheck"),
     planning: bool("--planning", true),
@@ -207,7 +206,6 @@ async function main() {
     await api(base, "PUT", `connectors/${connector.id}`, { url: `http://127.0.0.1:${relay.port}`, name: "wire relay", defaultModel: o.model });
     await api(base, "PATCH", "preferences", {
       thinkAllSteps: o.thinkAllSteps,
-      sendThinkingBack: o.sendThinkingBack,
       reasoningEffort: o.reasoningEffort,
       answerVerification: o.answerVerification,
     });
@@ -226,10 +224,10 @@ async function main() {
   } finally {
     await app?.stop();
     await relay.close();
-    const { app: appPath, target, model, api: wire, label, thinkAllSteps, sendThinkingBack, reasoningEffort, answerVerification, planning } = o;
+    const { app: appPath, target, model, api: wire, label, thinkAllSteps, reasoningEffort, answerVerification, planning } = o;
     writeFileSync(
       join(relay.out, "run.json"),
-      JSON.stringify({ time: new Date().toISOString(), app: appPath, target, model, api: wire, label, preferences: { thinkAllSteps, sendThinkingBack, reasoningEffort, answerVerification }, planning, exchanges: relay.exchanges(), chats }, null, 2),
+      JSON.stringify({ time: new Date().toISOString(), app: appPath, target, model, api: wire, label, preferences: { thinkAllSteps, reasoningEffort, answerVerification }, planning, exchanges: relay.exchanges(), chats }, null, 2),
     );
     if (o.keepHome) console.log(`Kept the temporary HOME at ${home}`);
     else rmSync(home, { recursive: true, force: true });

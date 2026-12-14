@@ -81,9 +81,9 @@ const llama = (req: object): Promise<ChatReply> =>
 const wholeResults = () => bodies[0].messages.filter((m: any) => m.role === "tool" && m.content.length === 20_000).length;
 
 describe("thinking in the cut of one request", () => {
-  it("plain (llama.cpp, setting on, template keeps it): kept thinking counts as kept, not as fixed", async () => {
+  it("plain (llama.cpp, template keeps it): kept thinking counts as kept, not as fixed", async () => {
     props = keeps;
-    const reply = await llama({ sendThinkingBack: true, contextSize: 196_608 });
+    const reply = await llama({ contextSize: 196_608 });
     // 70k of items is under 40% of 196,608: nothing is cut, and all of it is reported kept.
     expect(wholeResults()).toBe(7);
     expect(reply.usage!.keptResultTokens).toBe(70_000);
@@ -92,19 +92,18 @@ describe("thinking in the cut of one request", () => {
   it("plain: the thinking's weight moves the cut where results alone would not", async () => {
     props = keeps;
     // 40% of 120,000 is 48,000: 35k of results stays under it, 70k of items does not.
-    await llama({ sendThinkingBack: true, contextSize: 120_000 });
+    await llama({ contextSize: 120_000 });
     expect(wholeResults()).toBeLessThan(7);
     bodies = [];
-    await llama({ sendThinkingBack: false, contextSize: 120_000 });
+    props = { chat_template_caps: { supports_preserve_reasoning: false } };
+    forgetCapabilities();
+    await llama({ model: "q2", contextSize: 120_000 });
     expect(wholeResults()).toBe(7);
   });
 
-  it("none (setting off, or a template that doesn't keep thinking): results alone, as before", async () => {
-    props = keeps;
-    expect((await llama({ sendThinkingBack: false, contextSize: 196_608 })).usage!.keptResultTokens).toBe(35_000);
+  it("none (a template that doesn't keep thinking): results alone, as before", async () => {
     props = { chat_template_caps: { supports_preserve_reasoning: false } };
-    forgetCapabilities();
-    expect((await llama({ model: "q2", sendThinkingBack: true, contextSize: 196_608 })).usage!.keptResultTokens).toBe(35_000);
+    expect((await llama({ model: "q2", contextSize: 196_608 })).usage!.keptResultTokens).toBe(35_000);
   });
 
   it("plain: an old thinking with no spot for its note is sent and counted as kept, not as fixed", async () => {
@@ -116,14 +115,14 @@ describe("thinking in the cut of one request", () => {
       { role: "assistant", content: "", reasoning: "n".padEnd(20_000, "t"), toolCalls: [{ id: "k", name: "load_skill", arguments: "{}" }] },
       { role: "tool", toolCallId: "k", content: "s".padEnd(4_000, "x") },
     ];
-    const reply = await llama({ sendThinkingBack: true, contextSize: 196_608, messages, clearCount: 1 });
+    const reply = await llama({ contextSize: 196_608, messages, clearCount: 1 });
     expect(JSON.stringify(bodies[0].messages)).toContain("n".padEnd(20_000, "t"));
     expect(reply.usage!.keptResultTokens).toBe(5_000 + 1_000);
   });
 
-  it("signed (Claude): unchanged, results alone whatever the setting", async () => {
+  it("signed (Claude): unchanged, results alone", async () => {
     const reply = await streamChat(
-      { connectorId: "c1", kind: "anthropic", api: "anthropic", model: "claude-sonnet-5-5", purpose: { kind: "reply", round: 7 }, messages: history, clearCount: 0, sendThinkingBack: true, contextSize: 196_608 } as any,
+      { connectorId: "c1", kind: "anthropic", api: "anthropic", model: "claude-sonnet-5-5", purpose: { kind: "reply", round: 7 }, messages: history, clearCount: 0, contextSize: 196_608 } as any,
       () => {},
       new AbortController().signal,
     );
@@ -142,7 +141,7 @@ describe("read-backs of dropped thinking are counted on the reply", () => {
       expect(ids.length).toBeGreaterThan(0);
       return toolCalls([{ name: "read_thinking", arguments: JSON.stringify({ id: ids[0] }) }]);
     };
-    const reply = await llama({ sendThinkingBack: true, contextSize: 120_000 });
+    const reply = await llama({ contextSize: 120_000 });
     expect(reply.thinkingReads).toBe(1);
     expect(reply.usage!.thinkingReads).toBe(1);
   });
@@ -150,14 +149,14 @@ describe("read-backs of dropped thinking are counted on the reply", () => {
   it("0 when the call names an id the request didn't drop, or another tool is called", async () => {
     props = keeps;
     responseFor = () => toolCalls([{ name: "read_thinking", arguments: JSON.stringify({ id: "th-0000000000000000" }) }]);
-    expect((await llama({ sendThinkingBack: true, contextSize: 120_000 })).thinkingReads).toBe(0);
+    expect((await llama({ contextSize: 120_000 })).thinkingReads).toBe(0);
     responseFor = () => toolCalls([{ name: "read_file", arguments: JSON.stringify({ path: "f" }) }]);
-    expect((await llama({ sendThinkingBack: true, contextSize: 120_000 })).thinkingReads).toBe(0);
+    expect((await llama({ contextSize: 120_000 })).thinkingReads).toBe(0);
   });
 
   it("not recorded on a reply that makes no calls", async () => {
     props = keeps;
-    const reply = await llama({ sendThinkingBack: true, contextSize: 120_000 });
+    const reply = await llama({ contextSize: 120_000 });
     expect("thinkingReads" in reply).toBe(false);
   });
 });

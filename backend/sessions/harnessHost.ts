@@ -13,7 +13,7 @@ import { nestedSessionFrom } from "../../shared/state/sessionTree.ts";
 export const serverHost: Host = {
   streamChat: (req, onDelta, signal) => streamChat(req, onDelta, signal),
   clearsToolResultsHere: (kind) => connection(kind).clearsToolResultsHere,
-  thinkingBack: (connectorId, model, kind, sendThinkingBack) => thinkingSentBack(connectorId, model, kind, sendThinkingBack),
+  thinkingBack: (connectorId, model, kind, purpose) => thinkingSentBack(connectorId, model, kind, purpose),
   runTool: (call, context, signal) => runTool(call, context, signal),
   runCheckCommand: (workingDir, attachments, folder) => runCheckCommand(workingDir, attachments, folder),
   listModels: (connectorId) => listModels(connectorId),

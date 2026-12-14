@@ -26,11 +26,8 @@ export interface RunnerEnv {
   toolsOn: boolean;
   // The model's settings the run's message carried (see shared/connections).
   modelOptions: ModelOptions;
-  // Settings → Chat, "Send the model's thinking back"; read from the server's
-  // preferences when the run starts. Off unless true.
-  sendThinkingBack?: boolean;
-  // Settings → Llama, "Keep thinking on after tool results"; read the same
-  // way. Off unless true.
+  // Settings → Llama, "Keep thinking on after tool results"; read from the
+  // server's preferences when the run starts. Off unless true.
   thinkAllSteps?: boolean;
   // Settings → Llama, "Reasoning effort"; read the same way.
   // Left out means the user chose nothing; the llama connector then uses its

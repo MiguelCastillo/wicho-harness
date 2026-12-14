@@ -17,7 +17,7 @@
 // RunnerHandle). Audit lines are written by the app around the tools, never by
 // the harness, so there is no audit member; add one here when a harness needs it.
 
-import type { ChatReply, ChatRequest, Kind, Model, Session, StreamDelta, ToolCall, ToolCallContext, ToolOutcome } from "../types/index.ts";
+import type { ChatReply, ChatRequest, Kind, Model, Purpose, Session, StreamDelta, ToolCall, ToolCallContext, ToolOutcome } from "../types/index.ts";
 
 export interface Host {
   // Sends one request to the model and streams its reply; resolves with the
@@ -32,11 +32,11 @@ export interface Host {
   clearsToolResultsHere?(kind?: Kind): boolean;
   // How earlier thinking goes back in this model's requests: the connection's
   // own answer (its thinkingBack), asked by the app with the model's
-  // capabilities and the user's Send thinking back setting, the same answer
-  // the request is built with. The harness reads only `form`: "plain" puts a
-  // reply's thinking in the size budget with the tool results (cutItemsFor in
-  // toolResults.ts). Missing, or no answer, counts as results alone.
-  thinkingBack?(connectorId: string, model: string, kind: Kind | undefined, sendThinkingBack: boolean): Promise<{ form: "none" | "plain" | "signed" } | undefined>;
+  // capabilities and the request's purpose, the same answer the request is
+  // built with. The harness reads only `form`: "plain" puts a reply's thinking
+  // in the size budget with the tool results (cutItemsFor in toolResults.ts).
+  // Missing, or no answer, counts as results alone.
+  thinkingBack?(connectorId: string, model: string, kind: Kind | undefined, purpose: Purpose): Promise<{ form: "none" | "plain" | "signed" } | undefined>;
   // Runs one tool call, with the approvals and limits the app applies.
   runTool(call: ToolCall, context: ToolCallContext, signal?: AbortSignal): Promise<ToolOutcome>;
   // Runs the working directory's check command; `folder` must be `workingDir`.

@@ -4,7 +4,7 @@
 // session is the same whether or not Chat is showing it. No React in this file.
 
 import type { Attachment, Session, ToolCall } from "../types/index.ts";
-import { type RunPlanCallbacks, type RunTurnCallbacks, runTurn } from "./agent.ts";
+import { type RunPlanCallbacks, type RunTurnCallbacks, runTurn, turnPurpose } from "./agent.ts";
 import { verifyAnswer } from "./verification.ts";
 import { CHECK_TOOLS } from "./plan.ts";
 import { INTERRUPTED } from "./helpers.ts";
@@ -89,9 +89,10 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
     // What the cut counts: thinking shares the results' budget when the
     // connection says it goes back as plain text. The answer reaches the harness
     // through the host (Host.thinkingBack, the server's asks the connector the
-    // way the request does); asked once per reply, since the environment is
-    // fixed. No member or no answer: results alone.
-    const items = cutItemsFor(await h.env.host.thinkingBack?.(connector.id, model, connector.kind, h.env.sendThinkingBack === true).catch(() => undefined));
+    // way the request does, with this reply's purpose); asked once per reply,
+    // since the environment is fixed. No member or no answer: results alone.
+    const purpose = turnPurpose(0, { planning, planStep: !!planStep, aside: false });
+    const items = cutItemsFor(await h.env.host.thinkingBack?.(connector.id, model, connector.kind, purpose).catch(() => undefined));
     // Old tool results this turn leaves out (shared/harness/toolResults.ts): decided once
     // here, from where the cut stood after the chat's last turn, so every
     // request of the turn starts as the one before it did. A plan step has a
@@ -319,7 +320,6 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
         model,
         toolsOn,
         modelOptions,
-        sendThinkingBack: h.env.sendThinkingBack === true,
         cutItems: items,
         thinkAllSteps: h.env.thinkAllSteps === true,
         ...(h.env.reasoningEffort ? { reasoningEffort: h.env.reasoningEffort } : {}),

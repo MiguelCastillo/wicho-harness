@@ -104,7 +104,6 @@ export async function buildEnv(session: any, options: RunOptions): Promise<Runne
     toolContext,
     toolsOn: options.toolsOn,
     modelOptions: options.modelOptions,
-    sendThinkingBack: preferences.sendThinkingBack === true,
     thinkAllSteps: preferences.thinkAllSteps === true,
     // Settings → Agent, "Verification loop": the chosen verification kind, resolved by id.
     ...answerVerificationEnv(preferences),

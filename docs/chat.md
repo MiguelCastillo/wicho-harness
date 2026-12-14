@@ -501,13 +501,14 @@ its text and its tool calls, and each tool's result. Earlier thinking:
 | Connection | Earlier thinking sent back? |
 |---|---|
 | Claude | yes: each earlier round goes back exactly as Claude sent it, thinking blocks included (Claude checks them) |
-| llama, Anthropic-style API (the ports capture) | no |
-| llama, OpenAI-style API | only with "Send the model's thinking back" on (Settings → Llama, off by default) and a model whose template keeps thinking |
+| llama, either API style | yes when the model's template keeps thinking (no setting); on a long chat the oldest thinking is left out first, each with a short note the model can use to read it back |
+| llama, template that drops thinking | no |
 
-So on a llama connection, all the model has of its own earlier rounds is
-what it wrote as text, the calls it made and their results. In the ports
-chat, round 5's request held round 4's text and its call to read
-src/server.js with that file's contents, but not round 4's thinking.
+Without its thinking, all the model has of its own earlier rounds is what it
+wrote as text, the calls it made and their results. The ports capture was
+taken when sending thinking back was an off-by-default setting: round 5's
+request held round 4's text and its call to read src/server.js with that
+file's contents, but not round 4's thinking.
 
 ### Plan runs
 

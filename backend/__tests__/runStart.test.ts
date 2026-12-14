@@ -171,16 +171,16 @@ describe("the run command's starter", () => {
     }
   });
 
-  it("sends the model's thinking back only when the saved preference is on, off by default", async () => {
+  it("puts no send-thinking-back switch in the run, even from an old saved preference", async () => {
     saved("tb1");
     await start("tb1");
-    expect(envs[0]!.sendThinkingBack).toBe(false);
+    expect(envs[0]!).not.toHaveProperty("sendThinkingBack");
     const settings = await load();
-    await save({ ...settings, preferences: { ...settings.preferences, sendThinkingBack: true } });
+    await save({ ...settings, preferences: { ...settings.preferences, sendThinkingBack: true } as typeof settings.preferences });
     try {
       saved("tb2");
       await start("tb2");
-      expect(envs[1]!.sendThinkingBack).toBe(true);
+      expect(envs[1]!).not.toHaveProperty("sendThinkingBack");
     } finally {
       await save({ ...settings });
     }

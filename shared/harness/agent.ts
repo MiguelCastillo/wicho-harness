@@ -214,8 +214,6 @@ export interface RunTurnConfig {
   // shared/connections). The loop passes them down with each request's purpose
   // and never decides about them itself.
   modelOptions: ModelOptions;
-  // Send earlier turns' thinking back (the Settings → Chat toggle); off when left out.
-  sendThinkingBack?: boolean;
   // What the cut counts (CutItems in toolResults.ts): whether thinking sent
   // back shares the results' budget. Decided once per reply by the runner from
   // the connection's answer (Host.thinkingBack, cutItemsFor), never here; left
@@ -349,7 +347,7 @@ export async function runTurn(
     connectorId, kind, api, model, toolsOn, modelOptions, planning, planStep,
     systemPrompt, toolDefinitions, toolContextUpdate, seenUpdate,
     history: baseHistory, forgotten, attached: attachedBase,
-    chatId, controller, started, text, images, imagesBase64, readImage, replyTo, clearCount, contextSize, stepReports, sendThinkingBack, cutItems, thinkAllSteps, reasoningEffort,
+    chatId, controller, started, text, images, imagesBase64, readImage, replyTo, clearCount, contextSize, stepReports, cutItems, thinkAllSteps, reasoningEffort,
   } = config;
   const { host, setMessages, setError, setFailed, setUsage, setAbort, killSignal, refreshModels, askUser, attach, setWorkingDir, setPlanProposal, setPastPlans, setPlanAnchor, setPlanContext, setPlanSummary, changePlan, todosRef, changeTodos, planRef, planRunningRef, planAnchor, planContext, planSummary } = callbacks;
 
@@ -457,7 +455,6 @@ export async function runTurn(
           ...(contextSize ? { contextSize } : {}),
           ...(resultsWindow ? { resultsWindow } : {}),
           ...(stepReports?.length ? { stepReports } : {}),
-          ...(sendThinkingBack === true ? { sendThinkingBack } : {}),
           ...(thinkAllSteps === true ? { thinkAllSteps } : {}),
           ...(reasoningEffort ? { reasoningEffort } : {}),
           tools: toolsOn ? toolDefinitions : undefined,
