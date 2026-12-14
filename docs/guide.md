@@ -2955,6 +2955,8 @@ their plain thinking is decided before the wires, by the same size budget as
 old tool results (`CutItems` in `shared/harness/toolResults.ts`): `streamChat`
 takes the reasoning off the replies whose thinking is among the oldest items
 left out (`withoutOldThinking`), and the wires send whatever is left.
+The size estimate counts exactly what is left, in the conversation bucket
+(see "What fills the context").
 Each block taken off leaves one app-written note naming its id (a hash of the
 saved reasoning, `thinkingId`, so it survives reloads and compaction) and the
 read-back tool (`read_thinking`, `backend/tools/thinking.ts`, Thinking group:
@@ -3695,6 +3697,18 @@ the four estimates.
   other message counts as its text plus its tool calls' names and arguments;
   llama.cpp never counts blocks. Shared code asks the connector how big a
   message is as sent.
+- **Thinking sent back counts in Conversation.** On llama.cpp, a reply's
+  reasoning is counted only when that request really sends it: the connector
+  is handed the same answer the wire uses (`thinkingBack`, form "plain"), after
+  the cut has taken reasoning off the oldest replies. Reasoning taken off
+  counts as its note (in the tool result or user update that carries it);
+  with form "none" nothing is added. This matches the sizes the cut itself
+  uses for kept reasoning (`keptItemTokens`). Before, the count left sent
+  thinking out, so the real prompt looked far bigger than the estimate and the
+  factor came out inflated (x2.4 where x1.25 was true, on a chat with 34k of
+  sent thinking), which in turn made the fixed part of the cut's budget look
+  far too small. Claude is unchanged: its saved blocks already include
+  signed thinking. Test: `sentThinkingCalibration`.
 - **Vendor-side clearing**: llama.cpp clears nothing on the server, so nothing
   is taken off. Anthropic clears the oldest tool results on its own side and
   says how many it cleared. The Claude connector takes the app's own estimate

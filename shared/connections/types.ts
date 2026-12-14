@@ -177,8 +177,12 @@ export interface Connection {
   // How many characters this message is as this connection sends it (the
   // context buckets estimate from it). A connection that sends a message in a
   // shape of its own (Claude's saved blocks) answers for that shape; the
-  // others answer plainChars. Shared code asks and never reads a vendor field.
-  sentChars(message: ChatMessage): number;
+  // others answer plainChars. `back` is how earlier thinking goes back in this
+  // request (the connection's own thinkingBack answer, asked before the cut);
+  // a reply's reasoning still on the message after the cut weighs only when
+  // that form sends it. Left out, no reasoning weighs (a doubt adds nothing).
+  // Shared code asks and never reads a vendor field.
+  sentChars(message: ChatMessage, back?: ThinkingBack): number;
   // The request's messages with the text this server can't take put right (a
   // reserved word it would refuse the whole request for). The saved chat is
   // never changed: it returns new messages, or the same array when nothing

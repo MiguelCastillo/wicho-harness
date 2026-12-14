@@ -1062,7 +1062,10 @@ export async function streamChat(req: ChatRequest, onDelta: (d: StreamDelta) => 
   // Thinking sent back as plain text shares the results' budget (CutItems in
   // toolResults.ts): asked of the connection, as the harness asks it for the
   // turn's count, so both count the same items, here and in the cut below.
-  const items = cutItemsFor(await thinkingSentBack(req.connectorId, req.model, req.kind, req.sendThinkingBack));
+  // The same answer sizes the messages below: a reply's reasoning left after
+  // the cut weighs exactly when this form sends it.
+  const back = await thinkingSentBack(req.connectorId, req.model, req.kind, req.sendThinkingBack);
+  const items = cutItemsFor(back);
   let clearCount = req.clearCount;
   if (req.stepReports?.length) {
     const { messages, removedItems } = withStepReports(repaired.messages, req.stepReports, items);
@@ -1117,8 +1120,8 @@ export async function streamChat(req: ChatRequest, onDelta: (d: StreamDelta) => 
   // What is really sent, counted in buckets (contextBuckets.ts) before the
   // wire reshapes it. A request without tool definitions (a turn's last one)
   // keeps the tools figure the caller passes from the one before.
-  const buckets = countRequest(repaired.messages, repaired.tools, repaired.toolsTokens, conn);
-  const sized = sizedMessages(repaired.messages, conn);
+  const buckets = countRequest(repaired.messages, repaired.tools, repaired.toolsTokens, conn, back);
+  const sized = sizedMessages(repaired.messages, conn, back);
   const results = toolResultSizes(sized);
   const reply = await conn.wire(repaired.api).stream(repaired, onDelta, signal, { keepToolResults: keep });
   // Calls that read back thinking this request left out (the dropped ids'
@@ -1136,20 +1139,24 @@ export async function streamChat(req: ChatRequest, onDelta: (d: StreamDelta) => 
 }
 
 // The request's messages without the system ones, each with the size its
-// connection sends it at (a user message with its update and note).
-function sizedMessages(messages: ChatMessage[], conn: Connection) {
+// connection sends it at (a user message with its update and note). `back` is
+// how earlier thinking goes back (thinkingSentBack): the connection weighs the
+// reasoning the cut left on a reply when that form sends it; a dropped one is
+// already off the message, and its note is in a result or an update.
+function sizedMessages(messages: ChatMessage[], conn: Connection, back?: ThinkingBack) {
   return messages
     .filter((m) => m.role !== "system")
     .map((m) => (m.role === "user" ? { ...m, content: [m.content, m.update, m.note].filter(Boolean).join("\n\n") } : m))
-    .map((m) => ({ ...m, sentChars: conn.sentChars(m) }));
+    .map((m) => ({ ...m, sentChars: conn.sentChars(m, back) }));
 }
 
 // The buckets of a request's final messages. System messages are the system
 // bucket; a user message is sent with its update and note, so they count too.
-// Each message's size is what the connection says it sends (sentChars).
-export function countRequest(messages: ChatMessage[], tools: unknown[] | undefined, previousTools: number | undefined, conn: Connection): Buckets {
+// Each message's size is what the connection says it sends (sentChars), sent
+// reasoning included (conversation bucket); left without `back`, none counts.
+export function countRequest(messages: ChatMessage[], tools: unknown[] | undefined, previousTools: number | undefined, conn: Connection, back?: ThinkingBack): Buckets {
   const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
-  const buckets = countBuckets(system, tools, sizedMessages(messages, conn));
+  const buckets = countBuckets(system, tools, sizedMessages(messages, conn, back));
   return tools?.length || previousTools === undefined ? buckets : { ...buckets, tools: previousTools };
 }
 

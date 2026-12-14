@@ -3,7 +3,7 @@
 // If a new kind of text is added to the request (a new message role, a new
 // bucket) without being assigned, this fails.
 import { describe, expect, it } from "vitest";
-import { VERIFICATION_PROMPT, verificationCorrectionPrompt, checkInPrompt, CHECKIN_RESUME, breakdownRows, verifyAnswer, countBuckets, scaleBuckets, SKILL_TOOL, STEP_REPORTS_INTRO, withStepReports, withoutOldThinking } from "../harness/index";
+import { VERIFICATION_PROMPT, verificationCorrectionPrompt, checkInPrompt, CHECKIN_RESUME, breakdownRows, verifyAnswer, countBuckets, scaleBuckets, SKILL_TOOL, STEP_REPORTS_INTRO, withStepReports, withoutOldThinking, keptItemTokens } from "../harness/index";
 import type { Buckets, ChatMessage } from "../types/index";
 import { countRequest } from "../api";
 import { connection } from "../connections/index";
@@ -154,6 +154,50 @@ describe("every request piece has a bucket", () => {
       const after = countRequest(messages, undefined, undefined, conn);
       expect(BUCKETS.filter((k) => after[k] !== before[k])).toEqual(["conversation"]);
     }
+  });
+
+  describe("thinking sent back is counted exactly when it is sent", () => {
+    // Two replies whose thinking the cut drops (their notes go on the file
+    // result and the user message) and a newest one whose thinking it keeps.
+    const steps: ChatMessage[] = [
+      { role: "user", content: "q" },
+      { role: "assistant", content: "", reasoning: "a".repeat(4000), toolCalls: [{ id: "k", name: SKILL_TOOL, arguments: "{}" }, { id: "r", name: "read_file", arguments: "{}" }] },
+      { role: "tool", content: "s".repeat(400), toolCallId: "k" },
+      { role: "tool", content: "f".repeat(400), toolCallId: "r" },
+      { role: "assistant", content: "done", reasoning: "b".repeat(4000) },
+      { role: "user", content: "next" },
+      { role: "assistant", content: "ok", reasoning: "c".repeat(4000) },
+    ];
+    const items = { thinking: true };
+    const { messages, dropped } = withoutOldThinking(steps, 4, items);
+    const plain = { form: "plain" as const };
+
+    it("on llama.cpp only the kept reasoning counts, in conversation, as keptItemTokens counts it", () => {
+      expect(dropped).toBe(2);
+      const conn = connection("llama");
+      const without = countRequest(messages, undefined, undefined, conn);
+      const sent = countRequest(messages, undefined, undefined, conn, plain);
+      expect(BUCKETS.filter((k) => sent[k] !== without[k])).toEqual(["conversation"]);
+      // Only "c" is still on a message: the dropped two weigh as their notes.
+      expect(sent.conversation - without.conversation).toBe(Math.ceil(4000 / 4));
+      // The kept items after the dropped ones are the two results and "c"; past
+      // the results, what the cut can still leave out is "c", the same figure.
+      expect(keptItemTokens(messages, 4 - dropped, items)).toBe(sent.conversation - without.conversation);
+    });
+
+    it("on llama.cpp no reasoning counts when thinking does not go back", () => {
+      const conn = connection("llama");
+      const without = countRequest(messages, undefined, undefined, conn);
+      expect(countRequest(messages, undefined, undefined, conn, { form: "none" })).toEqual(without);
+      expect(countRequest(steps, undefined, undefined, conn, { form: "none" })).toEqual(countRequest(steps, undefined, undefined, conn));
+    });
+
+    it("on Claude the count is unchanged: it sizes its saved blocks, never plain reasoning", () => {
+      const conn = connection("anthropic");
+      for (const back of [plain, { form: "signed" as const }, { form: "none" as const }]) {
+        expect(countRequest(messages, undefined, undefined, conn, back)).toEqual(countRequest(messages, undefined, undefined, conn));
+      }
+    });
   });
 
   it("scaled rows add up to the real prompt, and the rows plus the leftover equal the server's total", () => {

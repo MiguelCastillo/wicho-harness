@@ -300,8 +300,10 @@ export const llama: Connection = {
   accountClearing: (buckets) => buckets,
   // The Messages-style API has a count_tokens call; the OpenAI-style one has none.
   countPlan: (api, model, system, tools) => (api === "openai" ? "unsupported" : messagesCountPlan(model, system, tools)),
-  // Sent as text and tool calls; saved Claude blocks are never sent here.
-  sentChars: plainChars,
+  // Sent as text and tool calls; saved Claude blocks are never sent here. A
+  // reply's reasoning is sent too when thinking goes back as plain text (both
+  // wires send whatever reasoning the cut left on the message), so it weighs.
+  sentChars: (m, back) => plainChars(m) + (back?.form === "plain" && m.role === "assistant" ? (m.reasoning?.length ?? 0) : 0),
   // The image marker is sent as plain text (see withoutMarkers).
   requestText: withoutMarkers,
   // llama.cpp has nothing worth retrying.
