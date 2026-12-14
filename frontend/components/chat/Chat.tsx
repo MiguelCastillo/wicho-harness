@@ -5358,7 +5358,7 @@ function ApprovalPrompt({ approval, onDecide, onAlways, canMakePlan: offerPlan }
           <Box sx={{ position: "relative", my: 1 }}>
             <Box
               component="pre"
-              sx={{ m: 0, p: 1, pr: 5, borderRadius: 1, bgcolor: "background.default", fontFamily: "monospace", fontSize: "0.85rem", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+              sx={{ m: 0, p: 1, pr: 5, borderRadius: 1, bgcolor: "background.default", fontFamily: "monospace", fontSize: "0.85em", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
             >
               $ {approval.command}
             </Box>
@@ -5453,7 +5453,7 @@ function DiffView({ diff }: { diff: string }) {
         borderRadius: 1,
         bgcolor: "background.default",
         fontFamily: "monospace",
-        fontSize: "0.8rem",
+        fontSize: "0.85em",
       }}
     >
       {lines.map((l, i) => (

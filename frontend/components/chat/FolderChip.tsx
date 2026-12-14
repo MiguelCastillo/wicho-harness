@@ -222,7 +222,7 @@ function CheckCommandField({ command, onSave }: { command: string; onSave: (comm
       onChange={(e) => setText(e.target.value)}
       onBlur={save}
       onKeyDown={(e) => e.key === "Enter" && save()}
-      slotProps={{ input: { sx: { fontFamily: "monospace", fontSize: "0.8125rem" } } }}
+      slotProps={{ input: { sx: { fontFamily: "monospace", fontSize: "0.875rem" } } }}
     />
   );
 }

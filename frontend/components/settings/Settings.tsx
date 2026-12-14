@@ -134,7 +134,7 @@ export default function Settings({
                 py: 0.75,
                 px: 1.25,
                 textTransform: "none",
-                fontSize: "0.8125rem",
+                fontSize: "0.875rem",
                 whiteSpace: "nowrap",
               },
             }}
@@ -301,7 +301,7 @@ function ConnectorsSection() {
                 <Typography
                   variant="body2"
                   color="text.secondary"
-                  sx={{ fontFamily: "monospace", overflowWrap: "anywhere", fontSize: narrow ? "0.8rem" : undefined }}
+                  sx={{ fontFamily: "monospace", overflowWrap: "anywhere" }}
                 >
                   {c.url}
                 </Typography>

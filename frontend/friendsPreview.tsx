@@ -28,7 +28,6 @@ import EmptyChatWhale from "./components/emptyChat/EmptyChatWhale";
 const theme = createTheme({
   colorSchemes: { light: true, dark: { palette: { text: { primary: "#e3e3e3" } } } },
   spacing: (factor: number) => `${0.5 * factor}rem`,
-  typography: { body1: { fontSize: "1.0625rem" } },
 });
 
 const FRIENDS = [

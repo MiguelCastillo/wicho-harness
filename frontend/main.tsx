@@ -17,10 +17,6 @@ const theme = createTheme({
   // One spacing unit is 0.5rem (8px at the default size), so every p, m, gap
   // and spacing in the app scales with the browser's font size.
   spacing: (factor: number) => `${0.5 * factor}rem`,
-  // Body text (replies, ideas, your messages) is a step up from MUI's 1rem, so
-  // long answers are easier to read. The reading width is in characters, so the
-  // chat's width follows this size.
-  typography: { body1: { fontSize: "1.0625rem" } },
   components: {
     // How every tooltip opens (see tooltipDefaults.ts for why).
     MuiTooltip: { defaultProps: tooltipDefaultProps() },

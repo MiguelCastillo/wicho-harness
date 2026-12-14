@@ -142,12 +142,12 @@ export default memo(function MarkdownRenderer({
             </Typography>
           ),
           h4: ({ children }) => (
-            <Typography variant="subtitle1" component="h4" sx={{ ...headingSx, fontSize: "1.0625rem", fontWeight: 700, mt: 3, mb: 0.5 }}>
+            <Typography variant="subtitle1" component="h4" sx={{ ...headingSx, fontSize: "1rem", fontWeight: 700, mt: 3, mb: 0.5 }}>
               {children}
             </Typography>
           ),
           h5: ({ children }) => (
-            <Typography variant="subtitle1" component="h5" sx={{ ...headingSx, fontSize: "1.0625rem", fontWeight: 600, mt: 2.5, mb: 0.5 }}>
+            <Typography variant="subtitle1" component="h5" sx={{ ...headingSx, fontSize: "1rem", fontWeight: 600, mt: 2.5, mb: 0.5 }}>
               {children}
             </Typography>
           ),
