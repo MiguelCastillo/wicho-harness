@@ -104,11 +104,12 @@ describe("llama.cpp's Think", () => {
     expect(optionsFor("llama", { think: true }, readProps(PLAIN_PROPS))).toEqual({});
     expect(optionsFor("llama", { think: true }, readProps(QWEN_PROPS))).toEqual({ think: true });
   });
-  it("keeps its rule: first request of a reply only, not background", () => {
+  it("keeps its rule: every request of a reply, tool rounds included, not background", () => {
     const on = { think: true };
     const t = (purpose: Purpose) => (llama.fields(on, purpose, readProps(QWEN_PROPS)) as any).chat_template_kwargs.enable_thinking;
     expect(t({ kind: "reply", round: 0 })).toBe(true);
-    expect(t({ kind: "reply", round: 1 })).toBe(false);
+    expect(t({ kind: "reply", round: 1 })).toBe(true);
+    expect(t({ kind: "planStep", round: 2 })).toBe(true);
     expect(t({ kind: "background" })).toBe(false);
   });
   it("thinks on a main-chat reply's first request, even with create_plan offered", () => {
@@ -117,19 +118,10 @@ describe("llama.cpp's Think", () => {
     const fields = llama.fields({ think: true }, { kind: "reply", round: 0 }, readProps(QWEN_PROPS)) as any;
     expect(fields.chat_template_kwargs.enable_thinking).toBe(true);
   });
-  it("with keep-thinking-on, thinks in every reply request; without it or with the flag off, as before", () => {
-    const t = (options: any, purpose: Purpose, prefs?: any) => (llama.fields(options, purpose, readProps(QWEN_PROPS), undefined, prefs) as any).chat_template_kwargs.enable_thinking;
-    const on = { think: true };
-    expect(t(on, { kind: "reply", round: 0 }, { thinkAllSteps: true })).toBe(true);
-    expect(t(on, { kind: "reply", round: 1 }, { thinkAllSteps: true })).toBe(true);
-    expect(t(on, { kind: "planStep", round: 2 }, { thinkAllSteps: true })).toBe(true);
-    expect(t(on, { kind: "reply", round: 0 }, { thinkAllSteps: false })).toBe(true);
-    expect(t(on, { kind: "reply", round: 1 }, { thinkAllSteps: false })).toBe(false);
-    expect(t(on, { kind: "reply", round: 1 }, {})).toBe(false);
-  });
-  it("keep-thinking-on changes nothing when the model's own think is off, or for background", () => {
-    const t = (options: any, purpose: Purpose) => (llama.fields(options, purpose, readProps(QWEN_PROPS), undefined, { thinkAllSteps: true }) as any).chat_template_kwargs.enable_thinking;
+  it("never thinks when the model's own think is off, or for background, whatever the preferences", () => {
+    const t = (options: any, purpose: Purpose) => (llama.fields(options, purpose, readProps(QWEN_PROPS), undefined, { reasoningEffort: "low" }) as any).chat_template_kwargs.enable_thinking;
     expect(t({ think: false }, { kind: "reply", round: 0 })).toBe(false);
+    expect(t({ think: false }, { kind: "reply", round: 1 })).toBe(false);
     expect(t(undefined, { kind: "reply", round: 1 })).toBe(false);
     expect(t({ think: true }, { kind: "background" })).toBe(false);
   });
@@ -292,18 +284,18 @@ describe("llama.cpp's request fields, as before", () => {
   const think = (options: object | undefined, purpose: Purpose) => (llama.fields(options, purpose) as any).chat_template_kwargs.enable_thinking;
   const expected: [Purpose, boolean][] = [
     [{ kind: "reply", round: 0 }, true],
-    [{ kind: "reply", round: 1 }, false],
+    [{ kind: "reply", round: 1 }, true],
     [{ kind: "planStep", round: 0 }, true],
-    [{ kind: "planStep", round: 3 }, false],
+    [{ kind: "planStep", round: 3 }, true],
     [{ kind: "stepCheck", round: 0 }, true],
-    [{ kind: "stepCheck", round: 1 }, false],
+    [{ kind: "stepCheck", round: 1 }, true],
     [{ kind: "verification", round: 0 }, true],
-    [{ kind: "verification", round: 1 }, false],
+    [{ kind: "verification", round: 1 }, true],
     [{ kind: "aside", round: 0 }, true],
-    [{ kind: "aside", round: 1 }, false],
+    [{ kind: "aside", round: 1 }, true],
     [{ kind: "background" }, false],
   ];
-  it("think only on a reply, step, check or side question's first request, with Think on", () => {
+  it("think on every request of a reply, step, check or side question, with Think on; never in the background", () => {
     for (const [purpose, want] of expected) expect(think({ think: true }, purpose)).toBe(want);
   });
   it("never think with Think off or missing", () => {
@@ -328,7 +320,7 @@ describe("verification is a check like the step check", () => {
       for (const round of [0, 1, 5])
         for (const options of optionSets)
           for (const caps of capsSets)
-            for (const prefs of [undefined, { thinkAllSteps: true }])
+            for (const prefs of [undefined, { reasoningEffort: "low" }])
               expect(conn.fields(options, { kind: "verification", round }, caps, 3, prefs)).toEqual(
                 conn.fields(options, { kind: "stepCheck", round }, caps, 3, prefs),
               );

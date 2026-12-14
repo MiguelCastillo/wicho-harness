@@ -47,7 +47,7 @@ export function messagesCountPlan(model: string, system: string, tools: readonly
 }
 
 export async function streamMessages(
-  { connectorId, kind, model, messages, options, purpose, tools, images, thinkAllSteps, reasoningEffort }: ChatRequest,
+  { connectorId, kind, model, messages, options, purpose, tools, images, reasoningEffort }: ChatRequest,
   onDelta: (d: StreamDelta) => void,
   signal: AbortSignal,
   // How many of the newest tool results go whole, for a server that clears the rest.
@@ -68,7 +68,7 @@ export async function streamMessages(
   // none, by its purpose (thinkingSentBack).
   const back = await thinkingSentBack(connectorId, model, kind, purpose);
   const { system, messages: wire, thinkingBack } = toMessages(messages, images, kind, back);
-  const extra = await requestParts(connectorId, kind, model, options, purpose, keepToolResults, vendorPreferences(thinkAllSteps, reasoningEffort));
+  const extra = await requestParts(connectorId, kind, model, options, purpose, keepToolResults, vendorPreferences(reasoningEffort));
   const params = {
     model,
     max_tokens: MAX_TOKENS,

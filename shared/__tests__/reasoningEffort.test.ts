@@ -50,9 +50,15 @@ describe("the llama connector and the reasoning effort preference", () => {
   it("sends nothing when thinking is off, and for background calls", () => {
     for (const p of [{ reasoningEffort: "low" }, {}]) {
     expect(kwargs({ think: false }, reply, caps, p)).toEqual({ enable_thinking: false });
-    expect(kwargs({ think: true }, { kind: "reply", round: 1 }, caps, p)).toEqual({ enable_thinking: false });
+    expect(kwargs({ think: false }, { kind: "reply", round: 1 }, caps, p)).toEqual({ enable_thinking: false });
     expect(kwargs({ think: true }, { kind: "background" }, caps, p)).toEqual({ enable_thinking: false });
     }
+  });
+  it("sends the same thinking and effort on a tool round as on the first request", () => {
+    for (const p of [{ reasoningEffort: "low" }, {}, undefined])
+      for (const purpose of [{ kind: "reply", round: 1 }, { kind: "planStep", round: 2 }, { kind: "stepCheck", round: 1 }] as Purpose[])
+        expect(kwargs({ think: true }, purpose, caps, p)).toEqual(kwargs({ think: true }, reply, caps, p));
+    expect(kwargs({ think: true }, { kind: "reply", round: 1 }, caps, { reasoningEffort: "low" })).toEqual({ enable_thinking: true, reasoning_effort: "low" });
   });
   it("is ignored by the Anthropic connector", () => {
     const options = { think: true, effort: "high" } as any;
@@ -67,9 +73,8 @@ describe("the llama connector and the reasoning effort preference", () => {
 describe("the preferences a request carries", () => {
   it("are left out when nothing is set", () => {
     expect(vendorPreferences()).toBeUndefined();
-    expect(vendorPreferences(false, "")).toBeUndefined();
-    expect(vendorPreferences(true, "low")).toEqual({ thinkAllSteps: true, reasoningEffort: "low" });
-    expect(vendorPreferences(undefined, "low")).toEqual({ reasoningEffort: "low" });
+    expect(vendorPreferences("")).toBeUndefined();
+    expect(vendorPreferences("low")).toEqual({ reasoningEffort: "low" });
   });
 });
 

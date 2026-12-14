@@ -53,7 +53,6 @@ export interface Preferences {
   renderMarkdown: boolean;
   // The model's name in the line under a finished reply.
   showModelName: boolean;
-  thinkAllSteps: boolean;
   // How the agent verifies its own main-chat replies (Settings → Agent,
   // "Verification loop"): the id of a verification kind in
   // backend/sessions/verificationKinds.ts. "singleCheck" (one verification, at
@@ -153,7 +152,7 @@ const empty = (): Store => ({
   connectors: [],
   toolsEnabled: true,
   disabledTools: [],
-  preferences: { showContextMeter: true, renderMarkdown: true, showModelName: false, thinkAllSteps: false, answerVerification: DEFAULT_VERIFICATION },
+  preferences: { showContextMeter: true, renderMarkdown: true, showModelName: false, answerVerification: DEFAULT_VERIFICATION },
   experiments: { ...EXPERIMENT_DEFAULTS },
   models: {},
   checkCommands: {},
@@ -215,11 +214,13 @@ async function loadNow(): Promise<Store> {
   // Merge preferences key by key so ones added later get their defaults. "Show
   // steps" was a preference once; an old file may still hold it, so it's dropped.
   // So is "fresh context for each plan step", which is now how plans always run,
-  // and "send the model's thinking back", which is now always done where it can be.
+  // "send the model's thinking back", which is now always done where it can be,
+  // and "keep thinking on after tool results", which is now how llama always thinks.
   const preferences: Preferences = { ...base.preferences, ...raw.preferences };
   delete (preferences as any).showSteps;
   delete (preferences as any).freshPlanSteps;
   delete (preferences as any).sendThinkingBack;
+  delete (preferences as any).thinkAllSteps;
   // The verification kind: a saved id (under its earlier name answerValidation
   // in an older file), or chosen from an even older file's checkChatAnswers
   // switch. The old keys are then dropped so they are never written again.

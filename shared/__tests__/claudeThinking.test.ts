@@ -194,9 +194,9 @@ describe("a Claude model whose capabilities can't be read", () => {
 describe("a llama.cpp turn, unchanged", () => {
   const on = { think: true, effort: "high" as Effort };
 
-  it("thinks only on the first request of a chat reply, with Think on", async () => {
+  it("thinks on every request of a chat reply, with Think on", async () => {
     const bodies = await turn("llama", { planning: false, modelOptions: on });
-    expect(thinkingOf(bodies)).toEqual([true, false]);
+    expect(thinkingOf(bodies)).toEqual([true, true]);
     for (const b of bodies) {
       expect(b.thinking).toBeUndefined();
       expect(b.output_config).toBeUndefined();
@@ -208,20 +208,20 @@ describe("a llama.cpp turn, unchanged", () => {
     expect(thinkingOf(await turn("llama", { planning: false, modelOptions: {} }))).toEqual([false, false]);
   });
 
-  it("thinks on the first request of a chat reply that offers planning", async () => {
-    expect(thinkingOf(await turn("llama", { planning: true, modelOptions: on }))).toEqual([true, false]);
+  it("thinks on every request of a chat reply that offers planning", async () => {
+    expect(thinkingOf(await turn("llama", { planning: true, modelOptions: on }))).toEqual([true, true]);
   });
 
-  it("thinks on the first request of a plan step", async () => {
-    expect(thinkingOf(await turn("llama", { planning: false, planStep: "s1", modelOptions: on }))).toEqual([true, false]);
+  it("thinks on every request of a plan step", async () => {
+    expect(thinkingOf(await turn("llama", { planning: false, planStep: "s1", modelOptions: on }))).toEqual([true, true]);
   });
 
-  it("thinks on the first request of a side question", async () => {
-    expect(thinkingOf(await turn("llama", { planning: false, aside: true, modelOptions: on }))).toEqual([true, false]);
+  it("thinks on every request of a side question", async () => {
+    expect(thinkingOf(await turn("llama", { planning: false, aside: true, modelOptions: on }))).toEqual([true, true]);
   });
 
-  it("thinks only on the first request of a step check", async () => {
-    expect(thinkingOf(await check("llama", on))).toEqual([true, false]);
+  it("thinks on every request of a step check", async () => {
+    expect(thinkingOf(await check("llama", on))).toEqual([true, true]);
     expect(thinkingOf(await check("llama", { think: false }))).toEqual([false, false]);
   });
 

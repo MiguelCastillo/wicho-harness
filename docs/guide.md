@@ -2825,13 +2825,9 @@ step that was running when the page closed comes back as pending.
   follows the model to any server, and it's what chat uses. With it off,
   small models like Qwen 9B rarely call tools, so the note under the models in
   **Settings → Models** says so.
-  With it on, chat decides per request: a reply's first request thinks (where
-  the model decides what to do), Plan on or not; later rounds after tool
-  results follow "Keep thinking on after tool results" (off by default);
-  background calls never think. A plan step's check still thinks.
-  Qwen3.6 spent minutes per such reply thinking, nearly all of it between file reads,
-  and switching thinking per request doesn't cost anything in the server's
-  prompt cache.
+  With it on, every request of a reply thinks, Plan on or not: the first one,
+  every tool round after it, plan steps and their checks. Background calls
+  never think. Details in "Llama options".
 
 ## Models management
 
@@ -3045,7 +3041,7 @@ app and a model server. Captures go to `tmp/wire/<label>-<date>/`.
 
 ## Llama options
 
-Two preferences belong only to llama.cpp connections: a switch that is off by default, and Reasoning effort, a choice list that is unset by default and, when unset, uses medium where the model offers it (details below). Sending thinking back is not a preference.
+One preference belongs only to llama.cpp connections: Reasoning effort, a choice list that is unset by default and, when unset, uses medium where the model offers it (details below). Sending thinking back and thinking on every request are not preferences.
 
 - **Sending thinking back** (no setting; until recently the Settings toggle
   "Send the model's thinking back", `sendThinkingBack`, now removed). Whenever
@@ -3066,19 +3062,22 @@ Two preferences belong only to llama.cpp connections: a switch that is off by de
   thinks a lot about a hidden choice about 5 times faster (12 s vs 53 s), changed
   nothing on tool tasks, and scored lower on two no-tool tasks (10/12 and 8/12
   vs 12/12, mostly empty replies).
-- **Keep thinking on after tool results** (`thinkAllSteps`). Off is the mixed
-  rule: thinking on for the first request after the user's message, off after
-  tool results. That is faster. Unless the effort is medium, switching changes
-  the very start of the prompt (the template's effort line), so the server
-  re-reads the system prompt and tools once per chat (about 5,800 tokens, 4.5 s
-  in the plan bench; later switches read only new content; see "Reasoning
-  effort" below). This replaces an earlier reading, from a small test with
-  tiny prompts, that the server re-reads most of the chat after every tool
-  result. On keeps thinking on for every reply request, so thinking does not
-  switch inside a reply, at about 2.5 s and
-  65-75% more generated tokens per tool trial in that small test, with no
-  measured quality gain. At medium it changes nothing for the cache. It only matters when the model's own think switch
-  (Settings → Models) is on. Background calls never use it.
+- **Thinking on every request** (no setting; until recently the Settings
+  toggle "Keep thinking on after tool results", `thinkAllSteps`, off by
+  default, now removed). When the model's own Think switch (Settings → Models)
+  is on, a llama model thinks on every request of a reply: the first one, every
+  tool round, plan steps, side questions and the step check. Background
+  requests (naming a chat, a thread's report) never think. Since thinking no
+  longer switches inside a reply, the template's effort line never changes
+  the start of the prompt, so the server keeps its cache at any effort level.
+  The old default (thinking only on a reply's first request, off after tool
+  results) was faster, at about 2.5 s less and 65-75% fewer generated tokens
+  per tool trial in a small test, with no measured quality loss, but unless
+  the effort was medium it cost one re-read of the system prompt and tools per
+  chat (about 5,800 tokens, 4.5 s in the plan bench). An older settings file
+  that still has the key drops it when loaded, and a save of it from a page
+  left open since before is accepted and ignored (the removed-keys list in
+  `backend/api/preferences.ts`).
 
 The second preference, **Reasoning effort** (`reasoningEffort`), is a choice list
 instead of a switch. The page lists only the levels the model's template offers
@@ -3110,9 +3109,11 @@ effort is set to ..." at the top of the system message. With no level it
 behaves as xhigh. Low adds a short line; medium adds no line; with thinking off
 no line is added and the level is ignored.
 
-That top line matters for the server's cache. A chat switches thinking off
-after a tool result, and the server re-reads a prompt from the
-first place it differs. At medium the thinking-on prompt is an exact prefix of
+That top line mattered for the server's cache while a chat switched thinking
+off after a tool result; with Think on, thinking now stays on for every
+request of a reply ("Thinking on every request" above), so the line no longer
+changes inside a reply and the numbers below are what the old rule cost. The
+server re-reads a prompt from the first place it differs. At medium the thinking-on prompt is an exact prefix of
 the thinking-off prompt; at unset, low and xhigh they differ after 19
 characters (`docs/bench/effort-cache-prompt-check.md`). Cost model
 (`docs/bench/plan-cache-summary.md`, a chat with a plan and a system prompt
@@ -3164,11 +3165,10 @@ it, in one place. Numbers and reasons are in "Llama options" above and under
 **When thinking is asked.**
 
 - llama.cpp: only when the model's **Think** switch (Settings → Models) is
-  on. Then the first request of a reply thinks (a chat reply, a plan step, an
-  aside, the step check's first round) and the tool rounds after it don't.
-  **Keep thinking on after tool results** (Settings → Llama, off by default)
-  makes every request of a reply think. Background calls (naming a chat, a
-  thread's report) never think. The rule is `thinks` in
+  on. Then every request of a reply thinks: its first request and every tool
+  round, in a chat reply, a plan step, an aside or the step check. There is no
+  setting for it. Background calls (naming a chat, a thread's report) never
+  think. The rule is `thinks` in
   `shared/connections/llama.ts`.
 - Claude: there is no switch; every request to a model that can think
   adaptively asks for it.
@@ -3241,10 +3241,9 @@ the kind; they ask:
   question, a background call) become fields of the request. A chat reply is
   an ordinary reply whether or not planning is offered.
   `shared/api.ts` asks for them; `runTurn` and `reviewStep` only say why they
-  ask. llama.cpp: `chat_template_kwargs.enable_thinking` is true on the first
-  request of a chat reply, plan step, side question or step check when Think
-  is on; later tool rounds follow "Keep thinking on after tool results"; it is
-  never true in the background. Claude:
+  ask. llama.cpp: `chat_template_kwargs.enable_thinking` is true on every
+  request of a chat reply, plan step, side question or step check, tool rounds
+  included, when Think is on; it is never true in the background. Claude:
   adaptive thinking on every purpose if the model supports it (background
   calls too: one-shot and short, and a name with reasoning in it would be
   worse than the few tokens), and `output_config.effort` when a supported

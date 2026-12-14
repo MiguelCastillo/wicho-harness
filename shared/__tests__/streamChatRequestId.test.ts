@@ -42,16 +42,16 @@ describe("a reply's stop reason and thinking", () => {
   const ask = (api: "openai" | "anthropic", round: number) =>
     streamChat({ ...base, api, options: { think: true }, purpose: { kind: "reply", round } } as any, () => {}, new AbortController().signal);
 
-  it("come back with a Completions reply: the finish reason, thinking on in the first round and off after it", async () => {
+  it("come back with a Completions reply: the finish reason, thinking on in the first round and after it", async () => {
     serve(COMPLETIONS, {});
     expect(await ask("openai", 0)).toMatchObject({ stopReason: "stop", thinking: true });
-    expect(await ask("openai", 1)).toMatchObject({ stopReason: "stop", thinking: false });
+    expect(await ask("openai", 1)).toMatchObject({ stopReason: "stop", thinking: true });
   });
 
-  it("come back with a Messages reply: the stop reason, thinking on in the first round and off after it", async () => {
+  it("come back with a Messages reply: the stop reason, thinking on in the first round and after it", async () => {
     serve(MESSAGES, {});
     expect(await ask("anthropic", 0)).toMatchObject({ stopReason: "end_turn", thinking: true });
-    expect(await ask("anthropic", 1)).toMatchObject({ stopReason: "end_turn", thinking: false });
+    expect(await ask("anthropic", 1)).toMatchObject({ stopReason: "end_turn", thinking: true });
   });
 
   it("say thinking off when the settings have thinking off", async () => {

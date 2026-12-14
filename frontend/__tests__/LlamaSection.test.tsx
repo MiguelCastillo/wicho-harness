@@ -13,7 +13,7 @@ vi.mock("../../shared/state/pageWatch", () => ({ startPageWatch: () => () => {} 
 
 const BACK = "Send the model's thinking back";
 const ALL = "Keep thinking on after tool results";
-const saved: Record<string, unknown> = { showContextMeter: true, renderMarkdown: true, showModelName: false, thinkAllSteps: false };
+const saved: Record<string, unknown> = { showContextMeter: true, renderMarkdown: true, showModelName: false };
 const llamaConn = { id: "a", name: "Local", url: "http://x", hasKey: false, kind: "llama", api: "openai" };
 const claudeConn = { id: "b", name: "Claude", url: "http://y", hasKey: true, kind: "anthropic", api: "anthropic" };
 
@@ -51,34 +51,26 @@ const input = (label: string) => document.querySelector(`input[aria-label="${lab
 const navLinks = () => [...document.querySelectorAll("nav a")].map((a) => a.textContent);
 
 describe("Settings → Llama", () => {
-  it("shows the keep-thinking switch off by default, and no thinking-back switch", async () => {
+  it("shows no keep-thinking or thinking-back switch", async () => {
     await mount("llama", [llamaConn]);
-    expect(input(ALL)!.checked).toBe(false);
+    expect(input(ALL)).toBeNull();
     expect(input(BACK)).toBeNull();
-    expect(document.querySelectorAll('input[type="checkbox"]')).toHaveLength(1);
-    expect(document.body.textContent).toContain("Only matters when the model's own thinking switch is on.");
-    expect(document.body.textContent).not.toContain("scored lower on two no-tool tasks");
+    expect(document.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
+    expect(document.body.textContent).not.toContain("Only matters when the model's own thinking switch is on.");
   });
 
-  it("draws no thinking-back switch even when an old saved value is on", async () => {
+  it("draws no switch even when old saved values are on", async () => {
     saved.sendThinkingBack = true;
+    saved.thinkAllSteps = true;
     try {
       await mount("llama", [llamaConn]);
       expect(input(BACK)).toBeNull();
-      expect(document.querySelectorAll('input[type="checkbox"]')).toHaveLength(1);
+      expect(input(ALL)).toBeNull();
+      expect(document.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
     } finally {
       delete saved.sendThinkingBack;
+      delete saved.thinkAllSteps;
     }
-  });
-
-  it("saves only the preference that is switched", async () => {
-    const calls: unknown[][] = [];
-    await mount("llama", [llamaConn], calls);
-    await act(async () => input(ALL)!.click());
-    const patches = calls.filter((c) => c[0] === "PATCH");
-    expect(patches).toHaveLength(1);
-    expect(JSON.parse(String(patches[0][2]))).toEqual({ thinkAllSteps: true });
-    expect(input(ALL)!.checked).toBe(true);
   });
 
   it("is in the nav between Chat and Pairing with a llama connector", async () => {
@@ -104,7 +96,7 @@ describe("Settings → Llama", () => {
   it("draws nothing for a kind the connector list lacks", () => {
     expect(preferenceRowsFor([]).length).toBe(0);
     expect(preferenceRowsFor(["anthropic"]).length).toBe(0);
-    expect(preferenceRowsFor(["llama", "anthropic", "llama"]).map((r) => r.key)).toEqual(["reasoningEffort", "thinkAllSteps"]);
+    expect(preferenceRowsFor(["llama", "anthropic", "llama"]).map((r) => r.key)).toEqual(["reasoningEffort"]);
   });
 
   it("hands the page the effort row's default as data (the page names no level itself)", () => {

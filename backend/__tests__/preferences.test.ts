@@ -57,10 +57,56 @@ describe("the removed send-thinking-back preference", () => {
     }
   });
 
-  it("is refused through the route like any unknown preference, and saves nothing", async () => {
+});
+
+// A page left open from before a preference was removed may still save it:
+// the route skips it quietly, saves nothing for it, and keeps refusing any
+// other unknown key.
+describe("removed preferences sent by an older page", () => {
+  const settingsFile = () => path.join(dataDir(home.dir), "settings.json");
+  const writeSettings = (preferences: object) => {
+    mkdirSync(dataDir(home.dir), { recursive: true });
+    writeFileSync(settingsFile(), JSON.stringify({ preferences }));
+  };
+  const savedPreferences = () => JSON.parse(readFileSync(settingsFile(), "utf8")).preferences;
+
+  for (const key of ["sendThinkingBack", "thinkAllSteps"]) {
+    it(`accepts ${key} on save, ignores it and leaves the settings unchanged`, async () => {
+      writeSettings({ renderMarkdown: false });
+      const before = (await load()).preferences;
+      for (const value of [true, false]) {
+        const answer = await invoke("PATCH", { [key]: value });
+        expect(answer.status).toBe(200);
+        expect(answer.body).not.toHaveProperty(key);
+        expect(answer.body.renderMarkdown).toBe(false);
+        expect(savedPreferences()).toEqual(before);
+      }
+    });
+
+    it(`saves the other keys sent with ${key}`, async () => {
+      writeSettings({ renderMarkdown: false });
+      const answer = await invoke("PATCH", { [key]: true, renderMarkdown: true });
+      expect(answer.body.renderMarkdown).toBe(true);
+      expect(answer.body).not.toHaveProperty(key);
+      expect(savedPreferences()).not.toHaveProperty(key);
+      expect(savedPreferences().renderMarkdown).toBe(true);
+    });
+
+    it(`doesn't return ${key} from GET when settings.json still holds it`, async () => {
+      writeSettings({ [key]: true, renderMarkdown: false });
+      const answer = await invoke("GET");
+      expect(answer.status).toBe(200);
+      expect(answer.body).not.toHaveProperty(key);
+      expect(answer.body.renderMarkdown).toBe(false);
+    });
+  }
+
+  it("still refuses any other unknown key, and saves nothing", async () => {
     writeSettings({ renderMarkdown: false });
-    await expect(invoke("PATCH", { sendThinkingBack: true })).rejects.toThrow(/Invalid preference: sendThinkingBack/);
-    expect(savedPreferences()).not.toHaveProperty("sendThinkingBack");
+    await expect(invoke("PATCH", { notAPreference: true })).rejects.toMatchObject({ status: 400 });
+    await expect(invoke("PATCH", { notAPreference: true })).rejects.toThrow(/Invalid preference: notAPreference/);
+    await expect(invoke("PATCH", { thinkAllSteps: true, notAPreference: 1 })).rejects.toThrow(/Invalid preference: notAPreference/);
+    expect(savedPreferences()).toEqual({ renderMarkdown: false });
   });
 });
 
@@ -111,33 +157,31 @@ describe("the model name preference", () => {
   });
 });
 
-describe("the keep-thinking-on preference", () => {
+// Llama now thinks on every request of a reply when Think is on, so the old
+// keep-thinking-on switch is gone: a saved value is ignored and never written again.
+describe("the removed keep-thinking-on preference", () => {
+  const settingsFile = () => path.join(dataDir(home.dir), "settings.json");
   const writeSettings = (preferences: object) => {
-    const dir = dataDir(home.dir);
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ preferences }));
+    mkdirSync(dataDir(home.dir), { recursive: true });
+    writeFileSync(settingsFile(), JSON.stringify({ preferences }));
   };
+  const savedPreferences = () => JSON.parse(readFileSync(settingsFile(), "utf8")).preferences;
 
-  it("is off by default", async () => {
+  it("is not among the defaults", async () => {
     writeSettings({});
-    expect((await load()).preferences.thinkAllSteps).toBe(false);
+    expect((await load()).preferences).not.toHaveProperty("thinkAllSteps");
   });
 
-  it("is off for an old settings file without it, and saving another preference keeps it off", async () => {
-    writeSettings({ renderMarkdown: false });
-    expect((await load()).preferences.thinkAllSteps).toBe(false);
-    expect((await invoke("PATCH", { renderMarkdown: true })).body.thinkAllSteps).toBe(false);
-    expect((await load()).preferences.thinkAllSteps).toBe(false);
-  });
-
-  it("reads true when saved true", async () => {
-    writeSettings({ thinkAllSteps: true });
-    expect((await load()).preferences.thinkAllSteps).toBe(true);
-    expect((await invoke("GET")).body.thinkAllSteps).toBe(true);
-  });
-
-  it("must be a boolean", async () => {
-    await expect(invoke("PATCH", { thinkAllSteps: "yes" })).rejects.toThrow(/Invalid preference/);
+  it("loads a settings file that still holds it, ignores it, doesn't return it and stops writing it", async () => {
+    for (const old of [true, false]) {
+      writeSettings({ thinkAllSteps: old, renderMarkdown: false });
+      const prefs = (await load()).preferences;
+      expect(prefs).not.toHaveProperty("thinkAllSteps");
+      expect(prefs.renderMarkdown).toBe(false);
+      expect((await invoke("GET")).body).not.toHaveProperty("thinkAllSteps");
+      expect((await invoke("PATCH", { renderMarkdown: true })).body).not.toHaveProperty("thinkAllSteps");
+      expect(savedPreferences()).not.toHaveProperty("thinkAllSteps");
+    }
   });
 });
 

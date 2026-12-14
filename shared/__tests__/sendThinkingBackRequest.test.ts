@@ -220,19 +220,15 @@ describe("a Claude request and earlier thinking", () => {
   });
 });
 
-describe("a llama.cpp reply and keeping thinking on", () => {
-  async function twoRounds(thinkAllSteps?: boolean) {
+describe("a llama.cpp reply keeps thinking on", () => {
+  async function twoRounds() {
     bodies = [];
     for (const round of [0, 1]) {
-      await streamChat({ connectorId: "c1", kind: "llama", api: "openai", model: "m", options: { think: true }, purpose: { kind: "reply", round }, messages: history, ...(thinkAllSteps === undefined ? {} : { thinkAllSteps }) } as any, () => {}, new AbortController().signal);
+      await streamChat({ connectorId: "c1", kind: "llama", api: "openai", model: "m", options: { think: true }, purpose: { kind: "reply", round }, messages: history } as any, () => {}, new AbortController().signal);
     }
     return bodies.map((b) => b.body.chat_template_kwargs.enable_thinking);
   }
-  it("thinks on the first request and not after a tool result by default", async () => {
-    expect(await twoRounds()).toEqual([true, false]);
-    expect(await twoRounds(false)).toEqual([true, false]);
-  });
-  it("thinks on both requests with the flag on", async () => {
-    expect(await twoRounds(true)).toEqual([true, true]);
+  it("thinks on the first request and after a tool result", async () => {
+    expect(await twoRounds()).toEqual([true, true]);
   });
 });

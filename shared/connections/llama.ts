@@ -1,41 +1,32 @@
 import { completionsWire, messagesWire } from "./wires.ts";
 import { messagesCountPlan } from "./wires/messages.ts";
-import { type Connection, InvalidOptions, type ThinkingBack, type VendorPreferences, plainChars, readErrorMessage } from "./types.ts";
+import { type Connection, InvalidOptions, type ThinkingBack, plainChars, readErrorMessage } from "./types.ts";
 import type { Capabilities, ChatMessage, ModelOptions, Purpose, TemplateProfile } from "../types/index.ts";
 
 // llama.cpp. Think asks the chat template for a reasoning phase before the
 // answer (llama.cpp ignores `thinking: {type: "disabled"}`; its template takes
 // chat_template_kwargs instead). Small Qwen models can think for minutes on a
-// trivial prompt, so it's a switch, and only the first request of a reply
-// uses it: not the tool rounds after it, not a background call. A main-chat
-// reply (with or without create_plan offered), a plan step and an aside all
-// think on their first request. The step check thinks on its first round only.
-//
-// Keep thinking on (Settings → Llama, `thinkAllSteps`) turns that into every
-// request of a reply, tool rounds included, so thinking does not switch
-// inside a reply. That matters for the cache only when the effort line is
-// written (effort unset, low or xhigh; see the note below): the start of the
-// prompt then no longer changes between a reply's requests. Background calls
-// still never think. At medium
-// it makes no difference to the cache and only costs tokens. Left out or
-// false, the rule above holds. Numbers: docs/guide.md, "Llama options".
+// trivial prompt, so it's a switch. With it on, every request of a reply
+// thinks: the first one and every tool round after it. A main-chat reply
+// (with or without create_plan offered), a plan step, an aside and the step
+// check all think on every round. Only background calls never think.
 //
 // Why background calls never think: they are short, hidden work (a title, a
 // summary) where a long reasoning phase only costs time.
-// Why the first request thinks and later ones do not: the answer to the user's
-// message is where thinking pays; tool rounds mostly pass results along.
+// Why tool rounds think too: thinking then never switches inside a reply.
+// It costs more tokens after each tool result, but keeps the prompt start
+// steady for the cache (below). Numbers: docs/guide.md, "Llama options".
 //
 // How this meets the effort line (see DEFAULT_EFFORT): the template writes
 // "Reasoning effort is set to ..." at the top of the system message only when
-// thinking is on, so the thinking-on and thinking-off requests of one chat
-// start differently, and the server re-reads the system prompt and tools when
-// thinking switches. At medium the template writes no such line, so the two
-// prompts share their start and nothing is re-read. The effort is therefore
-// sent only when this function says true, and never for background calls.
-export function thinks(options: ModelOptions | undefined, purpose: Purpose, prefs?: VendorPreferences): boolean {
+// thinking is on. Since thinking no longer switches between a reply's
+// requests, the effort line never changes the start of the prompt within a
+// reply, whatever the level, and the server does not re-read the system
+// prompt and tools for it. The effort is sent only when this function says
+// true, and never for background calls.
+export function thinks(options: ModelOptions | undefined, purpose: Purpose): boolean {
   if (options?.think !== true) return false;
-  if (purpose.kind === "background") return false;
-  return prefs?.thinkAllSteps === true || purpose.round === 0;
+  return purpose.kind !== "background";
 }
 
 // llama.cpp reports what a model takes in two places. The model list
@@ -242,12 +233,6 @@ export const llama: Connection = {
       levels: (caps) => caps?.template?.effortLevels ?? [],
       defaultLevel: DEFAULT_EFFORT,
     },
-    {
-      key: "thinkAllSteps",
-      label: "Keep thinking on after tool results",
-      description:
-        "Normally the model thinks on the first request after your message and not after a tool result, which is faster. Unless the reasoning effort is medium, that switch changes the start of the prompt, so the server re-reads the system prompt once per chat. On keeps thinking on for every request, so that does not happen, but the model writes more after each tool result. Off by default. Only matters when the model's own thinking switch is on.",
-    },
   ],
 
   // Think is offered unless the model's template is known to have no thinking switch.
@@ -265,7 +250,7 @@ export const llama: Connection = {
 
   // Not in the SDK's types, but both SDKs send the field.
   fields: (options, purpose, caps, _keep, prefs) => {
-    const think = thinks(options, purpose, prefs);
+    const think = thinks(options, purpose);
     const listed = caps?.template?.effortLevels ?? [];
     // Which level is wanted:
     // 1. A level the user saved (a non-empty text) always wins. If the model

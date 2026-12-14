@@ -134,16 +134,19 @@ describe("the run command's starter", () => {
       await save({ ...settings });
     }
   });
-  it("keeps thinking on after tool results only when the saved preference is on, off by default", async () => {
+  it("hands the run no thinking switch, even when an older settings file still holds one", async () => {
+    // Thinking is on for every request of a reply now; the removed
+    // "Keep thinking on after tool results" preference reaches no run.
     saved("ta1");
     await start("ta1");
-    expect(envs[0]!.thinkAllSteps).toBe(false);
+    expect(envs[0]).not.toHaveProperty("thinkAllSteps");
     const settings = await load();
-    await save({ ...settings, preferences: { ...settings.preferences, thinkAllSteps: true } });
+    const older = { ...settings.preferences, thinkAllSteps: true };
+    await save({ ...settings, preferences: older });
     try {
       saved("ta2");
       await start("ta2");
-      expect(envs[1]!.thinkAllSteps).toBe(true);
+      expect(envs[1]).not.toHaveProperty("thinkAllSteps");
     } finally {
       await save({ ...settings });
     }

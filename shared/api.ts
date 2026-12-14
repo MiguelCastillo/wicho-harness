@@ -583,7 +583,6 @@ export interface Preferences {
   showContextMeter: boolean;
   renderMarkdown: boolean;
   showModelName: boolean;
-  thinkAllSteps: boolean;
   // How the agent verifies its own chat replies (Settings → Agent, "Verification loop"):
   // the id of one of the server's verification kinds. "off" means no verification.
   answerVerification: string;

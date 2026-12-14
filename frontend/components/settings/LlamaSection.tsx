@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, Box, CircularProgress, Paper, Stack, Switch, TextField, Typography } from "@mui/material";
+import { Alert, Box, CircularProgress, Paper, Stack, TextField, Typography } from "@mui/material";
 import SettingsOption from "../shared/SettingsOption";
 import { preferenceRowsFor } from "../../../shared/connections";
 import { usePreferences } from "../../hooks/usePreferences";
@@ -71,14 +71,9 @@ export default function LlamaSection() {
                         </option>
                       ))}
                     </TextField>
-                  ) : (
-                    <Switch
-                      edge="end"
-                      checked={prefs[r.key as "thinkAllSteps"] === true}
-                      onChange={(e) => set({ [r.key]: e.target.checked })}
-                      slotProps={{ input: { "aria-label": r.label } }}
-                    />
-                  )
+                  ) : null
+                  // No on/off row today. A later one adds its key to the rows'
+                  // key list (shared/connections/types.ts) and a switch here.
                 }
               />
             ))}

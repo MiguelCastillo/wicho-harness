@@ -94,7 +94,7 @@ export function readUsage(chunk: any): Usage | undefined {
 // as parsed JSON, so llama.cpp's own fields (reasoning_content, timings) are
 // there, just not in its types.
 export async function streamCompletions(
-  { connectorId, kind, model, messages, options, purpose, tools, images, thinkAllSteps, reasoningEffort }: ChatRequest,
+  { connectorId, kind, model, messages, options, purpose, tools, images, reasoningEffort }: ChatRequest,
   onDelta: (d: StreamDelta) => void,
   signal: AbortSignal,
 ): Promise<ChatReply> {
@@ -112,7 +112,7 @@ export async function streamCompletions(
   // the wire (withoutOldThinking in streamChat). A check or background request
   // sends none, by its purpose (thinkingSentBack).
   const back = await thinkingSentBack(connectorId, model, kind, purpose);
-  const sentFields = (await requestParts(connectorId, kind, model, options, purpose, undefined, vendorPreferences(thinkAllSteps, reasoningEffort))).fields;
+  const sentFields = (await requestParts(connectorId, kind, model, options, purpose, undefined, vendorPreferences(reasoningEffort))).fields;
   const sent = messages.map((m) => toWire(m, images, back.form === "plain"));
   // Earlier assistant turns that went with their reasoning, for the reply's log.
   const thinkingBack = sent.filter((m) => "reasoning_content" in m).length;

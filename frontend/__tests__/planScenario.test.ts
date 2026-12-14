@@ -45,13 +45,14 @@ describe("the plan scenario", () => {
 });
 
 describe("thinking per request in the plan scenario, from the connector", () => {
-  it("mixed: planning, a step or check on at its first request, off after a tool result", () => {
+  it("app: planning, a step or check on at every request, after a tool result too", () => {
     const t = thinking("app");
-    expect(t.filter((x) => x.startsWith("planning"))).toEqual(["planning, first request:on", "planning, after the tool:off"]);
+    expect(t.filter((x) => x.startsWith("planning"))).toEqual(["planning, first request:on", "planning, after the tool:on"]);
     expect(t).toContain("step 1, first request:on");
-    expect(t).toContain("step 1, after the tool:off");
+    expect(t).toContain("step 1, after the tool:on");
     expect(t).toContain("check of step 1:on");
     expect(t).toContain("chat turn after the plan:on");
+    expect(t.filter((x) => x.endsWith(":off"))).toEqual([]);
   });
   it("on: everything thinks, planning included", () => {
     const t = thinking("on");

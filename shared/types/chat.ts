@@ -282,9 +282,6 @@ export interface ChatRequest {
   // the full history and is moved to match. A list, so other plans' steps can
   // be added later. Left out or empty, the messages are sent as they are.
   stepReports?: { stepId: string; text: string }[];
-  // Keep thinking on in every request of a reply (Settings → Llama). Off when
-  // left out; only a reply sets it, and only the llama connector reads it.
-  thinkAllSteps?: boolean;
   // The level the user saved (Settings → Llama). Left out means the user chose
   // nothing, and the llama connector then applies its own default (medium
   // where the model lists it); the page never fills the default in. Only a

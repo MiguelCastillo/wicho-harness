@@ -4,9 +4,9 @@ import { effortLabel, isThinkMode, settingOf, thinkFields } from "../../scripts/
 const flag = (f: Record<string, unknown>) => (f.chat_template_kwargs as { enable_thinking: boolean }).enable_thinking;
 
 describe("scripted bench thinking setting", () => {
-  it("app mode follows the connector: on at round 0, off after", () => {
+  it("app mode follows the connector: on at every round", () => {
     expect(flag(thinkFields("app", 0))).toBe(true);
-    expect(flag(thinkFields("app", 1))).toBe(false);
+    expect(flag(thinkFields("app", 1))).toBe(true);
   });
   it("on mode is true at every round", () => {
     expect(flag(thinkFields("on", 0))).toBe(true);
@@ -26,7 +26,7 @@ describe("scripted bench per-request setting", () => {
   const caps = { adaptiveThinking: false, efforts: [], template: { effortLevels: ["low", "medium"] } };
   it("reports thinking and the effort actually sent", () => {
     expect(settingOf(thinkFields("app", 0, "medium", caps))).toEqual({ thinking: true, effort: "medium" });
-    expect(settingOf(thinkFields("app", 1, "medium", caps))).toEqual({ thinking: false, effort: null });
+    expect(settingOf(thinkFields("app", 1, "medium", caps))).toEqual({ thinking: true, effort: "medium" });
     expect(settingOf(thinkFields("off", 0))).toEqual({ thinking: false, effort: null });
     expect(settingOf({})).toEqual({ thinking: null, effort: null });
   });
@@ -45,7 +45,6 @@ describe("scripted bench reasoning effort", () => {
     expect("reasoning_effort" in kwargs(thinkFields("app", 0, undefined, { ...caps, template: { effortLevels: ["low", "xhigh"] } }))).toBe(false);
     expect("reasoning_effort" in kwargs(thinkFields("app", 0, "high", caps))).toBe(false);
     expect("reasoning_effort" in kwargs(thinkFields("app", 0, "low"))).toBe(false);
-    expect("reasoning_effort" in kwargs(thinkFields("app", 1, "low", caps))).toBe(false);
     expect("reasoning_effort" in kwargs(thinkFields("off", 0, "low", caps))).toBe(false);
   });
   it("without --effort the connector's own default is sent: medium when listed", () => {

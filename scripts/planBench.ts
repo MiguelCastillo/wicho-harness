@@ -10,8 +10,9 @@
 // --effort <level>: asks the llama connector for that reasoning effort (sent only when the
 // model's template lists it). Left out: the app's default (medium when listed, otherwise
 // nothing). For the old behaviour (nothing sent, the model's own xhigh) pass --effort xhigh.
-// --policy mixed (default): what the app does (thinking on at a reply's first request, off after a tool result, planning replies included).
-// --policy on: "Keep thinking on after tool results" (every request thinks, planning included).
+// --policy mixed (default): what the app does (with Think on, every request of a reply thinks, planning included; background requests never).
+//   The name is from when thinking went off after a tool result; older result files called "mixed" measured that.
+// --policy on: every request thinks, planning included; now the same requests as mixed.
 // --policy off: thinking never on.
 // Saves tmp/bench-results/plan-<policy>-effort-<level>-<date>.json.
 import { execSync } from "node:child_process";

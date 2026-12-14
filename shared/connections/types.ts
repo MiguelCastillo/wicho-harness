@@ -26,16 +26,14 @@ export interface Experiments {
 
 // Preferences a reply carries for its connector (left out: all off).
 export interface VendorPreferences {
-  thinkAllSteps?: boolean;
   // The reasoning effort to ask for. A connector sends it only when the model's
   // own template lists it; anything else sends nothing.
   reasoningEffort?: string;
 }
 
 // The preferences a request carries, or undefined when it carries none.
-export function vendorPreferences(thinkAllSteps?: boolean, reasoningEffort?: string): VendorPreferences | undefined {
+export function vendorPreferences(reasoningEffort?: string): VendorPreferences | undefined {
   const prefs: VendorPreferences = {
-    ...(thinkAllSteps === true ? { thinkAllSteps } : {}),
     ...(reasoningEffort ? { reasoningEffort } : {}),
   };
   return Object.keys(prefs).length > 0 ? prefs : undefined;
@@ -51,7 +49,7 @@ export function vendorPreferences(thinkAllSteps?: boolean, reasoningEffort?: str
 // one model lists a level. `levels` reads them from a model's capabilities, so
 // the vendor's field names stay in its connector.
 export interface PreferenceRow {
-  key: "thinkAllSteps" | "reasoningEffort";
+  key: "reasoningEffort";
   label: string;
   description: string;
   levels?: (caps: Capabilities | undefined) => string[];

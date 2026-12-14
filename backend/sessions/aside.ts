@@ -130,7 +130,6 @@ export async function startAside(
           model: env.model,
           toolsOn: env.toolsOn,
           modelOptions: env.modelOptions,
-          thinkAllSteps: env.thinkAllSteps === true,
           ...(env.reasoningEffort ? { reasoningEffort: env.reasoningEffort } : {}),
           planning: false,
           aside: true,

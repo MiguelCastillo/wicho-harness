@@ -219,8 +219,6 @@ export interface RunTurnConfig {
   // the connection's answer (Host.thinkingBack, cutItemsFor), never here; left
   // out, results alone, as before.
   cutItems?: CutItems;
-  // Keep thinking on in every request (Settings → Llama); off when left out.
-  thinkAllSteps?: boolean;
   // The level the user saved (Settings → Llama); left out when they chose
   // nothing, and then the llama connector applies its default (medium where
   // the model lists it). The agent never picks a level itself.
@@ -347,7 +345,7 @@ export async function runTurn(
     connectorId, kind, api, model, toolsOn, modelOptions, planning, planStep,
     systemPrompt, toolDefinitions, toolContextUpdate, seenUpdate,
     history: baseHistory, forgotten, attached: attachedBase,
-    chatId, controller, started, text, images, imagesBase64, readImage, replyTo, clearCount, contextSize, stepReports, cutItems, thinkAllSteps, reasoningEffort,
+    chatId, controller, started, text, images, imagesBase64, readImage, replyTo, clearCount, contextSize, stepReports, cutItems, reasoningEffort,
   } = config;
   const { host, setMessages, setError, setFailed, setUsage, setAbort, killSignal, refreshModels, askUser, attach, setWorkingDir, setPlanProposal, setPastPlans, setPlanAnchor, setPlanContext, setPlanSummary, changePlan, todosRef, changeTodos, planRef, planRunningRef, planAnchor, planContext, planSummary } = callbacks;
 
@@ -455,7 +453,6 @@ export async function runTurn(
           ...(contextSize ? { contextSize } : {}),
           ...(resultsWindow ? { resultsWindow } : {}),
           ...(stepReports?.length ? { stepReports } : {}),
-          ...(thinkAllSteps === true ? { thinkAllSteps } : {}),
           ...(reasoningEffort ? { reasoningEffort } : {}),
           tools: toolsOn ? toolDefinitions : undefined,
           ...(toolsTokens !== undefined ? { toolsTokens } : {}),

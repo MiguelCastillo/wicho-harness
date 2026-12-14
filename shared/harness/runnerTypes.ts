@@ -26,10 +26,8 @@ export interface RunnerEnv {
   toolsOn: boolean;
   // The model's settings the run's message carried (see shared/connections).
   modelOptions: ModelOptions;
-  // Settings → Llama, "Keep thinking on after tool results"; read from the
-  // server's preferences when the run starts. Off unless true.
-  thinkAllSteps?: boolean;
-  // Settings → Llama, "Reasoning effort"; read the same way.
+  // Settings → Llama, "Reasoning effort"; read from the server's preferences
+  // when the run starts.
   // Left out means the user chose nothing; the llama connector then uses its
   // default (medium where the model lists it). The saved value is passed on as is.
   reasoningEffort?: string;
