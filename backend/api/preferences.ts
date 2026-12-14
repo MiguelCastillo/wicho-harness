@@ -18,15 +18,6 @@ const VALIDATORS: Record<keyof Preferences, (v: unknown) => boolean> = {
   reasoningEffort: (v) => typeof v === "string",
 };
 
-// Preferences the app no longer has. A page left open from before one was
-// removed may still send it, so PATCH skips these quietly instead of refusing
-// the whole save; nothing is written for them. Loading drops them from an
-// older settings.json (sessions/store.ts). Any other unknown key is still 400.
-const REMOVED_PREFERENCES: ReadonlySet<string> = new Set([
-  "sendThinkingBack", // thinking is always sent back where the model can take it
-  "thinkAllSteps", // llama thinks on every request of a reply when Think is on
-]);
-
 // The saved preferences with the server's list of verification kinds, which the
 // page draws as it is (never saved in settings.json).
 const answer = (preferences: Preferences): PreferencesAnswer => ({
@@ -48,7 +39,6 @@ export async function preferenceRoutes({ req, res, parts, method }: Route): Prom
     const body = await readJson(req);
     const store = await load();
     for (const [key, value] of Object.entries(body)) {
-      if (REMOVED_PREFERENCES.has(key)) continue;
       const valid = VALIDATORS[key as keyof Preferences];
       if (!valid?.(value)) throw new HttpError(400, `Invalid preference: ${key}`);
       if (key === "reasoningEffort" && value === "") delete store.preferences.reasoningEffort;

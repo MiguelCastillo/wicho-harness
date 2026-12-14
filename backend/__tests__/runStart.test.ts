@@ -134,24 +134,6 @@ describe("the run command's starter", () => {
       await save({ ...settings });
     }
   });
-  it("hands the run no thinking switch, even when an older settings file still holds one", async () => {
-    // Thinking is on for every request of a reply now; the removed
-    // "Keep thinking on after tool results" preference reaches no run.
-    saved("ta1");
-    await start("ta1");
-    expect(envs[0]).not.toHaveProperty("thinkAllSteps");
-    const settings = await load();
-    const older = { ...settings.preferences, thinkAllSteps: true };
-    await save({ ...settings, preferences: older });
-    try {
-      saved("ta2");
-      await start("ta2");
-      expect(envs[1]).not.toHaveProperty("thinkAllSteps");
-    } finally {
-      await save({ ...settings });
-    }
-  });
-
   it("runs the single check by default and names its kind, and no verification when the saved verification kind is off", async () => {
     saved("ac1");
     await start("ac1");
@@ -169,21 +151,6 @@ describe("the run command's starter", () => {
       await start("ac3");
       expect(envs[2]!.verifyAnswers).toBe(true);
       expect(envs[2]!.verificationKind).toBe("singleCheck");
-    } finally {
-      await save({ ...settings });
-    }
-  });
-
-  it("puts no send-thinking-back switch in the run, even from an old saved preference", async () => {
-    saved("tb1");
-    await start("tb1");
-    expect(envs[0]!).not.toHaveProperty("sendThinkingBack");
-    const settings = await load();
-    await save({ ...settings, preferences: { ...settings.preferences, sendThinkingBack: true } as typeof settings.preferences });
-    try {
-      saved("tb2");
-      await start("tb2");
-      expect(envs[1]!).not.toHaveProperty("sendThinkingBack");
     } finally {
       await save({ ...settings });
     }

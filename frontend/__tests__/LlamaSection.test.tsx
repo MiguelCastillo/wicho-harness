@@ -11,8 +11,6 @@ vi.mock("../../shared/state/pageWatch", () => ({ startPageWatch: () => () => {} 
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const BACK = "Send the model's thinking back";
-const ALL = "Keep thinking on after tool results";
 const saved: Record<string, unknown> = { showContextMeter: true, renderMarkdown: true, showModelName: false };
 const llamaConn = { id: "a", name: "Local", url: "http://x", hasKey: false, kind: "llama", api: "openai" };
 const claudeConn = { id: "b", name: "Claude", url: "http://y", hasKey: true, kind: "anthropic", api: "anthropic" };
@@ -47,32 +45,9 @@ async function mount(section: string, connectors: unknown[], calls: unknown[][] 
   await act(async () => {});
   await act(async () => {});
 }
-const input = (label: string) => document.querySelector(`input[aria-label="${label}"]`) as HTMLInputElement | null;
 const navLinks = () => [...document.querySelectorAll("nav a")].map((a) => a.textContent);
 
 describe("Settings → Llama", () => {
-  it("shows no keep-thinking or thinking-back switch", async () => {
-    await mount("llama", [llamaConn]);
-    expect(input(ALL)).toBeNull();
-    expect(input(BACK)).toBeNull();
-    expect(document.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
-    expect(document.body.textContent).not.toContain("Only matters when the model's own thinking switch is on.");
-  });
-
-  it("draws no switch even when old saved values are on", async () => {
-    saved.sendThinkingBack = true;
-    saved.thinkAllSteps = true;
-    try {
-      await mount("llama", [llamaConn]);
-      expect(input(BACK)).toBeNull();
-      expect(input(ALL)).toBeNull();
-      expect(document.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
-    } finally {
-      delete saved.sendThinkingBack;
-      delete saved.thinkAllSteps;
-    }
-  });
-
   it("is in the nav between Chat and Pairing with a llama connector", async () => {
     await mount("chat", [llamaConn]);
     const links = navLinks();
@@ -83,14 +58,12 @@ describe("Settings → Llama", () => {
   it("is not in the nav, and its page shows Chat, with only an Anthropic connector", async () => {
     await mount("llama", [claudeConn]);
     expect(navLinks()).not.toContain("Llama");
-    expect(input(BACK)).toBeNull();
     expect(document.querySelector('input[aria-label="Show context meter"]')).toBeTruthy();
   });
 
   it("is not in the nav with no connectors", async () => {
     await mount("llama", []);
     expect(navLinks()).not.toContain("Llama");
-    expect(input(ALL)).toBeNull();
   });
 
   it("draws nothing for a kind the connector list lacks", () => {

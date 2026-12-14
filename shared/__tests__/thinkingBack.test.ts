@@ -21,10 +21,6 @@ describe("llama thinkingBack", () => {
     expect(llama.thinkingBack(caps(undefined))).toEqual({ form: "none" });
     expect(llama.thinkingBack(caps({}))).toEqual({ form: "none" });
   });
-
-  it("offers no Settings row for sending thinking back", () => {
-    expect(llama.preferenceRows!.map((r) => r.key)).not.toContain("sendThinkingBack");
-  });
 });
 
 describe("anthropic thinkingBack", () => {

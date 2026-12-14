@@ -110,12 +110,11 @@ describe("thinking in the cut, decided from the connection's answer", () => {
     expect(h.session().toolResultCut!.count).toBe(0);
   });
 
-  it("no switch decides it: the connection is asked with the reply's purpose, and the turn carries no switch", async () => {
+  it("no switch decides it: the connection is asked with the reply's purpose", async () => {
     const { host, asked } = answering(async () => ({ form: "none" }));
     const h = makeHandle(host);
     await makeReply(h.handle)("go", []);
     expect(asked).toEqual([["c", "m", "llama", { kind: "reply", round: 0 }]]);
-    expect(passed!).not.toHaveProperty("sendThinkingBack");
   });
 
   it("no answer never adds items: a host without the member, or one that fails, counts results alone", async () => {

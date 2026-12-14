@@ -213,14 +213,10 @@ async function loadNow(): Promise<Store> {
   const connectors: any[] = Array.isArray(raw.connectors) ? raw.connectors : [];
   // Merge preferences key by key so ones added later get their defaults. "Show
   // steps" was a preference once; an old file may still hold it, so it's dropped.
-  // So is "fresh context for each plan step", which is now how plans always run,
-  // "send the model's thinking back", which is now always done where it can be,
-  // and "keep thinking on after tool results", which is now how llama always thinks.
+  // So is "fresh context for each plan step", which is now how plans always run.
   const preferences: Preferences = { ...base.preferences, ...raw.preferences };
   delete (preferences as any).showSteps;
   delete (preferences as any).freshPlanSteps;
-  delete (preferences as any).sendThinkingBack;
-  delete (preferences as any).thinkAllSteps;
   // The verification kind: a saved id (under its earlier name answerValidation
   // in an older file), or chosen from an even older file's checkChatAnswers
   // switch. The old keys are then dropped so they are never written again.

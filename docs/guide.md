@@ -2989,12 +2989,10 @@ alone.
 The request's purpose decides whether thinking goes back at all
 (`thinkingSentBack` in `shared/api.ts`): a chat reply, a plan step and a side
 question send it; background requests (chat naming, thread reports), step
-checks and reply verification never do. An old `sendThinkingBack` value left in
-`settings.json` from when this was a Settings toggle is dropped on load and
-never written again. The bench sends thinking back explicitly
+checks and reply verification never do. The bench sends thinking back explicitly
 and showed about twice the prompt tokens sent, better reuse in plain replies, but much more
 fresh processing right after tool calls, so no clear gain overall
-(`docs/bench/send-thinking-back-summary.md`); on one hidden-choice task it made the
+(the thinking-sent-back summary in `docs/bench/`); on one hidden-choice task it made the
 model answer much faster, on others no difference (`docs/bench/quality-summary.md`).
 An earlier version of the summary file said "no change" because the bench had not
 actually sent thinking back. Reply reading is unchanged.
@@ -3043,10 +3041,8 @@ app and a model server. Captures go to `tmp/wire/<label>-<date>/`.
 
 One preference belongs only to llama.cpp connections: Reasoning effort, a choice list that is unset by default and, when unset, uses medium where the model offers it (details below). Sending thinking back and thinking on every request are not preferences.
 
-- **Sending thinking back** (no setting; until recently the Settings toggle
-  "Send the model's thinking back", `sendThinkingBack`, now removed). Whenever
-  the model's template keeps thinking, the latest
-  replies carry it back on either API style, in the shape the connection uses
+- **Sending thinking back** (always on; no setting). Whenever the model's
+  template keeps thinking, its replies carry it back on either API style, in the shape the connection uses
   (thinking blocks on the Anthropic style, `reasoning_content` on the OpenAI
   style). Earlier thinking counts in the same size budget as old tool results:
   once the chat is long, the oldest thinking is left out first and the newest
@@ -3062,25 +3058,19 @@ One preference belongs only to llama.cpp connections: Reasoning effort, a choice
   thinks a lot about a hidden choice about 5 times faster (12 s vs 53 s), changed
   nothing on tool tasks, and scored lower on two no-tool tasks (10/12 and 8/12
   vs 12/12, mostly empty replies).
-- **Thinking on every request** (no setting; until recently the Settings
-  toggle "Keep thinking on after tool results", `thinkAllSteps`, off by
-  default, now removed). When the model's own Think switch (Settings → Models)
+- **Thinking on every request** (always on; no setting). When the model's own Think switch (Settings → Models)
   is on, a llama model thinks on every request of a reply: the first one, every
   tool round, plan steps, side questions and the step check. Background
   requests (naming a chat, a thread's report) never think. Since thinking no
   longer switches inside a reply, the template's effort line never changes
   the start of the prompt, so the server keeps its cache at any effort level.
-  The old default (thinking only on a reply's first request, off after tool
-  results) was faster, at about 2.5 s less and 65-75% fewer generated tokens
-  per tool trial in a small test, with no measured quality loss, but unless
-  the effort was medium it cost one re-read of the system prompt and tools per
-  chat (about 5,800 tokens, 4.5 s in the plan bench). An older settings file
-  that still has the key drops it when loaded, and a save of it from a page
-  left open since before is accepted and ignored (the removed-keys list in
-  `backend/api/preferences.ts`).
+  The trade-off: thinking only on a reply's first request is faster (about
+  2.5 s less and 65-75% fewer generated tokens per tool trial in a small test,
+  with no measured quality loss), but unless the effort is medium it costs one
+  re-read of the system prompt and tools per chat (about 5,800 tokens, 4.5 s
+  in the plan bench).
 
-The second preference, **Reasoning effort** (`reasoningEffort`), is a choice list
-instead of a switch. The page lists only the levels the model's template offers
+The one preference, **Reasoning effort** (`reasoningEffort`), is a choice list. The page lists only the levels the model's template offers
 (for the test model: low, medium, xhigh).
 
 **The default is medium where the model lists it.** Nothing is saved for it: a
@@ -3141,13 +3131,13 @@ the level in the middle of a chat re-reads the chat once.
 app's default; add `--effort xhigh` for the old behaviour, or `--effort low`.
 The older result notes were taken when "default" meant no level sent.
 
-**Where they live.** Settings → Llama, between Chat and Phone. The nav link and
+**Where it lives.** Settings → Llama, between Chat and Pairing. The nav link and
 page show only when at least one llama connector exists. The rows are declared
 as data (`preferenceRows`: key, label, description) by the llama connector
 module in `shared/connections/llama.ts`, the way connectors declare model knobs;
 the shared Settings code only draws rows for connector kinds in the user's list.
-Later llama options (effort levels, image or video options) attach by adding a
-row there. Anthropic declares none.
+Later llama options (image or video options, say) attach by adding a row
+there. Anthropic declares none.
 
 **Evidence.** The bench result notes in `docs/bench/`:
 `thinking-everywhere-summary.md` (quality and speed of sending thinking back),

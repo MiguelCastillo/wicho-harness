@@ -114,7 +114,6 @@ describe("Settings → Llama → Reasoning effort", () => {
   it("shows nothing when the profile lists no levels", async () => {
     await mount([llamaConn], []);
     expect(select()).toBeNull();
-    expect(document.querySelector('input[aria-label="Keep thinking on after tool results"]')).toBeNull();
   });
 
   it("shows nothing when the profile says nothing about levels", async () => {
