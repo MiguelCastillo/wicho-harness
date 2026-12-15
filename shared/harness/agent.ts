@@ -316,8 +316,9 @@ export interface RunTurnResult {
 }
 
 // What the model is told when a round ended with no text and no tool call
-// (its reasoning alone, or nothing at all): the request is sent again, once
-// per reply, without that round and with this note after it.
+// (its reasoning alone, or nothing at all): the request is sent again, without
+// that round and with this note after it. Reset once the retry brings a tool
+// call or text, so only two such endings in a row stop the reply.
 export const REASONING_RETRY_NOTE =
   "Your last attempt ended its reasoning without a tool call or a reply. Continue from where you stopped, and end with a tool call or a reply.";
 // The reply's error when the round asked again ended the same way.
@@ -325,7 +326,7 @@ export const REASONING_ENDED_ERROR =
   "The model ended its reasoning without a tool call or a reply, twice in a row (it was asked once to continue), so the reply stopped.";
 // The note on a plan step whose reply failed that way (runPlan): the step fails.
 export const REASONING_ENDED_STEP_NOTE =
-  "The step's reply ended its reasoning without a tool call or a reply, twice (it was asked once to continue).";
+  "The step's reply ended its reasoning without a tool call or a reply, twice in a row (it was asked once to continue).";
 
 // Whether a message goes to the model: a reply the app stopped (cutOff) and a
 // round that ended with no text and no tool call (endedEmpty) stay on screen only.
@@ -468,7 +469,8 @@ export async function runTurn(
     // True when a call that worked said it ends the reply (ToolOutcome.endsReply).
     let ended = false;
     // True once a round that ended with no text and no tool call was asked
-    // again (REASONING_RETRY_NOTE): once per reply, a second such ending fails it.
+    // again (REASONING_RETRY_NOTE), until a round brings a tool call or text:
+    // two such endings in a row fail the reply.
     let retried = false;
     // After such a round: the round stays in the chat where it streamed,
     // marked `endedEmpty` (never sent), and the note follows it, so the next
@@ -715,6 +717,9 @@ export async function runTurn(
         if (askAgain(reply)) break;
         continue;
       }
+      // This round brought a tool call or text, so a retry before it worked:
+      // a later round that ends the same way is asked again too.
+      retried = false;
       if (toolCalls.length) reply.toolCalls = toolCalls;
       history = [...history, reply];
       const replyAt = history.length - 1;

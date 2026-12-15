@@ -1,7 +1,7 @@
 // A round that ends its reasoning with no tool call and no text is no end of
 // the reply: the request is sent again once, without that reasoning and with
-// a note; the round stays in the chat where it streamed. A second such ending
-// in the same reply fails it.
+// a note; the round stays in the chat where it streamed. A retry that brings a
+// tool call or text resets it; two such endings in a row fail the reply.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { testHost } from "../../__tests__/testHost.ts";
 import type { RunTurnCallbacks, RunTurnConfig } from "../agent";
@@ -99,13 +99,16 @@ describe("a round that ended its reasoning without a tool call or a reply", () =
     expect(t.failed.filter(Boolean)).toEqual([]);
   });
 
-  it("is asked again once per reply, even with work in between", async () => {
+  it("is asked again after each retry that worked: only two endings in a row fail the reply", async () => {
+    // Ends on reasoning, the retry reads a file (it worked), ends on
+    // reasoning again (asked again), and once more right after: that fails.
     mockStream.mockImplementationOnce(thought).mockResolvedValueOnce(read).mockImplementation(thought);
     const t = setup("s1");
     const r = await runTurn(t.config, t.cb);
-    expect(mockStream).toHaveBeenCalledTimes(3);
+    expect(mockStream).toHaveBeenCalledTimes(4);
     expect(r.ok).toBe(false);
     expect(r.error).toContain(REASONING_ENDED_ERROR);
+    expect(r.messages.filter((m) => m.retryNote)).toHaveLength(2);
   });
 
   it("a round that ends in text, or with a tool call, is not asked again", async () => {

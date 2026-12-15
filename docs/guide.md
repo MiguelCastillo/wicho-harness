@@ -2072,9 +2072,11 @@ or max-tokens stop.
   marked `retryNote`, conversation bucket): "Your last attempt ended its
   reasoning without a tool call or a reply. Continue from where you stopped,
   and end with a tool call or a reply."
-- **One retry per reply**, not per round: a reply that does more work and
-  then ends on reasoning alone again fails.
-- **If it repeats**, the reply ends with `REASONING_ENDED_ERROR` as the run's
+- **One retry at a time.** Once the retried round brings a tool call or
+  text, the retry is reset: a later round in the same reply that ends on
+  reasoning alone is asked again too. Only two such endings in a row fail
+  the reply.
+- **If the retry ends the same way**, the reply ends with `REASONING_ENDED_ERROR` as the run's
   error, the way the round limit ends one. In a regular chat that is a red
   banner with Dismiss (a run's error is always that kind, set by
   `mirrorRun` in `frontend/state/chatErrors.ts`). In a plan the step is marked **failed** with
