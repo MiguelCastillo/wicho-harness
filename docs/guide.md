@@ -809,14 +809,43 @@ told once: one whose id is already in an earlier message's update is left
 out. Before each reply the server marks the chat's lost jobs, so they are
 told too. The block is conversation in the context breakdown.
 
-The chat page shows a note for each ended job (`frontend/components/work/JobNote.tsx`),
-laid out like a thread's note: an icon and heading for how it ended (finished,
-failed, stopped or lost), the command, then the exit code or signal, how long
-it ran and the job's id. The note sits where the chat was when the job ended
-(the job's `anchor`, "at:N"). Every write of a chat's jobs goes out as a `jobs`
-event `{ jobs, revision }` on the list-wide event stream, so the open chat
-shows the note as soon as the job ends, and its next save carries the new
-revision.
+Background jobs aren't part of the chat, so the chat draws no entry for a
+job, running or ended. The record still keeps where the chat was when the job
+ended (the job's `anchor`, "at:N"). Every write of a chat's jobs goes out as a
+`jobs` event `{ jobs, revision }` on the list-wide event stream, so the open
+chat's job list (in the session store) is current as soon as a job ends, and
+its next save carries the new revision.
+
+What the chat shows instead is the **jobs tab** (`frontend/components/work/JobsTab.tsx`,
+its pure rules in `frontend/state/jobsTab.ts`): a small tab on the message
+box's top edge, left-aligned and sharing the box's border (it overlaps the
+box's top border by the border's width, and takes the box's focus colour). It
+is drawn only when needed, so a chat with nothing to show has the box as it
+always was. It lists this chat's jobs only; the sessions panel's Background
+jobs section (below) still lists every chat's.
+
+- **Running:** a spinner and "1 job running" / "N jobs running".
+- **Failed:** a job that exited with a nonzero code, ended by a signal the
+  user's Stop didn't send, or was lost (`isFailedJob`) adds a red "N failed",
+  drawn even with nothing running, until the user taps the tab once. A job
+  stopped on request is not a failure. Which failures were seen is kept in this
+  browser per chat (`wicho:seenJobFailures` in localStorage,
+  `frontend/state/seenJobFailures.ts`, the 50 most recent chats), so a reload
+  doesn't bring them back; a first layer that can move to the server later.
+- **The list:** tapping the tab opens a list upward from it, inside the same
+  outline (up to 36rem wide, scrolling past 16rem tall); tapping again closes
+  it, and it starts closed. One line per running job: the command cut to one
+  line, its run time counting up, and Stop (the jobs panel's stop route; a
+  refusal shows its reason on that line). The failed jobs the opening tap saw
+  are listed too, in red with how they ended ("exit 2", the signal, "lost") and
+  no Stop, until the list closes. Tapping a line shows the full command
+  (selectable) and the job's id, folder, start, end and process. Ended jobs
+  leave the list; when nothing is left it closes and the tab goes.
+
+The tab sits in the chat layout's strip above the box, so the chat area
+shrinks by its height instead of the tab covering text. The reply-to quote
+card and the Ask / Tell the plan toggle are drawn inside the box, so the tab
+is above them, one group with the box.
 
 The limits are named settings, `JobSettings` in `backend/work/jobs.ts`
 (changed with `setJobSettings`): `maxRunning` (3 running jobs per chat),

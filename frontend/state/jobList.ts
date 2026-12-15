@@ -52,7 +52,7 @@ export const jobDuration = (j: JobListItem, now: number) => formatDuration((j.en
 
 // How it ended, in a few words: "exit 1", "SIGTERM", "" while it runs or when
 // nothing says (a lost job).
-export function jobEnd(j: JobListItem): string {
+export function jobEnd(j: Pick<JobListItem, "signal" | "exitCode">): string {
   if (j.signal) return j.signal;
   if (j.exitCode !== null) return `exit ${j.exitCode}`;
   return "";

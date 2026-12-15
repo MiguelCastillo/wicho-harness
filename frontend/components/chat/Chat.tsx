@@ -5,7 +5,7 @@ import ProjectInstructionsLine from "../settings/ProjectInstructionsLine";
 import { projectLineTurnStart } from "../../state/projectLineTurn";
 import { groupTurns, stepCompactionDone } from "../../state/messageTurns";
 import type { WorkEntry } from "../../../shared/api";
-import type { ProjectInstructionsFixed, ChatMessage, ToolCall, Attachment, AccessRequest, AttachmentTarget, Picked, Approval, ToolContext, PlanStep, AutoKind, Todo, ImageRef, QueuedMessage, Session, SessionSummary, Usage, Connector, Model, FolderProblem, EndKind } from "../../../shared/types/index";
+import type { ProjectInstructionsFixed, ChatMessage, ToolCall, Attachment, AccessRequest, AttachmentTarget, Picked, Approval, ToolContext, PlanStep, AutoKind, Todo, ImageRef, QueuedMessage, Session, SessionSummary, Usage, Connector, Model, FolderProblem, EndKind, BackgroundJob } from "../../../shared/types/index";
 import { StopButton } from "./StopButton";
 import AttachFileIcon from "@mui/icons-material/AttachFile";
 import { isImageFile, prepareImage, revokePreview } from "../../lib/images";
@@ -116,6 +116,7 @@ import { useModelLoad } from "../../hooks/useModelLoad";
 import { loadBarFor, loadChipLabel } from "../../../shared/lib/loadProgress";
 import { LoadingBar } from "../models/LoadingBar";
 import { ChatLayout } from "./ChatLayout";
+import JobsTab, { JOBS_TAB_ATTR } from "../work/JobsTab";
 import { holdPin, pinSpacer } from "../../scroll/pinSent";
 import { pinsOnSend, readScrollMode } from "../../scroll/scrollMode";
 import { endsPin, type PinInput } from "../../scroll/pinRelease";
@@ -211,7 +212,6 @@ import {
   uploadImage,
 } from "../../state/runClient";
 import ThreadNote from "../work/ThreadNote";
-import JobNote from "../work/JobNote";
 import { StatusIcon } from "../plan/StatusMark";
 import {
   clearOnShow,
@@ -444,7 +444,6 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     pastPlans,
     todos,
     threads,
-    jobs,
     autoApprove,
     planMovedIn,
     queue,
@@ -1294,6 +1293,12 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     (j: JobListItem) => stopListedJob(j.sessionId, j.id).then(() => jobList.reload()),
     [jobList.reload],
   );
+  // Stops one of this chat's jobs from the jobs tab on the box. The chat's job
+  // list follows the server's jobs event; the panel's list is reloaded too.
+  const stopChatJob = useCallback(
+    (j: BackgroundJob) => stopListedJob(sessionId, j.id).then(() => jobList.reload()),
+    [sessionId, jobList.reload],
+  );
   // What was last saved or loaded, so opening a chat doesn't save it again
   // (which would move it to the top of the list).
   const savedKey = useRef("");
@@ -1459,8 +1464,8 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
           noteRevision(e.id, e.revision);
           updateSession((s) => ({ threads: applyThreadEvent(s.threads, e) }));
         },
-        // The open session's background jobs changed (an ended one gets its
-        // note). The same as a thread's note: the server wrote the session.
+        // The open session's background jobs changed. The same as a thread's
+        // note: the server wrote the session.
         jobs: (e) => {
           if (e.id !== openId.current) return;
           noteRevision(e.id, e.revision);
@@ -3099,10 +3104,6 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
         />
       ),
     })),
-    // A note for each ended background job, where the chat was when it ended.
-    ...jobs
-      .filter((j) => j.status !== "running")
-      .map((j) => ({ anchor: j.anchor ?? null, card: <JobNote key={`job-${j.id}`} job={j} /> })),
     ...pastPlans.map((p, i) => ({
       anchor: p.anchor,
       card: (
@@ -3707,6 +3708,11 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
         composer={
         <>
           <UsageWarning refreshKey={turnRunning} sx={{ mb: 1 }} />
+          {/* The jobs tab and the box are one group: the tab takes the box's
+              focus border, so the two keep one outline. Only the box's focus
+              counts, not a tap on the tab's own buttons. */}
+          <Box sx={{ [`&:has(> [${JOBS_TAB_ATTR}] ~ :focus-within) > [${JOBS_TAB_ATTR}]`]: { borderColor: "primary.main" } }}>
+          <JobsTab key={sessionId} chatId={sessionId} jobs={session.jobs} onStop={stopChatJob} />
           <Composer
             box={box}
             sessionId={sessionId}
@@ -3788,6 +3794,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
               )
             }
           />
+          </Box>
         </>
       }
     />

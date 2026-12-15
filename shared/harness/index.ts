@@ -11,7 +11,7 @@ export { exactBuckets, breakdownRows, toolResultSizes, countBuckets, scaleBucket
 export { CONTEXT_FULL_AT, CONTEXT_WARN_AT, contextShare } from "./contextShare.ts";
 export { INTERRUPTED, failureLine, commandSummary, shownFailure, windowFullError } from "./helpers.ts";
 export type { Host } from "./host.ts";
-export { JOBS_UPDATE_INTRO, jobNoteView, jobStatusText, jobsUpdate, withoutJobsUpdate, type JobNoteView } from "./jobNotes.ts";
+export { JOBS_UPDATE_INTRO, jobStatusText, jobsUpdate, withoutJobsUpdate } from "./jobNotes.ts";
 export { resultUnusable } from "./progress.ts";
 export { ASIDE_TOOLS, filesChanged, stepOutput, planFromCall, stepPrompt, weighDispute, PLANNING_NOTE, CHECK_TOOLS, checkRoom, reviewStep, commandFailedPrompt, disputePrompt, disputeHolds, disputeNote, canMarkDone, stepLine, runningStep } from "./plan.ts";
 export type { WholeFile, Dispute, RunningStep } from "./plan.ts";

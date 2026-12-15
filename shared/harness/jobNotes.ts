@@ -1,7 +1,6 @@
 // What the model is told about its background jobs (backend/work/jobs.ts)
 // when they end: a block in the chat update, the way threadsUpdate in
-// planThread.ts tells it how its threads ended, and the words of the note the
-// chat page shows for an ended job (jobNoteView). No React, no server code.
+// planThread.ts tells it how its threads ended. No React, no server code.
 //
 // Each ended job is reported once: a job whose id is already in the update of
 // a message of the chat's history was reported, and is left out from then on.
@@ -24,36 +23,6 @@ export function jobStatusText(job: BackgroundJob, orphaned = false): string {
       return `stopped${job.signal ? ` (${job.signal})` : ""}`;
     case "lost":
       return "lost: the server that started it stopped, so how it ended isn't known";
-  }
-}
-
-// What a job's note in the chat page shows (frontend JobNote): its status look,
-// a heading, how it ended in a few words, and how long it ran (null when that
-// isn't known: a lost job's end is only when it was found lost).
-export interface JobNoteView {
-  look: "running" | "done" | "failed" | "stopped";
-  heading: string;
-  ended: string;
-  ranMs: number | null;
-}
-
-export function jobNoteView(job: BackgroundJob): JobNoteView {
-  const ranMs = job.endedAt !== null && job.status !== "lost" ? Math.max(0, job.endedAt - job.startedAt) : null;
-  switch (job.status) {
-    case "running":
-      return { look: "running", heading: "Background job running", ended: "", ranMs: null };
-    case "done":
-      if (job.exitCode === 0) return { look: "done", heading: "Background job finished", ended: "Exit code 0", ranMs };
-      return {
-        look: "failed",
-        heading: "Background job failed",
-        ended: job.exitCode !== null ? `Exit code ${job.exitCode}` : `Killed by ${job.signal}`,
-        ranMs,
-      };
-    case "stopped":
-      return { look: "stopped", heading: "Background job stopped", ended: job.signal ? `Stopped with ${job.signal}` : "Stopped", ranMs };
-    case "lost":
-      return { look: "stopped", heading: "Background job lost", ended: "The server that started it stopped, so how it ended isn't known", ranMs };
   }
 }
 

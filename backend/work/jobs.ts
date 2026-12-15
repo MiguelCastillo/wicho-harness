@@ -36,14 +36,14 @@
 // the jobs panel lists it as such (listEveryJob).
 //
 // Later layers attach here: onJobEnd hears every job that ends, with its final
-// record; the jobs list on the session is what a chat note or a waiting plan
-// step reads. An ended job keeps its last output lines (`tail`), which the
-// next request's chat update shows (shared/harness/jobNotes.ts), and where its
-// note shows in the chat (`anchor`).
+// record; the jobs list on the session is what the chat page or a waiting
+// plan step reads. An ended job keeps its last output lines (`tail`), which
+// the next request's chat update shows (shared/harness/jobNotes.ts), and where
+// the chat was when it ended (`anchor`). The chat draws no entry for a job.
 //
 // Every write of the list is announced to pages as a `jobs` event
 // { jobs, revision } on the list-wide stream, the way a thread's note is
-// (threadReport.ts): the open chat draws the ended jobs' notes from it, and
+// (threadReport.ts): the open chat's job list is kept current from it, and
 // its next save carries the new revision instead of being refused. It is also
 // put in the data folder's list of every chat's jobs (jobRegistry.ts).
 
@@ -265,8 +265,8 @@ export function originOf(sessionId: string, session: any): JobOrigin {
   };
 }
 
-// Where an ended job's note shows: before the first message after the ones
-// the chat has now (see planAnchor).
+// Where the chat was when a job ended: before the first message after the
+// ones the chat has now (see planAnchor).
 const endAnchor = (session: any): string => `at:${Array.isArray(session?.messages) ? session.messages.length : 0}`;
 
 // Puts the session's jobs in jobs.json and tells the pages that list every

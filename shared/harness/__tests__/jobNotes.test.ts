@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BackgroundJob } from "../../types/index";
-import { JOB_COMMAND_MAX, JOBS_UPDATE_INTRO, jobNoteView, jobStatusText, jobsUpdate, withoutJobsUpdate } from "../jobNotes";
+import { JOB_COMMAND_MAX, JOBS_UPDATE_INTRO, jobStatusText, jobsUpdate, withoutJobsUpdate } from "../jobNotes";
 
 const job = (id: string, o: Partial<BackgroundJob> = {}): BackgroundJob => ({
   id,
@@ -84,30 +84,6 @@ describe("jobsUpdate", () => {
     expect(line).toContain("$ echo a x");
     expect(line).toContain("…): ended");
     expect(line.length).toBeLessThan(JOB_COMMAND_MAX + 50);
-  });
-});
-
-describe("jobNoteView", () => {
-  it("gives each way a job ends its look, heading and words, with how long it ran", () => {
-    const at = { startedAt: 1_000, endedAt: 126_000 };
-    expect(jobNoteView(job("j", at))).toEqual({ look: "done", heading: "Background job finished", ended: "Exit code 0", ranMs: 125_000 });
-    expect(jobNoteView(job("j", { ...at, exitCode: 3 }))).toMatchObject({ look: "failed", heading: "Background job failed", ended: "Exit code 3" });
-    expect(jobNoteView(job("j", { ...at, exitCode: null, signal: "SIGSEGV" }))).toMatchObject({ look: "failed", ended: "Killed by SIGSEGV" });
-    expect(jobNoteView(job("j", { ...at, status: "stopped", exitCode: null, signal: "SIGTERM" }))).toMatchObject({
-      look: "stopped",
-      heading: "Background job stopped",
-      ended: "Stopped with SIGTERM",
-      ranMs: 125_000,
-    });
-    expect(jobNoteView(running("j"))).toMatchObject({ look: "running", ranMs: null });
-  });
-
-  it("doesn't say how long a lost job ran: its end is only when it was found lost", () => {
-    expect(jobNoteView(job("j", { status: "lost", exitCode: null, startedAt: 1, endedAt: 99 }))).toMatchObject({
-      look: "stopped",
-      heading: "Background job lost",
-      ranMs: null,
-    });
   });
 });
 
