@@ -34,6 +34,7 @@ import { CREATE_ITEMS, environmentChanges, environmentForCreate, requiredProblem
 import { deleteSession, readSession, revisionOf } from "./sessionFile.ts";
 import { logEnvironment } from "./sessions.ts";
 import { load } from "./store.ts";
+import { stepCheckEnv } from "./stepCheckKinds.ts";
 import { answerVerificationEnv } from "./verificationKinds.ts";
 import { type MakeWorktree, threadWorktree, withWorktreeRules } from "../work/threadWorktree.ts";
 
@@ -106,6 +107,8 @@ export async function buildEnv(session: any, options: RunOptions): Promise<Runne
     modelOptions: options.modelOptions,
     // Settings → Agent, "Verification loop": the chosen verification kind, resolved by id.
     ...answerVerificationEnv(preferences),
+    // Settings → Agent, "Step check": whether plan steps get the model check, fixed for this run.
+    ...stepCheckEnv(preferences),
     ...(typeof preferences.reasoningEffort === "string" && preferences.reasoningEffort !== "" ? { reasoningEffort: preferences.reasoningEffort } : {}),
     // How plan steps keep their requests under the window, fixed for this run.
     stepContext: preferences.stepContext,

@@ -40,6 +40,11 @@ export interface RunnerEnv {
   // as an id from the server's list. The harness doesn't interpret it: it is
   // stamped as `kind` on the verification result and on the turn's usage record.
   verificationKind?: string;
+  // Settings → Agent, "Step check", read when the run starts: whether each plan
+  // step gets the model check after its reply (reviewStep in plan.ts). Left out
+  // means on, today's behaviour; false skips it, and the step counts as done when
+  // its reply ends without an error (the folder's check command still runs).
+  checkSteps?: boolean;
   // How plan steps keep their requests under the window (the `stepContext`
   // preference, read when the run starts). Left out means "trim".
   stepContext?: StepContext;

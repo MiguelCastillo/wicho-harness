@@ -3,11 +3,13 @@ import { Alert, Box, Stack, Typography } from "@mui/material";
 import { type PersonaList, getPersonas, setDefaultPersona } from "../../../shared/api";
 import PersonaDefault from "./PersonaDefault";
 import AgentVerification from "./AgentVerification";
+import AgentStepCheck from "./AgentStepCheck";
 import { dataPathText } from "../../../shared/lib/dataNames";
 import { usePreferences } from "../../hooks/usePreferences";
 
 // Settings → Agent: the persona new chats start with, how the agent verifies its
-// own chat replies (Verification loop, from the server's list of verification kinds), and where the
+// own chat replies (Verification loop, from the server's list of verification kinds), whether each
+// plan step's replies are checked (Plan step replies, from the server's list of step check kinds), and where the
 // user's own rules are kept. The rules aren't edited here, and the model has no tool to change them:
 // the file is plain text that the user changes by hand.
 export default function AgentSection() {
@@ -54,6 +56,14 @@ export default function AgentSection() {
           kinds={prefs.verificationKinds}
           chosen={prefs.answerVerification}
           onChoose={(id) => setPrefs({ answerVerification: id })}
+        />
+      )}
+      {/* An answer without the list (a server from before it) draws nothing. */}
+      {prefs?.stepCheckKinds && (
+        <AgentStepCheck
+          kinds={prefs.stepCheckKinds}
+          chosen={prefs.stepCheck}
+          onChoose={(id) => setPrefs({ stepCheck: id })}
         />
       )}
 

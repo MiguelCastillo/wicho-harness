@@ -586,6 +586,9 @@ export interface Preferences {
   // How the agent verifies its own chat replies (Settings → Agent, "Verification loop"):
   // the id of one of the server's verification kinds. "off" means no verification.
   answerVerification: string;
+  // How each plan step is checked once its reply ends (Settings → Agent): the
+  // id of one of the server's step check kinds. "off" means no model check.
+  stepCheck: string;
   // Absent means the user chose nothing; the llama connector then uses its
   // default (medium where the model lists it) when it builds a request. The
   // default is not saved here. Send "" to go back to that.
@@ -601,10 +604,19 @@ export interface VerificationKind {
   label: string;
   description: string;
 }
+// One step check kind the server offers. The server owns the list; the page
+// only draws it.
+export interface StepCheckKind {
+  id: string;
+  label: string;
+  description: string;
+}
 // What the preferences routes answer: the saved preferences, plus the server's
-// list of verification kinds to draw (never saved, never sent back).
+// lists of verification and step check kinds to draw (never saved, never sent
+// back).
 export interface PreferencesAnswer extends Preferences {
   verificationKinds: VerificationKind[];
+  stepCheckKinds: StepCheckKind[];
 }
 export const getPreferences = () => call<PreferencesAnswer>("GET", "/api/preferences");
 export const updatePreferences = (changes: Partial<Preferences>) => call<PreferencesAnswer>("PATCH", "/api/preferences", changes);

@@ -1090,6 +1090,8 @@ import {
   reviewStep,
   commandFailedPrompt,
   disputePrompt,
+  stepDidNothing,
+  emptyStepPrompt,
   weighDispute,
   disputeHolds,
   disputeNote,
@@ -1167,6 +1169,11 @@ export interface RunPlanCallbacks {
   reply: (text: string, before: ChatMessage[], opts?: { planning?: boolean; planStep?: string; from?: number; images?: { id: string; mediaType: string }[]; replyTo?: string; compact?: boolean }) => Promise<{ ok: boolean; messages: ChatMessage[]; error?: string }>;
   // The context for the plan, sent with each step (see stepPrompt).
   context?: string | null;
+  // The step check setting (Settings → Agent), read when the run starts. Left
+  // out means on. False skips the model check (checkStep): a step is done when
+  // its reply ends ok and the check command, if any, passes, so no dispute
+  // retry or recovery round follows.
+  checkSteps?: boolean;
   setError: (err: string | null) => void;
   setAbort: (c: AbortController | null, kind?: "check") => void;
   modelLoaded: () => Promise<boolean>;
@@ -1287,10 +1294,28 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
           break;
         }
       }
-      let check = r.ok ? await checkStep(text, msgs.slice(start), msgs.filter((m) => m.planStep), {
+      // With the step check off, a step that did nothing (no closing text and
+      // no change) is asked once to do it; still nothing, and the step fails.
+      if (r.ok && callbacks.checkSteps === false && stepDidNothing(msgs.slice(start))) {
+        retried = true;
+        r = await reply(emptyStepPrompt(i), msgs, { planStep: id, from });
+        msgs = r.messages;
+        if (r.ok && stepDidNothing(msgs.slice(start))) {
+          setStep(id, { status: "failed", note: "The reply ended with no text and changed nothing, twice.", ms: took() });
+          break;
+        }
+        failed = r.ok ? await failedCommand(host, msgs.filter((m) => m.planStep), checkCommands, workingDir, attachments, attachedPaths, setError) : null;
+        if (failed) {
+          setStep(id, { status: "failed", note: `\`${failed.command}\` fails: ${commandSummary(failed.output)}`, ms: took() });
+          break;
+        }
+      }
+      // With the step check off, a reply that ended ok (and passed the check
+      // command above) counts as done, so the dispute and recovery below never run.
+      let check = !r.ok ? null : callbacks.checkSteps === false ? { done: true } : await checkStep(text, msgs.slice(start), msgs.filter((m) => m.planStep), {
         host, connector, model, setAbort, setError, modelLoaded,
         models, workingDir, attachments, attachedPaths, sessionId, modelOptions, toolDefinitions,
-      }) : null;
+      });
       if (check && !check.done) {
         const missing = check.missing ?? "";
         const retryStart = msgs.length;

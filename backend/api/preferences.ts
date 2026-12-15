@@ -1,9 +1,10 @@
 // Routes for chat display preferences (Settings → Chat) and the agent's
-// verification kind (Settings → Agent).
+// verification and step check kinds (Settings → Agent).
 
 import { HttpError, type Route, readJson, sendJson } from "./http.ts";
 import { type Preferences, isStepContext, load, save } from "../sessions/store.ts";
 import { VERIFICATION_KINDS, isVerificationKind } from "../sessions/verificationKinds.ts";
+import { STEP_CHECK_KINDS, isStepCheckKind } from "../sessions/stepCheckKinds.ts";
 import type { PreferencesAnswer } from "../../shared/api.ts";
 
 // Only known keys of the right type are saved, so a bad request can't put
@@ -14,6 +15,8 @@ const VALIDATORS: Record<keyof Preferences, (v: unknown) => boolean> = {
   showModelName: (v) => typeof v === "boolean",
   // One of the server's verification kinds, by id.
   answerVerification: isVerificationKind,
+  // One of the server's step check kinds, by id.
+  stepCheck: isStepCheckKind,
   // A level name; "" clears it back to unset.
   reasoningEffort: (v) => typeof v === "string",
   // How plan steps keep their requests under the window: "trim" or "compact".
@@ -21,11 +24,12 @@ const VALIDATORS: Record<keyof Preferences, (v: unknown) => boolean> = {
   stepContext: isStepContext,
 };
 
-// The saved preferences with the server's list of verification kinds, which the
-// page draws as it is (never saved in settings.json).
+// The saved preferences with the server's lists of verification and step check
+// kinds, which the page draws as they are (never saved in settings.json).
 const answer = (preferences: Preferences): PreferencesAnswer => ({
   ...preferences,
   verificationKinds: VERIFICATION_KINDS.map((k) => ({ ...k })),
+  stepCheckKinds: STEP_CHECK_KINDS.map((k) => ({ ...k })),
 });
 
 // Handles /api/preferences; returns false for anything else.

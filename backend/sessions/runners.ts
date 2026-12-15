@@ -852,6 +852,8 @@ async function launch(
     reply: async (text, before, opts) =>
       e.stopRequested ? { ok: false, messages: before } : reply(text, before, opts),
     context: session.planContext,
+    // Left out of the env means on (see RunnerEnv.checkSteps).
+    checkSteps: env.checkSteps !== false,
     setError: e.handle.setError,
     setAbort: e.handle.setAbort,
     modelLoaded: async () => !e.stopRequested && resolved.modelLoaded(e.handle),

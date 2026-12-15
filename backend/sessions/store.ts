@@ -13,6 +13,7 @@ import { openKeys, sealKeys } from "../platform/secrets.ts";
 import type { Experiments } from "../../shared/api.ts";
 import type { Effort, StepContext } from "../../shared/types/index.ts";
 import { DEFAULT_VERIFICATION, resolveVerification } from "./verificationKinds.ts";
+import { DEFAULT_STEP_CHECK, resolveStepCheck } from "./stepCheckKinds.ts";
 
 export interface Connector {
   id: string;
@@ -61,6 +62,11 @@ export interface Preferences {
   // `answerValidation` (this key's earlier name) or boolean `checkChatAnswers`
   // is read once to choose it, then no longer written.
   answerVerification: string;
+  // How each plan step is checked once its reply ends (Settings → Agent): the
+  // id of a step check kind in backend/sessions/stepCheckKinds.ts. "modelCheck"
+  // (a model answers DONE or MISSING:) by default; a file without the key, or
+  // with an id this version doesn't know, reads as that.
+  stepCheck: string;
   // The reasoning effort to ask for (Settings → Llama). Absent means the user
   // chose nothing: the llama connector then uses its own default (medium where
   // the model lists it) when it builds a request. That default is never saved
@@ -161,7 +167,7 @@ const empty = (): Store => ({
   connectors: [],
   toolsEnabled: true,
   disabledTools: [],
-  preferences: { showContextMeter: true, renderMarkdown: true, showModelName: false, answerVerification: DEFAULT_VERIFICATION, stepContext: "trim" },
+  preferences: { showContextMeter: true, renderMarkdown: true, showModelName: false, answerVerification: DEFAULT_VERIFICATION, stepCheck: DEFAULT_STEP_CHECK, stepContext: "trim" },
   experiments: { ...EXPERIMENT_DEFAULTS },
   models: {},
   checkCommands: {},
@@ -232,6 +238,8 @@ async function loadNow(): Promise<Store> {
   preferences.answerVerification = resolveVerification(raw.preferences);
   delete (preferences as any).answerValidation;
   delete (preferences as any).checkChatAnswers;
+  // A step check id this version doesn't know reads as the model check.
+  preferences.stepCheck = resolveStepCheck(raw.preferences);
   // Effort is a non-empty string or absent; anything else in the file reads as unset.
   if (typeof preferences.reasoningEffort !== "string" || preferences.reasoningEffort === "") delete preferences.reasoningEffort;
   // A step mode this version doesn't know reads as "trim".

@@ -169,6 +169,24 @@ describe("the run command's starter", () => {
       await save({ ...settings });
     }
   });
+  it("checks plan steps by default, and not when the saved step check is off; an unknown id reads as on", async () => {
+    saved("stc1");
+    await start("stc1");
+    expect(envs[0]!.checkSteps).toBe(true);
+    const settings = await load();
+    await save({ ...settings, preferences: { ...settings.preferences, stepCheck: "off" } });
+    try {
+      saved("stc2");
+      await start("stc2");
+      expect(envs[1]!.checkSteps).toBe(false);
+      await save({ ...settings, preferences: { ...settings.preferences, stepCheck: "fromANewerVersion" } as any });
+      saved("stc3");
+      await start("stc3");
+      expect(envs[2]!.checkSteps).toBe(true);
+    } finally {
+      await save({ ...settings });
+    }
+  });
 
   it("builds the run from the page's choices, the saved session and the server's own answers", async () => {
     saved("a", { workingDir: "/work/app", attachments: [{ path: "/work/notes.txt", kind: "file", source: "manual" }] });

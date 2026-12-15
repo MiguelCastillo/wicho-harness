@@ -12,7 +12,7 @@ export { CONTEXT_FULL_AT, CONTEXT_WARN_AT, contextShare } from "./contextShare.t
 export { INTERRUPTED, failureLine, commandSummary, shownFailure, windowFullError } from "./helpers.ts";
 export type { Host } from "./host.ts";
 export { resultUnusable } from "./progress.ts";
-export { ASIDE_TOOLS, filesChanged, stepOutput, planFromCall, stepPrompt, weighDispute, PLANNING_NOTE, CHECK_TOOLS, checkRoom, reviewStep, commandFailedPrompt, disputePrompt, disputeHolds, disputeNote, canMarkDone, stepLine, runningStep } from "./plan.ts";
+export { ASIDE_TOOLS, filesChanged, stepOutput, planFromCall, stepPrompt, weighDispute, PLANNING_NOTE, CHECK_TOOLS, checkRoom, reviewStep, commandFailedPrompt, disputePrompt, stepDidNothing, emptyStepPrompt, disputeHolds, disputeNote, canMarkDone, stepLine, runningStep } from "./plan.ts";
 export type { WholeFile, Dispute, RunningStep } from "./plan.ts";
 export { repairPlanAnchors } from "./planAnchors.ts";
 export { STEP_REPORTS_INTRO, stepReports, withStepReports } from "./planReports.ts";

@@ -187,6 +187,58 @@ describe("the verification kind preference", () => {
   });
 });
 
+describe("the step check preference", () => {
+  const settingsFile = () => path.join(dataDir(home.dir), "settings.json");
+  const writeSettings = (preferences: object) => {
+    mkdirSync(dataDir(home.dir), { recursive: true });
+    writeFileSync(settingsFile(), JSON.stringify({ preferences }));
+  };
+  const savedPreferences = () => JSON.parse(readFileSync(settingsFile(), "utf8")).preferences;
+
+  it("is the model check by default and for a file saved before it existed", async () => {
+    writeSettings({ renderMarkdown: false });
+    expect((await load()).preferences.stepCheck).toBe("modelCheck");
+    expect((await invoke("GET")).body.stepCheck).toBe("modelCheck");
+  });
+
+  it("reads a saved id the server doesn't know as the model check", async () => {
+    writeSettings({ stepCheck: "fromANewerVersion" });
+    expect((await load()).preferences.stepCheck).toBe("modelCheck");
+    writeSettings({ stepCheck: false });
+    expect((await load()).preferences.stepCheck).toBe("modelCheck");
+  });
+
+  it("saves off through the route, reads it back, and back to the model check", async () => {
+    writeSettings({});
+    expect((await invoke("PATCH", { stepCheck: "off" })).body.stepCheck).toBe("off");
+    expect(savedPreferences().stepCheck).toBe("off");
+    expect((await load()).preferences.stepCheck).toBe("off");
+    expect((await invoke("GET")).body.stepCheck).toBe("off");
+    expect((await invoke("PATCH", { renderMarkdown: true })).body.stepCheck).toBe("off");
+    expect((await invoke("PATCH", { stepCheck: "modelCheck" })).body.stepCheck).toBe("modelCheck");
+  });
+
+  it("rejects an id that isn't in the server's list, and saves nothing", async () => {
+    writeSettings({ stepCheck: "off" });
+    await expect(invoke("PATCH", { stepCheck: "doubleCheck" })).rejects.toThrow(/Invalid preference: stepCheck/);
+    await expect(invoke("PATCH", { stepCheck: false })).rejects.toThrow(/Invalid preference: stepCheck/);
+    expect(savedPreferences()).toEqual({ stepCheck: "off" });
+  });
+
+  it("comes with the server's list of kinds on every answer, which is never saved", async () => {
+    writeSettings({});
+    const kinds = [
+      { id: "off", label: "Off", description: expect.any(String) },
+      { id: "modelCheck", label: "Model check", description: expect.any(String) },
+    ];
+    expect((await invoke("GET")).body.stepCheckKinds).toEqual(kinds);
+    expect((await invoke("PATCH", { renderMarkdown: false })).body.stepCheckKinds).toEqual(kinds);
+    expect(savedPreferences()).not.toHaveProperty("stepCheckKinds");
+    expect((await load()).preferences).not.toHaveProperty("stepCheckKinds");
+    await expect(invoke("PATCH", { stepCheckKinds: [] })).rejects.toThrow(/Invalid preference/);
+  });
+});
+
 describe("the reasoning effort preference", () => {
   const writeSettings = (preferences: object) => {
     const dir = dataDir(home.dir);

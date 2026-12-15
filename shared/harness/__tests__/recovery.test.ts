@@ -432,6 +432,125 @@ describe("runPlan sets how a done step passed", () => {
   });
 });
 
+describe("runPlan with the step check off", () => {
+  const one = (): PlanStep[] => [{ id: "s1", text: "Set the limit", status: "pending" }];
+  const write = (printed: string) => ({ run: "src/limit.ts", printed, tool: "write_file" as const });
+
+  it("asks the model nothing and marks each step done when its reply ends ok", async () => {
+    const reply = scriptReplies([{ text: "Merged.", command: blocked }, { text: "Deleted." }]);
+    // An empty script: any check request fails the test.
+    scriptChecks([]);
+    const { cb, planRef } = setup(twoSteps(), reply, { checkSteps: false });
+    await runPlan(cb);
+
+    expect(statuses(planRef)).toEqual(["done", "done"]);
+    expect(planRef.current![0].outcome).toBe("passed");
+    expect(mockStreamChat).not.toHaveBeenCalled();
+    // No dispute retry and no recovery round: one reply per step.
+    expect(reply).toHaveBeenCalledTimes(2);
+    expect(cb.setAbort).not.toHaveBeenCalledWith(expect.anything(), "check");
+  });
+
+  it("still leaves a step whose reply failed pending", async () => {
+    const reply = scriptReplies([{ text: "", ok: false, error: "TypeError: fetch failed" }]);
+    scriptChecks([]);
+    const { cb, planRef } = setup(twoSteps(), reply, { checkSteps: false });
+    await runPlan(cb);
+    expect(statuses(planRef)).toEqual(["pending", "pending"]);
+    expect(planRef.current![0].note).toContain("The reply failed");
+  });
+
+  it("still runs the check command: fixed once, the step is done as addressed", async () => {
+    const reply = scriptReplies([{ text: "Wrote it.", command: write("30") }, { text: "Fixed.", command: write("300") }]);
+    scriptChecks([]);
+    const runCheckCommand = vi
+      .fn()
+      .mockResolvedValueOnce({ command: "npm test", output: "1 failed", passed: false })
+      .mockResolvedValueOnce({ command: "npm test", output: "ok", passed: true });
+    const { cb, planRef } = setup(one(), reply, {
+      checkSteps: false,
+      host: { ...testHost, runCheckCommand },
+      workingDir: "/work",
+      checkCommands: { "/work": "npm test" },
+    });
+    await runPlan(cb);
+    expect(runCheckCommand).toHaveBeenCalledTimes(2);
+    expect(planRef.current![0]).toMatchObject({ status: "done", outcome: "addressed" });
+    expect(mockStreamChat).not.toHaveBeenCalled();
+  });
+
+  it("still fails a step whose check command keeps failing", async () => {
+    const reply = scriptReplies([{ text: "Wrote it.", command: write("30") }, { text: "Tried.", command: write("31") }]);
+    scriptChecks([]);
+    const runCheckCommand = vi.fn().mockResolvedValue({ command: "npm test", output: "1 failed", passed: false });
+    const { cb, planRef } = setup(one(), reply, {
+      checkSteps: false,
+      host: { ...testHost, runCheckCommand },
+      workingDir: "/work",
+      checkCommands: { "/work": "npm test" },
+    });
+    await runPlan(cb);
+    expect(planRef.current![0].status).toBe("failed");
+    expect(planRef.current![0].note).toContain("`npm test` still fails");
+    expect(mockStreamChat).not.toHaveBeenCalled();
+  });
+
+  it("asks a step that did nothing once, telling it why, and marks it done when it then works", async () => {
+    // The first reply only read a file and ended with no text: nothing done.
+    const reply = scriptReplies([
+      { text: "", command: { run: "src/limit.ts", printed: "limit = 30", tool: "read_file" } },
+      { text: "Set the limit to 300.", command: write("300") },
+    ]);
+    scriptChecks([]);
+    const { cb, planRef } = setup(one(), reply, { checkSteps: false });
+    await runPlan(cb);
+    expect(reply).toHaveBeenCalledTimes(2);
+    const asked = reply.mock.calls[1][0] as string;
+    expect(asked).toContain("ended without any text");
+    expect(asked).toContain("Planning in your thinking doesn't count");
+    expect(planRef.current![0]).toMatchObject({ status: "done", outcome: "addressed" });
+    expect(mockStreamChat).not.toHaveBeenCalled();
+  });
+
+  it("fails a step that does nothing twice and stops the plan", async () => {
+    const reply = scriptReplies([{ text: "" }, { text: "  " }]);
+    scriptChecks([]);
+    const { cb, planRef } = setup(twoSteps(), reply, { checkSteps: false });
+    await runPlan(cb);
+    expect(reply).toHaveBeenCalledTimes(2);
+    expect(statuses(planRef)).toEqual(["failed", "pending"]);
+    expect(planRef.current![0].note).toContain("no text and changed nothing");
+  });
+
+  it("counts a quiet step that changed something as done, and a failed write as no change", async () => {
+    const quiet = scriptReplies([{ text: "", command: write("300") }]);
+    scriptChecks([]);
+    const a = setup(one(), quiet, { checkSteps: false });
+    await runPlan(a.cb);
+    expect(quiet).toHaveBeenCalledTimes(1);
+    expect(a.planRef.current![0]).toMatchObject({ status: "done", outcome: "passed" });
+
+    const refused = scriptReplies([{ text: "", command: write("Error: that isn't attached") }, { text: "Done it." }]);
+    const b = setup(one(), refused, { checkSteps: false });
+    await runPlan(b.cb);
+    expect(refused).toHaveBeenCalledTimes(2);
+    expect(b.planRef.current![0].status).toBe("done");
+  });
+
+  it("checks as before when it is on or left out", async () => {
+    for (const checkSteps of [true, undefined]) {
+      mockStreamChat.mockReset();
+      const reply = scriptReplies([{ text: "Set the limit." }, { text: "The check is wrong. STEP DONE" }]);
+      scriptChecks(["MISSING: the limit isn't 300"]);
+      const { cb, planRef } = setup(one(), reply, checkSteps === undefined ? {} : { checkSteps });
+      await runPlan(cb);
+      expect(mockStreamChat).toHaveBeenCalledTimes(1);
+      expect(reply).toHaveBeenCalledTimes(2);
+      expect(planRef.current![0].status).toBe("failed");
+    }
+  });
+});
+
 describe("runPlan never starts a recovery round after a failed reply or an abort", () => {
   const noRound = (reply: { mock: { calls: unknown[][] } }) =>
     expect(reply.mock.calls.some(([p]) => (p as string).includes("is blocked"))).toBe(false);

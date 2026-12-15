@@ -215,6 +215,9 @@ const MAX_CHANGE_CHARS = 12000;
 const MAX_CHANGES_CHARS = 24000;
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}\n… (cut)` : s);
 
+// Tool calls that change something: a file write or edit, or a command.
+const CHANGING_TOOLS = ["write_file", "edit_file", "run_command"];
+
 // What a step changed, from its write and command calls and their results.
 // An approved change uses the diff the user saw: its surrounding lines show
 // what an edit left alone, like an old line next to the new one.
@@ -223,7 +226,7 @@ function changesIn(messages: ChatMessage[]): string {
   const parts: string[] = [];
   for (const m of messages) {
     for (const c of m.toolCalls ?? []) {
-      if (!["write_file", "edit_file", "run_command"].includes(c.name)) continue;
+      if (!CHANGING_TOOLS.includes(c.name)) continue;
       let a: any = {};
       try {
         a = JSON.parse(c.arguments);
@@ -473,6 +476,29 @@ export function commandFailedPrompt(i: number, command: string, output: string):
   );
 }
 
+// With the step check off, nothing judges a step but its own reply. A reply
+// that ends with no text and made no change did nothing: models stop after
+// their thinking with an empty reply, and a step that only read files counts
+// as nothing too. A change call that came back with an Error: changed nothing.
+// `messages` is the step's turn so far, from its "Do step" on.
+export function stepDidNothing(messages: ChatMessage[]): boolean {
+  const results = new Map(messages.filter((m) => m.role === "tool").map((m) => [m.toolCallId!, m.content]));
+  const changed = messages
+    .flatMap((m) => m.toolCalls ?? [])
+    .some((c) => CHANGING_TOOLS.includes(c.name) && !(results.get(c.id) ?? "Error:").startsWith("Error:"));
+  const last = [...messages].reverse().find((m) => m.role === "assistant");
+  return !changed && !last?.content.trim();
+}
+
+// Sent once when a step did nothing (stepDidNothing) with the step check off.
+export function emptyStepPrompt(i: number): string {
+  return (
+    `Step ${i + 1} isn't done: your reply ended without any text, and no file was written or edited and no ` +
+    "command was run. Planning in your thinking doesn't count: only tool calls and your reply do. " +
+    "Do the step now, then end with a short reply saying what you did. If you can't do it, say why."
+  );
+}
+
 export function disputePrompt(i: number, missing: string): string {
   return (
     `The check says step ${i + 1} isn't done: ${missing}\n\n` +
@@ -584,7 +610,7 @@ export function weighDispute(messages: ChatMessage[], step: ChatMessage[]): Disp
     read: readCalls.length > 0,
     quotes: quotes.length,
     unmatched: quotes.filter((q) => !seen.includes(q)),
-    changed: calls.some((c) => ["write_file", "edit_file", "run_command"].includes(c.name) && ok(c.id)),
+    changed: calls.some((c) => CHANGING_TOOLS.includes(c.name) && ok(c.id)),
     reason: norm(replyText.replace(/```[\s\S]*?```/g, " ").replace(/STEP (NOT )?DONE/gi, "")),
   };
 }

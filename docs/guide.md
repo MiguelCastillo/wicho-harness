@@ -1514,6 +1514,39 @@ and "Principles: full wording").
   setting (first request only), and works much better with it on; Claude
   thinks on each of its requests, with the message's effort when its model
   takes one.
+  - **The setting.** Settings → Agent → **Plan step replies**, just below the
+    Verification loop, has a **Check model replies to determine if the step
+    is done** switch: the check judges each of a step's replies when it ends,
+    not the step after it's over. It's on by
+    default. The preference `stepCheck` stores the id of a step check kind
+    from the server's list (`backend/sessions/stepCheckKinds.ts`): today
+    `off` and `modelCheck` (the check described here). The server sends the
+    list with the preferences answer as `stepCheckKinds` (id, label,
+    description) and accepts only ids in it; the page draws it as a switch
+    while the list has one kind besides `off`, as a picker once it has more,
+    and draws nothing when the answer has no list. A settings file without
+    the key, or with an id the server doesn't know, reads as `modelCheck`,
+    so older files behave as before. A run reads the setting when it starts
+    (`backend/sessions/runStart.ts` turns it into the run's `checkSteps`; a
+    run that isn't given it checks), so changing it doesn't affect a run
+    already going. To add a kind, add an entry to the list and handle its id
+    there.
+  - **Turned off**: the model isn't asked. A step counts as done when its
+    reply ends without an error; a reply that ends in an error leaves it
+    pending. The folder's check command above still runs and still fails a
+    step the same way. No retry, dispute or recovery round follows, since
+    those only start after the check says a step isn't done. One exception:
+    a step that **did nothing** (`stepDidNothing` in `plan.ts`: its last
+    message has no text, and no file write, edit or command succeeded) is
+    asked once to do it (`emptyStepPrompt`, which says why: no text, no
+    change, and planning in thinking doesn't count). If it still did nothing
+    the step fails with a note saying so, and the plan stops. Models stop
+    after their thinking with an empty reply, and a step that only read files
+    did nothing either; a quiet step that changed something still counts as
+    done. One difference
+    with Stop: with the check on, a step stopped mid-reply stays pending; with
+    it off, a reply that still ends cleanly after Stop counts as done, and
+    the plan stops before the next step.
 - **Not done**: the model gets one retry, which starts by asking whether the
   check is right. The check is a model too, and it gets things wrong: seeing
   only diff hunks, it once called a function parameter "undefined". A small
@@ -2269,7 +2302,8 @@ with the user.
   `singleCheck`. Where a run starts, the server turns the kind into the
   turn loop's `verifyAnswers` and the kind id, which is saved with the
   verification result as `kind`. To add a kind, add an entry to the list and
-  handle its id there.
+  handle its id there. Plan steps have their own switch just below it,
+  **Plan step replies**, built the same way (see the step check under plans).
 - **What it sees.** A verification is a separate conversation with the same connection and
   model as the chat (its own chat id ends in `:verification`, like the step
   check's `:check`), with the read-only tools of the step check, limited to
