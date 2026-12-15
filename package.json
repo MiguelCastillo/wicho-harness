@@ -8,6 +8,7 @@
     "prod": "node backend/manager/main.ts",
     "prod:direct": "vite build && node backend/api/main.ts",
     "why": "node backend/why/cli.ts",
+    "jobs": "node backend/work/jobsCli.ts",
     "bench:template": "node scripts/templateBench.ts",
     "bench:scripted": "node scripts/scriptedBench.ts",
     "bench:plan": "node scripts/planBench.ts",

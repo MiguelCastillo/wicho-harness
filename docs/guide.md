@@ -892,6 +892,37 @@ says the chat was deleted. Details shows its folder, process id and group,
 the server that started it (id, pid, port, host, version and commit,
 checkout), the owner now, and any handover or takeover. Running and orphaned
 jobs have Stop, which shows the server's refusal under the job.
+
+**From a terminal**, with or without a server running: `npm run jobs -- list`
+(or `node backend/work/jobsCli.ts list` from any folder) prints the jobs
+`jobs.json` doesn't record as ended, newest first; `list --all` adds the ended
+ones. Each row has the job id, its recorded status, what the OS says of its
+process now (`live`: its pid with its recorded start time; `gone`: no process
+has its pid; `pid reused`: a process has its pid but another start time;
+`unknown`: a process has its pid but no start time was recorded), when it
+started, its chat id, the server that started it (host:port, version and
+commit) and its command, cut short. It only reads `jobs.json` and never writes
+it or a session file; an unreadable file is reported, not shown as empty. Jobs
+recorded before the start details existed aren't in `jobs.json`, so it can't
+list them.
+
+`npm run jobs -- stop <job>` stops one job; when its id is in more than one
+chat it is refused with the matches listed, and `<chat-id>:<job-id>` names
+one; an id not in `jobs.json` is an error. `stop --all` stops every job not
+recorded as ended, and any ended one whose process is still live. A stop
+signals only a job whose process is `live`: SIGTERM to its process group,
+then, if the group is still there after the jobs' stop grace (`stopGraceMs`, 5
+seconds) and its process hasn't been replaced by another with its pid,
+SIGKILL. It prints one line per job (`stopped`, `killed`, `already gone`,
+`skipped: pid reused`, `skipped: no start time recorded`, `still alive` after
+SIGKILL, or `failed` with the reason) and a total, and exits 1 when any job
+may still be alive (the last three). `--dry-run` says `would stop` for each
+live job and signals nothing. The stop doesn't write `jobs.json` or the chat:
+the job's own shell writes its end file, and the server that watches it, or
+the next one to look at its chat, records the end. Its waits are named
+settings (`StopSettings` in `backend/work/jobsCli.ts`: how often a group is
+checked, how long it may take to go after SIGKILL).
+
 `watchJobList` (`frontend/hooks/useJobList.ts`) loads the list, again on each
 `jobList` event and when the page is shown again, and every
 `JOB_LIST_REFRESH_MS` (60 seconds) as a backup for the other server's writes.

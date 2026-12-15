@@ -32,7 +32,7 @@ export const REGISTRY_VERSION = 1;
 // Read at call time, not at load, so a test can point the home folder elsewhere.
 export const jobRegistryFile = () => path.join(dataDir(), "jobs.json");
 
-interface RegistryFile {
+export interface RegistryFile {
   version: number;
   jobs: JobRegistryEntry[];
   [unknown: string]: unknown;
@@ -68,8 +68,9 @@ export function withJobs(entries: JobRegistryEntry[], sessionId: string, jobs: B
 const isEntry = (e: any): e is JobRegistryEntry => typeof e?.sessionId === "string" && typeof e?.id === "string";
 
 // The file as saved; an empty one when there is none. Throws when it can't be
-// read or isn't a list of jobs.
-async function readRegistryFile(): Promise<RegistryFile> {
+// read or isn't a list of jobs. Exported for the jobs command (jobsCli.ts),
+// which says so rather than showing an empty list.
+export async function readRegistryFile(): Promise<RegistryFile> {
   let text: string;
   try {
     text = await readFile(jobRegistryFile(), "utf8");
