@@ -28,10 +28,11 @@ import DriveFileMoveOutlinedIcon from "@mui/icons-material/DriveFileMoveOutlined
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
 import SubdirectoryArrowRightIcon from "@mui/icons-material/SubdirectoryArrowRight";
-import type { WorkEntry } from "../../../shared/api";
+import type { JobListItem, WorkEntry } from "../../../shared/api";
 import type { SessionSummary } from "../../../shared/types/index";
 import { StatusIcon } from "../plan/StatusMark";
 import WorkPanel from "./WorkPanel";
+import JobsPanel from "./JobsPanel";
 import { buildSessionTree, deleteLockedIds, groupNames, groupTree, type SessionNode } from "../../../shared/state/sessionTree";
 import { ARROW_SLOT } from "../shared/SectionHeader";
 import SectionHeader from "../shared/SectionHeader";
@@ -46,6 +47,7 @@ const INDENT = 1.5;
 // short; each scrolls on its own beyond that.
 const WORK_MIN_HEIGHT = "8rem";
 const SESSIONS_MIN_HEIGHT = "6rem";
+const JOBS_MIN_HEIGHT = "8rem";
 
 // Load the saved width, or default to 260.
 function loadWidth(): number {
@@ -334,6 +336,8 @@ export default function SessionsPanel({
   onClose,
   workEntries,
   onFollowUp,
+  jobs,
+  onStopJob,
 }: {
   sessions: SessionSummary[];
   currentId: string;
@@ -343,6 +347,10 @@ export default function SessionsPanel({
   // section below the sessions list (see WorkPanel).
   workEntries?: WorkEntry[];
   onFollowUp?: (entry: WorkEntry) => void;
+  // Every chat's background jobs: shown under their own collapsible section
+  // below the work (see JobsPanel). Without onStopJob there is no Stop.
+  jobs?: JobListItem[];
+  onStopJob?: (job: JobListItem) => Promise<void>;
   // A reply is running: switching chats would cut it off, so only the
   // current one stays clickable.
   busy: boolean;
@@ -368,6 +376,8 @@ export default function SessionsPanel({
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   // The work-in-progress section, open by default. Kept here only, not saved.
   const [workOpen, setWorkOpen] = useState(true);
+  // The background jobs section, open by default. Kept here only, not saved.
+  const [jobsOpen, setJobsOpen] = useState(true);
   // The sessions section (search + list), open by default. Kept here only, not
   // saved: the panel already remembers its width, and the section's state is
   // per-visit, like the groups' and the work section's.
@@ -508,6 +518,19 @@ export default function SessionsPanel({
         // handle out of reach.
         <Box sx={{ overflowY: "auto", flex: "1 1 0", minHeight: WORK_MIN_HEIGHT, px: 1 }}>
           <WorkPanel entries={workEntries ?? []} onFollowUp={onFollowUp} />
+        </Box>
+      )}
+      {/* Every chat's background jobs, under their own header. */}
+      <SectionHeader
+        title="Background jobs"
+        open={jobsOpen}
+        onToggle={() => setJobsOpen((o) => !o)}
+        count={(jobs ?? []).length}
+        sx={{ mt: 1 }}
+      />
+      {jobsOpen && (
+        <Box sx={{ overflowY: "auto", flex: "1 1 0", minHeight: JOBS_MIN_HEIGHT, px: 1 }}>
+          <JobsPanel jobs={jobs ?? []} onStop={onStopJob} />
         </Box>
       )}
     </Box>

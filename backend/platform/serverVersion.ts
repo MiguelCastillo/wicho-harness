@@ -14,7 +14,36 @@
 // whenServing, which all three servers pass through): a process that never
 // serves answers null, and no git is started for it.
 
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { buildStamp } from "./buildStamp.ts";
+
+// The folder of the checkout this server's code was loaded from.
+export const CHECKOUT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+let appVersionRead: string | null | undefined;
+
+// The `version` in the checkout's package.json, read once; null when it can't
+// be read or has none.
+export function appVersion(): string | null {
+  if (appVersionRead === undefined) {
+    try {
+      const version = JSON.parse(readFileSync(path.join(CHECKOUT_DIR, "package.json"), "utf8"))?.version;
+      appVersionRead = typeof version === "string" && version ? version : null;
+    } catch {
+      appVersionRead = null;
+    }
+  }
+  return appVersionRead;
+}
+
+// The git commit (short hash) in the running server's version label, or null
+// when the label is unknown.
+export async function serverCommit(): Promise<string | null> {
+  const label = await serverVersion();
+  return label ? label.slice(label.indexOf("-") + 1) : null;
+}
 
 // The started computation, or null when nothing started one. Started once:
 // a second call keeps the first promise, so the label is the one made at

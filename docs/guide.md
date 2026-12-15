@@ -787,9 +787,21 @@ then returns the job's id at once while the command keeps running.
 `read_job` returns the job's status and the output printed since the last
 read, 20,000 bytes at most; `stop_job` stops it and everything it started.
 Neither asks: they only reach the chat's own jobs. A chat may have 3 jobs
-running at once.
+running at once. Where reads continue from is kept in memory only, so a read
+after a restart starts again from the beginning of the output.
 
-When a job ends (by itself, stopped, or lost because its server is gone), its
+Each job records, as it starts, what it is and where it came from
+(`BackgroundJob` in `shared/types/session.ts`): `process`, its own pid, its
+process group (the same number, since it leads its own group) and its start
+time as the OS reports it (`backend/io/processInfo.ts`; null if it ended
+before it could be read), so a later pid with another start time is known to
+be a different process; `startedBy`, the server that started it (id, pid,
+port, host name, package.json version, git commit, checkout folder), which
+never changes; `origin`, the chat, the chat a plan thread sits under, and the
+plan step running then; and `owner`, the server watching it now. Jobs
+recorded before these fields existed load as they are, without them.
+
+When a job ends (by itself, stopped, or lost because its process is gone and left no word of how it ended), its
 record keeps its last 5 output lines, and the chat update of the next message
 says so: one line per job with its id, command and how it ended, with those
 lines under it (`jobsUpdate` in `shared/harness/jobNotes.ts`). Each job is
@@ -810,12 +822,79 @@ The limits are named settings, `JobSettings` in `backend/work/jobs.ts`
 (changed with `setJobSettings`): `maxRunning` (3 running jobs per chat),
 `readBytes` (20,000 bytes per read), `stopGraceMs` (5 seconds from SIGTERM to
 SIGKILL), and `tailLines` / `tailBytes` (the last 5 lines, from the last
-2,000 bytes, that an ended job keeps). The jobs are `jobs` on the chat's
+2,000 bytes, that an ended job keeps), and `watchMs` (2 seconds between
+checks on a job taken over from another server, below). The jobs are `jobs` on the chat's
 `session.json`, and each output goes to `jobs/<id>.log` in its session folder.
-Jobs keep running when the server stops. After a restart a job still marked
-running, whose server is gone, becomes "lost" the next time that chat's jobs
-are touched or a reply starts; where reads continue from is kept in memory
-only, so a read after a restart starts again from the beginning of the output.
+When a job ends, its own shell writes how it ended to `jobs/<id>.end`
+(`exit <code>` or `signal SIG<name>`), even with no server watching; only a
+SIGKILL to the whole job leaves no such file. Every chat's jobs are also
+listed in one file in the data folder, `~/.wicho/jobs.json` (`backend/work/jobRegistry.ts`):
+each job with its session id, owner, status and start details, updated with
+every write of a chat's jobs (start, end, stop, lost mark). Two servers can
+share it: each update holds the `job-registry` file lock and writes through a
+temporary file and a rename, and an update that fails is logged and made up
+by the chat's next job write. Jobs recorded before the start details existed
+aren't listed, and a deleted chat's jobs stay listed.
+
+Jobs keep running when the server stops, and the next server takes them
+over. As the prod server shuts down (a restart, a stop, or the second signal;
+`backend/api/main.ts`), `handOverJobs` marks each job it watches with
+`handedOver` (its server id and the time), in the chat and so in `jobs.json`.
+As a server starts, next to the run recovery (`whenServing` in
+`backend/api/plugin.ts`), `recoverJobs` looks at every chat `jobs.json` lists
+with a running job. A running job is left by its owner when it was handed over
+or its owner's process is gone (a crash, or the dev server, which hands
+nothing over). While its process is still the one it started (the same pid
+and OS start time), the server becomes its owner and records `takenOver` (the
+owner it took it from and when); it can't wait on a process it didn't start,
+so it checks every `watchMs` (2 seconds, a `JobSettings` field) and reads the
+end file once the process is gone. A left job whose process is gone is
+settled with its end file, or "lost" without one (a SIGKILL to the whole job,
+or a reused pid). The same settling happens whenever a chat's jobs are looked
+at or a reply starts, so a server that missed the start-up look still catches
+them. A job taken over ends the same way as one the server started: its end
+record from the end file, its last output lines, its note in the chat,
+`onJobEnd` and the chat update line. `stop_job` on it signals its process
+group, each signal only after checking the OS start time again, so a reused
+pid is never signalled; `read_job` reads it as before.
+
+A **lost** job is one whose process is gone with no end file, so how it
+ended isn't known; it is a status saved on the job. A job still running
+(same process) that no live server watches is **orphaned**: it is worked out
+each time the jobs are read, not saved, because its status is still running. Its chat was deleted, or the write that would have taken it
+over failed (logged as `jobs.settleNotSaved`). `read_job` says so, and it can
+still be stopped: `stop_job` watches it just for the stop, without becoming
+its owner. For a deleted chat, `jobs.json` is the only record left:
+`listEveryJob` (what the jobs panel lists) settles that chat's jobs whose
+process is gone there (end file, or "lost"), marks the running ones
+`orphaned`, and `stopListedJob` stops one and writes its end there. A job
+whose chat is deleted while this server watches it also gets its end written
+in `jobs.json`.
+
+The jobs panel reads them through `backend/api/jobRoutes.ts`. `GET /api/jobs`
+answers `{ jobs }`: every job `listEveryJob` gives, newest first, each with
+`orphaned` and its chat's `title` (null when the chat is deleted or can't be
+read). `POST /api/jobs/<session>/<job>/stop` stops one through
+`stopListedJob` (the same checks as `stop_job`) and answers `{ job }` once its
+end is written: 404 when the chat has no such job (for a deleted chat, when
+`jobs.json` lists none), 409 when it can't be stopped from here (another live
+server watches it, or it has no recorded process). Every write of `jobs.json`
+from this server also sends a `jobList` event (id "", no data) on the
+list-wide event stream, so the panel asks again; a write by another server
+isn't announced here.
+
+The panel is the **Background jobs** section of the sessions panel, under
+Work in progress (`frontend/components/work/JobsPanel.tsx`). Each job shows its
+command, its state (Running, Orphaned, Done, Failed for a nonzero exit or a
+signal, Stopped, Lost; `jobState` in `frontend/state/jobList.ts`), how long it
+ran (counting up while it runs), and its chat: Open chat goes there, or it
+says the chat was deleted. Details shows its folder, process id and group,
+the server that started it (id, pid, port, host, version and commit,
+checkout), the owner now, and any handover or takeover. Running and orphaned
+jobs have Stop, which shows the server's refusal under the job.
+`watchJobList` (`frontend/hooks/useJobList.ts`) loads the list, again on each
+`jobList` event and when the page is shown again, and every
+`JOB_LIST_REFRESH_MS` (60 seconds) as a backup for the other server's writes.
 
 Not built yet, and meant to attach to the job list on the session and
 `onJobEnd`: a job ending doesn't start a reply by itself (the model hears of
@@ -4846,7 +4925,9 @@ run on their own with longer limits.
     environment, time limit, output cap, abort signal) and returns its output
     and how it ended; `startShell` starts one in the background with its
     output going to a file and returns at once, with a way to signal its
-    process group and a promise of how it ended; `execShell` runs one to the
+    process group and a promise of how it ended; `adoptShell` watches one
+    another server started (it checks the process until it is gone, then
+    reads its end file) with the same way to signal it; `execShell` runs one to the
     end like `execFile`; `readShellLoginEnv` reads the login shell's
     environment or says why it couldn't (`setShellRunner`,
     `resetShellRunner`). The terminal tool, background jobs

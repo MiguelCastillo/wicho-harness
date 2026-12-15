@@ -11,7 +11,9 @@
 // matched the same way: its output is appended to the call's output file at
 // once, and it ends on the next tick (exit code 0, or as `fail` says), or,
 // with untilKilled, only when it is sent a signal it doesn't ignore; the test
-// can also write more output and end it by hand (FakeShell.started). A call no
+// can also write more output and end it by hand (FakeShell.started). Taking
+// over a command another server started needs no handler (FakeShell.adopted).
+// A call no
 // handler matches is refused with a message naming the command, the folder,
 // the test and the fix.
 //
@@ -22,7 +24,9 @@ import { expect } from "vitest";
 
 import {
   setShellRunner,
+  type AdoptedShell,
   type LoginEnvCall,
+  type ShellAdopt,
   type LoginEnvResult,
   type ShellEnd,
   type ShellExec,
@@ -78,7 +82,18 @@ export interface ShellLoginEnvHandler {
 export type ShellHandler = ShellCommandHandler | ShellLoginEnvHandler;
 
 export type ShellCommandCall = ({ kind: "stream" } & ShellRun) | ({ kind: "start" } & ShellStart) | ({ kind: "exec" } & ShellExec);
-export type ShellCall = ShellCommandCall | ({ kind: "loginEnv" } & LoginEnvCall);
+export type ShellCall = ShellCommandCall | ({ kind: "loginEnv" } & LoginEnvCall) | ({ kind: "adopt" } & ShellAdopt);
+
+// A command another server left running that the code under test took over.
+// It never polls: it ends when it is sent a signal (with that signal) or when
+// the test ends it (`null`: gone with no end file).
+export interface FakeAdopted {
+  call: ShellAdopt;
+  signals: NodeJS.Signals[];
+  released: boolean;
+  end(how: ShellEnd | null): void;
+  ended: boolean;
+}
 
 // A command the fake started in the background, for the test to drive.
 export interface FakeStarted {
@@ -98,6 +113,8 @@ export interface FakeShell {
   calls: ShellCall[];
   // The commands started in the background, in order.
   started: FakeStarted[];
+  // The commands taken over, in order. Every take-over is answered.
+  adopted: FakeAdopted[];
   // Puts back the runner that was there before fakeShell.
   restore: () => void;
 }
@@ -106,8 +123,13 @@ export interface FakeShell {
 // which test, and how to fix it.
 export function unmockedShellMessage(call: ShellCall): string {
   const test = expect.getState().currentTestName ?? "(outside a test)";
-  const what = call.kind === "loginEnv" ? `${call.shell} -lc 'env -0' (reading the login environment)` : `${call.shell} -c ${call.command}`;
-  const folder = call.kind === "loginEnv" ? "(none)" : call.cwd;
+  const what =
+    call.kind === "adopt"
+      ? `process ${call.pid} (taking over a job another server started)`
+      : call.kind === "loginEnv"
+        ? `${call.shell} -lc 'env -0' (reading the login environment)`
+        : `${call.shell} -c ${call.command}`;
+  const folder = call.kind === "loginEnv" || call.kind === "adopt" ? "(none)" : call.cwd;
   return (
     `Unit tests don't run a real shell. This call has no fake:\n` +
     `  ${what}\n` +
@@ -131,6 +153,9 @@ export const refusingShellRunner: ShellRunner = {
   },
   start: async (call) => {
     throw new UnmockedShellError({ kind: "start", ...call });
+  },
+  adopt: (call) => {
+    throw new UnmockedShellError({ kind: "adopt", ...call });
   },
   exec: async (call) => {
     throw new UnmockedShellError({ kind: "exec", ...call });
@@ -234,9 +259,37 @@ function start(handler: ShellCommandHandler, call: ShellStart): { fake: FakeStar
   return { fake, shell };
 }
 
+function adopt(call: ShellAdopt): { fake: FakeAdopted; shell: AdoptedShell } {
+  let finish!: (end: ShellEnd | null) => void;
+  const ended = new Promise<ShellEnd | null>((resolve) => (finish = resolve));
+  const fake: FakeAdopted = {
+    call,
+    signals: [],
+    released: false,
+    ended: false,
+    end: (how) => {
+      if (fake.ended || fake.released) return;
+      fake.ended = true;
+      finish(how);
+    },
+  };
+  const shell: AdoptedShell = {
+    pid: call.pid,
+    ended,
+    kill: (signal) => {
+      if (fake.ended) return;
+      fake.signals.push(signal);
+      fake.end({ code: null, killedBy: signal });
+    },
+    release: () => void (fake.released = true),
+  };
+  return { fake, shell };
+}
+
 export function fakeShell(handlers: readonly ShellHandler[]): FakeShell {
   const calls: ShellCall[] = [];
   const started: FakeStarted[] = [];
+  const adopted: FakeAdopted[] = [];
   const previous = setShellRunner({
     stream: async (run) => {
       const call = { kind: "stream" as const, ...run };
@@ -252,6 +305,12 @@ export function fakeShell(handlers: readonly ShellHandler[]): FakeShell {
       if (!handler) throw new UnmockedShellError(call);
       const { fake, shell } = start(handler, run);
       started.push(fake);
+      return shell;
+    },
+    adopt: (run) => {
+      calls.push({ kind: "adopt", ...run });
+      const { fake, shell } = adopt(run);
+      adopted.push(fake);
       return shell;
     },
     exec: async (run) => {
@@ -270,5 +329,5 @@ export function fakeShell(handlers: readonly ShellHandler[]): FakeShell {
       return handler.loginEnv;
     },
   });
-  return { calls, started, restore: () => void setShellRunner(previous) };
+  return { calls, started, adopted, restore: () => void setShellRunner(previous) };
 }

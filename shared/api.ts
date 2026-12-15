@@ -23,7 +23,7 @@ export { readUsage } from "./connections/wires/completions.ts";
 import { closeOpenToolCalls, countBuckets, scaleBuckets, toolResultSizes, clearOldToolResults, clearedBy, cutItemsFor, keptItemTokens, oldResults, replyWindow, requestCount, rereads, resultCount, thinkingReadBacks, withStepReports, withoutOldThinking } from "./harness/index.ts";
 import { type Connection, type Experiments, type ThinkingBack, type VendorPreferences, capabilitiesFromList, connection } from "./connections/index.ts";
 import { installedDetails } from "./models/modelCapabilities.ts";
-import type { ToolCall, ChatMessage, StreamDelta, ChatRequest, ChatReply, Kind, Api, Buckets, ToolResultSize, Cleared, Model, Connector, ModelDetails, ModelOptions, Purpose, Capabilities, ToolOutcome, ToolCallContext, ToolContext, ProjectInstructionsFixed, Attachment, AttachmentTarget, Session, FolderProblem, SessionSummary, Todo, WorktreeStatus, Effort, StepContext } from "./types/index.ts";
+import type { ToolCall, ChatMessage, StreamDelta, ChatRequest, ChatReply, Kind, Api, Buckets, ToolResultSize, Cleared, Model, Connector, ModelDetails, ModelOptions, Purpose, Capabilities, ToolOutcome, ToolCallContext, ToolContext, ProjectInstructionsFixed, Attachment, AttachmentTarget, Session, FolderProblem, SessionSummary, Todo, BackgroundJob, JobRegistryEntry, WorktreeStatus, Effort, StepContext } from "./types/index.ts";
 export { EFFORTS, isEffort, type Experiments } from "./connections/index.ts";
 
 export interface SearchResult {
@@ -978,6 +978,15 @@ export interface WorkEntry {
   source: string | null;
 }
 export const getWorkInProgress = (dir: string) => call<WorkEntry[]>("GET", `/api/work-in-progress?dir=${encodeURIComponent(dir)}`);
+// Every chat's background jobs, for the jobs panel (see backend/api/jobRoutes.ts),
+// newest first: each as jobs.json lists it, with `orphaned` (running, and no
+// live server watches it) and its chat's `title` (null when the chat is deleted).
+export type JobListItem = JobRegistryEntry & { orphaned: boolean; title: string | null };
+export const listAllJobs = () => call<{ jobs: JobListItem[] }>("GET", "/api/jobs").then((r) => r.jobs);
+// Stops one job as stop_job does, answering once its end is written. A 409
+// says it can't be stopped from this server.
+export const stopListedJob = (sessionId: string, jobId: string) =>
+  call<{ job: BackgroundJob | null }>("POST", `/api/jobs/${encodeURIComponent(sessionId)}/${encodeURIComponent(jobId)}/stop`, {});
 // Merging one work stream into main (see backend/api/workInProgressRoutes.ts). An
 // attempt replays the branch, runs the checks, then waits for approval.
 export interface MergeCheckResult {

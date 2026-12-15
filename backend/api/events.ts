@@ -18,7 +18,10 @@
 //                                   the list row, data.revision the new revision),
 //                                   `removed`, `thread`, `jobs` (the session's
 //                                   background jobs changed: data is { jobs,
-//                                   revision }, see work/jobs.ts), `work` (the work
+//                                   revision }, see work/jobs.ts), `jobList` (the
+//                                   list of every chat's jobs, GET /api/jobs, may
+//                                   have changed: id is "", data is {}; "ask
+//                                   again", like `work`), `work` (the work
 //                                   list may have changed: id is "", data is {};
 //                                   it means "ask again", it carries no list),
 //                                   `restart` (the restart state changed:
@@ -76,7 +79,7 @@ const actionsKey = (run: any, actions: string[]) =>
 // (the set of file names in the build folder moved: a new version is on
 // disk) belongs to this stream too, like `restart`: every page listens to it,
 // and it is sent as it happens right after the snapshot.
-const GLOBAL_TYPES = new Set<hub.HubEventType>(["status", "saved", "removed", "thread", "jobs", "work", "update"]);
+const GLOBAL_TYPES = new Set<hub.HubEventType>(["status", "saved", "removed", "thread", "jobs", "jobList", "work", "update"]);
 
 // What a `restart` event says, decided here (AGENTS.md: the server decides,
 // the page never works it out itself):

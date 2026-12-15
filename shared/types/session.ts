@@ -226,17 +226,41 @@ export interface BackgroundJob {
   // The folder it runs in.
   cwd: string;
   // "done": it ended by itself (exitCode, or signal if one ended it);
-  // "stopped": it was stopped on request; "lost": the server that started it
-  // is gone, so how it ended is not known.
+  // "stopped": it was stopped on request; "lost": its process is gone and
+  // left no word of how it ended.
   status: BackgroundJobStatus;
   exitCode: number | null;
   signal: string | null;
   startedAt: number;
   // Null while it runs.
   endedAt: number | null;
-  // The server that started it: its id (fresh at each start-up) and process
-  // id. A running job whose server is gone is "lost".
+  // The server that watches it: the one that started it, or the one that took
+  // it over since (`takenOver`). Its id (fresh at each start-up) and process id.
   owner: { serverId: string; pid: number };
+  // The last time a server that owned it handed it over as it shut down,
+  // still running: that server's id and when. While `serverId` is the
+  // owner's, it waits for the next server to take it over. Missing when no
+  // server has handed it over.
+  handedOver?: { serverId: string; at: number };
+  // The last time a server took it over (after a handover, or after its owner
+  // was gone): the owner it took it from and when. Missing when it never
+  // changed owner.
+  takenOver?: { from: string; at: number };
+  // The job's own process, as started: the shell's process id, its process
+  // group (the shell leads its own, so it is the same number) and its start
+  // time as the OS reports it (see backend/io/processInfo.ts), null when the
+  // OS couldn't say, e.g. it had already ended. A pid alive with another start
+  // time is a different process. Missing on jobs recorded before it.
+  process?: { pid: number; pgid: number; osStartTime: string | null };
+  // The server that started it, as it was then; unlike `owner`, never
+  // changes. `version` is package.json's, `commit` the short git hash it
+  // runs (null when not known), `checkout` the folder its code came from.
+  // Missing on jobs recorded before it.
+  startedBy?: JobServer;
+  // Where it was started: the session, the session it is nested under (the
+  // chat a plan thread came from), and the plan step running then, if any.
+  // Missing on jobs recorded before it.
+  origin?: JobOrigin;
   // The last lines of its output when it ended, for the chat update that says
   // so (see jobsUpdate in shared/harness/jobNotes.ts). Missing while it runs,
   // and when it printed nothing.
@@ -247,6 +271,39 @@ export interface BackgroundJob {
 }
 
 export type BackgroundJobStatus = "running" | "done" | "stopped" | "lost";
+
+export interface JobServer {
+  serverId: string;
+  pid: number;
+  // 0 if the server hadn't said which port it listens on.
+  port: number;
+  hostname: string;
+  version: string | null;
+  commit: string | null;
+  checkout: string;
+}
+
+export interface JobOrigin {
+  sessionId: string;
+  parentId?: string;
+  // The plan (its planId, when it has one) and the step that was running, by
+  // id and number from 1.
+  planId?: string;
+  stepId?: string;
+  stepNumber?: number;
+}
+
+// One job in the server-wide list of every chat's jobs (the data folder's
+// jobs.json, see backend/work/jobRegistry.ts): the job's record without its
+// chat-only parts (`tail`, `anchor`), with the session it belongs to and when
+// the entry last changed. Only jobs recorded with their start details are listed.
+export interface JobRegistryEntry extends Omit<BackgroundJob, "tail" | "anchor" | "process" | "startedBy" | "origin"> {
+  sessionId: string;
+  process: NonNullable<BackgroundJob["process"]>;
+  startedBy: JobServer;
+  origin: JobOrigin;
+  updatedAt: number;
+}
 
 // How a thread's run ended: every step done, every step done but files in the
 // thread's worktree not committed, a step failed, or none of these. Notes saved

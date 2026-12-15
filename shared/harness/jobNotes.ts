@@ -12,11 +12,12 @@
 
 import type { BackgroundJob, ChatMessage } from "../types/index.ts";
 
-// How a job stands, in a few words for the model.
-export function jobStatusText(job: BackgroundJob): string {
+// How a job stands, in a few words for the model. `orphaned`: it runs with no
+// wicho server watching it (backend/work/jobs.ts).
+export function jobStatusText(job: BackgroundJob, orphaned = false): string {
   switch (job.status) {
     case "running":
-      return "running";
+      return orphaned ? "running, orphaned: no wicho server watches it, but stop_job can still stop it" : "running";
     case "done":
       return job.exitCode !== null ? `ended, exit code ${job.exitCode}` : `ended, killed by ${job.signal}`;
     case "stopped":

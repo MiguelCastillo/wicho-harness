@@ -32,6 +32,7 @@ import { isAsked, workingRuns } from "./restartState.ts";
 // begins. 0 until the server says (setOwnerPort).
 let ownerPort = 0;
 export const setOwnerPort = (port: number) => void (ownerPort = port);
+export const ownerPortNow = (): number => ownerPort;
 
 // A record whose owner never checked in (a run begun before the server said
 // which port it listens on) has no way to look dead. The drain gives it the
@@ -122,11 +123,11 @@ export function noteChanged(id: string, path: string): Promise<void> {
 
 setChangedFileSink((session, path) => void noteChanged(session, path).catch(() => {}));
 
-export type HubEventType = "status" | "step" | "ask" | "session" | "saved" | "removed" | "thread" | "jobs" | "ack" | "work" | "restart" | "update";
+export type HubEventType = "status" | "step" | "ask" | "session" | "saved" | "removed" | "thread" | "jobs" | "jobList" | "ack" | "work" | "restart" | "update";
 
 export interface HubEvent {
   type: HubEventType;
-  id: string; // the session ("" for `work`, which belongs to no session)
+  id: string; // the session ("" for `work` and `jobList`, which belong to no session)
   data: Record<string, unknown>;
 }
 

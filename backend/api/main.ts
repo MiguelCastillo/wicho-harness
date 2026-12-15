@@ -32,6 +32,7 @@ import { prepareLoginEnv } from "../tools/terminal.ts";
 import { loadExtraTools } from "../tools/tools.ts";
 import { openRequests } from "../platform/upstreamLog.ts";
 import { noteShutdown } from "./events.ts";
+import { handOverJobs } from "../work/jobs.ts";
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -327,7 +328,10 @@ function main() {
       // cut happens on a restart; the drain itself never cuts.
       log("server.shutdown", { signal, again: true, upstream: openRequests() });
       console.log(`wicho: ${signal} again, exiting now`);
-      void cutAllRuns(runOptionsOf).finally(() => process.exit(1));
+      void cutAllRuns(runOptionsOf)
+        .catch(() => {})
+        .then(() => handOverJobs())
+        .finally(() => process.exit(1));
     }
     closing = true;
     // Live-update streams that close from here on say `shutdown` in the log.
@@ -349,9 +353,12 @@ function main() {
       // without the restart marker, and the page shows no restart line on it.
       // Only a run still parked at a question is stopped (it has no request to
       // wait for), and it keeps the marker: it did not finish.
+      // Background jobs keep running: each is marked handed over, for the
+      // server that comes back to take over (see handOverJobs in jobs.ts).
       void drainUntilQuiet()
         .then(() => stopAllRuns())
         .catch(() => {})
+        .then(() => handOverJobs())
         .then(() => {
           // The last word of the restart state: pages hear it go back to idle
           // and then the server go, through their dropped event streams. The
@@ -367,8 +374,10 @@ function main() {
     // the connections. Forced: the process goes down after the grace, so a
     // run still going is cut, the way it always was.
     console.log(`wicho shutting down (${signal}): ${open} request${open === 1 ? "" : "s"} still open, ${GRACE_MS / 1000}s to finish`);
+    // Background jobs keep running here too, handed over to the next server.
     const finish = async () => {
       await stopAllRuns({ force: true }).catch(() => {});
+      await handOverJobs();
       process.exit(0);
     };
     server.close(() => void finish());

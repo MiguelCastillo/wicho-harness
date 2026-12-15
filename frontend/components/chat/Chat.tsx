@@ -79,7 +79,7 @@ import ReplyOutlinedIcon from "@mui/icons-material/ReplyOutlined";
 import FactCheckOutlinedIcon from "@mui/icons-material/FactCheckOutlined";
 import MicIcon from "@mui/icons-material/Mic";
 import { keyframes } from "@mui/material/styles";
-import { type Experiments, type ModelSettings, type Preferences, rememberFolder, setCheckCommand, getConnectors, getExperiments, getModelSettings, getPreferences, getToolContext, getPersonas, type PersonaList, listModels, loadModel, unloadModel, pickAttachments, getRecentFolders, deleteSession, deleteImage, getSession, getWorktreeStatuses, listSessions, renameSession, saveSession, createSession, changeEnvironment, noteRevision, setOpenSession, sessionHeaders, ApiError, fieldProblemsOf, MAX_REPLY_QUOTE, verifyReply } from "../../../shared/api";
+import { type Experiments, type ModelSettings, type Preferences, rememberFolder, setCheckCommand, getConnectors, getExperiments, getModelSettings, getPreferences, getToolContext, getPersonas, type PersonaList, listModels, loadModel, unloadModel, pickAttachments, getRecentFolders, deleteSession, deleteImage, getSession, getWorktreeStatuses, listSessions, renameSession, saveSession, createSession, changeEnvironment, noteRevision, setOpenSession, sessionHeaders, ApiError, fieldProblemsOf, MAX_REPLY_QUOTE, verifyReply, stopListedJob, type JobListItem } from "../../../shared/api";
 import { clearField, noFieldMarks, pickerMarks, recordRefusal, type FieldMarks } from "../../lib/fieldMarks";
 import UsageWarning from "./UsageWarning";
 import PersonaPicker, { PERSONA_PICKER_IN_CHAT } from "../settings/PersonaPicker";
@@ -151,6 +151,7 @@ import { ATTACHMENTS_LOCKED_NOTE, folderChangeUnfreezes, folderForNewChat, folde
 import { reuseOrNew } from "../../state/newSessionId";
 import SessionsPanel from "../work/SessionsPanel";
 import { useWorkInProgress } from "../../hooks/useWorkInProgress";
+import { useJobList } from "../../hooks/useJobList";
 import { followUpMessage } from "../../state/followUpMessage";
 import Panel, { PanelAction, PanelButton } from "../shared/Panel";
 import QueuedMessages from "./QueuedMessages";
@@ -1288,6 +1289,12 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // On phones the panel is a drawer that starts closed every time.
   const [drawerOpen, setDrawerOpen] = useState(false);
   const workEntries = useWorkInProgress(workingDir);
+  // Every chat's background jobs, for their section in the sessions panel.
+  const jobList = useJobList();
+  const stopJobFromList = useCallback(
+    (j: JobListItem) => stopListedJob(j.sessionId, j.id).then(() => jobList.reload()),
+    [jobList.reload],
+  );
   // What was last saved or loaded, so opening a chat doesn't save it again
   // (which would move it to the top of the list).
   const savedKey = useRef("");
@@ -3214,6 +3221,8 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
           onClose={() => setDrawerOpen(false)}
           workEntries={workEntries}
           onFollowUp={followUpWork}
+          jobs={jobList.jobs}
+          onStopJob={stopJobFromList}
         />
       }
       top={

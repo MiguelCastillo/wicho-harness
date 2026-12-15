@@ -77,17 +77,17 @@ const readJobTool: ToolSpec = {
   summary: "Read a background job's status and the output it printed since the last read.",
   definition: fn(
     "read_job",
-    "Return a background job's status (running, ended with its exit code, stopped or lost) and the output it " +
+    "Return a background job's status (running, orphaned, ended with its exit code, stopped or lost) and the output it " +
       `printed since the last read_job, at most ${jobSettings().readBytes} bytes; the rest comes with the next ` +
       "call. Only this chat's jobs. Call it when you need the result; don't call it repeatedly to wait for a " +
       "job: do other work in between, or end your reply and let the chat update report the end.",
     { type: "object", properties: { id: idParam }, required: ["id"] },
   ),
   async run(ctx, args) {
-    const { job, output, more } = await readJob(sessionOf(ctx), jobIdOf(args));
-    note(ctx, { status: job.status, bytes: Buffer.byteLength(output), more });
+    const { job, output, more, orphaned } = await readJob(sessionOf(ctx), jobIdOf(args));
+    note(ctx, { status: job.status, bytes: Buffer.byteLength(output), more, ...(orphaned ? { orphaned } : {}) });
     return [
-      `Job ${job.id} ($ ${job.command}): ${jobStatusText(job)}`,
+      `Job ${job.id} ($ ${job.command}): ${jobStatusText(job, orphaned)}`,
       output.trimEnd() || "(no new output)",
       ...(more ? [`[${more} more bytes of output; call read_job again for them]`] : []),
     ].join("\n");

@@ -25,6 +25,13 @@ describe("jobStatusText", () => {
     expect(jobStatusText(job("j", { status: "stopped", exitCode: null }))).toBe("stopped");
     expect(jobStatusText(job("j", { status: "lost", exitCode: null }))).toMatch(/^lost: /);
   });
+
+  it("says a running job is orphaned and can still be stopped", () => {
+    expect(jobStatusText(job("j", { status: "running" }), true)).toBe(
+      "running, orphaned: no wicho server watches it, but stop_job can still stop it",
+    );
+    expect(jobStatusText(job("j", { exitCode: 0 }), true)).toBe("ended, exit code 0");
+  });
 });
 
 describe("jobsUpdate", () => {

@@ -30,6 +30,7 @@ import { selfOrigin } from "../platform/selfOrigin.ts";
 import { contextCountRoutes } from "../models/contextCount.ts";
 import { sessionRoutes } from "../sessions/sessions.ts";
 import { workInProgressRoutes } from "./workInProgressRoutes.ts";
+import { jobRoutes } from "./jobRoutes.ts";
 import { updateRoutes } from "./updateRoutes.ts";
 import { loadExtraTools, toolRoutes } from "../tools/tools.ts";
 import { modelAdminRoutes } from "../models/modelAdmin.ts";
@@ -64,6 +65,7 @@ async function route(r: Route) {
   if (await contextCountRoutes(r)) return;
   if (await sessionRoutes(r)) return;
   if (await workInProgressRoutes(r)) return;
+  if (await jobRoutes(r)) return;
   if (await ruleRoutes(r)) return;
   if (await personaRoutes(r)) return;
   if (await skillRoutes(r)) return;
@@ -260,6 +262,11 @@ export function whenServing(httpServer: Server | null, app?: RequestListener, ht
     void import("../sessions/resume.ts")
       .then((m) => m.recoverAndResume())
       .catch((e) => console.warn(`Couldn't resume interrupted chats at start-up: ${e}`));
+    // The background jobs a restart handed over (or a crash left) are taken
+    // over while still running, or settled once ended (see recoverJobs).
+    void import("../work/jobs.ts")
+      .then((m) => m.recoverJobs())
+      .catch((e) => console.warn(`Couldn't take over background jobs at start-up: ${e}`));
     // Changes the other server writes to the shared session files reach this
     // server's pages too (see sessionWatch.ts).
     httpServer.once("close", startSessionWatch());

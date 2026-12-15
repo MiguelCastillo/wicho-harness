@@ -21,7 +21,27 @@ process.env.SHELL = "/bin/test-shell";
 const jobs = await import("../work/jobs.ts");
 const { serverId } = await import("../sessions/runRecord.ts");
 const hub = await import("../sessions/runHub.ts");
-const { listJobs, readJob, startJob, stopJob, settleLost, setJobSettings, DEFAULT_JOB_SETTINGS, jobOutputFile, onJobEnd, wholeChars } = jobs;
+const { setProcessInfoReader, resetProcessInfoReader } = await import("../io/processInfo.ts");
+const { CHECKOUT_DIR, startServerVersion, resetServerVersion } = await import("../platform/serverVersion.ts");
+const { jobRegistryFile, readJobRegistry } = await import("../work/jobRegistry.ts");
+const { recordJobs } = await import("../work/jobRegistry.ts");
+const { jobsUpdate } = await import("../../shared/harness/index.ts");
+const {
+  listJobs,
+  readJob,
+  startJob,
+  stopJob,
+  settleLeft,
+  handOverJobs,
+  recoverJobs,
+  setJobSettings,
+  DEFAULT_JOB_SETTINGS,
+  jobOutputFile,
+  jobEndFile,
+  onJobEnd,
+  originOf,
+  wholeChars,
+} = jobs;
 
 const ID = "chat-jobs";
 let shell: FakeShell | null = null;
@@ -32,14 +52,21 @@ const withShell = (...commands: ShellCommandHandler[]) => {
 // Lets a fake job that ends on the next tick end, and its end be written.
 const settle = () => new Promise((r) => setTimeout(r, 5));
 
+// The OS start time the fake process reader gives each pid.
+const osStartOf = (pid: number) => `Mon Jan 6 10:00:00 2025 #${pid}`;
+
 beforeEach(() => {
   files.clear();
   putFile(ID, { id: ID, title: "t", messages: [], revision: 0 });
+  setProcessInfoReader(async (pid) => osStartOf(pid));
 });
 afterEach(() => {
   shell?.restore();
   shell = null;
   setJobSettings(DEFAULT_JOB_SETTINGS);
+  resetProcessInfoReader();
+  hub.setOwnerPort(0);
+  resetServerVersion();
 });
 
 const savedJobs = (): BackgroundJob[] => fileOf(ID).jobs ?? [];
@@ -54,8 +81,52 @@ describe("starting a job", () => {
     const call = fake.calls.find((c) => c.kind === "start")!;
     expect(call).toMatchObject({ shell: "/bin/test-shell", command: "npm test", cwd: "/repo", why: "jobs.start" });
     expect(call.kind === "start" && call.outputFile).toBe(jobOutputFile(ID, job.id));
+    expect(call.kind === "start" && call.endFile).toBe(jobEndFile(ID, job.id));
     expect(call.kind === "start" && call.env.GIT_TERMINAL_PROMPT).toBe("0");
     expect(fs.readFileSync(jobOutputFile(ID, job.id), "utf8")).toBe("starting\n");
+    await stopJob(ID, job.id);
+  });
+
+  it("records the job's process, the server that started it and where it came from", async () => {
+    putFile(ID, {
+      id: ID,
+      title: "t",
+      messages: [],
+      revision: 0,
+      parentId: "chat-parent",
+      planId: "plan-1",
+      plan: [
+        { id: "s1", text: "One", status: "done" },
+        { id: "s2", text: "Two", status: "running" },
+      ],
+    });
+    hub.setOwnerPort(5175);
+    await startServerVersion(async () => "20261213-a1b2c3d4");
+    const fake = withShell({ command: "npm test", untilKilled: true });
+    const job = await startJob(ID, "npm test", "/repo");
+    const pid = fake.started[0].pid;
+    expect(job.process).toEqual({ pid, pgid: pid, osStartTime: osStartOf(pid) });
+    expect(job.startedBy).toEqual({
+      serverId,
+      pid: process.pid,
+      port: 5175,
+      hostname: (await import("node:os")).hostname(),
+      version: JSON.parse(fs.readFileSync(path.join(CHECKOUT_DIR, "package.json"), "utf8")).version,
+      commit: "a1b2c3d4",
+      checkout: CHECKOUT_DIR,
+    });
+    expect(job.origin).toEqual({ sessionId: ID, parentId: "chat-parent", planId: "plan-1", stepId: "s2", stepNumber: 2 });
+    expect(savedJobs()).toEqual([job]);
+    await stopJob(ID, job.id);
+  });
+
+  it("records an unknown OS start time and commit as null", async () => {
+    setProcessInfoReader(async () => null);
+    withShell({ command: "npm test", untilKilled: true });
+    const job = await startJob(ID, "npm test", "/repo");
+    expect(job.process?.osStartTime).toBeNull();
+    expect(job.startedBy).toMatchObject({ port: 0, commit: null });
+    expect(job.origin).toEqual({ sessionId: ID });
     await stopJob(ID, job.id);
   });
 
@@ -65,7 +136,8 @@ describe("starting a job", () => {
     const stop = onJobEnd((session, job) => session === ID && heard.push(job));
     const ok = await startJob(ID, "make", "/repo");
     const bad = await startJob(ID, "false", "/repo");
-    await settle();
+    // Listeners hear an end after jobs.json is written, which can take longer than settle under load.
+    await vi.waitFor(() => expect(heard).toHaveLength(2));
     stop();
     expect(savedJobs().map((j) => [j.id, j.status, j.exitCode, j.signal])).toEqual([
       [ok.id, "done", 0, null],
@@ -254,10 +326,293 @@ describe("jobs left behind", () => {
     await expect(stopJob(ID, "job-there")).rejects.toThrow(/runs on another wicho server/);
   });
 
-  it("settleLost returns the same list when nothing is lost", () => {
-    const list = [running("a", { serverId: "s", pid: 1 })];
-    expect(settleLost(list, () => true, 5)).toBe(list);
-    expect(settleLost(list, () => false, 5)).toEqual([{ ...list[0], status: "lost", endedAt: 5 }]);
+  it("lists a job recorded before the start details as it is", async () => {
+    putFile(ID, { id: ID, title: "t", messages: [], jobs: [{ ...running("job-old", { serverId: "s", pid: DEAD_PID }), status: "done", exitCode: 0, endedAt: 2 }] });
+    const [old] = await listJobs(ID);
+    expect(old).toMatchObject({ id: "job-old", status: "done" });
+    expect(old.process).toBeUndefined();
+    expect(old.startedBy).toBeUndefined();
+  });
+
+  it("settleLeft settles only jobs still running under the owner they were judged by", () => {
+    const me = { serverId: "me", pid: 7 };
+    const list = [running("a", { serverId: "s", pid: 1 }), running("b", { serverId: "s", pid: 1 }), running("c", { serverId: "s", pid: 1 })];
+    const left = new Map<string, import("../work/jobs.ts").LeftJob>([
+      ["a", { from: "s", kind: "take" }],
+      ["b", { from: "s", kind: "ended", end: { code: 0, killedBy: null }, tail: "ok" }],
+      ["c", { from: "s", kind: "ended", end: null, tail: "" }],
+    ]);
+    expect(settleLeft(list, new Map(), me, 5, "at:0")).toBe(list);
+    expect(settleLeft(list, new Map([["a", { from: "other", kind: "take" }]]), me, 5, "at:0")).toBe(list);
+    expect(settleLeft(list, left, me, 5, "at:3")).toEqual([
+      { ...list[0], owner: me, takenOver: { from: "s", at: 5 } },
+      { ...list[1], status: "done", exitCode: 0, signal: null, endedAt: 5, anchor: "at:3", tail: "ok" },
+      { ...list[2], status: "lost", endedAt: 5, anchor: "at:3" },
+    ]);
+  });
+});
+
+describe("handing jobs over on restart", () => {
+  const OLD = "server-before-restart";
+  // A process id no process has (beyond the usual pid limits).
+  const DEAD_PID = 2 ** 30;
+  // A job the server before the restart started, as it left it.
+  const leftJob = (id: string, pid: number, extra: Partial<BackgroundJob> = {}): BackgroundJob => ({
+    id,
+    command: "npm run soak",
+    cwd: "/repo",
+    status: "running",
+    exitCode: null,
+    signal: null,
+    startedAt: 1,
+    endedAt: null,
+    owner: { serverId: OLD, pid: DEAD_PID },
+    handedOver: { serverId: OLD, at: 2 },
+    process: { pid, pgid: pid, osStartTime: osStartOf(pid) },
+    startedBy: { serverId: OLD, pid: DEAD_PID, port: 5173, hostname: "h", version: "1.0.0", commit: null, checkout: "/c" },
+    origin: { sessionId: ID },
+    ...extra,
+  });
+  const putLeft = async (...list: BackgroundJob[]) => {
+    putFile(ID, { id: ID, title: "t", messages: [{ role: "user", content: "go" }], jobs: list });
+    await recordJobs(ID, list);
+  };
+  const listed = async (id: string) => (await readJobRegistry()).find((e) => e.sessionId === ID && e.id === id);
+  beforeEach(() => fs.rmSync(jobRegistryFile(), { force: true }));
+
+  it("marks the jobs it watches as handed over as it shuts down, and leaves them running", async () => {
+    const fake = withShell({ command: "serve", untilKilled: true }, { command: "make" });
+    const served = await startJob(ID, "serve", "/repo");
+    const made = await startJob(ID, "make", "/repo");
+    await vi.waitFor(() => expect(savedJobs().find((j) => j.id === made.id)?.status).toBe("done"));
+    const before = Date.now();
+    expect(await handOverJobs()).toBe(1);
+    const [handed, ended] = savedJobs();
+    expect(handed).toMatchObject({ id: served.id, status: "running", owner: { serverId }, handedOver: { serverId } });
+    expect(handed.handedOver!.at).toBeGreaterThanOrEqual(before);
+    expect(ended.handedOver).toBeUndefined();
+    expect(fake.started[0].signals).toEqual([]);
+    expect(await listed(served.id)).toMatchObject({ status: "running", handedOver: handed.handedOver });
+    await stopJob(ID, served.id);
+  });
+
+  it("takes over a handed-over job whose process is still the one it started", async () => {
+    const fake = withShell();
+    await putLeft(leftJob("job-soak", 4242));
+    expect(await recoverJobs()).toEqual([ID]);
+    const before = savedJobs()[0];
+    expect(before).toMatchObject({ status: "running", owner: { serverId, pid: process.pid }, takenOver: { from: OLD }, handedOver: { serverId: OLD } });
+    expect(before.startedBy?.serverId).toBe(OLD);
+    expect(await listed("job-soak")).toMatchObject({ status: "running", owner: { serverId }, takenOver: { from: OLD } });
+    expect(fake.adopted.map((a) => [a.call.pid, a.call.endFile, a.call.pollMs])).toEqual([[4242, jobEndFile(ID, "job-soak"), DEFAULT_JOB_SETTINGS.watchMs]]);
+    // Looked at again: already this server's, not taken over twice.
+    await listJobs(ID);
+    expect(fake.adopted).toHaveLength(1);
+    // It ends: the new server writes how, with the note's place and the last lines.
+    fs.mkdirSync(path.dirname(jobOutputFile(ID, "job-soak")), { recursive: true });
+    fs.writeFileSync(jobOutputFile(ID, "job-soak"), "soaked\n");
+    fake.adopted[0].end({ code: 3, killedBy: null });
+    await vi.waitFor(() => expect(savedJobs()[0].status).toBe("done"));
+    expect(savedJobs()[0]).toMatchObject({ exitCode: 3, signal: null, anchor: "at:1", tail: "soaked" });
+    expect(await listed("job-soak")).toMatchObject({ status: "done", exitCode: 3 });
+  });
+
+  it("stops a job it took over by signalling its process group", async () => {
+    const fake = withShell();
+    await putLeft(leftJob("job-soak", 4242));
+    await recoverJobs();
+    const stopped = await stopJob(ID, "job-soak");
+    expect(fake.adopted[0].signals).toEqual(["SIGTERM"]);
+    expect(stopped).toMatchObject({ status: "stopped", signal: "SIGTERM" });
+  });
+
+  it("marks a job it took over lost when it leaves no word of how it ended", async () => {
+    const fake = withShell();
+    await putLeft(leftJob("job-soak", 4242));
+    await recoverJobs();
+    fake.adopted[0].end(null);
+    await vi.waitFor(() => expect(savedJobs()[0].status).toBe("lost"));
+  });
+
+  it("settles a job whose process is gone with its end file, or as lost without one", async () => {
+    const fake = withShell();
+    // 4243's pid is alive under another start time: a newer process reused it.
+    setProcessInfoReader(async (pid) => (pid === 4243 ? "Tue Jan 7 09:00:00 2025" : null));
+    fs.mkdirSync(path.dirname(jobEndFile(ID, "job-ok")), { recursive: true });
+    fs.writeFileSync(jobEndFile(ID, "job-ok"), "exit 0\n");
+    fs.writeFileSync(jobEndFile(ID, "job-term"), "signal SIGTERM\n");
+    await putLeft(leftJob("job-ok", 4241), leftJob("job-term", 4242), leftJob("job-reused", 4243));
+    await recoverJobs();
+    expect(savedJobs().map((j) => [j.id, j.status, j.exitCode, j.signal, j.anchor])).toEqual([
+      ["job-ok", "done", 0, null, "at:1"],
+      ["job-term", "done", null, "SIGTERM", "at:1"],
+      ["job-reused", "lost", null, null, "at:1"],
+    ]);
+    expect(fake.adopted).toEqual([]);
+    expect((await readJobRegistry()).map((e) => e.status)).toEqual(["done", "done", "lost"]);
+  });
+
+  it("takes over a job whose owner crashed without handing it over", async () => {
+    const fake = withShell();
+    const { handedOver: _handedOver, ...crashed } = leftJob("job-soak", 4242);
+    await putLeft(crashed);
+    await recoverJobs();
+    expect(savedJobs()[0]).toMatchObject({ status: "running", owner: { serverId }, takenOver: { from: OLD } });
+    expect(fake.adopted).toHaveLength(1);
+    fake.adopted[0].end({ code: 0, killedBy: null });
+    await vi.waitFor(() => expect(savedJobs()[0].status).toBe("done"));
+  });
+
+  it("takes over a handed-over job even while the server that handed it over is still up", async () => {
+    withShell();
+    await putLeft(leftJob("job-soak", 4242, { owner: { serverId: OLD, pid: process.pid } }));
+    await recoverJobs();
+    expect(savedJobs()[0].owner.serverId).toBe(serverId);
+    await stopJob(ID, "job-soak");
+  });
+
+  it("finishes a job it took over like one it started: listeners, last lines and the chat update", async () => {
+    const fake = withShell();
+    await putLeft(leftJob("job-soak", 4242));
+    await recoverJobs();
+    const heard: BackgroundJob[] = [];
+    const stop = onJobEnd((session, job) => session === ID && heard.push(job));
+    fs.mkdirSync(path.dirname(jobOutputFile(ID, "job-soak")), { recursive: true });
+    fs.writeFileSync(jobOutputFile(ID, "job-soak"), "1 failed\n");
+    fake.adopted[0].end({ code: 1, killedBy: null });
+    await vi.waitFor(() => expect(heard).toHaveLength(1));
+    stop();
+    expect(heard[0]).toEqual(savedJobs()[0]);
+    expect(heard[0]).toMatchObject({ status: "done", exitCode: 1, tail: "1 failed", anchor: "at:1", takenOver: { from: OLD } });
+    expect(jobsUpdate(savedJobs(), [])).toContain("- job-soak ($ npm run soak): ended, exit code 1\n  Last lines:\n    1 failed");
+  });
+
+  it("reads a job it took over, from the start of its output", async () => {
+    withShell();
+    fs.mkdirSync(path.dirname(jobOutputFile(ID, "job-soak")), { recursive: true });
+    fs.writeFileSync(jobOutputFile(ID, "job-soak"), "before the restart\n");
+    await putLeft(leftJob("job-soak", 4242));
+    await recoverJobs();
+    expect(await readJob(ID, "job-soak")).toMatchObject({ output: "before the restart\n", more: 0, orphaned: false, job: { status: "running", owner: { serverId } } });
+    fs.appendFileSync(jobOutputFile(ID, "job-soak"), "after\n");
+    expect((await readJob(ID, "job-soak")).output).toBe("after\n");
+    await stopJob(ID, "job-soak");
+  });
+
+  it("won't signal a job it took over once its pid belongs to another process", async () => {
+    const fake = withShell();
+    await putLeft(leftJob("job-soak", 4242));
+    await recoverJobs();
+    // The job ended and a newer process got its pid before the watcher noticed.
+    setProcessInfoReader(async () => "Tue Jan 7 09:00:00 2025");
+    const stopping = stopJob(ID, "job-soak");
+    await settle();
+    expect(fake.adopted[0].signals).toEqual([]);
+    fake.adopted[0].end({ code: 0, killedBy: null });
+    expect(await stopping).toMatchObject({ status: "done", exitCode: 0 });
+  });
+
+  it("shows a job orphaned when taking it over can't be written, and still stops it", async () => {
+    const fake = withShell();
+    await putLeft(leftJob("job-soak", 4242));
+    const realSet = files.set.bind(files);
+    const failing = vi.spyOn(files, "set").mockImplementation((id, text) => {
+      if (text.includes('"takenOver"')) throw new Error("disk full");
+      return realSet(id, text);
+    });
+    try {
+      expect((await listJobs(ID))[0]).toMatchObject({ status: "running", owner: { serverId: OLD } });
+      expect(fake.adopted[0].released).toBe(true);
+      expect(await readJob(ID, "job-soak")).toMatchObject({ orphaned: true, job: { status: "running" } });
+      const stopped = await stopJob(ID, "job-soak");
+      expect(fake.adopted.at(-1)!.signals).toEqual(["SIGTERM"]);
+      expect(stopped).toMatchObject({ status: "stopped", signal: "SIGTERM", owner: { serverId: OLD } });
+      expect(savedJobs()[0]).toEqual(stopped);
+    } finally {
+      failing.mockRestore();
+    }
+  });
+
+  it("lists a deleted chat's running job as orphaned, ends the gone ones, and stops it", async () => {
+    const fake = withShell();
+    const GONE = "chat-deleted";
+    fs.mkdirSync(path.dirname(jobEndFile(GONE, "job-ok")), { recursive: true });
+    fs.writeFileSync(jobEndFile(GONE, "job-ok"), "exit 0\n");
+    setProcessInfoReader(async (pid) => (pid === 4242 ? osStartOf(pid) : null));
+    await recordJobs(GONE, [leftJob("job-soak", 4242), leftJob("job-ok", 4241), leftJob("job-vanished", 4240)]);
+    const every = await jobs.listEveryJob();
+    expect(every.map((e) => [e.id, e.status, e.exitCode, e.orphaned])).toEqual([
+      ["job-soak", "running", null, true],
+      ["job-ok", "done", 0, false],
+      ["job-vanished", "lost", null, false],
+    ]);
+    expect(fake.adopted).toEqual([]);
+    const stopped = await jobs.stopListedJob(GONE, "job-soak");
+    expect(fake.adopted.map((a) => [a.call.pid, a.signals])).toEqual([[4242, ["SIGTERM"]]]);
+    expect(stopped).toMatchObject({ status: "stopped", signal: "SIGTERM" });
+    expect((await jobs.listEveryJob()).find((e) => e.id === "job-soak")).toMatchObject({ status: "stopped", orphaned: false });
+  });
+
+  it("stops a listed job through its chat while the chat is there", async () => {
+    const fake = withShell({ command: "serve", untilKilled: true });
+    const job = await startJob(ID, "serve", "/repo");
+    expect((await jobs.listEveryJob()).find((e) => e.id === job.id)).toMatchObject({ status: "running", orphaned: false });
+    expect(await jobs.stopListedJob(ID, job.id)).toMatchObject({ status: "stopped", signal: "SIGTERM" });
+    expect(fake.started[0].signals).toEqual(["SIGTERM"]);
+    expect(savedJobs()[0].status).toBe("stopped");
+  });
+
+  it("puts the end of a job whose chat was deleted while it ran in jobs.json", async () => {
+    const fake = withShell({ command: "serve", untilKilled: true });
+    const job = await startJob(ID, "serve", "/repo");
+    files.delete(ID);
+    fake.started[0].end({ code: 0, killedBy: null });
+    await vi.waitFor(async () => expect(await listed(job.id)).toMatchObject({ status: "done", exitCode: 0 }));
+  });
+
+  it("skips a chat jobs.json lists that is gone, and looks only at chats with a running job", async () => {
+    withShell();
+    await recordJobs("chat-deleted", [leftJob("job-x", 4242)]);
+    await recordJobs("chat-ended", [leftJob("job-y", 4242, { status: "done", exitCode: 0, endedAt: 3 })]);
+    expect(await recoverJobs()).toEqual(["chat-deleted"]);
+  });
+});
+
+describe("the list of every chat's jobs", () => {
+  const listed = async () => (await readJobRegistry()).filter((e) => e.sessionId === ID);
+  // The jobs earlier tests started are in it too.
+  beforeEach(() => fs.rmSync(jobRegistryFile(), { force: true }));
+
+  it("follows a job's start, end and stop", async () => {
+    withShell({ command: "make" }, { command: "serve", untilKilled: true });
+    const made = await startJob(ID, "make", "/repo");
+    await vi.waitFor(async () => expect((await listed()).find((e) => e.id === made.id)?.status).toBe("done"));
+    const served = await startJob(ID, "serve", "/repo");
+    expect((await listed()).find((e) => e.id === served.id)).toMatchObject({ status: "running", owner: { serverId }, startedBy: served.startedBy, origin: { sessionId: ID } });
+    await stopJob(ID, served.id);
+    expect((await listed()).find((e) => e.id === served.id)).toMatchObject({ status: "stopped", signal: "SIGTERM" });
+  });
+
+  it("follows a lost mark, and leaves out jobs recorded before the start details", async () => {
+    const base = { command: "npm test", cwd: "/repo", status: "running" as const, exitCode: null, signal: null, startedAt: 1, endedAt: null, owner: { serverId: "gone", pid: 2 ** 30 } };
+    const withDetails = {
+      ...base,
+      id: "job-new",
+      process: { pid: 5, pgid: 5, osStartTime: null },
+      startedBy: { serverId: "gone", pid: 2 ** 30, port: 0, hostname: "h", version: null, commit: null, checkout: "/c" },
+      origin: { sessionId: ID },
+    };
+    putFile(ID, { id: ID, title: "t", messages: [], jobs: [{ ...base, id: "job-old" }, withDetails] });
+    await listJobs(ID);
+    expect((await listed()).map((e) => [e.id, e.status])).toEqual([["job-new", "lost"]]);
+  });
+});
+
+describe("originOf", () => {
+  it("names the plan step only while one runs, and leaves out what the session lacks", () => {
+    expect(originOf("a", { plan: [{ id: "s1", status: "done" }] })).toEqual({ sessionId: "a" });
+    expect(originOf("a", { plan: [{ id: "s1", status: "running" }], parentId: "" })).toEqual({ sessionId: "a", stepId: "s1", stepNumber: 1 });
+    expect(originOf("a", null)).toEqual({ sessionId: "a" });
   });
 });
 
