@@ -38,8 +38,14 @@ beforeEach(() => {
   mockRunTool.mockReset();
   mockStream
     .mockResolvedValueOnce({ toolCalls: [call("t1")], usage: undefined })
-    .mockResolvedValue({ toolCalls: [], usage: undefined });
+    .mockImplementation(stops);
 });
+
+// A round that answers in text and calls nothing: the end of the reply.
+const stops = async (_req: any, onDelta: (d: { content?: string }) => void) => {
+  onDelta({ content: "Done." });
+  return { toolCalls: [], usage: undefined };
+};
 
 describe("a tool marked as ending the reply", () => {
   it("ends the reply after a call that worked: no second model call", async () => {

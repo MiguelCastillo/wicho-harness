@@ -51,9 +51,18 @@ describe("markInterrupted", () => {
   it("puts a running step back to pending with a note, and leaves the others alone", () => {
     const session = { plan: [step("s1", "done"), step("s2", "running"), step("s3", "pending")], messages: [], failed: null };
     const out = markInterrupted(session, { status: "running", startedAt: 1 });
-    expect(out.plan).toEqual([step("s1", "done"), step("s2", "pending", { note: INTERRUPTED_NOTE }), step("s3", "pending")]);
+    expect(out.plan).toEqual([step("s1", "done"), step("s2", "pending", { note: INTERRUPTED_NOTE, stopped: { kind: "appRestarted" } }), step("s3", "pending")]);
     // The input is not changed.
     expect(session.plan[1].status).toBe("running");
+  });
+
+  it("records on the running step that the app restarted; a take-over records no stop", () => {
+    const session = { plan: [step("s1", "done"), step("s2", "running")], messages: [] };
+    const out = markInterrupted(session, { status: "running", startedAt: 1 });
+    expect(out.plan[1].stopped).toEqual({ kind: "appRestarted" });
+    expect(out.plan[0]).not.toHaveProperty("stopped");
+    const taken = markInterrupted(session, { status: "running", startedAt: 1 }, [], "Interrupted: you took over", "taken-over");
+    expect(taken.plan[1]).not.toHaveProperty("stopped");
   });
 
   it("keeps an answer the user gave a step, and its summary", () => {
@@ -69,6 +78,7 @@ describe("markInterrupted", () => {
       note: INTERRUPTED_NOTE,
       answer: "Postgres",
       asked: "Which database?",
+      stopped: { kind: "appRestarted" },
     });
   });
 

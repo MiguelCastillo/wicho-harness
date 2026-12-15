@@ -120,4 +120,11 @@ describe("the shared step changes", () => {
     expect(out[0]).toBe(steps[0]);
     expect(out[2]).toEqual({ ...steps[2], stale: true });
   });
+
+  it("rerun clears how the step stopped", () => {
+    const steps: PlanStep[] = [
+      { id: "a", text: "First", status: "failed", note: "x", stopped: { kind: "checkMissing", missing: "the test" } },
+    ];
+    expect(rerunStep(steps, 0)[0]).toEqual({ id: "a", text: "First", status: "pending" });
+  });
 });

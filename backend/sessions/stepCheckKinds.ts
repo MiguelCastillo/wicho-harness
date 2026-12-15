@@ -2,8 +2,7 @@
 // "Verification loop"): how a plan step is checked once its reply ends. The
 // model check asks a model whether the step did its work (it answers DONE or
 // MISSING:; see reviewStep in shared/harness/plan.ts). With "off" a step
-// counts as done when its reply ends without an error (one that wrote and
-// changed nothing is asked once, then fails: stepDidNothing); the folder's check
+// counts as done when its reply ends without an error; the folder's check
 // command still runs and still fails a step. The server owns this list and
 // sends it with the preferences answer; the page only draws it. The chosen
 // kind is saved by id in the `stepCheck` preference.
@@ -27,7 +26,7 @@ export const STEP_CHECK_KINDS: readonly StepCheckKind[] = [
     id: STEP_CHECK_OFF,
     label: "Off",
     description:
-      "No model checks the replies. A plan step is done when its reply ends without an error, unless the reply wrote nothing and changed nothing. The folder's check command still runs.",
+      "No model checks the replies. A plan step is done when its reply ends without an error. The folder's check command still runs.",
   },
   {
     id: MODEL_CHECK,

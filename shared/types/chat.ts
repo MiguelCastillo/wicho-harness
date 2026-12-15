@@ -135,6 +135,11 @@ export interface ChatMessage {
   // On an assistant reply that was being written when the app stopped: kept on
   // screen as it stood, with a label, and never sent to the model.
   cutOff?: boolean;
+  // On an assistant round that ended with no text and no tool call (its
+  // reasoning alone): kept on screen as it streamed, and never sent to the
+  // model. The first in a reply was asked again without it; a second ended
+  // the reply (runTurn).
+  endedEmpty?: boolean;
   // On the messages of a side question: one asked while a plan ran, answered
   // apart from it (backend/sessions/aside.ts). They are in the chat, but no plan step
   // sees them; a chat turn after the plan does.
@@ -163,6 +168,17 @@ export interface ChatMessage {
   // user wrote. Its text is sent like any user message (conversation); this
   // field itself never is.
   checkIn?: true;
+  // On the user message the turn loop adds after a round that ended with no
+  // text and no tool call (REASONING_RETRY_NOTE, runTurn): marks it as the
+  // app's note, not something the user wrote, and not the start of a new
+  // reply. Its text is sent like any user message (conversation); this field
+  // itself never is.
+  retryNote?: true;
+  // On a plan step's "Do step N" message (runPlan): where a run of the step
+  // starts, so a stopped step can be picked up from there (pickUpAt,
+  // shared/harness/stepStop.ts). Chats saved before it have none. Never sent
+  // to the model.
+  opensStep?: true;
   // The "verifying" mark. On a main-chat reply: present only while
   // verification runs on it, so the page's live line can say so; taken off
   // when verification ends

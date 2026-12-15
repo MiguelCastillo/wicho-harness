@@ -232,7 +232,7 @@ export function windowIsFull({ contextSize, usage, resultSizes, newestThinkingCh
   return split.rest + atFloor > WINDOW_FULL_SHARE * contextSize!;
 }
 
-type Message = { role: string; content: string; reasoning?: string; toolCalls?: { id: string; name: string; arguments?: string }[]; toolCallId?: string; planStep?: string; outline?: string; checkIn?: true; update?: string };
+type Message = { role: string; content: string; reasoning?: string; toolCalls?: { id: string; name: string; arguments?: string }[]; toolCallId?: string; planStep?: string; outline?: string; checkIn?: true; retryNote?: true; update?: string };
 
 export const tokensOf = (chars: number) => Math.ceil(chars / 4);
 
@@ -297,9 +297,10 @@ export function cutWithinReply(sizes: number[], window: ReplyWindow = DEFAULT_RE
 export const reachesStart = (messages: Message[], window: ReplyWindow = DEFAULT_REPLY_WINDOW, items: CutItems = RESULTS_ONLY) =>
   itemSizes(messages, items).reduce((n, chars) => n + tokensOf(chars), 0) > window.high;
 
-// Where replies start. A check-in (checkIn.ts) is a user message inside a
+// Where replies start. A check-in (checkIn.ts) and the note after a round that
+// ended with no text and no tool call (runTurn) are user messages inside a
 // reply, not the start of a new one: the reply's results keep being cut as one.
-const userIndices = (messages: Message[]) => messages.flatMap((m, i) => (m.role === "user" && !m.checkIn ? [i] : []));
+const userIndices = (messages: Message[]) => messages.flatMap((m, i) => (m.role === "user" && !m.checkIn && !m.retryNote ? [i] : []));
 const itemsBefore = (messages: Message[], index: number, items: CutItems) => itemIndices(messages, items).filter((i) => i < index).length;
 
 // How many of the oldest items the replies before the last one hold:

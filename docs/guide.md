@@ -384,8 +384,9 @@ which is held as an idea instead of being saved) are kept on the step's
 message with context (step number and text, files changed so far), drawn
 nowhere mid-run, and reported together in one closing message after the whole
 plan run ends (ideas capped at 5), also passed to the thread's end report. If a
-step's round after a note comes back empty, it is retried once with a nudge to
-write the reply. Other calls in the same round still run and their
+step's round after a note ends with no text and no tool call, it is asked
+again once like any such round ("When a round ends on reasoning alone"
+below). Other calls in the same round still run and their
 results are saved, but the model only sees them on your next message, so it is
 told to call a note tool only once it has what it needs from other tools. The
 repeat guard doesn't count notes as repeats of other calls. Side questions don't get these tools (they only have read-only ones).
@@ -1535,15 +1536,11 @@ and "Principles: full wording").
     reply ends without an error; a reply that ends in an error leaves it
     pending. The folder's check command above still runs and still fails a
     step the same way. No retry, dispute or recovery round follows, since
-    those only start after the check says a step isn't done. One exception:
-    a step that **did nothing** (`stepDidNothing` in `plan.ts`: its last
-    message has no text, and no file write, edit or command succeeded) is
-    asked once to do it (`emptyStepPrompt`, which says why: no text, no
-    change, and planning in thinking doesn't count). If it still did nothing
-    the step fails with a note saying so, and the plan stops. Models stop
-    after their thinking with an empty reply, and a step that only read files
-    did nothing either; a quiet step that changed something still counts as
-    done. One difference
+    those only start after the check says a step isn't done. A reply that
+    ends its reasoning without a tool call or a reply is handled by the turn
+    loop the same way with the check on or off ("When a round ends on
+    reasoning alone" below): asked again once, and the step fails if it
+    happens again. One difference
     with Stop: with the check on, a step stopped mid-reply stays pending; with
     it off, a reply that still ends cleanly after Stop counts as done, and
     the plan stops before the next step.
@@ -1613,7 +1610,8 @@ and "Principles: full wording").
 - **Paused or failed**: if you press **Pause** on the card, or the reply
   fails, the step
   goes back to pending (with "The reply failed: …" if it did) and the plan
-  stops. **Continue** picks it up again. A step's answer is kept.
+  stops. **Continue** picks the step up where it stopped (see
+  [Continue or Rerun step](#continue-or-rerun-step)). A step's answer is kept.
 - While a plan runs you can still send messages in its session: the message
   goes to the run, and a step sees it (see
   [Messages to a running plan](#messages-to-a-running-plan)). You can also
@@ -1625,6 +1623,64 @@ and "Principles: full wording").
   If the plan's session isn't open, the plan waits instead: nothing pops up
   elsewhere, and its row in the sessions panel gets a small dot ("Needs
   you"). Open that session and the question shows as above.
+
+### Continue or Rerun step
+
+A step that stops partway (it failed, or went back to pending after a Pause,
+an error or a restart) has two ways on, and they never do the same thing:
+
+- **Continue picks the step up where it stopped.** It sends no new "Do step
+  N" message. The model gets the step's own history again, from the step's
+  latest "Do step N" message (marked `opensStep`, never sent) onward, minus
+  rounds that ended on reasoning alone (`endedEmpty`) and replies the app cut
+  off (`cutOff`), plus one note after the last message sent. The note states
+  only why the step stopped: no guess at the cause and no instruction. It is a
+  user message marked `retryNote`, conversation bucket (`stepStopMessage`),
+  and the chat draws it as the quiet "Asked to continue" line. Messages you
+  sent while the plan ran join the chat at its end, so the model sees them
+  between the step's history and the note.
+- **Rerun step N starts the step over**: back to pending, the recorded stop
+  cleared, and a new "Do step N" message, as on its first run.
+
+**How a step stopped** is saved on the step (`PlanStep.stopped`, the named
+list `STEP_STOP_KINDS` in `shared/harness/stepStop.ts`), and each kind has its
+note (`stepStopNote`):
+
+| Kind | When | The note |
+|---|---|---|
+| `reasoningEnded` | The reply ended on reasoning alone twice (see [When a round ends on reasoning alone](#when-a-round-ends-on-reasoning-alone)) | "Your last attempt ended in a reasoning block, with no tool call and no reply." |
+| `modelError` | The reply failed with an error | "Your last attempt was cut off by an error between the app and the model server: <the error message>." |
+| `appRestarted` | wicho restarted mid-reply (a clean shutdown, or a server that died, found at the next start) | "Your last attempt was cut off because the app restarted." |
+| `userStopped` | You pressed **Pause** (the run's Stop) | "The user stopped your last attempt." |
+| `checkCommand` | The folder's check command still failed | "`<command>` still fails: <first lines of output>." |
+| `checkMissing` | The step check (when on) still said the step isn't done, after a dispute that didn't hold or the recovery rounds | "The check still says this step isn't done: <what's missing>." |
+
+Nothing is saved for a waiting, disputed or done step, for a reply that filled
+the model's whole window (picking up there would only start the step over), or
+when another server took the run over. A kind the app doesn't know, or one
+missing its details, reads as none (`readStepStop`), as do chats saved before
+this.
+
+**After the picked-up reply** the step goes through the usual path as if this
+were its first reply: the check command, then the step check if it's on, then
+fresh follow-up and recovery rounds. Which of those the step was in before, or
+how many rounds it used, is not saved. The stop is cleared when the step runs
+again.
+
+**Continue is offered only when it differs from Rerun step.** For a stopped
+step the server lists `continue` only when the step can be picked up
+(`pickUpAt`): it has a stop that can be read and some kept work (a reply round
+or tool result that is sent) after its latest "Do step N" message. Otherwise
+(no stop saved, an unknown kind, an unmarked start, nothing kept) Continue
+would send what Rerun step sends, so the card shows only **Rerun step N**
+(plus **Mark step N done** where it applies). A stopped step always has
+**Rerun step N**. When the plan just moves on after a done step, **Continue**
+shows as before. A waiting or disputed step is unchanged.
+
+**A wicho restart mid-reply picks up too**: the restart clean-up saves
+`appRestarted` on the step (see [After a restart](#after-a-restart)), and the
+plan's next run picks it up the same way, with the restart note and the
+half-written round marked cut off.
 
 ### Running in the background
 
@@ -1680,8 +1736,9 @@ last state before it goes down (see
   It shows only while the plan runs, in place of **Run** or **Continue**. It ends the run at once: it aborts the request, the
   step goes back to pending with the note "Paused", and the plan stays. The run
   is over, so a paused plan survives a server restart, and **Continue** picks
-  it up again from that step (the step starts over; earlier steps' answers are
-  kept). While a plan runs, the message box keeps **Send** (a message to the
+  that step up where it stopped (see
+  [Continue or Rerun step](#continue-or-rerun-step); earlier steps' answers
+  are kept). While a plan runs, the message box keeps **Send** (a message to the
   run) and has no Stop; it shows **Stop** instead of Send only while a chat
   reply streams (**Esc** does the same).
 - When the run ends (every step done, stopped, or failed), the page reads the
@@ -1790,6 +1847,54 @@ a small switch, **Ask** (the default) and **Tell the plan**.
 - With no plan running, **Ask** doesn't apply: the box sends an ordinary
   message. A local model server that handles one request at a time may make
   the answer wait behind the run's request (see above).
+
+### When a round ends on reasoning alone
+
+Words: a **step** is one plan item; a **reply** is one model answer (in a
+chat, or within a step), made of many **rounds**; a round is one model call.
+
+A model sometimes ends a round after its reasoning with no text and no tool
+call (seen: about 19k tokens of thinking, stop reason "stop", nothing else).
+That is no end of the reply: a step would pass for done with nothing written.
+The turn loop (`runTurn` in `shared/harness/agent.ts`, `askAgain`) checks
+every round of every reply it runs, in a regular chat and in a plan step,
+with the step check on or off. What the reply did in earlier rounds doesn't
+matter. A round the wire reports as completely empty ("The model sent
+nothing") is treated the same way. A reply already being stopped (Stop, or
+the round limit) is not asked again; there is no special case for a length
+or max-tokens stop.
+
+- **The retry.** The request that led to that round is sent again, without
+  the round, plus one note at the end (`REASONING_RETRY_NOTE`, a user message
+  marked `retryNote`, conversation bucket): "Your last attempt ended its
+  reasoning without a tool call or a reply. Continue from where you stopped,
+  and end with a tool call or a reply."
+- **One retry per reply**, not per round: a reply that does more work and
+  then ends on reasoning alone again fails.
+- **If it repeats**, the reply ends with `REASONING_ENDED_ERROR` as the run's
+  error, the way the round limit ends one. In a regular chat that is a red
+  banner with Dismiss (a run's error is always that kind, set by
+  `mirrorRun` in `frontend/state/chatErrors.ts`). In a plan the step is marked **failed** with
+  `REASONING_ENDED_STEP_NOTE` ("The step's reply ended its reasoning without
+  a tool call or a reply, twice (it was asked once to continue).") and the
+  plan stops (`runPlan`). This covers every reply of a step: the first, the
+  retry after a failed check command, the reply to a disputed check and the
+  recovery rounds. Any other failed reply still leaves the step pending.
+- **What stays.** The round is kept in the chat where it streamed and in the
+  saved chat, marked `endedEmpty` (`shared/types/chat.ts`); it is only left
+  out of requests (`sendable` in the turn loop, and the request repair in
+  `shared/api.ts`, which also skips `cutOff`). A round that brought nothing
+  at all has nothing to keep. On the page, under the reply, a short label
+  says "Ended without a tool call or a reply, so it was asked again" (or
+  "…again, so the reply stopped" for the second); its thinking stays in its
+  steps row with Show steps on. The note shows as one quiet line, "Asked to
+  continue", like the progress check-in line, and is never treated as your
+  message (not editable, not a pin target, not a new reply for the results
+  window).
+
+This replaced two older rules: a plan-step-only nudge after an empty round
+that followed a note, and the "step did nothing" ask with the step check
+off.
 
 ### When a reply looks stuck
 
@@ -2171,7 +2276,10 @@ and its queue exactly as they were; what follows is for a run the server
 couldn't finish — a cut, a crash, or an escape path:
 
 - A step that was running goes back to **pending** with the note
-  "Interrupted by a restart". An answer you had given it is kept.
+  "Interrupted by a restart", and saves `appRestarted` as how it stopped, so
+  **Continue** picks it up mid-reply (see
+  [Continue or Rerun step](#continue-or-rerun-step)). An answer you had given
+  it is kept.
 - A question the run was waiting on is gone: nothing is left that could take
   the answer. **Continue** asks again if the step still needs it.
 - A tool call that never got its result is closed with a result saying it was
@@ -2383,7 +2491,9 @@ the step, not in the chat.
   and **Discard** on a plan that isn't running or finished, **Pause** while it
   runs, **Clone** on a plan you can only read. When the next open step is
   disputed or failed, **Mark step N done** and **Rerun step N** join them
-  (**Rerun step N** also for a waiting step), and a disputed step adds the line
+  (**Rerun step N** also for a waiting or stopped step). A stopped step shows
+  **Continue** only when it can be picked up where it stopped (see
+  [Continue or Rerun step](#continue-or-rerun-step)). A disputed step adds the line
   "The check and the model disagree about step N. Your call." above the row.
 
 - Once every step is done, the plan is finished and read-only: no step
@@ -2535,8 +2645,15 @@ labelled buttons in the bottom row, with the step's number in the label:
   Listed for a disputed or failed next step (the statuses `canMarkDone` in
   `shared/harness/plan.ts` allows). It is the filled button for a disputed
   step, outlined for a failed one.
-- `rerunStep`, drawn as **Rerun step N**: the step goes back to pending.
-  Listed for a disputed, failed or waiting next step. Outlined.
+- `rerunStep`, drawn as **Rerun step N**: the step goes back to pending, its
+  recorded stop cleared, and starts over. Listed for a disputed, failed,
+  waiting or stopped next step (a pending step with a note or a recorded
+  stop). Outlined.
+
+`continue` for a stopped next step is listed only when the step can be picked
+up where it stopped (`pickUpAt`; see
+[Continue or Rerun step](#continue-or-rerun-step)); otherwise it would do what
+Rerun step does, so only Rerun step is listed.
 
 Both are listed only when nothing holds the chat (no plan run and no chat
 turn by this server), the plan exists and is neither running nor finished,
@@ -3584,8 +3701,11 @@ shown by `failureLine`. For a plan step:
 > requests were sent. Continue starts the step again with an empty window; work
 > saved in files stays.
 
-A step that ends this way goes back to pending, so the server lists Continue,
-and each step starts with an empty history. For a reply in the main chat the same
+A step that ends this way goes back to pending with no recorded stop, since
+picking it up would only fill the window again, so the server lists **Rerun
+step N** and not Continue (see
+[Continue or Rerun step](#continue-or-rerun-step)); a rerun step starts with
+an empty history. For a reply in the main chat the same
 line ends "Nothing was cut from the chat." and does not mention Continue. The
 model's own text is not changed and the saved history is never cut. The guard
 counts only this reply's own results, so it can miss a case where older kept

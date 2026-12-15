@@ -476,29 +476,6 @@ export function commandFailedPrompt(i: number, command: string, output: string):
   );
 }
 
-// With the step check off, nothing judges a step but its own reply. A reply
-// that ends with no text and made no change did nothing: models stop after
-// their thinking with an empty reply, and a step that only read files counts
-// as nothing too. A change call that came back with an Error: changed nothing.
-// `messages` is the step's turn so far, from its "Do step" on.
-export function stepDidNothing(messages: ChatMessage[]): boolean {
-  const results = new Map(messages.filter((m) => m.role === "tool").map((m) => [m.toolCallId!, m.content]));
-  const changed = messages
-    .flatMap((m) => m.toolCalls ?? [])
-    .some((c) => CHANGING_TOOLS.includes(c.name) && !(results.get(c.id) ?? "Error:").startsWith("Error:"));
-  const last = [...messages].reverse().find((m) => m.role === "assistant");
-  return !changed && !last?.content.trim();
-}
-
-// Sent once when a step did nothing (stepDidNothing) with the step check off.
-export function emptyStepPrompt(i: number): string {
-  return (
-    `Step ${i + 1} isn't done: your reply ended without any text, and no file was written or edited and no ` +
-    "command was run. Planning in your thinking doesn't count: only tool calls and your reply do. " +
-    "Do the step now, then end with a short reply saying what you did. If you can't do it, say why."
-  );
-}
-
 export function disputePrompt(i: number, missing: string): string {
   return (
     `The check says step ${i + 1} isn't done: ${missing}\n\n` +

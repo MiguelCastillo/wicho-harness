@@ -899,7 +899,11 @@ async function end(e: Entry) {
   const stopped = e.stepAtStop && e.session.plan?.find((st) => st.id === e.stepAtStop);
   if (stopped && (stopped.status === "pending" || stopped.status === "running")) {
     const keep = stopped.answer ? { answer: stopped.answer, asked: stopped.asked } : {};
-    patchStep(e, stopped.id, { status: "pending", note: "Paused", ...keep });
+    // The stop it records: the user's Stop, or the server shutting down for a
+    // restart. Any other end (a take-over) records none.
+    const how: PlanStep["stopped"] =
+      e.endKind === "stopped" ? { kind: "userStopped" } : e.endKind === "restart" ? { kind: "appRestarted" } : undefined;
+    patchStep(e, stopped.id, { status: "pending", note: "Paused", ...keep, ...(how ? { stopped: how } : {}) });
   }
   // How the run was cut short goes into the saved chat, so a reload or another
   // device shows the same line. A run taken over writes nothing (the new holder

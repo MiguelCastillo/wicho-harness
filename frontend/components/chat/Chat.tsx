@@ -108,8 +108,9 @@ import { toolCallIcon } from "../../lib/toolCallIcon";
 import { groupRounds } from "../../state/stepGroups";
 import { approvalWhy, canMakePlan, readOnlyLabel } from "../../state/approvalWhy";
 import CutOffNote from "./CutOffNote";
+import EndedEmptyNote from "./EndedEmptyNote";
 import VerificationLine from "./VerificationLine";
-import { isAppWritten, isCheckIn, isCheckInResume } from "../../state/verificationCorrection";
+import { isAppWritten, isCheckIn, isCheckInResume, isRetryNote } from "../../state/verificationCorrection";
 import { createMessageBox, type MessageBox, type PendingDocument, type PendingImage } from "../../state/messageBox";
 import { useVoiceRecorder } from "../../hooks/useVoiceRecorder";
 import { useModelLoad } from "../../hooks/useModelLoad";
@@ -2974,6 +2975,10 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   const projectLineStart = projectLineTurnStart(turns, contextStart);
   const bubble = (t: (typeof turns)[number], i: number) => {
     const streaming = t.parts[0].aside ? asideRunning && i === lastAsideTurn : !!runnerView?.streaming && i === lastPlainTurn;
+    // A round that ended with no text and no tool call is its reply's last
+    // part; the loop's note right after it says it was asked again.
+    const lastPart = t.parts[t.parts.length - 1];
+    const retried = lastPart.endedEmpty ? isRetryNote(messages[messages.indexOf(lastPart) + 1] ?? lastPart) : undefined;
     return (
       <MessageBubble
         key={t.start}
@@ -3005,6 +3010,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
         onReply={planRunning ? undefined : bubbleActions.reply}
         onVerify={planRunning ? undefined : bubbleActions.verify}
         verifying={verifying === t.start}
+        retried={retried}
       />
     );
   };
@@ -3032,7 +3038,8 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   const stepTurns = (id: string) => {
     // A reply that was only a verdict line (STEP DONE / STEP NOT DONE) draws no bubble.
     // The message sent to the model at the step's start is not drawn (trial: StepPromptRow draws it as a closed row).
-    // A progress check-in in the step is drawn as its one line, like in the chat.
+    // A progress check-in in the step is drawn as its one line, like in the chat,
+    // and so is the retry note after a round that ended with no text and no tool call.
     // A compaction inside the step is the chat's compaction line too, done once
     // the step has moved past it; neither its request nor its summary is drawn.
     const own = turns.flatMap((t, i) =>
@@ -3040,7 +3047,9 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
         ? isCompactionTurn(t.parts[0])
           ? [<CompactionLine key={t.start} done={stepCompactionDone(messages, t.start, id)} />]
           : []
-        : t.parts[0].planStep === id && isCheckIn(t.parts[0])
+        : t.parts[0].planStep === id && isRetryNote(t.parts[0])
+          ? [<VerificationLine key={t.start} message={t.parts[0]} />]
+          : t.parts[0].planStep === id && isCheckIn(t.parts[0])
           ? isCheckInResume(t.parts[0])
             ? []
             : [<VerificationLine key={t.start} message={t.parts[0]} />]
@@ -4449,7 +4458,11 @@ export const MessageBubble = memo(function MessageBubble({
   onReply,
   onVerify,
   verifying,
+  retried,
 }: {
+  // The reply's last round ended with no text and no tool call, and the loop's
+  // note follows it: the request was sent again without it (EndedEmptyNote).
+  retried?: boolean;
   // Reply to this response: its text becomes the quote above the next message.
   onReply?: (text: string) => void;
   // Verify this response: runs the verification flow on the turn. Not for a
@@ -5025,6 +5038,8 @@ export const MessageBubble = memo(function MessageBubble({
       )}
       {/* A reply the app stopped in the middle of: kept as it stood, not sent again. */}
       {!isUser && <CutOffNote parts={parts} />}
+      {/* A round that ended with no text and no tool call: kept as it streamed, not sent again. */}
+      {!isUser && <EndedEmptyNote parts={parts} retried={retried} />}
       {errorLine}
       {/* Full-size image preview dialog. */}
       <Dialog open={!!selectedImage} onClose={() => setSelectedImage(null)} maxWidth={false}>

@@ -237,6 +237,11 @@ export interface RunTurnConfig {
   // Instructions for this message, sent after its text, in place of the
   // planning note.
   note?: string;
+  // Marks on the message this turn sends (see ChatMessage): `opensStep` on a
+  // plan step's "Do step N" message, `retryNote` on the note that picks a
+  // stopped step up (runPlan). Only the saved message carries them.
+  opensStep?: boolean;
+  retryNote?: boolean;
   // When set, only these tools may run; a call to another gets an error
   // result (a side question uses ASIDE_TOOLS, see plan.ts).
   allowedTools?: ReadonlySet<string>;
@@ -302,9 +307,21 @@ export interface RunTurnResult {
   resultsWindow?: ReplyWindow;
 }
 
-// Why a request of a turn is made, for the connection's module.
-// What a plan step is told when its reply came back empty after a note.
-export const STEP_REPLY_NUDGE = "Write your step reply as text now: say what you did in this step.";
+// What the model is told when a round ended with no text and no tool call
+// (its reasoning alone, or nothing at all): the request is sent again, once
+// per reply, without that round and with this note after it.
+export const REASONING_RETRY_NOTE =
+  "Your last attempt ended its reasoning without a tool call or a reply. Continue from where you stopped, and end with a tool call or a reply.";
+// The reply's error when the round asked again ended the same way.
+export const REASONING_ENDED_ERROR =
+  "The model ended its reasoning without a tool call or a reply, twice in a row (it was asked once to continue), so the reply stopped.";
+// The note on a plan step whose reply failed that way (runPlan): the step fails.
+export const REASONING_ENDED_STEP_NOTE =
+  "The step's reply ended its reasoning without a tool call or a reply, twice (it was asked once to continue).";
+
+// Whether a message goes to the model: a reply the app stopped (cutOff) and a
+// round that ended with no text and no tool call (endedEmpty) stay on screen only.
+const sendable = (m: ChatMessage) => !m.cutOff && !m.endedEmpty;
 
 // The results a request leaves out (toolResults.ts) are no longer in front of
 // the model, so reading one of those files again is not a re-read: the watch
@@ -314,7 +331,7 @@ export const STEP_REPLY_NUDGE = "Write your step reply as text now: say what you
 // never adds one. `items` as the request counts them; a thinking item among
 // the oldest is not a read and is passed over.
 export function forgetDropped(watch: ProgressWatch, sent: ChatMessage[], clearCount: number | undefined, window: ReplyWindow, items?: CutItems): void {
-  const messages = sent.filter((m) => !m.cutOff);
+  const messages = sent.filter(sendable);
   const count = requestCount(messages, clearCount, window, items);
   if (!count) return;
   const calls = new Map<string, ToolCall>();
@@ -324,14 +341,6 @@ export function forgetDropped(watch: ProgressWatch, sent: ChatMessage[], clearCo
     const call = calls.get(messages[i].toolCallId ?? "");
     if (call) watch.forgetCall(call);
   }
-}
-
-// True when the last round of calls in the history included a note tool.
-function endsWithNoteRound(history: ChatMessage[]): boolean {
-  let i = history.length - 1;
-  while (i >= 0 && history[i].role === "tool") i--;
-  const round = history[i];
-  return i < history.length - 1 && round?.role === "assistant" && !!round.toolCalls?.some((c) => isNoteTool(c.name));
 }
 
 // Why a reply's request is made. A main-chat reply (`planning` on, because it
@@ -375,7 +384,10 @@ export async function runTurn(
   const compactsStep = !!planStep && config.stepContext === "compact" && !compact;
   // What its requests send of the history: from its latest summary on
   // (stepHistory); any other turn sends the history as it is.
-  const toSend = (h: ChatMessage[]) => (compactsStep ? stepHistory(h, planStep!) : h);
+  // A round that ended with no text and no tool call is left out here, so the
+  // request asked again never holds it, whatever the host does (a reply the
+  // app stopped is left out by the host's streamChat, which is told of it).
+  const toSend = (h: ChatMessage[]) => (compactsStep ? stepHistory(h, planStep!) : h).filter((m) => !m.endedEmpty);
   // Its compaction just failed, every try of it: the next request is cut as
   // in trim mode, so the step goes on, and its reply's log says so
   // (ReplyLog.compactionFallback).
@@ -394,7 +406,10 @@ export async function runTurn(
   // after it, so it's closed here, and the repaired history is what's kept.
   let history: ChatMessage[] = [
     ...closeOpenToolCalls(baseHistory),
-    { role: "user", content: text, ...update, ...(noteText && { note: noteText }), ...(images ? { images } : {}), ...(replyTo ? { replyTo: { text: replyTo } } : {}), ...tag },
+    {
+      role: "user", content: text, ...update, ...(noteText && { note: noteText }), ...(images ? { images } : {}), ...(replyTo ? { replyTo: { text: replyTo } } : {}),
+      ...(config.opensStep ? { opensStep: true as const } : {}), ...(config.retryNote ? { retryNote: true as const } : {}), ...tag,
+    },
   ];
   // Where the question is, for verification: the reply is what follows it.
   const questionAt = history.length - 1;
@@ -442,8 +457,30 @@ export async function runTurn(
     let noted = false;
     // True when a call that worked said it ends the reply (ToolOutcome.endsReply).
     let ended = false;
-    // True once a plan step has been asked to write its reply after an empty one.
-    let nudged = false;
+    // True once a round that ended with no text and no tool call was asked
+    // again (REASONING_RETRY_NOTE): once per reply, a second such ending fails it.
+    let retried = false;
+    // After such a round: the round stays in the chat where it streamed,
+    // marked `endedEmpty` (never sent), and the note follows it, so the next
+    // request goes out without it. A round that brought nothing at all is not
+    // kept. The second in a reply gets no note: the reply ends (true), with
+    // REASONING_ENDED_ERROR as the run's error, as the round limit does, so a
+    // regular chat shows it as a banner the user dismisses (a run's error is
+    // always that kind, chatErrors.ts mirrorRun) and a plan step stops on it.
+    const askAgain = (ended?: ChatMessage): boolean => {
+      if (ended) history = [...history, { ...ended, endedEmpty: true }];
+      if (retried) {
+        setMessages([...forgotten, ...history]);
+        error = REASONING_ENDED_ERROR;
+        setError(REASONING_ENDED_ERROR);
+        ok = false;
+        return true;
+      }
+      retried = true;
+      history = [...history, { role: "user", content: REASONING_RETRY_NOTE, retryNote: true, ...tag }];
+      setMessages([...forgotten, ...history]);
+      return false;
+    };
 
     // A compaction inside the plan step (compact.ts), before the request that
     // would reach the start line: the instruction as a message, then the
@@ -577,12 +614,10 @@ export async function runTurn(
         controller.signal,
       );
       } catch (e) {
-        // A plan step whose last round was only a note can come back empty:
-        // the model thinks the note ended its reply. Ask once for the text.
-        if (planStep && !nudged && !controller.signal.aborted && isEmptyReply(e) && endsWithNoteRound(history)) {
-          nudged = true;
-          history = [...history, { role: "user", content: STEP_REPLY_NUDGE, ...tag }];
-          setMessages([...forgotten, ...history]);
+        // The wire's "the model sent nothing": the same as a round that ended
+        // on its reasoning alone (below), with nothing to keep.
+        if (!stopReason && !controller.signal.aborted && isEmptyReply(e)) {
+          if (askAgain(reply.reasoning?.trim() ? reply : undefined)) break;
           continue;
         }
         throw e;
@@ -599,7 +634,7 @@ export async function runTurn(
       resultsWindow = nextResultsWindow({
         contextSize,
         usage: replyUsage,
-        resultSizes: itemSizes(history.slice(questionAt + 1), cutItems),
+        resultSizes: itemSizes(history.slice(questionAt + 1).filter(sendable), cutItems),
         newestThinkingChars: thinkingItemChars(reply, cutItems),
       });
       if (streamRate.first) {
@@ -639,6 +674,14 @@ export async function runTurn(
         ...(fellBack ? { compactionFallback: fellBack } : {}),
       };
       if (Object.keys(replyLog).length) reply.replyLog = replyLog;
+      // The round ended its reasoning with no tool call and no text: it is
+      // no end of the reply (a step would pass for done with nothing written).
+      // Asked again once, without that reasoning; a check-in still pending is
+      // answered by the round asked again. A stopped reply ends as it is.
+      if (!toolCalls.length && !reply.content.trim() && !stopReason && !controller.signal.aborted) {
+        if (askAgain(reply)) break;
+        continue;
+      }
       if (toolCalls.length) reply.toolCalls = toolCalls;
       history = [...history, reply];
       const replyAt = history.length - 1;
@@ -1038,7 +1081,7 @@ export async function runTurn(
       // as a failure that says so; the history is kept whole, nothing is cut.
       // Not after a step's compaction: the last count no longer says what the
       // next request holds.
-      if (!compacted && windowIsFull({ contextSize, usage: replyUsage, resultSizes: itemSizes(history.slice(questionAt + 1), cutItems), newestThinkingChars: thinkingItemChars(reply, cutItems) })) {
+      if (!compacted && windowIsFull({ contextSize, usage: replyUsage, resultSizes: itemSizes(history.slice(questionAt + 1).filter(sendable), cutItems), newestThinkingChars: thinkingItemChars(reply, cutItems) })) {
         const made = (planStep ? history.filter((m) => m.planStep === planStep) : history.slice(questionAt + 1)).reduce((n, m) => n + (m.toolCalls?.length ?? 0), 0);
         throw new Error(windowFullError(made, !!planStep));
       }
@@ -1090,8 +1133,6 @@ import {
   reviewStep,
   commandFailedPrompt,
   disputePrompt,
-  stepDidNothing,
-  emptyStepPrompt,
   weighDispute,
   disputeHolds,
   disputeNote,
@@ -1101,6 +1142,15 @@ import {
   type WholeFile,
 } from "./plan.ts";
 import { withoutAsides } from "./asides.ts";
+import { pickUpAt, readStepStop, stepStopNote, stopForError } from "./stepStop.ts";
+
+// The stop a failed check command leaves on its step: the command and the
+// first lines it printed (the same lines as the step's note).
+const commandStop = (failed: { command: string; output: string }): PlanStep["stopped"] => ({
+  kind: "checkCommand",
+  command: failed.command,
+  output: commandSummary(failed.output),
+});
 
 // ── checkStep helpers ───────────────────────────────────────────────────────
 
@@ -1166,7 +1216,8 @@ export interface RunPlanCallbacks {
   messages: ChatMessage[];
   planRef: { current: PlanStep[] | null };
   setStep: (id: string, patch: Omit<PlanStep, "id" | "text">) => void;
-  reply: (text: string, before: ChatMessage[], opts?: { planning?: boolean; planStep?: string; from?: number; images?: { id: string; mediaType: string }[]; replyTo?: string; compact?: boolean }) => Promise<{ ok: boolean; messages: ChatMessage[]; error?: string }>;
+  // `opensStep` and `retryNote` mark the message sent (see RunTurnConfig).
+  reply: (text: string, before: ChatMessage[], opts?: { planning?: boolean; planStep?: string; from?: number; images?: { id: string; mediaType: string }[]; replyTo?: string; compact?: boolean; opensStep?: boolean; retryNote?: boolean }) => Promise<{ ok: boolean; messages: ChatMessage[]; error?: string }>;
   // The context for the plan, sent with each step (see stepPrompt).
   context?: string | null;
   // The step check setting (Settings → Agent), read when the run starts. Left
@@ -1259,8 +1310,14 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
       // patches replace the rest, so a patch that leaves the step to run again
       // carries them, or a rerun would lose the answer.
       const keep = steps[i].answer ? { answer: steps[i].answer, asked: steps[i].asked } : {};
+      // A step that stopped mid-reply is picked up where it stopped (pickUpAt):
+      // read before the running patch below clears its stop. Its history from
+      // its latest "Do step N" message is sent as it is, with the stop's note
+      // after it, instead of a new "Do step N".
+      const stop = readStepStop(steps[i]);
+      const pickUp = stop ? pickUpAt(msgs, steps[i]) : -1;
       setStep(id, { status: "running", ...keep });
-      const start = msgs.length;
+      const start = pickUp >= 0 ? pickUp : msgs.length;
       const startedAt = performance.now();
       const took = () => performance.now() - startedAt;
       // Each step starts fresh: the model gets the plan, the
@@ -1278,7 +1335,11 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
         const said = finalMessage(stepMsgs.filter((m) => m.planStep === s.id));
         if (said) results.set(j + 1, said);
       });
-      let r = await reply(stepPrompt(steps, i, changed, callbacks.context, noted, results), msgs, { planStep: id, from });
+      // Once this reply ends, a picked-up step goes on as if it were its first
+      // reply: the check command, the check if on, then the usual retries.
+      let r = stop && pickUp >= 0
+        ? await reply(stepStopNote(stop), msgs, { planStep: id, from, retryNote: true })
+        : await reply(stepPrompt(steps, i, changed, callbacks.context, noted, results), msgs, { planStep: id, from, opensStep: true });
       msgs = r.messages;
       // Whether the step needed any retry before it passed (a failed command
       // fixed, the dispute retry, a recovery round). Only labels the result.
@@ -1290,23 +1351,7 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
         msgs = r.messages;
         failed = r.ok ? await failedCommand(host, msgs.filter((m) => m.planStep), checkCommands, workingDir, attachments, attachedPaths, setError) : null;
         if (failed) {
-          setStep(id, { status: "failed", note: `\`${failed.command}\` still fails: ${commandSummary(failed.output)}`, ms: took() });
-          break;
-        }
-      }
-      // With the step check off, a step that did nothing (no closing text and
-      // no change) is asked once to do it; still nothing, and the step fails.
-      if (r.ok && callbacks.checkSteps === false && stepDidNothing(msgs.slice(start))) {
-        retried = true;
-        r = await reply(emptyStepPrompt(i), msgs, { planStep: id, from });
-        msgs = r.messages;
-        if (r.ok && stepDidNothing(msgs.slice(start))) {
-          setStep(id, { status: "failed", note: "The reply ended with no text and changed nothing, twice.", ms: took() });
-          break;
-        }
-        failed = r.ok ? await failedCommand(host, msgs.filter((m) => m.planStep), checkCommands, workingDir, attachments, attachedPaths, setError) : null;
-        if (failed) {
-          setStep(id, { status: "failed", note: `\`${failed.command}\` fails: ${commandSummary(failed.output)}`, ms: took() });
+          setStep(id, { status: "failed", note: `\`${failed.command}\` still fails: ${commandSummary(failed.output)}`, ms: took(), stopped: commandStop(failed) });
           break;
         }
       }
@@ -1324,12 +1369,16 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
         msgs = r.messages;
         const d = r.ok ? weighDispute(msgs.slice(retryStart), msgs.slice(start)) : null;
         if (d?.verdict === "wrong" && !d.changed) {
-          setStep(id, { status: disputeHolds(d) ? "disputed" : "failed", note: disputeNote(missing, d), ms: took() });
+          // A disputed step waits for the user and records no stop; a dispute
+          // that doesn't hold fails on what the check found missing.
+          setStep(id, disputeHolds(d)
+            ? { status: "disputed", note: disputeNote(missing, d), ms: took() }
+            : { status: "failed", note: disputeNote(missing, d), ms: took(), stopped: { kind: "checkMissing", missing } });
           break;
         }
         failed = r.ok ? await failedCommand(host, msgs.filter((m) => m.planStep), checkCommands, workingDir, attachments, attachedPaths, setError) : null;
         if (failed) {
-          setStep(id, { status: "failed", note: `\`${failed.command}\` fails: ${commandSummary(failed.output)}`, ms: took() });
+          setStep(id, { status: "failed", note: `\`${failed.command}\` fails: ${commandSummary(failed.output)}`, ms: took(), stopped: commandStop(failed) });
           break;
         }
         check = r.ok ? await checkStep(text, msgs.slice(start), msgs.filter((m) => m.planStep), {
@@ -1358,7 +1407,7 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
         }
         failed = await failedCommand(host, msgs.filter((m) => m.planStep), checkCommands, workingDir, attachments, attachedPaths, setError);
         if (failed) {
-          setStep(id, { status: "failed", note: `\`${failed.command}\` fails: ${commandSummary(failed.output)}`, ms: took() });
+          setStep(id, { status: "failed", note: `\`${failed.command}\` fails: ${commandSummary(failed.output)}`, ms: took(), stopped: commandStop(failed) });
           asking = true;
           break;
         }
@@ -1370,19 +1419,29 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
       // The step waits for an answer, or failed on a command: the plan stops.
       if (asking) break;
       if (!check) {
+        // A reply that ended its reasoning without a tool call or a reply
+        // twice (it was asked once to continue; see askAgain in runTurn)
+        // fails the step, with the check on or off, and the plan stops.
+        if (r.error === REASONING_ENDED_ERROR) {
+          setStep(id, { status: "failed", note: REASONING_ENDED_STEP_NOTE, ms: took(), stopped: { kind: "reasoningEnded" } });
+          break;
+        }
         // !check with r.error is where a step's reply failed or was ended by a
         // hard limit (MAX_TOOL_ROUNDS; the window-full guard ends it before
         // this). Loop detection (ProgressWatch) never ends a reply: it only
         // adds notes and check-ins. The step goes back to "pending" and the
-        // plan halts.
+        // plan halts. The error is recorded as the stop (stopForError); a
+        // reply that ended with no error (a Stop, a round limit) records none
+        // here: the runner records a Stop's own.
+        const stopped = r.error ? stopForError(r.error) : null;
         setStep(id, r.error
-          ? { status: "pending", note: `The reply failed: ${failureLine(r.error, connector.name || connector.kind)}`, ...keep }
+          ? { status: "pending", note: `The reply failed: ${failureLine(r.error, connector.name || connector.kind)}`, ...keep, ...(stopped ? { stopped } : {}) }
           : { status: "pending", ...keep });
         break;
       }
       setStep(id, check.done
         ? { status: "done", outcome: retried ? "addressed" : "passed", ms: took() }
-        : { status: "failed", note: check.missing ?? "", ms: took() });
+        : { status: "failed", note: check.missing ?? "", ms: took(), stopped: { kind: "checkMissing", missing: check.missing ?? "" } });
       if (!check.done) break;
     }
   } finally {

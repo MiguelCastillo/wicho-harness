@@ -48,6 +48,12 @@ function setup({ running, planning, steps = OLD_STEPS }: { running: boolean; pla
   return { config, cb: cb as RunTurnCallbacks, calls, planRef };
 }
 
+// A round that answers in text and calls nothing: the end of the reply.
+const stops = async (_req: any, onDelta: (d: { content?: string }) => void) => {
+  onDelta({ content: "Stopping here." });
+  return { toolCalls: [], usage: undefined };
+};
+
 const toolText = (messages: any[]) => messages.filter((m) => m.role === "tool").map((m) => m.content);
 
 beforeEach(() => {
@@ -90,7 +96,7 @@ describe("a running plan is frozen", () => {
     it(`refuses a plan step's create_plan with ${how.name} and changes nothing`, async () => {
       mockStream
         .mockImplementationOnce(saysThenCalls("Step 3 is not needed.", how.args))
-        .mockResolvedValue({ toolCalls: [], usage: undefined });
+        .mockImplementation(stops);
       const t = setup({ running: true, planning: false });
       t.config.planStep = "s2";
       const r = await runTurn(t.config, t.cb);
@@ -114,7 +120,7 @@ describe("a running plan is frozen", () => {
   it("refuses a main-chat reply's create_plan while a plan runs, and does not end the reply as a saved plan would", async () => {
     mockStream
       .mockImplementationOnce(saysThenCalls("", { steps: ["Something else"] }))
-      .mockResolvedValue({ toolCalls: [], usage: undefined });
+      .mockImplementation(stops);
     const t = setup({ running: true, planning: true });
     const r = await runTurn(t.config, t.cb);
     expect(toolText(r.messages)).toEqual([`Error: ${PLAN_RUNNING_REFUSED}`]);
@@ -127,7 +133,7 @@ describe("a running plan is frozen", () => {
     mockStream
       .mockImplementationOnce(saysThenCalls("First idea.", { steps: ["A"] }, "p1"))
       .mockImplementationOnce(saysThenCalls("Second idea.", { steps: ["B"] }, "p2"))
-      .mockResolvedValue({ toolCalls: [], usage: undefined });
+      .mockImplementation(stops);
     const t = setup({ running: true, planning: false });
     t.config.planStep = "s2";
     const r = await runTurn(t.config, t.cb);
@@ -139,7 +145,7 @@ describe("a running plan is frozen", () => {
   it("refuses even a call with bad arguments, with the same answer", async () => {
     mockStream
       .mockResolvedValueOnce({ toolCalls: [createPlan({})], usage: undefined })
-      .mockResolvedValue({ toolCalls: [], usage: undefined });
+      .mockImplementation(stops);
     const t = setup({ running: true, planning: false });
     const r = await runTurn(t.config, t.cb);
     expect(toolText(r.messages)).toEqual([`Error: ${PLAN_RUNNING_REFUSED}`]);
@@ -171,7 +177,7 @@ describe("a plan that is not running still takes create_plan", () => {
   it("turns a change to an underway plan into a proposal for the user to decide", async () => {
     mockStream
       .mockResolvedValueOnce({ toolCalls: [createPlan({ steps: ["Make a worktree", "Change the loop", "Add tests", "Docs"] })], usage: undefined })
-      .mockResolvedValue({ toolCalls: [], usage: undefined });
+      .mockImplementation(stops);
     const t = setup({ running: false, planning: true });
     const r = await runTurn(t.config, t.cb);
     expect(toolText(r.messages)[0]).toMatch(/^Proposed, not made/);

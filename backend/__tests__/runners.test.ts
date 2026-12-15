@@ -312,6 +312,19 @@ describe("stop", () => {
     expect(events.filter((e) => e.type === "status").at(-1).data).toEqual({ run: null });
   });
 
+  it("records how the step in flight stopped: the user's Stop, or a restart", async () => {
+    await start("a");
+    await flush();
+    await runners.stopRun("a");
+    expect(fileOf("a").plan[0].stopped).toEqual({ kind: "userStopped" });
+    expect(fileOf("a").plan[1]).not.toHaveProperty("stopped");
+
+    await start("b");
+    await flush();
+    await runners.stopAllRuns({ force: true });
+    expect(fileOf("b").plan[0].stopped).toEqual({ kind: "appRestarted" });
+  });
+
   it("releases a pending ask as a denial", async () => {
     askOn("a", "s1", approval);
     await start("a");

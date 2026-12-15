@@ -1,4 +1,4 @@
-export { runTurn, runPlan } from "./agent.ts";
+export { runTurn, runPlan, REASONING_RETRY_NOTE, REASONING_ENDED_ERROR } from "./agent.ts";
 export type { RunTurnCallbacks, RunTurnConfig, RunPlanCallbacks } from "./agent.ts";
 export { VERIFICATION_PROMPT, MAX_VERIFICATION_ROUNDS, verificationCorrectionPrompt, chatSoFar, verifyAnswer, parseVerificationVerdict } from "./verification.ts";
 export type { VerificationVerdict } from "./verification.ts";
@@ -12,7 +12,7 @@ export { CONTEXT_FULL_AT, CONTEXT_WARN_AT, contextShare } from "./contextShare.t
 export { INTERRUPTED, failureLine, commandSummary, shownFailure, windowFullError } from "./helpers.ts";
 export type { Host } from "./host.ts";
 export { resultUnusable } from "./progress.ts";
-export { ASIDE_TOOLS, filesChanged, stepOutput, planFromCall, stepPrompt, weighDispute, PLANNING_NOTE, CHECK_TOOLS, checkRoom, reviewStep, commandFailedPrompt, disputePrompt, stepDidNothing, emptyStepPrompt, disputeHolds, disputeNote, canMarkDone, stepLine, runningStep } from "./plan.ts";
+export { ASIDE_TOOLS, filesChanged, stepOutput, planFromCall, stepPrompt, weighDispute, PLANNING_NOTE, CHECK_TOOLS, checkRoom, reviewStep, commandFailedPrompt, disputePrompt, disputeHolds, disputeNote, canMarkDone, stepLine, runningStep } from "./plan.ts";
 export type { WholeFile, Dispute, RunningStep } from "./plan.ts";
 export { repairPlanAnchors } from "./planAnchors.ts";
 export { STEP_REPORTS_INTRO, stepReports, withStepReports } from "./planReports.ts";
@@ -28,5 +28,6 @@ export { makeReply, attachedPaths, modelLoaded } from "./runnerReply.ts";
 export type { RunnerEnv, RunnerHandle, Ask, Answer } from "./runnerTypes.ts";
 export { askForReport, fallbackReport, heldNotesText, withHeldNotes } from "./threadReport.ts";
 export type { ReportInput } from "./threadReport.ts";
+export { STEP_STOP_KINDS, readStepStop, stopForError, stepStopNote, stepStopMessage, pickUpAt } from "./stepStop.ts";
 export { readTodos } from "./todos.ts";
 export { toolResultStub, clearOldToolResults, clearedBy, cutItemsFor, cutState, fixedEstimate, type FixedPart, itemSizes, justFinishedPlan, keptItemTokens, oldResults, nextResultsWindow, replyBudget, replyWindow, requestCount, requestLines, type RequestLines, rereads, resultCount, thinkingId, thinkingNote, thinkingReadBacks, THINKING_TOOL, windowIsFull, withoutOldThinking, type CutItems } from "./toolResults.ts";

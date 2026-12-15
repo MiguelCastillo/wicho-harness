@@ -1073,8 +1073,9 @@ export const renameSession = (id: string, params: RenameSessionParams) =>
 // reject the request, so those are closed first.
 export async function streamChat(req: ChatRequest, onDelta: (d: StreamDelta) => void, signal: AbortSignal): Promise<ChatReply> {
   // A reply cut off by a stop of the app stays in the chat but is not sent:
-  // the model writes the whole reply again.
-  let repaired = { ...req, messages: closeOpenToolCalls(req.messages.filter((m) => !m.cutOff)) };
+  // the model writes the whole reply again. So does a round that ended with
+  // no text and no tool call (endedEmpty): it was asked again without it.
+  let repaired = { ...req, messages: closeOpenToolCalls(req.messages.filter((m) => !m.cutOff && !m.endedEmpty)) };
   // A finished plan's steps are sent as one report each, not their history
   // (planReports.ts), before anything is counted, so the counts are of what is
   // sent. The turn's cut was counted on the full history: the step items it

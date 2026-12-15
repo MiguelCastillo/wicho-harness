@@ -14,9 +14,10 @@ export interface PinKey {
 }
 
 // A message the user wrote in the chat itself: not a side question, a plan
-// step's message, a compaction request, a verification correction or a
-// check-in, which are drawn elsewhere or not pinned.
-const isChatUser = (m: ChatMessage) => m.role === "user" && !m.aside && !m.planStep && !m.compaction && !m.answerCheck && !m.checkIn;
+// step's message, a compaction request, a verification correction, a
+// check-in or a retry note, which are drawn elsewhere or not pinned.
+const isChatUser = (m: ChatMessage) =>
+  m.role === "user" && !m.aside && !m.planStep && !m.compaction && !m.answerCheck && !m.checkIn && !m.retryNote;
 
 /** The key for a message about to go at the end of `before` (or replace what follows it). */
 export function pinKeyFor(before: ChatMessage[], text: string): PinKey {

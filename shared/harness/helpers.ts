@@ -60,6 +60,7 @@ const MESSAGE_CUT = 160;
 export const windowFullError = (calls: number, step: boolean): string =>
   `The model's window is full after ${calls} tool call${calls === 1 ? "" : "s"}${step ? " in a plan step" : ""}.`;
 const WINDOW_FULL = /^(?:Error: )?The model's window is full after (\d+) tool calls?( in a plan step)?\.$/;
+export const isWindowFull = (failed: string): boolean => WINDOW_FULL.test(failed);
 
 // What happened to a failed reply, in the user's terms. `who` is the
 // connector's name or kind. Our server answers 502 when it can't reach the

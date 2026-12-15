@@ -100,12 +100,15 @@ export function markCutOffReply(messages: ChatMessage[], run: hub.RunState): Cha
 export function markInterrupted(session: any, run: hub.RunState, changed: string[] = [], why?: string, endedBy?: EndKind): any {
   let wasRunning = false;
   const note = interruptedNote(Array.isArray(session.messages) ? session.messages : [], changed, why);
+  // A dead server's run records that the app restarted; a take-over records
+  // no stop (the step wasn't cut by a restart).
+  const stopped: PlanStep["stopped"] = endedBy === "taken-over" ? undefined : { kind: "appRestarted" };
   const plan: PlanStep[] | null = Array.isArray(session.plan)
     ? session.plan.map((st: PlanStep) => {
         if (st.status !== "running") return st;
         wasRunning = true;
         const keep = st.answer ? { answer: st.answer, asked: st.asked } : {};
-        return { id: st.id, text: st.text, ...(st.summary ? { summary: st.summary } : {}), status: "pending", note, ...keep };
+        return { id: st.id, text: st.text, ...(st.summary ? { summary: st.summary } : {}), status: "pending", note, ...keep, ...(stopped ? { stopped } : {}) };
       })
     : null;
 

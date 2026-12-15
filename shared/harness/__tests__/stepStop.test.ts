@@ -1,0 +1,396 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { testHost } from "../../__tests__/testHost.ts";
+import type { ChatMessage, PlanStep } from "../../types/index";
+
+// How a step stopped is saved on the step (PlanStep.stopped). The runner's
+// Stop and the restart settle record theirs on the server side
+// (backend/__tests__/runners.test.ts, restart.test.ts); runPlan records the rest.
+
+const { mockStreamChat } = vi.hoisted(() => ({ mockStreamChat: vi.fn() }));
+
+vi.mock("../../api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../api")>();
+  return { ...actual, streamChat: mockStreamChat };
+});
+
+import { runPlan, runTurn, REASONING_ENDED_ERROR, type RunPlanCallbacks, type RunTurnCallbacks } from "../agent";
+import { pickUpAt, readStepStop, STEP_STOP_KINDS, stopForError, stepStopMessage, stepStopNote, windowFullError } from "../index";
+
+// The check's answers in order ("DONE" or "MISSING: ..."); one nobody expected fails the test.
+function scriptChecks(answers: string[]) {
+  const queue = [...answers];
+  mockStreamChat.mockImplementation(async (_req: unknown, onDelta: (d: { content?: string }) => void) => {
+    const next = queue.shift();
+    if (next === undefined) throw new Error("an unexpected check");
+    onDelta({ content: next });
+    return { toolCalls: [] };
+  });
+}
+
+interface Turn {
+  text: string;
+  write?: string;
+  ok?: boolean;
+  error?: string;
+}
+
+// Replies in order; `write` makes the turn change a file, so the check command runs.
+function scriptReplies(turns: Turn[]) {
+  let n = 0;
+  return vi.fn(async (prompt: string, before: ChatMessage[], opts?: { planStep?: string }) => {
+    const turn = turns[n];
+    if (!turn) throw new Error("an unexpected reply");
+    const id = `call${n++}`;
+    const planStep = opts?.planStep;
+    const added: ChatMessage[] = [{ role: "user", content: prompt, planStep }];
+    if (turn.write !== undefined) {
+      added.push({ role: "assistant", content: "", toolCalls: [{ id, name: "write_file", arguments: JSON.stringify({ path: "src/a.ts", content: turn.write }) }], planStep });
+      added.push({ role: "tool", toolCallId: id, content: turn.write, planStep });
+    }
+    added.push({ role: "assistant", content: turn.text, planStep });
+    return { ok: turn.ok !== false, messages: [...before, ...added], error: turn.error };
+  });
+}
+
+function setup(steps: PlanStep[], reply: RunPlanCallbacks["reply"], overrides?: Partial<RunPlanCallbacks>) {
+  const planRef = { current: steps as PlanStep[] | null };
+  // Like the runner's: a patch replaces everything but the step's id and text.
+  const setStep = vi.fn((id: string, patch: Omit<PlanStep, "id" | "text">) => {
+    planRef.current = planRef.current!.map((s) => (s.id === id ? { id: s.id, text: s.text, ...patch } : s));
+  });
+  const cb: RunPlanCallbacks = {
+    host: testHost,
+    connector: { id: "test-connector" } as any,
+    model: "test-model",
+    abort: null,
+    planRunningRef: { current: false },
+    setPlanRunning: vi.fn(),
+    messages: [],
+    planRef,
+    setStep,
+    reply,
+    setError: vi.fn(),
+    setAbort: vi.fn(),
+    modelLoaded: vi.fn().mockResolvedValue(true),
+    models: [{ id: "test-model" }] as any[],
+    workingDir: null,
+    attachments: [],
+    checkCommands: {},
+    attachedPaths: () => [],
+    sessionId: "test-session",
+    modelOptions: {},
+    toolDefinitions: [],
+    ...overrides,
+  };
+  return { cb, planRef, setStep };
+}
+
+const one = (extra: Partial<PlanStep> = {}): PlanStep[] => [{ id: "s1", text: "Set the limit", status: "pending", ...extra }];
+const failingCommand = (output: string) => ({
+  host: { ...testHost, runCheckCommand: vi.fn().mockResolvedValue({ command: "npm test", output, passed: false }) },
+  workingDir: "/work",
+  checkCommands: { "/work": "npm test" },
+});
+
+beforeEach(() => {
+  mockStreamChat.mockReset();
+});
+
+describe("runPlan records how a step stopped", () => {
+  it.each([true, false])("reasoningEnded: the reply ended in reasoning twice (step check %s)", async (checkSteps) => {
+    const { cb, planRef } = setup(one(), scriptReplies([{ text: "", ok: false, error: REASONING_ENDED_ERROR }]), { checkSteps });
+    scriptChecks([]);
+    await runPlan(cb);
+    expect(planRef.current![0]).toMatchObject({ status: "failed", stopped: { kind: "reasoningEnded" } });
+  });
+
+  it("modelError: the reply failed with an error, kept whole", async () => {
+    const error = "Error: POST /v1/chat/completions: 400 context too long";
+    const { cb, planRef } = setup(one(), scriptReplies([{ text: "", ok: false, error }]));
+    scriptChecks([]);
+    await runPlan(cb);
+    expect(planRef.current![0]).toMatchObject({ status: "pending", stopped: { kind: "modelError", message: error } });
+  });
+
+  it("no stop for a full window or a reply that ended with no error (a Stop is the runner's to record)", async () => {
+    for (const turn of [{ text: "", ok: false, error: `Error: ${windowFullError(12, true)}` }, { text: "", ok: false }]) {
+      const { cb, planRef } = setup(one(), scriptReplies([turn]));
+      scriptChecks([]);
+      await runPlan(cb);
+      expect(planRef.current![0].status).toBe("pending");
+      expect(planRef.current![0]).not.toHaveProperty("stopped");
+    }
+  });
+
+  it.each([true, false])("checkCommand: the command and the first lines it printed (step check %s)", async (checkSteps) => {
+    const output = "$ npm test\nFAIL src/a.test.ts\nexpected 300, got 30\nmore\n[exit code 1]";
+    const { cb, planRef } = setup(one(), scriptReplies([{ text: "Wrote it.", write: "30" }, { text: "Tried.", write: "31" }]), { checkSteps, ...failingCommand(output) });
+    scriptChecks([]);
+    await runPlan(cb);
+    expect(planRef.current![0]).toMatchObject({
+      status: "failed",
+      stopped: { kind: "checkCommand", command: "npm test", output: "FAIL src/a.test.ts expected 300, got 30" },
+    });
+  });
+
+  it("checkCommand: when the command fails after the dispute retry", async () => {
+    const runCheckCommand = vi.fn()
+      .mockResolvedValueOnce({ command: "npm test", output: "ok", passed: true })
+      .mockResolvedValue({ command: "npm test", output: "$ npm test\nbroke\n[exit code 1]", passed: false });
+    const reply = scriptReplies([{ text: "Wrote it.", write: "30" }, { text: "The check is right. STEP NOT DONE", write: "300" }]);
+    scriptChecks(["MISSING: the limit isn't 300"]);
+    const { cb, planRef } = setup(one(), reply, { ...failingCommand(""), host: { ...testHost, runCheckCommand } });
+    await runPlan(cb);
+    expect(planRef.current![0]).toMatchObject({ status: "failed", stopped: { kind: "checkCommand", command: "npm test", output: "broke" } });
+  });
+
+  it("checkMissing: a dispute that didn't read the files fails on what the check found missing", async () => {
+    const reply = scriptReplies([{ text: "Set the limit." }, { text: "The check is wrong. STEP DONE" }]);
+    scriptChecks(["MISSING: the limit isn't 300"]);
+    const { cb, planRef } = setup(one(), reply);
+    await runPlan(cb);
+    expect(planRef.current![0]).toMatchObject({ status: "failed", stopped: { kind: "checkMissing", missing: "the limit isn't 300" } });
+  });
+
+  it("checkMissing: still not done after the recovery rounds", async () => {
+    const reply = scriptReplies([{ text: "Set it." }, { text: "I think it is fine." }, { text: "Tried." }, { text: "Tried again." }]);
+    scriptChecks(["MISSING: a", "MISSING: a", "MISSING: b", "MISSING: c"]);
+    const { cb, planRef } = setup(one(), reply);
+    await runPlan(cb);
+    expect(planRef.current![0]).toMatchObject({ status: "failed", stopped: { kind: "checkMissing", missing: "c" } });
+  });
+
+  it("a waiting step and a done step record no stop", async () => {
+    const reply = scriptReplies([{ text: "Set the limit." }, { text: "I think it is fine." }, { text: "QUESTION: Which file?" }]);
+    scriptChecks(["MISSING: a", "MISSING: a"]);
+    const waiting = setup(one(), reply);
+    await runPlan(waiting.cb);
+    expect(waiting.planRef.current![0].status).toBe("waiting");
+    expect(waiting.planRef.current![0]).not.toHaveProperty("stopped");
+
+    scriptChecks(["DONE"]);
+    const done = setup(one(), scriptReplies([{ text: "Set it." }]));
+    await runPlan(done.cb);
+    expect(done.planRef.current![0].status).toBe("done");
+    expect(done.planRef.current![0]).not.toHaveProperty("stopped");
+  });
+
+  it("running the step again clears its recorded stop", async () => {
+    scriptChecks(["DONE"]);
+    const { cb, planRef, setStep } = setup(one({ stopped: { kind: "reasoningEnded" } }), scriptReplies([{ text: "Set it." }]));
+    await runPlan(cb);
+    expect(setStep.mock.calls[0][1]).not.toHaveProperty("stopped");
+    expect(planRef.current![0]).not.toHaveProperty("stopped");
+  });
+});
+
+describe("readStepStop", () => {
+  it("reads each kind in the list with its details", () => {
+    const all: PlanStep["stopped"][] = [
+      { kind: "reasoningEnded" },
+      { kind: "modelError", message: "Couldn't reach" },
+      { kind: "appRestarted" },
+      { kind: "userStopped" },
+      { kind: "checkCommand", command: "npm test", output: "FAIL" },
+      { kind: "checkMissing", missing: "the test" },
+    ];
+    expect(all.map((s) => s!.kind)).toEqual([...STEP_STOP_KINDS]);
+    for (const stopped of all) expect(readStepStop({ stopped })).toEqual(stopped);
+  });
+
+  it("reads no stop, an unknown kind or missing details as none", () => {
+    for (const stopped of [undefined, null, "reasoningEnded", {}, { kind: "somethingNew" }, { kind: "modelError" }, { kind: "checkCommand", command: "x" }, { kind: "checkMissing", missing: 3 }]) {
+      expect(readStepStop({ stopped } as any)).toBeNull();
+    }
+    expect(readStepStop(null)).toBeNull();
+  });
+
+  it("drops fields it doesn't know", () => {
+    expect(readStepStop({ stopped: { kind: "userStopped", extra: 1 } })).toEqual({ kind: "userStopped" });
+  });
+
+  it("stopForError: a model error, except a full window", () => {
+    expect(stopForError("TypeError: fetch failed")).toEqual({ kind: "modelError", message: "TypeError: fetch failed" });
+    expect(stopForError(windowFullError(3, true))).toBeNull();
+  });
+});
+
+describe("the note sent when a stopped step is picked up", () => {
+  // The approved texts, with each kind's details filled in: the reason only.
+  const notes: [NonNullable<PlanStep["stopped"]>, string][] = [
+    [{ kind: "reasoningEnded" }, "Your last attempt ended in a reasoning block, with no tool call and no reply."],
+    [{ kind: "modelError", message: "TypeError: fetch failed" }, "Your last attempt was cut off by an error between the app and the model server: TypeError: fetch failed."],
+    [{ kind: "appRestarted" }, "Your last attempt was cut off because the app restarted."],
+    [{ kind: "userStopped" }, "The user stopped your last attempt."],
+    [{ kind: "checkCommand", command: "npm test", output: "FAIL src/a.test.ts expected 300, got 30" }, "`npm test` still fails: FAIL src/a.test.ts expected 300, got 30."],
+    [{ kind: "checkMissing", missing: "the limit isn't 300" }, "The check still says this step isn't done: the limit isn't 300."],
+  ];
+
+  it("each kind in the list has its approved text, details filled in", () => {
+    expect(notes.map(([s]) => s.kind)).toEqual([...STEP_STOP_KINDS]);
+    for (const [stop, text] of notes) expect(stepStopNote(stop)).toBe(text);
+  });
+
+  it("the message is the app's note on the step, sent as a user message", () => {
+    for (const [stop, text] of notes) {
+      expect(stepStopMessage(stop, "s1")).toEqual({ role: "user", content: text, retryNote: true, planStep: "s1" });
+    }
+  });
+});
+
+// A stopped step's history: the chat before the plan, the step's "Do step 1"
+// (marked opensStep), a round that wrote a file, and a round that ended in
+// reasoning alone (endedEmpty, never sent).
+const OPENS = 1;
+// One stop of each kind, with its details.
+const notesByKind: Record<(typeof STEP_STOP_KINDS)[number], NonNullable<PlanStep["stopped"]>> = {
+  reasoningEnded: { kind: "reasoningEnded" },
+  modelError: { kind: "modelError", message: "TypeError: fetch failed" },
+  appRestarted: { kind: "appRestarted" },
+  userStopped: { kind: "userStopped" },
+  checkCommand: { kind: "checkCommand", command: "npm test", output: "FAIL" },
+  checkMissing: { kind: "checkMissing", missing: "the test" },
+};
+const stoppedHistory = (): ChatMessage[] => [
+  { role: "user", content: "Make a plan" },
+  { role: "user", content: "Do step 1 of 1: Set the limit", planStep: "s1", opensStep: true },
+  { role: "assistant", content: "", toolCalls: [{ id: "w1", name: "write_file", arguments: JSON.stringify({ path: "src/a.ts", content: "30" }) }], planStep: "s1" },
+  { role: "tool", toolCallId: "w1", content: "Wrote src/a.ts", planStep: "s1" },
+  { role: "assistant", content: "", reasoning: "Now the test…", endedEmpty: true, planStep: "s1" },
+];
+
+describe("pickUpAt", () => {
+  const stopped = { id: "s1", stopped: { kind: "reasoningEnded" } };
+
+  it("is the step's latest Do step message when work is kept after it", () => {
+    expect(pickUpAt(stoppedHistory(), stopped)).toBe(OPENS);
+    const twice = [...stoppedHistory(), { role: "user", content: "Do step 1 again", planStep: "s1", opensStep: true } as ChatMessage, { role: "assistant", content: "Reading.", planStep: "s1" } as ChatMessage];
+    expect(pickUpAt(twice, stopped)).toBe(5);
+  });
+
+  it("is none with no stop, an unknown kind, an unmarked start or nothing kept after it", () => {
+    expect(pickUpAt(stoppedHistory(), { id: "s1" })).toBe(-1);
+    expect(pickUpAt(stoppedHistory(), { id: "s1", stopped: { kind: "somethingNew" } })).toBe(-1);
+    expect(pickUpAt(stoppedHistory().map(({ opensStep: _o, ...m }) => m), stopped)).toBe(-1);
+    const nothingKept: ChatMessage[] = [
+      ...stoppedHistory().slice(0, 2),
+      { role: "assistant", content: "", reasoning: "…", endedEmpty: true, planStep: "s1" },
+      { role: "user", content: "Your last attempt ended…", retryNote: true, planStep: "s1" },
+      { role: "assistant", content: "Half a sentence", cutOff: true, planStep: "s1" },
+    ];
+    expect(pickUpAt(nothingKept, stopped)).toBe(-1);
+  });
+});
+
+// Replies in order, recording what each was sent; the message sent carries the
+// marks reply was asked for, as the turn loop writes them.
+function markedReplies(texts: string[]) {
+  let n = 0;
+  return vi.fn(async (prompt: string, before: ChatMessage[], opts?: { planStep?: string; opensStep?: boolean; retryNote?: boolean }) => {
+    const text = texts[n++];
+    if (text === undefined) throw new Error("an unexpected reply");
+    const planStep = opts?.planStep;
+    const sent: ChatMessage = { role: "user", content: prompt, planStep, ...(opts?.opensStep ? { opensStep: true } : {}), ...(opts?.retryNote ? { retryNote: true } : {}) };
+    const answer: ChatMessage = { role: "assistant", content: text, planStep };
+    return { ok: true, messages: [...before, sent, answer] };
+  });
+}
+
+describe("runPlan picks a stopped step up where it stopped", () => {
+  it("a fresh step's Do step message is marked as its start", async () => {
+    scriptChecks(["DONE"]);
+    const reply = markedReplies(["Set it."]);
+    const { cb } = setup(one(), reply);
+    await runPlan(cb);
+    expect(reply.mock.calls[0][0]).toContain("Do step 1 of 1");
+    expect(reply.mock.calls[0][2]).toMatchObject({ planStep: "s1", from: 0, opensStep: true });
+  });
+
+  it.each(STEP_STOP_KINDS.map((kind) => notesByKind[kind]))("sends the step's history and the %s note, no second Do step", async (stop) => {
+    scriptChecks(["DONE"]);
+    const reply = markedReplies(["Set it."]);
+    const { cb, planRef } = setup(one({ status: stop.kind === "modelError" ? "pending" : "failed", stopped: stop }), reply, { messages: stoppedHistory() });
+    await runPlan(cb);
+    expect(reply).toHaveBeenCalledTimes(1);
+    const [text, before, opts] = reply.mock.calls[0];
+    expect(text).toBe(stepStopNote(stop));
+    expect(text).not.toContain("Do step");
+    // The history as it is, from the step's Do step message on; the round that
+    // ended in reasoning is still there for the turn loop to leave out.
+    expect(before).toEqual(stoppedHistory());
+    expect(opts).toMatchObject({ planStep: "s1", from: OPENS, retryNote: true });
+    expect(opts).not.toHaveProperty("opensStep");
+    expect(planRef.current![0]).toMatchObject({ status: "done" });
+    expect(planRef.current![0]).not.toHaveProperty("stopped");
+  });
+
+  it.each([true, false])("then runs the check command, and the check when it is on (step check %s)", async (checkSteps) => {
+    const runCheckCommand = vi.fn().mockResolvedValue({ command: "npm test", output: "ok", passed: true });
+    scriptChecks(checkSteps ? ["DONE"] : []);
+    const reply = markedReplies(["Set it."]);
+    const { cb, planRef } = setup(one({ status: "failed", stopped: { kind: "reasoningEnded" } }), reply, {
+      messages: stoppedHistory(), checkSteps, workingDir: "/work", checkCommands: { "/work": "npm test" }, host: { ...testHost, runCheckCommand },
+    });
+    await runPlan(cb);
+    expect(runCheckCommand).toHaveBeenCalledTimes(1);
+    expect(mockStreamChat).toHaveBeenCalledTimes(checkSteps ? 1 : 0);
+    expect(planRef.current![0].status).toBe("done");
+  });
+
+  it("goes through the usual retries after it, as a first reply would", async () => {
+    // The check finds something missing: the dispute retry follows, and a
+    // dispute that read nothing fails on what the check found, as it would
+    // after a step's first reply.
+    scriptChecks(["MISSING: the test"]);
+    const reply = markedReplies(["Set it.", "The check is wrong. STEP DONE"]);
+    const { cb, planRef } = setup(one({ status: "failed", stopped: { kind: "userStopped" } }), reply, { messages: stoppedHistory() });
+    await runPlan(cb);
+    expect(reply).toHaveBeenCalledTimes(2);
+    expect(reply.mock.calls[1][0]).toContain("the test");
+    expect(reply.mock.calls[1][2]).toMatchObject({ planStep: "s1", from: OPENS });
+    expect(planRef.current![0]).toMatchObject({ status: "failed", stopped: { kind: "checkMissing", missing: "the test" } });
+  });
+
+  it("sends a new Do step when nothing would be picked up (no kept work, no mark)", async () => {
+    for (const messages of [stoppedHistory().slice(0, 2), stoppedHistory().map(({ opensStep: _o, ...m }) => m)]) {
+      scriptChecks(["DONE"]);
+      const reply = markedReplies(["Set it."]);
+      const { cb } = setup(one({ status: "failed", stopped: { kind: "reasoningEnded" } }), reply, { messages });
+      await runPlan(cb);
+      expect(reply.mock.calls[0][0]).toContain("Do step 1 of 1");
+      expect(reply.mock.calls[0][2]).toMatchObject({ from: messages.length, opensStep: true });
+    }
+  });
+});
+
+describe("the turn that picks a step up", () => {
+  it("sends the kept history with the note as one message after the last kept one", async () => {
+    mockStreamChat.mockImplementation(async (_req: unknown, onDelta: (d: { content?: string }) => void) => {
+      onDelta({ content: "Set it." });
+      return { toolCalls: [] };
+    });
+    const note = stepStopNote({ kind: "appRestarted" });
+    const cb = {
+      host: testHost,
+      setMessages: () => {}, setError: () => {}, setFailed: () => {}, setUsage: () => {}, setAbort: () => {},
+      refreshModels: () => {}, askUser: async () => true,
+      todosRef: { current: [] }, planRef: { current: null }, planRunningRef: { current: false },
+      planAnchor: null, planContext: null, planSummary: null,
+    } as unknown as RunTurnCallbacks;
+    const r = await runTurn({
+      connectorId: "c", model: "m", toolsOn: true, modelOptions: {}, planning: false, planStep: "s1",
+      systemPrompt: "sys", toolDefinitions: [], toolContextUpdate: "", seenUpdate: "",
+      history: stoppedHistory().slice(OPENS), forgotten: stoppedHistory().slice(0, OPENS), workingDir: "/w", attached: [], chatId: "a",
+      controller: new AbortController(), started: 0, text: note, retryNote: true,
+    }, cb);
+    expect(r.ok).toBe(true);
+    const sent: ChatMessage[] = mockStreamChat.mock.calls[0][0].messages;
+    const said = sent.filter((m) => m.role !== "system").map((m) => m.content);
+    expect(said).toEqual(["Do step 1 of 1: Set the limit", "", "Wrote src/a.ts", note]);
+    expect(sent.some((m) => m.endedEmpty)).toBe(false);
+    // Saved after the kept messages as the app's note on the step, never as a new Do step.
+    const saved = r.messages.find((m) => m.content === note)!;
+    expect(saved).toMatchObject({ role: "user", retryNote: true, planStep: "s1" });
+    expect(saved).not.toHaveProperty("opensStep");
+  });
+});

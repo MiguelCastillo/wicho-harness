@@ -25,6 +25,7 @@ const SAME_FAILURES = FEEDBACK_NOTE_HITS + 2;
 // second one.
 const SHORT = SAME_FAILURES + 1;
 import { CHECKIN_REFUSAL, CHECKIN_RESUME } from "../checkIn";
+import { REASONING_RETRY_NOTE } from "../agent";
 
 function setup(patch: Partial<RunTurnConfig> = {}) {
   const errors: (string | null)[] = [];
@@ -129,13 +130,17 @@ describe("the answer to a check-in, in a turn", () => {
     expect(prompts(r.messages)).toHaveLength(1);
   });
 
-  it("an answer with no text at all is not asked again: the work goes on", async () => {
-    scripted([""], SHORT);
+  it("an answer with no text at all is asked again once, like any round that ended that way, and the work goes on", async () => {
+    // The round asked again is no check-in request: the script works on, and
+    // that round's call is refused as the check-in's answer.
+    const s = scripted([""], SHORT);
     const t = setup();
     const r = await runTurn(t.config, t.cb);
     expect(r.ok).toBe(true);
     expect(prompts(r.messages)).toHaveLength(1);
-    expect(mockRunTool).toHaveBeenCalledTimes(SHORT);
+    expect(r.messages.filter((m) => m.content === REASONING_RETRY_NOTE)).toHaveLength(1);
+    expect(r.messages.filter((m) => m.role === "tool" && m.content === `Error: ${CHECKIN_REFUSAL}`)).toHaveLength(1);
+    expect(mockRunTool).toHaveBeenCalledTimes(s.worked() - 1);
   });
 
   it("a model that answers anything at every check-in is never stopped by a check-in", async () => {
@@ -146,7 +151,9 @@ describe("the answer to a check-in, in a turn", () => {
     expect(r.ok).toBe(true);
     expect(t.errors.filter(Boolean)).toEqual([]);
     expect(s.worked()).toBe(work);
-    expect(mockRunTool).toHaveBeenCalledTimes(work);
+    // The empty answer is asked again; that round's call, the script's next
+    // command, answers the check-in and is refused.
+    expect(mockRunTool).toHaveBeenCalledTimes(work - 1);
     expect(s.answered()).toBeGreaterThan(ANYTHING.length);
     expect(prompts(r.messages)).toHaveLength(s.answered());
     expect(r.messages.some((m) => /^(Error: )?Stopped/.test(m.content))).toBe(false);

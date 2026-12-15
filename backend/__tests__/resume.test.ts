@@ -170,6 +170,55 @@ describe("recoverAndResume", () => {
     await vi.waitFor(() => expect(hub.liveRun("midplan")).toBeNull());
   });
 
+  it("picks a step that was running mid-reply up with the restart note, not a new step prompt", async () => {
+    // The real plan runner, with a fake model: what it is asked is recorded,
+    // with the marks the message carries.
+    const asked: { text: string; opts: any }[] = [];
+    const pickUpReply = (h: any) => {
+      handles.set(h.sessionId, h);
+      return async (text: string, before: any, opts: any) => {
+        asked.push({ text, opts });
+        const messages = [...before, { role: "user", content: text, planStep: opts?.planStep, ...(opts?.retryNote ? { retryNote: true } : {}) }, { role: "assistant", content: "Done.", planStep: opts?.planStep }];
+        h.edit((s: any) => ({ ...s, messages }));
+        return { ok: true, messages };
+      };
+    };
+    // The step had read a file, and its next round was streaming when the
+    // server went down.
+    chat("midreply", {
+      planMovedIn: true,
+      plan: [{ id: "s1", text: "Step 1", status: "running" }],
+      messages: [
+        { role: "user", content: "Do step 1 of 1", planStep: "s1", opensStep: true },
+        { role: "assistant", content: "", toolCalls: [{ id: "call-1", name: "read_file", arguments: "{\"path\":\"a.ts\"}" }], planStep: "s1" },
+        { role: "tool", content: "file text", toolCallId: "call-1", planStep: "s1" },
+        { role: "assistant", content: "Now I will", planStep: "s1" },
+      ],
+      run: deadRun({ streaming: true, request: "reply", options: savedOptions }),
+    });
+    const out = await recoverAndResume({
+      ...deps,
+      start: async (id: string, o: any) => {
+        // The step check is off: the step is done once its reply ends.
+        await runners.startRunner(id, { ...(await buildEnv(fileOf(id), o)), checkSteps: false }, { reply: pickUpReply });
+        return { sessionId: id };
+      },
+    });
+    expect(out).toEqual({ settled: ["midreply"], resumed: ["midreply"] });
+    await vi.waitFor(() => expect(hub.liveRun("midreply")).toBeNull());
+    // The step's first reply is the restart's note, sent after the step's own
+    // history: no new "Do step 1" message.
+    expect(asked[0]).toMatchObject({ text: "Your last attempt was cut off because the app restarted.", opts: { planStep: "s1", from: 0, retryNote: true } });
+    expect(asked[0].opts.opensStep).toBeUndefined();
+    expect(asked.some((a) => a.text.startsWith("Do step"))).toBe(false);
+    // The history is kept: the step's start, its work, the cut-off round.
+    const messages = fileOf("midreply").messages;
+    expect(messages.filter((m: any) => m.opensStep)).toHaveLength(1);
+    expect(messages[3]).toMatchObject({ content: "Now I will", cutOff: true });
+    expect(fileOf("midreply").plan[0]).toMatchObject({ status: "done" });
+    expect(fileOf("midreply").plan[0].stopped).toBeUndefined();
+  });
+
   it("sends a cut-off reply again, the way Continue would, with the reply's own switches", async () => {
     chat("cutreply", {
       messages: [{ role: "user", content: "Explain it" }, { role: "assistant", content: "The answer was", cutOff: true }],

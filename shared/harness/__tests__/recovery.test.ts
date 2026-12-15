@@ -13,7 +13,7 @@ vi.mock("../../api", async (importOriginal) => {
   return { ...actual, streamChat: mockStreamChat };
 });
 
-import { runPlan, MAX_RECOVERY_ROUNDS, type RunPlanCallbacks } from "../agent";
+import { runPlan, MAX_RECOVERY_ROUNDS, REASONING_ENDED_ERROR, REASONING_ENDED_STEP_NOTE, type RunPlanCallbacks } from "../agent";
 
 // No real model: the check (checkStep → reviewStep → streamChat) answers from
 // a script, one answer per check, and so does every reply of a step.
@@ -495,46 +495,16 @@ describe("runPlan with the step check off", () => {
     expect(mockStreamChat).not.toHaveBeenCalled();
   });
 
-  it("asks a step that did nothing once, telling it why, and marks it done when it then works", async () => {
-    // The first reply only read a file and ended with no text: nothing done.
-    const reply = scriptReplies([
-      { text: "", command: { run: "src/limit.ts", printed: "limit = 30", tool: "read_file" } },
-      { text: "Set the limit to 300.", command: write("300") },
-    ]);
+  it("asks a step's reply nothing more once it ends without an error, even with no closing text", async () => {
+    // A reply that ends its reasoning without a tool call or a reply is the
+    // turn loop's to retry (reasoningRetry.test.ts); the plan runner adds no ask.
+    const quiet = scriptReplies([{ text: "", command: { run: "src/limit.ts", printed: "limit = 30", tool: "read_file" } }]);
     scriptChecks([]);
-    const { cb, planRef } = setup(one(), reply, { checkSteps: false });
+    const { cb, planRef } = setup(one(), quiet, { checkSteps: false });
     await runPlan(cb);
-    expect(reply).toHaveBeenCalledTimes(2);
-    const asked = reply.mock.calls[1][0] as string;
-    expect(asked).toContain("ended without any text");
-    expect(asked).toContain("Planning in your thinking doesn't count");
-    expect(planRef.current![0]).toMatchObject({ status: "done", outcome: "addressed" });
-    expect(mockStreamChat).not.toHaveBeenCalled();
-  });
-
-  it("fails a step that does nothing twice and stops the plan", async () => {
-    const reply = scriptReplies([{ text: "" }, { text: "  " }]);
-    scriptChecks([]);
-    const { cb, planRef } = setup(twoSteps(), reply, { checkSteps: false });
-    await runPlan(cb);
-    expect(reply).toHaveBeenCalledTimes(2);
-    expect(statuses(planRef)).toEqual(["failed", "pending"]);
-    expect(planRef.current![0].note).toContain("no text and changed nothing");
-  });
-
-  it("counts a quiet step that changed something as done, and a failed write as no change", async () => {
-    const quiet = scriptReplies([{ text: "", command: write("300") }]);
-    scriptChecks([]);
-    const a = setup(one(), quiet, { checkSteps: false });
-    await runPlan(a.cb);
     expect(quiet).toHaveBeenCalledTimes(1);
-    expect(a.planRef.current![0]).toMatchObject({ status: "done", outcome: "passed" });
-
-    const refused = scriptReplies([{ text: "", command: write("Error: that isn't attached") }, { text: "Done it." }]);
-    const b = setup(one(), refused, { checkSteps: false });
-    await runPlan(b.cb);
-    expect(refused).toHaveBeenCalledTimes(2);
-    expect(b.planRef.current![0].status).toBe("done");
+    expect(planRef.current![0]).toMatchObject({ status: "done", outcome: "passed" });
+    expect(mockStreamChat).not.toHaveBeenCalled();
   });
 
   it("checks as before when it is on or left out", async () => {
@@ -548,6 +518,41 @@ describe("runPlan with the step check off", () => {
       expect(reply).toHaveBeenCalledTimes(2);
       expect(planRef.current![0].status).toBe("failed");
     }
+  });
+});
+
+describe("runPlan when a step's reply ended its reasoning without a tool call or a reply twice", () => {
+  // The reply runTurn returns then (askAgain): not ok, with REASONING_ENDED_ERROR.
+  const endedTwice = { text: "", ok: false, error: REASONING_ENDED_ERROR };
+
+  it.each([true, false, undefined])("fails the step with a note and stops the plan (step check: %s)", async (checkSteps) => {
+    const reply = scriptReplies([endedTwice]);
+    // An empty script: no check runs after the failed reply.
+    scriptChecks([]);
+    const { cb, planRef } = setup(twoSteps(), reply, checkSteps === undefined ? {} : { checkSteps });
+    await runPlan(cb);
+    expect(reply).toHaveBeenCalledTimes(1);
+    expect(statuses(planRef)).toEqual(["failed", "pending"]);
+    expect(planRef.current![0].note).toBe(REASONING_ENDED_STEP_NOTE);
+    expect(mockStreamChat).not.toHaveBeenCalled();
+  });
+
+  it("fails the step when it happens in a later reply of the step too (the dispute retry)", async () => {
+    const reply = scriptReplies([{ text: "Set the limit." }, endedTwice]);
+    scriptChecks(["MISSING: the limit isn't 300"]);
+    const { cb, planRef } = setup(twoSteps(), reply);
+    await runPlan(cb);
+    expect(reply).toHaveBeenCalledTimes(2);
+    expect(statuses(planRef)).toEqual(["failed", "pending"]);
+    expect(planRef.current![0].note).toBe(REASONING_ENDED_STEP_NOTE);
+  });
+
+  it("leaves any other failed reply pending, as before", async () => {
+    const reply = scriptReplies([{ text: "", ok: false, error: "TypeError: fetch failed" }]);
+    scriptChecks([]);
+    const { cb, planRef } = setup(twoSteps(), reply);
+    await runPlan(cb);
+    expect(statuses(planRef)).toEqual(["pending", "pending"]);
   });
 });
 

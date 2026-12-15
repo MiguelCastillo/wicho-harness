@@ -53,6 +53,7 @@ async function run({ scale, contextSize = WINDOW, fixed = () => FIXED, cut = fal
       scale === undefined ? undefined : { contextTokens: Math.round(fixed(n + 1) + kept * scale), scale, keptResultTokens: kept };
     if (answering) onDelta({ content: "STATUS: changing approach" });
     if (answering) return { toolCalls: [{ id: `k${all.length}`, name: "run_command", arguments: JSON.stringify({ command: "echo again" }) }], usage };
+    if (n >= rounds) onDelta({ content: "Done." });
     return { toolCalls: n < rounds ? [{ id: `c${n}`, name: "run_command", arguments: JSON.stringify({ command: `echo ${n}`.padEnd(argChars, " ") }) }] : [], usage };
   });
   // Each result starts with a new word: a number alone would read as the same

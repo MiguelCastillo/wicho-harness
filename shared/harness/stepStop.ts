@@ -1,0 +1,88 @@
+// How a plan step stopped, saved on the step (PlanStep.stopped) so a later
+// Continue can tell the model why it is picked up. The kinds are a named
+// list: a new kind is a new entry here and in StepStop (shared/types), and
+// every reader goes through readStepStop, which reads a kind it doesn't know
+// (or one with its details missing) as none. A step with no stop recorded
+// (older chats) reads as none too.
+
+import type { ChatMessage, StepStop } from "../types/index.ts";
+import { isWindowFull } from "./helpers.ts";
+
+export const STEP_STOP_KINDS = ["reasoningEnded", "modelError", "appRestarted", "userStopped", "checkCommand", "checkMissing"] as const satisfies readonly StepStop["kind"][];
+
+const text = (v: unknown): v is string => typeof v === "string";
+
+// The step's recorded stop, or null when there is none or it can't be read.
+export function readStepStop(step: { stopped?: unknown } | null | undefined): StepStop | null {
+  const s = step?.stopped as Record<string, unknown> | undefined;
+  if (!s || typeof s !== "object" || !(STEP_STOP_KINDS as readonly unknown[]).includes(s.kind)) return null;
+  switch (s.kind as StepStop["kind"]) {
+    case "reasoningEnded":
+    case "appRestarted":
+    case "userStopped":
+      return { kind: s.kind as "reasoningEnded" | "appRestarted" | "userStopped" };
+    case "modelError":
+      return text(s.message) ? { kind: "modelError", message: s.message } : null;
+    case "checkCommand":
+      return text(s.command) && text(s.output) ? { kind: "checkCommand", command: s.command, output: s.output } : null;
+    case "checkMissing":
+      return text(s.missing) ? { kind: "checkMissing", missing: s.missing } : null;
+  }
+}
+
+// The stop for a step whose reply failed with an error (the reasoning-ended
+// one is runPlan's own). The window-full error is not one: nothing went wrong
+// between the app and the model server, and the step can't go on where it
+// is, so it records none.
+export function stopForError(error: string): StepStop | null {
+  return isWindowFull(error) ? null : { kind: "modelError", message: error };
+}
+
+// What the model is told when a stopped step is picked up: the reason for the
+// retry and nothing else, no guess at the cause and no instruction. A new kind
+// needs its text here (the switch has no default, so the type check asks).
+export function stepStopNote(stop: StepStop): string {
+  switch (stop.kind) {
+    case "reasoningEnded":
+      return "Your last attempt ended in a reasoning block, with no tool call and no reply.";
+    case "modelError":
+      return `Your last attempt was cut off by an error between the app and the model server: ${stop.message}.`;
+    case "appRestarted":
+      return "Your last attempt was cut off because the app restarted.";
+    case "userStopped":
+      return "The user stopped your last attempt.";
+    case "checkCommand":
+      return `\`${stop.command}\` still fails: ${stop.output}.`;
+    case "checkMissing":
+      return `The check still says this step isn't done: ${stop.missing}.`;
+  }
+}
+
+// The note as the message sent after the step's last kept message. It is the
+// app's note, not something the user wrote and not the start of a new reply
+// (retryNote), and goes in the conversation bucket like any user message.
+// runPlan sends it as a reply's message with the same marks (reply's
+// `retryNote`), so the turn loop writes this same message.
+export function stepStopMessage(stop: StepStop, planStep: string): ChatMessage {
+  return { role: "user", content: stepStopNote(stop), retryNote: true, planStep };
+}
+
+// Where a stopped step is picked up: the index in `messages` of the step's
+// latest "Do step N" message (marked `opensStep`), whose history is sent again
+// with the stop's note after it. -1 when it can't be: the step has no stop
+// that can be read, its start isn't marked (chats saved before the mark), or
+// nothing of its work is kept after that message (no reply round or tool
+// result that is sent), since then picking up would send what Rerun step does.
+export function pickUpAt(messages: ChatMessage[], step: { id: string; stopped?: unknown }): number {
+  if (!readStepStop(step)) return -1;
+  let at = -1;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].opensStep && messages[i].planStep === step.id) {
+      at = i;
+      break;
+    }
+  }
+  if (at < 0) return -1;
+  const kept = messages.slice(at + 1).some((m) => m.planStep === step.id && m.role !== "user" && !m.cutOff && !m.endedEmpty);
+  return kept ? at : -1;
+}

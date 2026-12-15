@@ -15,19 +15,19 @@
 // only thing offered is Take over: this server must not touch what that one
 // writes.
 
-import { canMarkDone } from "../../shared/harness/index.ts";
-import type { PlanStep } from "../../shared/types/index.ts";
+import { canMarkDone, pickUpAt } from "../../shared/harness/index.ts";
+import type { ChatMessage, PlanStep } from "../../shared/types/index.ts";
 import { holderOf, ownerOf, serverId, type RunRecord } from "./runRecord.ts";
 
 export type Action =
   | "run" // start the plan that hasn't started
-  | "continue" // go on with a plan that has
+  | "continue" // go on with a plan that has; for a stopped step, only when it can be picked up where it stopped
   | "pause"
   | "discard"
   | "clone"
   | "edit" // change the plan's steps
   | "markStepDone" // the user overrides the check for the next open step (disputed or failed); only while nothing runs the chat
-  | "rerunStep" // the user sends the next open step back to pending (disputed, failed or waiting); only while nothing runs the chat
+  | "rerunStep" // the user sends the next open step back to pending (disputed, failed, waiting, or stopped); only while nothing runs the chat
   | "resend" // send the failed message again
   | "send" // type and send a message
   | "approve" // answer an approval prompt: Approve, Deny, and both "Approve all ... in this session"
@@ -44,16 +44,29 @@ export interface PlanState {
   started: boolean; // a step has run, or was stopped with a note: the button says Continue
   running: boolean;
   next: PlanStep["status"] | null; // the status of the first step that isn't done; null when every step is done
+  // The next step stopped partway: failed, or back to pending with a note or a
+  // recorded stop. A pending step with neither (the plan goes on after a done
+  // step) is not stopped.
+  stopped: boolean;
+  // The stopped step can be picked up where it stopped (pickUpAt): it has a
+  // stop kind that can be read and something kept after its latest "Do step N"
+  // message. Otherwise Continue would send what Rerun step does.
+  pickUp: boolean;
 }
 
-export function planState(steps: PlanStep[], running: boolean): PlanState {
+// `messages` are the chat's messages, read to tell whether a stopped step can
+// be picked up; without them it can't (unknown removes Continue, never adds it).
+export function planState(steps: PlanStep[], running: boolean, messages: ChatMessage[] = []): PlanState {
   const next = steps.find((s) => s.status !== "done");
+  const stopped = next?.status === "failed" || (next?.status === "pending" && (!!next.note || next.stopped !== undefined));
   return {
     next: next?.status ?? null,
     finished: steps.every((s) => s.status === "done"),
     unfinished: next?.status === "pending" || next?.status === "failed" || next?.status === "waiting",
-    started: steps.some((s) => s.status !== "pending" || !!s.note),
+    started: steps.some((s) => s.status !== "pending" || !!s.note || s.stopped !== undefined),
     running,
+    stopped,
+    pickUp: stopped && !!next && pickUpAt(messages, next) >= 0,
   };
 }
 
@@ -84,15 +97,21 @@ export function allowedActions({ loaded, holder, plan, canClone, hasModel = true
   if (holder === "none" && proposal && !plan?.running) allowed.add("answerProposal");
   if (!plan) return allowed;
 
-  if (plan.unfinished && !plan.running) allowed.add(plan.started ? "continue" : "run");
+  // A stopped step gets Continue only when it would pick up where it stopped;
+  // otherwise Continue and Rerun step would do the same, so only Rerun is listed.
+  if (plan.unfinished && !plan.running) {
+    if (!plan.started) allowed.add("run");
+    else if (!plan.stopped || plan.pickUp) allowed.add("continue");
+  }
   if (plan.running) allowed.add("pause");
   if (!plan.finished) allowed.add("edit"); // the step rows decide what is editable while it runs
   if (!plan.finished && !plan.running) allowed.add("discard");
   // Only when no run of any kind holds the chat ('edit' also shows during a turn, so it can't stand in).
   // A disputed next step has no Run or Continue: these two are its way out.
+  // A stopped step always has Rerun step, the way to start it over.
   if (holder === "none" && !plan.running && !plan.finished && plan.next) {
     if (canMarkDone(plan.next)) allowed.add("markStepDone");
-    if (canMarkDone(plan.next) || plan.next === "waiting") allowed.add("rerunStep");
+    if (canMarkDone(plan.next) || plan.next === "waiting" || plan.stopped) allowed.add("rerunStep");
   }
   if (plan.finished && canClone) allowed.add("clone");
   return allowed;
@@ -113,7 +132,7 @@ export function holderKind(run: RunRecord | null | undefined, now: number = Date
 // The list is sorted so equal situations give equal lists. `now` and `me` are
 // passed in so tests can stand in for another server or a fake clock.
 export function sessionActions(
-  session: { plan?: unknown; planProposal?: unknown } | null | undefined,
+  session: { plan?: unknown; planProposal?: unknown; messages?: unknown } | null | undefined,
   run: RunRecord | null | undefined,
   now: number = Date.now(),
   me: string = serverId,
@@ -123,7 +142,8 @@ export function sessionActions(
   const steps = Array.isArray(session.plan) ? (session.plan as PlanStep[]).filter((s) => s && typeof s === "object") : null;
   const hasPlan = !!steps && steps.length > 0;
   const running = holder === "here" && !!run && run.kind !== "turn";
-  const plan = hasPlan ? planState(steps!, running) : null;
+  const messages = Array.isArray(session.messages) ? (session.messages as ChatMessage[]).filter((m) => m && typeof m === "object") : [];
+  const plan = hasPlan ? planState(steps!, running, messages) : null;
   const canClone = !!plan?.finished && holder === "none";
   const proposal = Array.isArray(session.planProposal) && session.planProposal.length > 0;
   return [...allowedActions({ loaded: true, holder, plan, canClone, proposal })].sort();

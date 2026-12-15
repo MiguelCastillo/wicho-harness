@@ -7,7 +7,10 @@
 //     left untouched, now and always.
 //  2. What can go on, goes on, the way Continue would:
 //       - a plan with unfinished steps is started again where it is (never
-//         moved to a thread);
+//         moved to a thread). A step that was running mid-reply was settled
+//         with the "app restarted" stop, so runPlan picks it up where it
+//         stopped (its own history and the restart's note, no new "Do step
+//         N"); one that can't be picked up (pickUpAt) starts over;
 //       - a cut-off chat reply is sent again, its text cut off as Resend
 //         would cut it (the last assistant message carries cutOff).
 //

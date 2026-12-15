@@ -539,6 +539,21 @@ describe("streamChat with a reply that was cut off when the app stopped", () => 
   });
 });
 
+describe("streamChat with a round that ended on its reasoning alone", () => {
+  it("leaves it out of the request and keeps the caller's chat as it was", async () => {
+    const history: ChatMessage[] = [
+      { role: "user", content: "Go" },
+      { role: "assistant", content: "", reasoning: "ENDED-REASONING", endedEmpty: true },
+      { role: "user", content: "Continue" },
+    ];
+    const requests = serve([{ choices: [{ delta: {} }] }]);
+    await streamChat({ ...request, api: "openai", kind: "llama", messages: history }, () => {}, new AbortController().signal);
+    expect(JSON.stringify(requests[0].body.messages)).not.toContain("ENDED-REASONING");
+    expect(requests[0].body.messages.filter((m: any) => m.role === "assistant")).toHaveLength(0);
+    expect(history[1].endedEmpty).toBe(true);
+  });
+});
+
 // A reply that ended with an action item and an idea, then the user's "go ahead".
 // The boxes under the reply are kept on it for display; the model must only see
 // the calls it made and their "Shown to the user." answers.

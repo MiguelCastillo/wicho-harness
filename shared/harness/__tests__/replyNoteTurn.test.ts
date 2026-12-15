@@ -9,8 +9,13 @@ vi.mock("../../api", async (importOriginal) => {
   return { ...actual, streamChat: mockStream, runTool: mockRunTool };
 });
 
-import { runTurn, shouldBlockRepeat, recordCall } from "../agent";
+import { runTurn, shouldBlockRepeat, recordCall, REASONING_RETRY_NOTE, REASONING_ENDED_ERROR } from "../agent";
 
+// A round that answers in text and calls nothing: the end of a reply.
+const said = (text: string) => async (_req: any, onDelta: any) => {
+  onDelta({ content: text });
+  return { toolCalls: [], usage: undefined };
+};
 const idea = (id: string, text: string) => ({ id, name: "add_idea", arguments: JSON.stringify({ text }) });
 const action = (id: string, text: string, can_do?: boolean) => ({ id, name: "add_action_item", arguments: JSON.stringify({ text, can_do }) });
 
@@ -93,7 +98,7 @@ describe("ideas and action items in a turn", () => {
   it("goes on when the call was refused, and records nothing", async () => {
     mockStream
       .mockResolvedValueOnce({ toolCalls: [idea("i1", "")], usage: undefined })
-      .mockResolvedValue({ toolCalls: [], usage: undefined });
+      .mockImplementation(said("Done."));
     const t = setup();
     mockRunTool.mockResolvedValue({ result: "Error: text is required" });
     const r = await runTurn(t.config, t.cb);
@@ -114,7 +119,7 @@ describe("ideas and action items in a turn", () => {
   it("does not end a plan step", async () => {
     mockStream
       .mockResolvedValueOnce({ toolCalls: [idea("i1", "x")], usage: undefined })
-      .mockResolvedValue({ toolCalls: [], usage: undefined });
+      .mockImplementation(said("Did it."));
     const t = setup();
     t.config.planStep = "s1";
     const r = await runTurn(t.config, t.cb);
@@ -154,25 +159,23 @@ describe("ideas and action items in a turn", () => {
     expect(r.messages.find((m) => m.role === "tool")!.content).toBe("Error: text is required");
   });
 
-  it("asks a plan step once for its text when the round after a note comes back empty", async () => {
+  it("asks a plan step again, with the note, when the round after a note comes back empty", async () => {
     mockStream
       .mockResolvedValueOnce({ toolCalls: [idea("i1", "x")], usage: undefined })
       .mockRejectedValueOnce(new Error("The model sent nothing (stop reason: end_turn)."))
-      .mockResolvedValueOnce({ toolCalls: [], usage: undefined });
-    mockStream.mockImplementation(async (req: any, onDelta: any) => {
-      onDelta({ content: "Did the work." });
-      return { toolCalls: [], usage: undefined };
-    });
+      .mockImplementation(said("Did the work."));
     const t = setup();
     t.config.planStep = "s1";
     const r = await runTurn(t.config, t.cb);
     expect(mockStream).toHaveBeenCalledTimes(3);
     expect(r.ok).toBe(true);
     expect(r.error).toBeUndefined();
-    expect(r.messages.some((m) => m.role === "user" && /step reply as text/.test(m.content))).toBe(true);
+    expect(mockStream.mock.calls[2][0].messages.at(-1)).toMatchObject({ role: "user", content: REASONING_RETRY_NOTE });
+    // Nothing came, so nothing is kept for that round.
+    expect(r.messages.some((m) => m.endedEmpty)).toBe(false);
   });
 
-  it("fails the step when the reply is empty twice", async () => {
+  it("fails the step when the round asked again is empty too", async () => {
     mockStream
       .mockResolvedValueOnce({ toolCalls: [idea("i1", "x")], usage: undefined })
       .mockRejectedValue(new Error("The model sent nothing."));
@@ -181,22 +184,16 @@ describe("ideas and action items in a turn", () => {
     const r = await runTurn(t.config, t.cb);
     expect(mockStream).toHaveBeenCalledTimes(3);
     expect(r.ok).toBe(false);
-    expect(r.error).toContain("The model sent nothing");
+    expect(r.error).toContain(REASONING_ENDED_ERROR);
   });
 
-  it("does not retry an empty reply that did not follow a note, or outside a plan step", async () => {
-    mockStream.mockRejectedValue(new Error("The model sent nothing."));
-    const a = setup();
-    a.config.planStep = "s1";
-    expect((await runTurn(a.config, a.cb)).ok).toBe(false);
-    expect(mockStream).toHaveBeenCalledTimes(1);
-    mockStream.mockReset();
-    mockStream
-      .mockResolvedValueOnce({ toolCalls: [idea("i1", "x")], usage: undefined })
-      .mockRejectedValue(new Error("The model sent nothing."));
-    const b = setup();
-    expect((await runTurn(b.config, b.cb)).ok).toBe(true);
-    expect(mockStream).toHaveBeenCalledTimes(1);
+  it("asks again an empty round in any reply, a chat reply included", async () => {
+    mockStream.mockRejectedValueOnce(new Error("The model sent nothing.")).mockImplementation(said("Here it is."));
+    const t = setup();
+    const r = await runTurn(t.config, t.cb);
+    expect(mockStream).toHaveBeenCalledTimes(2);
+    expect(r.ok).toBe(true);
+    expect(assistants(r.messages).at(-1).content).toBe("Here it is.");
   });
 
   it("gives a note from a plan step its step number, step text and the files changed so far", async () => {

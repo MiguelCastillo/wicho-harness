@@ -18,5 +18,13 @@ export const isVerificationCorrection = (m: Pick<ChatMessage, "role" | "answerCh
 export const isCheckIn = (m: Pick<ChatMessage, "role" | "checkIn">) => m.role === "user" && !!m.checkIn;
 export const isCheckInResume = (m: Pick<ChatMessage, "role" | "checkIn" | "content">) => isCheckIn(m) && m.content === CHECKIN_RESUME;
 
-// A user message the app wrote, not the user: the verification correction or a check-in.
-export const isAppWritten = (m: Pick<ChatMessage, "role" | "answerCheck" | "checkIn">) => isVerificationCorrection(m) || isCheckIn(m);
+// The note the turn loop adds after a round that ended with no text and no
+// tool call (shared/harness/agent.ts, runTurn): a user message marked
+// `retryNote`. Also the app's, so it is drawn as the same status line ("Asked
+// to continue") and is never edited, resent or pinned.
+export const isRetryNote = (m: Pick<ChatMessage, "role" | "retryNote">) => m.role === "user" && !!m.retryNote;
+
+// A user message the app wrote, not the user: the verification correction, a
+// check-in or the retry note.
+export const isAppWritten = (m: Pick<ChatMessage, "role" | "answerCheck" | "checkIn" | "retryNote">) =>
+  isVerificationCorrection(m) || isCheckIn(m) || isRetryNote(m);

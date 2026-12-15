@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { PlanStep } from "../../shared/types/index.ts";
+import { STEP_STOP_KINDS } from "../../shared/harness/index.ts";
+import type { ChatMessage, PlanStep } from "../../shared/types/index.ts";
 import { allowedActions, holderKind, planState, sessionActions, type Holder, type PlanState } from "../sessions/allowedActions.ts";
 
 const step = (status: PlanStep["status"], note?: string): PlanStep => ({ id: status + (note ?? ""), text: "t", status, ...(note ? { note } : {}) }) as PlanStep;
@@ -9,7 +10,7 @@ const base = { loaded: true, canClone: true, hasModel: true };
 
 describe("planState", () => {
   it("reads a plan's steps", () => {
-    expect(planState([step("pending"), step("pending")], false)).toEqual({ finished: false, unfinished: true, started: false, running: false, next: "pending" });
+    expect(planState([step("pending"), step("pending")], false)).toEqual({ finished: false, unfinished: true, started: false, running: false, next: "pending", stopped: false, pickUp: false });
     expect(planState([step("done"), step("disputed"), step("pending")], false)).toMatchObject({ next: "disputed", unfinished: false });
     expect(planState([step("done"), step("done")], false)).toMatchObject({ next: null });
     expect(planState([step("done"), step("pending")], false)).toMatchObject({ unfinished: true, started: true });
@@ -20,7 +21,7 @@ describe("planState", () => {
 });
 
 describe("allowedActions", () => {
-  const plan = (p: Partial<PlanState>): PlanState => ({ finished: false, unfinished: true, started: false, running: false, next: "pending", ...p });
+  const plan = (p: Partial<PlanState>): PlanState => ({ finished: false, unfinished: true, started: false, running: false, next: "pending", stopped: false, pickUp: false, ...p });
 
   it("offers nothing until the chat is loaded and the holder is known", () => {
     expect(list(allowedActions({ ...base, loaded: false, holder: "none", plan: plan({}) }))).toEqual([]);
@@ -75,11 +76,24 @@ describe("allowedActions", () => {
       const got = list(allowedActions({ ...base, holder: "none", plan: stuck("disputed") }));
       expect(got).toEqual(["approve", "changeEnvironment", "discard", "edit", "markStepDone", "rerunStep", "resend", "send"]);
     });
-    it("a failed next step: both, next to Continue", () => {
-      const got = list(allowedActions({ ...base, holder: "none", plan: stuck("failed") }));
+    it("a failed next step: both, next to Continue only when it can be picked up", () => {
+      const got = list(allowedActions({ ...base, holder: "none", plan: stuck("failed", { stopped: true, pickUp: true }) }));
       expect(got).toContain("markStepDone");
       expect(got).toContain("rerunStep");
       expect(got).toContain("continue");
+      const fresh = list(allowedActions({ ...base, holder: "none", plan: stuck("failed", { stopped: true, pickUp: false }) }));
+      expect(fresh).toContain("markStepDone");
+      expect(fresh).toContain("rerunStep");
+      expect(fresh).not.toContain("continue");
+    });
+    it("a stopped pending step: Rerun always, Continue only when it can be picked up", () => {
+      const got = list(allowedActions({ ...base, holder: "none", plan: stuck("pending", { stopped: true, pickUp: true, unfinished: true }) }));
+      expect(got).toContain("continue");
+      expect(got).toContain("rerunStep");
+      expect(got).not.toContain("markStepDone");
+      const fresh = list(allowedActions({ ...base, holder: "none", plan: stuck("pending", { stopped: true, pickUp: false, unfinished: true }) }));
+      expect(fresh).not.toContain("continue");
+      expect(fresh).toContain("rerunStep");
     });
     it("a waiting next step: only Rerun", () => {
       expect(has(stuck("waiting"), "none", "rerunStep")).toBe(true);
@@ -243,6 +257,78 @@ describe("sessionActions: the holder is decided from the run record", () => {
     expect(own(actions(session("done", "done"), null))).toEqual([]);
     expect(own(actions(session("failed"), null))).toEqual(["markStepDone", "rerunStep"]);
     expect(own(actions(session("waiting"), null))).toEqual(["rerunStep"]);
+  });
+
+  describe("Continue on a stopped step: only when it would pick up where it stopped", () => {
+    const stops: Record<(typeof STEP_STOP_KINDS)[number], NonNullable<PlanStep["stopped"]>> = {
+      reasoningEnded: { kind: "reasoningEnded" },
+      modelError: { kind: "modelError", message: "TypeError: fetch failed" },
+      appRestarted: { kind: "appRestarted" },
+      userStopped: { kind: "userStopped" },
+      checkCommand: { kind: "checkCommand", command: "npm test", output: "FAIL" },
+      checkMissing: { kind: "checkMissing", missing: "the test" },
+    };
+    // How each kind leaves the step: failed, or back to pending with a note.
+    const statusOf = (kind: string): PlanStep["status"] => (kind === "userStopped" || kind === "appRestarted" || kind === "modelError" ? "pending" : "failed");
+    const done: PlanStep = { id: "s1", text: "a", status: "done" };
+    const stoppedStep = (stopped: unknown, status: PlanStep["status"] = "failed"): PlanStep => ({ id: "s2", text: "b", status, note: "Stopped", ...(stopped === undefined ? {} : { stopped }) }) as PlanStep;
+    // The step's "Do step 2" and a round of its work that is kept.
+    const kept: ChatMessage[] = [
+      { role: "user", content: "Do step 1 of 2: a", planStep: "s1", opensStep: true },
+      { role: "assistant", content: "Done.", planStep: "s1" },
+      { role: "user", content: "Do step 2 of 2: b", planStep: "s2", opensStep: true },
+      { role: "assistant", content: "", toolCalls: [{ id: "r1", name: "read_file", arguments: "{}" }], planStep: "s2" },
+      { role: "tool", toolCallId: "r1", content: "text", planStep: "s2" },
+    ];
+    // Only a round that ended on reasoning (never sent) after the "Do step 2".
+    const nothingKept: ChatMessage[] = [...kept.slice(0, 3), { role: "assistant", content: "", reasoning: "…", endedEmpty: true, planStep: "s2" }];
+    const at = (stopped: unknown, messages: ChatMessage[], status?: PlanStep["status"]) => ({ plan: [done, stoppedStep(stopped, status)], messages });
+    const other = record({ owner: owner({ serverId: "other" }) });
+
+    it("is offered for each kind, with Rerun step next to it", () => {
+      for (const kind of STEP_STOP_KINDS) {
+        const got = actions(at(stops[kind], kept, statusOf(kind)), null);
+        expect(got, kind).toContain("continue");
+        expect(got, kind).toContain("rerunStep");
+        expect(got.includes("markStepDone"), kind).toBe(statusOf(kind) === "failed");
+      }
+    });
+
+    it("is absent with no recorded kind (older chats) or an unknown kind: Rerun step instead", () => {
+      for (const status of ["failed", "pending"] as PlanStep["status"][]) {
+        for (const stopped of [undefined, { kind: "somethingNew" }, { kind: "modelError" }]) {
+          const got = actions(at(stopped, kept, status), null);
+          expect(got).not.toContain("continue");
+          expect(got).not.toContain("run");
+          expect(got).toContain("rerunStep");
+        }
+      }
+    });
+
+    it("is absent when nothing is kept after the step's latest Do step message, or its start isn't marked", () => {
+      for (const kind of STEP_STOP_KINDS) {
+        expect(actions(at(stops[kind], nothingKept, statusOf(kind)), null), kind).not.toContain("continue");
+        expect(actions(at(stops[kind], nothingKept, statusOf(kind)), null), kind).toContain("rerunStep");
+      }
+      const unmarked = kept.map(({ opensStep: _o, ...m }) => m);
+      expect(actions(at(stops.userStopped, unmarked, "pending"), null)).not.toContain("continue");
+      expect(actions({ plan: [done, stoppedStep(stops.userStopped, "pending")] }, null)).not.toContain("continue"); // no messages at all
+    });
+
+    it("is absent when another server holds the run or the owner is unknown", () => {
+      for (const kind of STEP_STOP_KINDS) {
+        const s = at(stops[kind], kept, statusOf(kind));
+        expect(actions(s, other)).toEqual(["takeOver"]);
+        expect(actions(s, { startedAt: 1 })).toEqual([]);
+        expect(actions(s, "garbage")).toEqual([]);
+      }
+    });
+
+    it("going on to the next pending step after a done one keeps Continue, with no Rerun step", () => {
+      const next = { plan: [done, { id: "s2", text: "b", status: "pending" } as PlanStep], messages: kept.slice(0, 2) };
+      expect(actions(next, null)).toContain("continue");
+      expect(actions(next, null)).not.toContain("rerunStep");
+    });
   });
 
   it("a finished plan can be cloned only when no run is active", () => {

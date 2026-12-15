@@ -3,7 +3,7 @@
 // If a new kind of text is added to the request (a new message role, a new
 // bucket) without being assigned, this fails.
 import { describe, expect, it } from "vitest";
-import { VERIFICATION_PROMPT, verificationCorrectionPrompt, checkInPrompt, CHECKIN_RESUME, breakdownRows, verifyAnswer, countBuckets, scaleBuckets, SKILL_TOOL, STEP_REPORTS_INTRO, withStepReports, withoutOldThinking, keptItemTokens, STEP_CONTINUE_NOTE, stepHistory } from "../harness/index";
+import { VERIFICATION_PROMPT, verificationCorrectionPrompt, checkInPrompt, CHECKIN_RESUME, breakdownRows, verifyAnswer, countBuckets, scaleBuckets, SKILL_TOOL, STEP_REPORTS_INTRO, withStepReports, withoutOldThinking, keptItemTokens, STEP_CONTINUE_NOTE, stepHistory, REASONING_RETRY_NOTE, stepStopMessage } from "../harness/index";
 import type { Buckets, ChatMessage } from "../types/index";
 import { countRequest } from "../api";
 import { connection } from "../connections/index";
@@ -112,6 +112,27 @@ describe("every request piece has a bucket", () => {
     // text-only answer.
     for (const content of [checkInPrompt(digest), CHECKIN_RESUME]) {
       const msg: ChatMessage = { role: "user", content, checkIn: true };
+      for (const conn of [connection("llama"), connection("anthropic")]) {
+        const before = countRequest([], undefined, undefined, conn);
+        const after = countRequest([msg], undefined, undefined, conn);
+        expect(BUCKETS.filter((k) => after[k] > before[k])).toEqual(["conversation"]);
+      }
+    }
+  });
+
+  it("the note after a round that ended on its reasoning alone is conversation, and nothing else", () => {
+    const msg: ChatMessage = { role: "user", content: REASONING_RETRY_NOTE };
+    for (const conn of [connection("llama"), connection("anthropic")]) {
+      const before = countRequest([], undefined, undefined, conn);
+      const after = countRequest([msg], undefined, undefined, conn);
+      expect(BUCKETS.filter((k) => after[k] > before[k])).toEqual(["conversation"]);
+    }
+  });
+
+  it("the note when a stopped step is picked up is conversation, and nothing else", () => {
+    const stops = [{ kind: "userStopped" as const }, { kind: "checkCommand" as const, command: "npm test", output: "o".repeat(400) }];
+    for (const stop of stops) {
+      const msg = stepStopMessage(stop, "s1");
       for (const conn of [connection("llama"), connection("anthropic")]) {
         const before = countRequest([], undefined, undefined, conn);
         const after = countRequest([msg], undefined, undefined, conn);

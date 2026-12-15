@@ -281,7 +281,28 @@ export interface PlanStep {
   // How long the step took, from its "Do step" message until its check finished,
   // the retry included. Rerunning a step replaces its time.
   ms?: number;
+  // How the step stopped, when it stopped without finishing (failed, or back
+  // to pending). Read it with readStepStop (shared/harness/stepStop.ts): a
+  // kind it doesn't know reads as none. Any later patch of the step (running
+  // again, Rerun step) leaves it out, so it never outlives its stop.
+  stopped?: StepStop;
 }
+
+// How a step stopped. Kinds are listed in STEP_STOP_KINDS
+// (shared/harness/stepStop.ts); a new kind is a new entry in both.
+export type StepStop =
+  // The reply ended in a reasoning block, with no tool call and no reply.
+  | { kind: "reasoningEnded" }
+  // An error between the app and the model server cut the reply off.
+  | { kind: "modelError"; message: string }
+  // The app restarted (or its server died) while the step ran.
+  | { kind: "appRestarted" }
+  // The user pressed Stop (Pause) while the step ran.
+  | { kind: "userStopped" }
+  // The folder's check command still failed: the command and the first lines it printed.
+  | { kind: "checkCommand"; command: string; output: string }
+  // The model check still said the step isn't done, and what is missing.
+  | { kind: "checkMissing"; missing: string };
 
 // Where the session's work lives: one row per worktree in its folder, from git.
 export interface WorktreeStatus {
