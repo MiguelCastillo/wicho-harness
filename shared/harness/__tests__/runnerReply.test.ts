@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { testHost } from "../../__tests__/testHost.ts";
-import type { ChatMessage, Session } from "../../types/index";
+import type { BackgroundJob, ChatMessage, Session } from "../../types/index";
 import type { RunTurnCallbacks, RunTurnConfig } from "../agent";
 import type { RunnerEnv, RunnerHandle } from "../runnerTypes";
 
@@ -589,6 +589,44 @@ describe("makeReply", () => {
     expect(update).toContain("ctx");
     expect(update).toContain("- done: Move the runners");
     expect(update).toContain("Report: All steps passed.");
+  });
+
+  describe("ended background jobs in the context update", () => {
+    const job = (id: string, o: Partial<BackgroundJob> = {}): BackgroundJob => ({
+      id, command: "npm test", cwd: "/work", status: "done", exitCode: 0, signal: null,
+      startedAt: 1, endedAt: 2, owner: { serverId: "s", pid: 1 }, tail: "ok", ...o,
+    });
+    const config = (i: number) => mockRunTurn.mock.calls[i][0] as RunTurnConfig;
+
+    it("reports an ended job once, after the rest, and never a running one", async () => {
+      okTurn();
+      const jobs = [job("job-ended"), job("job-running", { status: "running", exitCode: null, endedAt: null, tail: undefined })];
+      await makeReply(makeHandle({ jobs }).handle)("go", [{ ...user("first"), update: "ctx" }]);
+      const first = config(0).toolContextUpdate;
+      expect(first.startsWith("ctx\n\n")).toBe(true);
+      expect(first).toContain("- job-ended ($ npm test): ended, exit code 0");
+      expect(first).not.toContain("job-running");
+      // Sent: the next update leaves it out, and compares equal to the one seen without it.
+      const history = [{ ...user("first"), update: "ctx" }, { ...user("go"), update: first }];
+      await makeReply(makeHandle({ jobs, messages: history }).handle)("again", history);
+      expect(config(1).toolContextUpdate).toBe("ctx");
+      expect(config(1).seenUpdate).toBe("ctx");
+    });
+
+    it("asks the host to mark lost jobs first, and goes on when it can't", async () => {
+      okTurn();
+      const h = makeHandle({ jobs: [job("job-x", { status: "running", exitCode: null, endedAt: null, tail: undefined })] });
+      const settleJobs = vi.fn(async (id: string) => {
+        h.handle.edit((s) => ({ ...s, jobs: s.jobs!.map((j) => ({ ...j, status: "lost" as const })) }));
+        expect(id).toBe("a");
+      });
+      await makeReply({ ...h.handle, env: { ...env, host: { ...testHost, settleJobs } } })("go", []);
+      expect(settleJobs).toHaveBeenCalledTimes(1);
+      expect(config(0).toolContextUpdate).toContain("- job-x ($ npm test): lost");
+      const failing = vi.fn(async () => Promise.reject(new Error("not saved")));
+      await makeReply({ ...makeHandle().handle, env: { ...env, host: { ...testHost, settleJobs: failing } } })("go", []);
+      expect(config(1).toolContextUpdate).toBe("ctx");
+    });
   });
 
   it("hands asks to the runner, and the runner's own refs to the turn", async () => {

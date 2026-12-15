@@ -162,7 +162,8 @@ export type Approval =
       reason?: string;
     }
   // readOnly: the model's own claim that the command only looks (absent when it said nothing).
-  | { type: "command"; command: string; cwd: string; reason?: string; readOnly?: boolean }
+  // background: set by start_job, whose command keeps running after the call returns.
+  | { type: "command"; command: string; cwd: string; reason?: string; readOnly?: boolean; background?: true }
   | { type: "worktree"; action: "remove"; repo: string; branch: string; path: string; reason?: string };
 
 const REASON_MAX = 200;

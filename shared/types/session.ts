@@ -102,6 +102,10 @@ export interface Session {
   // Plans this session moved into their own nested sessions, each shown as a
   // note where the plan was. Older saved chats don't have it.
   threads?: PlanThread[];
+  // Commands this session started in the background, oldest first (see
+  // backend/work/jobs.ts). The server owns them, like the queue: a save never
+  // changes them. Older saved chats don't have it.
+  jobs?: BackgroundJob[];
   // Approvals given for the rest of this session (see AutoApprove).
   autoApprove?: AutoApprove;
   // The title until the model names the session (e.g. a plan's summary for a
@@ -212,6 +216,37 @@ export interface PlanThread {
   // when. Missing until it has written one (or while the next run is going).
   report?: { text: string; at: number };
 }
+
+// A command running, or once run, in the background for a session. Its output
+// is in the session's folder, jobs/<id>.log.
+export interface BackgroundJob {
+  // Short, unique within the session.
+  id: string;
+  command: string;
+  // The folder it runs in.
+  cwd: string;
+  // "done": it ended by itself (exitCode, or signal if one ended it);
+  // "stopped": it was stopped on request; "lost": the server that started it
+  // is gone, so how it ended is not known.
+  status: BackgroundJobStatus;
+  exitCode: number | null;
+  signal: string | null;
+  startedAt: number;
+  // Null while it runs.
+  endedAt: number | null;
+  // The server that started it: its id (fresh at each start-up) and process
+  // id. A running job whose server is gone is "lost".
+  owner: { serverId: string; pid: number };
+  // The last lines of its output when it ended, for the chat update that says
+  // so (see jobsUpdate in shared/harness/jobNotes.ts). Missing while it runs,
+  // and when it printed nothing.
+  tail?: string;
+  // Where its note shows in the chat once it has ended: "at:N", before the
+  // first message from N on (see Session.planAnchor). Missing while it runs.
+  anchor?: string;
+}
+
+export type BackgroundJobStatus = "running" | "done" | "stopped" | "lost";
 
 // How a thread's run ended: every step done, every step done but files in the
 // thread's worktree not committed, a step failed, or none of these. Notes saved

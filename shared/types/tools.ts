@@ -22,7 +22,8 @@ export type Approval =
   // dangerous: set only by the server, never by a tool or the model. The entries of the
   // dangerous-commands list this command matches; present means "always asks", and the
   // session-wide approval is not offered. The page only draws it.
-  | { type: "command"; command: string; cwd: string; reason?: string; readOnly?: boolean; dangerous?: DangerousMatch[] }
+  // background: set by start_job, whose command keeps running after the call returns.
+  | { type: "command"; command: string; cwd: string; reason?: string; readOnly?: boolean; background?: true; dangerous?: DangerousMatch[] }
   | { type: "worktree"; action: "remove"; repo: string; branch: string; path: string; reason?: string };
 
 // Something a tool wants to do that the user approves first: a change to a

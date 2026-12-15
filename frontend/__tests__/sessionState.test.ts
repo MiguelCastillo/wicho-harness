@@ -154,6 +154,16 @@ describe("sessionState", () => {
     expect(saved.queuePaused).toBe(true);
   });
 
+  it("carries the background jobs: none for a new or old chat, as loaded for a saved one", () => {
+    expect(emptySessionState().jobs).toEqual([]);
+    expect(fromSession(bare).jobs).toEqual([]);
+    const job = {
+      id: "job-1", command: "npm test", cwd: "/repo", status: "done", exitCode: 0, signal: null,
+      startedAt: 1, endedAt: 2, owner: { serverId: "s", pid: 1 }, anchor: "at:0",
+    } as const;
+    expect(fromSession({ ...bare, jobs: [job] }).jobs).toEqual([job]);
+  });
+
   it("saves every field of the state, and nothing else besides id, title and model", () => {
     const state = { ...emptySessionState(), autoApprove: { commands: true } };
     const saved = toSession(state, { id: "x", model: "m" });
@@ -197,6 +207,7 @@ describe("sessionState", () => {
       todos: [{ id: "t", summary: "Do it", description: "", context: "", status: "open", createdAt: 1 }],
       parentId: "parent",
       threads: [{ id: "th" }],
+      jobs: [{ id: "job-1" }],
       titleHint: "hint",
       planMovedIn: true,
       autoApprove: { commands: true },
@@ -243,7 +254,7 @@ describe("sessionState", () => {
       id: true, title: true, model: true, connectorId: true, messages: true, contextStart: true, attachments: true,
       workingDir: true, usage: true, failed: true, endedBy: true, plan: true, planProposal: true, planProposalNote: true, planContext: true,
       planSummary: true, planAnchor: true, planId: true, pastPlans: true, promptDir: true, persona: true, personaText: true, projectInstructions: true, toolResultCut: true, modelName: true,
-      userName: true, group: true, todos: true, parentId: true, threads: true, autoApprove: true,
+      userName: true, group: true, todos: true, parentId: true, threads: true, jobs: true, autoApprove: true,
       titleHint: true, planMovedIn: true, revision: true, run: true, holder: true, actions: true, folderProblems: true, queue: true, queuePaused: true, draft: true,
     };
     const everySessionKey = Object.keys(all) as (keyof Session)[];

@@ -42,6 +42,10 @@ export interface Host {
   // compacts inside itself (`stepContext` "compact"); missing, or one that
   // throws, makes that compaction fail, and the request is cut instead.
   compactInstruction?(): Promise<string>;
+  // Marks the session's background jobs whose server is gone as lost, in the
+  // session, so the reply's chat update can say they ended (jobNotes.ts).
+  // Missing, or one that throws: the update reports the jobs as they stand.
+  settleJobs?(sessionId: string): Promise<void>;
   // Runs one tool call, with the approvals and limits the app applies.
   runTool(call: ToolCall, context: ToolCallContext, signal?: AbortSignal): Promise<ToolOutcome>;
   // Runs the working directory's check command; `folder` must be `workingDir`.

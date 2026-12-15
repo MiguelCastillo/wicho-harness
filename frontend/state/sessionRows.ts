@@ -2,7 +2,7 @@
 // that brings them. The list is newest first, as the server sends it.
 
 import { openAppEvents } from "./appEvents";
-import type { SessionSummary } from "../../shared/types/index";
+import type { BackgroundJob, SessionSummary } from "../../shared/types/index";
 import type { ThreadEvent } from "../../shared/harness/index";
 
 // Puts `row` in the list: replaces the row with its id, or adds it, and keeps
@@ -21,13 +21,17 @@ export interface ListWatch {
   // A thread's run ended and its parent's note changed (see backend/work/threadReport.ts):
   // `id` is the parent, `revision` the one its file now has.
   thread?: (e: { id: string; revision: number } & ThreadEvent) => void;
+  // A session's background jobs changed (one started, ended or was found
+  // lost; see backend/work/jobs.ts): `jobs` is its whole list now, `revision`
+  // the one its file now has.
+  jobs?: (e: { id: string; revision: number; jobs: BackgroundJob[] }) => void;
   // The connection came back after a drop. Events in between were missed, so
   // read the list again.
   reconnected: () => void;
 }
 
 // Opens the server's event stream for the whole list (GET /api/events) and
-// reports saves, deletes and threads reporting back. The browser reopens a dropped stream by itself; every
+// reports saves, deletes, threads reporting back and jobs changing. The browser reopens a dropped stream by itself; every
 // open starts with a `snapshot`, and any after the first means a reconnect.
 // Returns what closes it. Without EventSource (a test, an old browser) it does
 // nothing, and the list is only as current as the last time it was read.
@@ -61,16 +65,22 @@ export function watchSessionList(handlers: ListWatch): () => void {
     const data = read(e);
     if (typeof data?.id === "string" && typeof data.sessionId === "string" && data.status) handlers.thread?.(data);
   };
+  const onJobs = (e: Event) => {
+    const data = read(e);
+    if (typeof data?.id === "string" && typeof data.revision === "number" && Array.isArray(data.jobs)) handlers.jobs?.(data);
+  };
   source.addEventListener("snapshot", onSnapshot);
   source.addEventListener("saved", onSaved);
   source.addEventListener("removed", onRemoved);
   source.addEventListener("thread", onThread);
+  source.addEventListener("jobs", onJobs);
   return () => {
     // Only this listener's own handlers are removed; the stream is shared.
     source.removeEventListener("snapshot", onSnapshot);
     source.removeEventListener("saved", onSaved);
     source.removeEventListener("removed", onRemoved);
     source.removeEventListener("thread", onThread);
+    source.removeEventListener("jobs", onJobs);
     events.release();
   };
 }

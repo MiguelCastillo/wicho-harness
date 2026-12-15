@@ -1,4 +1,4 @@
-import type { Attachment, AutoApprove, ChatMessage, PastPlan, PlanProposalNote, PlanStep, PlanThread, ProjectInstructionsFixed, QueuedMessage, Todo, Usage, Session, EndKind, CutState } from "../../shared/types/index.ts";
+import type { Attachment, AutoApprove, BackgroundJob, ChatMessage, PastPlan, PlanProposalNote, PlanStep, PlanThread, ProjectInstructionsFixed, QueuedMessage, Todo, Usage, Session, EndKind, CutState } from "../../shared/types/index.ts";
 import { shownFailure } from "../../shared/harness/index.ts";
 import { cleanPersona } from "../../shared/state/persona.ts";
 import { withSessionDefaults } from "../../shared/state/sessionDefaults.ts";
@@ -57,6 +57,10 @@ export interface SessionState {
   // sessions, and the title until the model names the session.
   parentId: string | null;
   threads: PlanThread[];
+  // Commands the chat started in the background. The server owns them, like
+  // the queue: they are held here so the chat shows a note for each ended one,
+  // and a save that carries them changes nothing.
+  jobs: BackgroundJob[];
   titleHint: string | null;
   // The plan came from the parent session and has not run yet.
   planMovedIn: boolean;
@@ -96,6 +100,7 @@ export function emptySessionState(): SessionState {
     todos: [],
     parentId: null,
     threads: [],
+    jobs: [],
     titleHint: null,
     planMovedIn: false,
     autoApprove: {},
@@ -189,6 +194,7 @@ export function fromSession(
     todos: s.todos ?? [],
     parentId: s.parentId ?? null,
     threads: s.threads ?? [],
+    jobs: s.jobs ?? [],
     titleHint: s.titleHint ?? null,
     planMovedIn: s.planMovedIn ?? false,
     autoApprove: s.autoApprove ?? {},

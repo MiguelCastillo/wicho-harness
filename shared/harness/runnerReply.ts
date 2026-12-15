@@ -13,6 +13,7 @@ import { splitAsides, weaveAsides } from "./asides.ts";
 import { summaryOf } from "./compact.ts";
 import { repeatedCalls } from "./forgottenCalls.ts";
 import { threadsUpdate } from "./planThread.ts";
+import { jobsUpdate, withoutJobsUpdate } from "./jobNotes.ts";
 import { cutItemsFor, cutState, replyWindow, requestCount, turnCount } from "./toolResults.ts";
 import { stepReports } from "./planReports.ts";
 import type { RunnerHandle, TurnUsage } from "./runnerTypes.ts";
@@ -138,6 +139,10 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
         // Missing file: skip it (the wire step adds a note).
       }
     }
+
+    // Jobs whose server is gone are marked lost first, so the update below can
+    // say they ended. One that can't be checked is reported as it stands.
+    await h.env.host.settleJobs?.(h.sessionId).catch(() => undefined);
 
     const controller = new AbortController();
     const started = performance.now();
@@ -345,9 +350,10 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
         systemPrompt: sent.systemPrompt,
         toolDefinitions: sent.definitions,
         // How the chat's threads ended goes the same way: when one ends, the next
-        // message carries it.
-        toolContextUpdate: [toolContext.update, threadsUpdate(now.threads)].filter(Boolean).join("\n\n"),
-        seenUpdate: seen ?? "",
+        // message carries it. Ended background jobs go last, each once, and
+        // the last update is compared without them (jobNotes.ts).
+        toolContextUpdate: [toolContext.update, threadsUpdate(now.threads), jobsUpdate(now.jobs, before)].filter(Boolean).join("\n\n"),
+        seenUpdate: withoutJobsUpdate(seen ?? ""),
         history: before.slice(start),
         forgotten,
         workingDir: now.workingDir ?? null,

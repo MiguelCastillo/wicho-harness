@@ -780,6 +780,48 @@ seconds is stopped, the server's own environment is used, and the server's log
 says so (`terminal.loginEnvFallback`). Holding Stop offers Stop everything,
 which also stops a command that is running.
 
+For runs longer than that, the group also has background jobs
+(`backend/tools/jobTools.ts`, kept by `backend/work/jobs.ts`). `start_job` asks
+like `run_command`, in the same folders (its approval is marked `background`),
+then returns the job's id at once while the command keeps running.
+`read_job` returns the job's status and the output printed since the last
+read, 20,000 bytes at most; `stop_job` stops it and everything it started.
+Neither asks: they only reach the chat's own jobs. A chat may have 3 jobs
+running at once.
+
+When a job ends (by itself, stopped, or lost because its server is gone), its
+record keeps its last 5 output lines, and the chat update of the next message
+says so: one line per job with its id, command and how it ended, with those
+lines under it (`jobsUpdate` in `shared/harness/jobNotes.ts`). Each job is
+told once: one whose id is already in an earlier message's update is left
+out. Before each reply the server marks the chat's lost jobs, so they are
+told too. The block is conversation in the context breakdown.
+
+The chat page shows a note for each ended job (`frontend/components/work/JobNote.tsx`),
+laid out like a thread's note: an icon and heading for how it ended (finished,
+failed, stopped or lost), the command, then the exit code or signal, how long
+it ran and the job's id. The note sits where the chat was when the job ended
+(the job's `anchor`, "at:N"). Every write of a chat's jobs goes out as a `jobs`
+event `{ jobs, revision }` on the list-wide event stream, so the open chat
+shows the note as soon as the job ends, and its next save carries the new
+revision.
+
+The limits are named settings, `JobSettings` in `backend/work/jobs.ts`
+(changed with `setJobSettings`): `maxRunning` (3 running jobs per chat),
+`readBytes` (20,000 bytes per read), `stopGraceMs` (5 seconds from SIGTERM to
+SIGKILL), and `tailLines` / `tailBytes` (the last 5 lines, from the last
+2,000 bytes, that an ended job keeps). The jobs are `jobs` on the chat's
+`session.json`, and each output goes to `jobs/<id>.log` in its session folder.
+Jobs keep running when the server stops. After a restart a job still marked
+running, whose server is gone, becomes "lost" the next time that chat's jobs
+are touched or a reply starts; where reads continue from is kept in memory
+only, so a read after a restart starts again from the beginning of the output.
+
+Not built yet, and meant to attach to the job list on the session and
+`onJobEnd`: a job ending doesn't start a reply by itself (the model hears of
+it on the next message), and a plan step can't wait for a job (a step must read
+its job's result before it finishes).
+
 The **Web** group (`backend/tools/web.ts`) has `web_search`, which sends the model's
 query to DuckDuckGo and returns titles, links and snippets. DuckDuckGo has no
 official API, so it reads the plain-HTML results page; if that page changes,
@@ -4802,10 +4844,13 @@ run on their own with longer limits.
     `backend/io/` starts git itself.
   - **A shell:** `backend/io/shell.ts`. `runShell` streams a command (folder,
     environment, time limit, output cap, abort signal) and returns its output
-    and how it ended; `execShell` runs one to the end like `execFile`;
-    `readShellLoginEnv` reads the login shell's environment or says why it
-    couldn't (`setShellRunner`, `resetShellRunner`). The terminal tool and the
-    merge check use it. `backend/__tests__/shellWrapperOnly.test.ts` fails if
+    and how it ended; `startShell` starts one in the background with its
+    output going to a file and returns at once, with a way to signal its
+    process group and a promise of how it ended; `execShell` runs one to the
+    end like `execFile`; `readShellLoginEnv` reads the login shell's
+    environment or says why it couldn't (`setShellRunner`,
+    `resetShellRunner`). The terminal tool, background jobs
+    (`backend/work/jobs.ts`) and the merge check use it. `backend/__tests__/shellWrapperOnly.test.ts` fails if
     any file outside `backend/io/` starts `sh`, `zsh`, `bash`, `$SHELL` or a
     variable named `shell`, or passes node's `shell: true`.
   - **Chrome:** `visitPage` in `backend/io/browser.ts` opens a page with a

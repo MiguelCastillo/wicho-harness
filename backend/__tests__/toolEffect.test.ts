@@ -33,10 +33,10 @@ describe("tool effect flag", () => {
   });
 
   it("writes, todos, plan and worktrees are changes; reads are not", () => {
-    for (const n of ["write_file", "edit_file", "add_todo", "complete_todo", "create_plan", "create_worktree", "remove_worktree"]) {
+    for (const n of ["write_file", "edit_file", "add_todo", "complete_todo", "create_plan", "create_worktree", "remove_worktree", "start_job", "stop_job"]) {
       expect(effect(n), n).toBe("change");
     }
-    for (const n of ["read_file", "list_directory", "find_files", "grep", "locate_path", "web_search", "fetch_url", "list_todos", "read_plan_results", "load_skill", "read_thinking"]) {
+    for (const n of ["read_file", "list_directory", "find_files", "grep", "locate_path", "web_search", "fetch_url", "list_todos", "read_plan_results", "load_skill", "read_thinking", "read_job"]) {
       expect(effect(n), n).toBe("none");
     }
   });

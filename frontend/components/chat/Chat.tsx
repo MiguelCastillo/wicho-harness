@@ -211,6 +211,7 @@ import {
   uploadImage,
 } from "../../state/runClient";
 import ThreadNote from "../work/ThreadNote";
+import JobNote from "../work/JobNote";
 import { StatusIcon } from "../plan/StatusMark";
 import {
   clearOnShow,
@@ -443,6 +444,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     pastPlans,
     todos,
     threads,
+    jobs,
     autoApprove,
     planMovedIn,
     queue,
@@ -1450,6 +1452,13 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
           if (e.id !== openId.current) return;
           noteRevision(e.id, e.revision);
           updateSession((s) => ({ threads: applyThreadEvent(s.threads, e) }));
+        },
+        // The open session's background jobs changed (an ended one gets its
+        // note). The same as a thread's note: the server wrote the session.
+        jobs: (e) => {
+          if (e.id !== openId.current) return;
+          noteRevision(e.id, e.revision);
+          updateSession({ jobs: e.jobs });
         },
         reconnected: () => void listSessions().then(setSessions).catch(() => {}),
       }),
@@ -3084,6 +3093,10 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
         />
       ),
     })),
+    // A note for each ended background job, where the chat was when it ended.
+    ...jobs
+      .filter((j) => j.status !== "running")
+      .map((j) => ({ anchor: j.anchor ?? null, card: <JobNote key={`job-${j.id}`} job={j} /> })),
     ...pastPlans.map((p, i) => ({
       anchor: p.anchor,
       card: (

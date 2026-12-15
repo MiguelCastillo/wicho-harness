@@ -79,8 +79,9 @@ let migration: Promise<void> | undefined;
 //                  model to null or "" is a 400, nothing written.
 //                  The server sets createdAt, updatedAt and revision;
 //                  answers with its summary plus the new `revision`. The queue of
-//                  messages sent during a reply (`queue`, `queuePaused`) is the
-//                  server's: a save keeps what the file has and ignores the body's. Send the
+//                  messages sent during a reply (`queue`, `queuePaused`) and the
+//                  background jobs (`jobs`) are the server's: a save keeps what the
+//                  file has and ignores the body's. Send the
 //                  `revision` the page loaded: if the file has moved on it answers
 //                  409 { error, revision } and saves nothing. While a plan runs in
 //                  the session, every PUT is a 409 (the run owns the session).
@@ -302,7 +303,7 @@ export async function sessionRoutes({ req, res, parts, method }: Route): Promise
         const title = String(userName ?? modelName ?? body.title ?? "New session").slice(0, 100);
         // The chat's connection is kept when it is text and dropped otherwise.
         // `folderProblems` is looked up on every read (never stored), so a copy the page sends back is dropped.
-        const { queue: _queue, queuePaused: _paused, folderProblems: _problems, ...restWithEnvironment } = body;
+        const { queue: _queue, queuePaused: _paused, folderProblems: _problems, jobs: _jobs, ...restWithEnvironment } = body;
         // Every environment item except the persona: a save keeps the stored
         // ones, whatever the body says (see environmentForSave).
         const environment = environmentForSave(old);
@@ -311,6 +312,9 @@ export async function sessionRoutes({ req, res, parts, method }: Route): Promise
         // before a message was queued or sent must not bring it back or lose it.
         // A new session has none, whatever the body says.
         const queue = queueFieldsOf(old);
+        // The background jobs are the server's too: a job that ends while the
+        // page holds an older copy keeps how it ended.
+        const jobs = Array.isArray(old.jobs) ? { jobs: old.jobs } : {};
         // The persona's name is fixed once the chat has started: a save can
         // choose it before then, never change it after (see personaToSave).
         const { persona: _sentPersona, draft: sentDraft, ...others } = rest;
@@ -328,6 +332,7 @@ export async function sessionRoutes({ req, res, parts, method }: Route): Promise
           userName,
           group,
           ...queue,
+          ...jobs,
           createdAt: old.createdAt ?? now,
           updatedAt: now,
         };

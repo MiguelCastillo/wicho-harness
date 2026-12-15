@@ -37,6 +37,7 @@ import { THREAD_TOOLS, threadInstructions } from "../work/threads.ts";
 import { TODO_TOOLS, todoInstructions } from "../work/todos.ts";
 import { REPLY_NOTE_TOOLS, replyNoteInstructions } from "./replyNotes.ts";
 import { TERMINAL_TOOLS, exec } from "./terminal.ts";
+import { JOB_TOOLS } from "./jobTools.ts";
 import { WEB_TOOLS } from "./web.ts";
 import { THINKING_TOOLS } from "./thinking.ts";
 import { TOOL_SOURCES, loadToolSources } from "./toolSources.ts";
@@ -200,6 +201,7 @@ const TOOLS: ToolSpec[] = withAudit([
   ...WRITE_TOOLS,
   ...WORKTREE_TOOLS,
   ...TERMINAL_TOOLS,
+  ...JOB_TOOLS,
   ...WEB_TOOLS,
   ...FETCH_TOOLS,
   ...INSPECT_TOOLS,

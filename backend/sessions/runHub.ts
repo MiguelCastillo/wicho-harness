@@ -122,7 +122,7 @@ export function noteChanged(id: string, path: string): Promise<void> {
 
 setChangedFileSink((session, path) => void noteChanged(session, path).catch(() => {}));
 
-export type HubEventType = "status" | "step" | "ask" | "session" | "saved" | "removed" | "thread" | "ack" | "work" | "restart" | "update";
+export type HubEventType = "status" | "step" | "ask" | "session" | "saved" | "removed" | "thread" | "jobs" | "ack" | "work" | "restart" | "update";
 
 export interface HubEvent {
   type: HubEventType;

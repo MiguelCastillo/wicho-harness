@@ -7,14 +7,31 @@
 // given) match answers it. Reading the login environment is answered by the
 // first loginEnv handler (for that shell, when given). A handler answers with
 // output, fails (exit code, output, a timeout or a signal), or, for a streamed
-// run, runs until its signal aborts. A call no handler matches is refused with
-// a message naming the command, the folder, the test and the fix.
+// run, runs until its signal aborts. A command started in the background is
+// matched the same way: its output is appended to the call's output file at
+// once, and it ends on the next tick (exit code 0, or as `fail` says), or,
+// with untilKilled, only when it is sent a signal it doesn't ignore; the test
+// can also write more output and end it by hand (FakeShell.started). A call no
+// handler matches is refused with a message naming the command, the folder,
+// the test and the fix.
 //
 // Every call is recorded in order, matched or not, for assertions.
 
+import { appendFileSync } from "node:fs";
 import { expect } from "vitest";
 
-import { setShellRunner, type LoginEnvCall, type LoginEnvResult, type ShellExec, type ShellRun, type ShellRunner, type ShellRunResult } from "../../io/shell.ts";
+import {
+  setShellRunner,
+  type LoginEnvCall,
+  type LoginEnvResult,
+  type ShellEnd,
+  type ShellExec,
+  type ShellRun,
+  type ShellRunner,
+  type ShellRunResult,
+  type ShellStart,
+  type StartedShell,
+} from "../../io/shell.ts";
 
 // A command matches by equality (a string), a pattern (a RegExp) or a test.
 export type ShellCommandMatch = string | RegExp | ((command: string) => boolean);
@@ -44,6 +61,11 @@ export interface ShellCommandHandler {
   fail?: ShellFailure;
   // A streamed run that only ends when its signal aborts (Stop everything).
   untilAborted?: boolean;
+  // A started command that only ends when it is sent a signal (or the test
+  // ends it).
+  untilKilled?: boolean;
+  // Signals a started command takes no notice of (one that ignores SIGTERM).
+  ignores?: NodeJS.Signals[];
 }
 
 export interface ShellLoginEnvHandler {
@@ -55,12 +77,27 @@ export interface ShellLoginEnvHandler {
 
 export type ShellHandler = ShellCommandHandler | ShellLoginEnvHandler;
 
-export type ShellCommandCall = ({ kind: "stream" } & ShellRun) | ({ kind: "exec" } & ShellExec);
+export type ShellCommandCall = ({ kind: "stream" } & ShellRun) | ({ kind: "start" } & ShellStart) | ({ kind: "exec" } & ShellExec);
 export type ShellCall = ShellCommandCall | ({ kind: "loginEnv" } & LoginEnvCall);
+
+// A command the fake started in the background, for the test to drive.
+export interface FakeStarted {
+  call: ShellStart;
+  pid: number;
+  // The signals it was sent, in order.
+  signals: NodeJS.Signals[];
+  // Appends text to its output file, as the command printing more.
+  write(text: string): void;
+  // Ends it now (if it hasn't ended).
+  end(how: ShellEnd): void;
+  ended: boolean;
+}
 
 export interface FakeShell {
   // Every call the fake saw, in order.
   calls: ShellCall[];
+  // The commands started in the background, in order.
+  started: FakeStarted[];
   // Puts back the runner that was there before fakeShell.
   restore: () => void;
 }
@@ -91,6 +128,9 @@ export class UnmockedShellError extends Error {
 export const refusingShellRunner: ShellRunner = {
   stream: async (call) => {
     throw new UnmockedShellError({ kind: "stream", ...call });
+  },
+  start: async (call) => {
+    throw new UnmockedShellError({ kind: "start", ...call });
   },
   exec: async (call) => {
     throw new UnmockedShellError({ kind: "exec", ...call });
@@ -157,8 +197,46 @@ function stream(handler: ShellCommandHandler, call: ShellRun & { kind: "stream" 
   return Promise.resolve(streamResult(call, output, { code: fail.code ?? 1, killedBy: null, timedOut: false, aborted: false }));
 }
 
+let nextPid = 90_000;
+
+// Starts a fake background command: its output written at once, then ended on
+// the next tick unless the handler says to wait for a signal.
+function start(handler: ShellCommandHandler, call: ShellStart): { fake: FakeStarted; shell: StartedShell } {
+  let finish!: (end: ShellEnd) => void;
+  const ended = new Promise<ShellEnd>((resolve) => (finish = resolve));
+  const fake: FakeStarted = {
+    call,
+    pid: nextPid++,
+    signals: [],
+    ended: false,
+    write: (text) => appendFileSync(call.outputFile, text),
+    end: (how) => {
+      if (fake.ended) return;
+      fake.ended = true;
+      finish(how);
+    },
+  };
+  const fail = handler.fail;
+  fake.write(fail ? (fail.stdout ?? "") + (fail.stderr ?? "") : outputOf(handler, { kind: "start", ...call }));
+  if (!handler.untilKilled) {
+    const end: ShellEnd = fail?.killedBy ? { code: null, killedBy: fail.killedBy } : { code: fail ? (fail.code ?? 1) : 0, killedBy: null };
+    setImmediate(() => fake.end(end));
+  }
+  const shell: StartedShell = {
+    pid: fake.pid,
+    ended,
+    kill: (signal) => {
+      if (fake.ended) return;
+      fake.signals.push(signal);
+      if (!handler.ignores?.includes(signal)) fake.end({ code: null, killedBy: signal });
+    },
+  };
+  return { fake, shell };
+}
+
 export function fakeShell(handlers: readonly ShellHandler[]): FakeShell {
   const calls: ShellCall[] = [];
+  const started: FakeStarted[] = [];
   const previous = setShellRunner({
     stream: async (run) => {
       const call = { kind: "stream" as const, ...run };
@@ -166,6 +244,15 @@ export function fakeShell(handlers: readonly ShellHandler[]): FakeShell {
       const handler = handlers.find((h) => matchesCommand(h, call));
       if (!handler) throw new UnmockedShellError(call);
       return stream(handler as ShellCommandHandler, call);
+    },
+    start: async (run) => {
+      const call = { kind: "start" as const, ...run };
+      calls.push(call);
+      const handler = handlers.find((h) => matchesCommand(h, call)) as ShellCommandHandler | undefined;
+      if (!handler) throw new UnmockedShellError(call);
+      const { fake, shell } = start(handler, run);
+      started.push(fake);
+      return shell;
     },
     exec: async (run) => {
       const call = { kind: "exec" as const, ...run };
@@ -183,5 +270,5 @@ export function fakeShell(handlers: readonly ShellHandler[]): FakeShell {
       return handler.loginEnv;
     },
   });
-  return { calls, restore: () => void setShellRunner(previous) };
+  return { calls, started, restore: () => void setShellRunner(previous) };
 }

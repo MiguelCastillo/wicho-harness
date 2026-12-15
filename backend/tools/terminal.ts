@@ -10,12 +10,14 @@ import { readShellLoginEnv, runShell } from "../io/shell.ts";
 import { log } from "../platform/log.ts";
 import { type ToolContext, ToolError, type ToolSpec, fn, note, reasonOf, requireApproval, textFact } from "./toolkit.ts";
 
-const TIMEOUT_MS = 2 * 60 * 1000;
+// start_job's description names it as the length past which to use a job.
+export const TIMEOUT_MS = 2 * 60 * 1000;
 const MAX_OUTPUT_CHARS = 50_000;
 
 // The folder to run in: the one the model named, or else the chat's working
-// directory. An attached folder is never the default.
-async function workingDir(ctx: ToolContext, raw: unknown): Promise<string> {
+// directory. An attached folder is never the default. Shared with start_job
+// (jobTools.ts), so a job runs only where a command may.
+export async function workingDir(ctx: ToolContext, raw: unknown): Promise<string> {
   // A folder of the chat that is gone or unreadable stops every command, before
   // any approval is asked: nothing runs in another folder in its place.
   const problems = await folderProblems(ctx);
@@ -29,7 +31,7 @@ async function workingDir(ctx: ToolContext, raw: unknown): Promise<string> {
   return ctx.workingDir;
 }
 
-const SHELL = process.env.SHELL || "/bin/zsh";
+export const SHELL = process.env.SHELL || "/bin/zsh";
 
 // How long the login profile gets to run before its environment is given up on.
 const LOGIN_ENV_TIMEOUT_MS = 5000;
@@ -87,11 +89,11 @@ export function prepareLoginEnv(): void {
 // The message when the caller gave up on a command (Stop everything).
 const STOPPED = "Stopped by the user before it finished";
 
-// stdin is closed and git is told not to prompt, so a command waiting for
-// input fails instead of hanging until the timeout. An aborted signal stops
-// it, and everything it started, at once, including while the login
-// environment is still being read.
-export async function exec(command: string, cwd: string, signal?: AbortSignal, why = "terminal.run"): Promise<string> {
+// The environment a command runs with: the login environment, with git told
+// not to prompt. Shared with background jobs (backend/work/jobs.ts), so a job
+// finds the same tools a command does. An aborted signal gives up waiting for
+// the login environment at once.
+export async function commandEnv(signal?: AbortSignal): Promise<NodeJS.ProcessEnv> {
   if (signal?.aborted) throw new ToolError(STOPPED);
   const baseEnv = await new Promise<NodeJS.ProcessEnv>((resolve, reject) => {
     const onAbort = () => reject(new ToolError(STOPPED));
@@ -108,7 +110,15 @@ export async function exec(command: string, cwd: string, signal?: AbortSignal, w
     );
   });
   if (signal?.aborted) throw new ToolError(STOPPED);
-  const env = { ...baseEnv, GIT_TERMINAL_PROMPT: "0" };
+  return { ...baseEnv, GIT_TERMINAL_PROMPT: "0" };
+}
+
+// stdin is closed and git is told not to prompt, so a command waiting for
+// input fails instead of hanging until the timeout. An aborted signal stops
+// it, and everything it started, at once, including while the login
+// environment is still being read.
+export async function exec(command: string, cwd: string, signal?: AbortSignal, why = "terminal.run"): Promise<string> {
+  const env = await commandEnv(signal);
   const { output, cut, code, killedBy, timedOut, aborted } = await runShell({
     shell: SHELL,
     command,
@@ -136,7 +146,8 @@ const runCommand: ToolSpec = {
     "run_command",
     "Run a shell command on the user's computer, for example git, gh, npm or ls. The user sees the command and " +
       "approves it before it runs. It runs non-interactively (no input, no password prompts) and is stopped " +
-      `after ${TIMEOUT_MS / 60000} minutes. Returns the combined output and exit code.`,
+      `after ${TIMEOUT_MS / 60000} minutes. Returns the combined output and exit code. For anything that may ` +
+      "take longer (a test suite, a batch run), use start_job instead of repeated sleep-and-check commands.",
     {
       type: "object",
       properties: {

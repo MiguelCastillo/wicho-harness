@@ -382,6 +382,25 @@ describe("a session's queue of messages sent during a reply", () => {
   });
 });
 
+describe("the background jobs", () => {
+  const job = (id: string, status: string) => ({ id, command: "npm test", cwd: "/repo", status, exitCode: null, signal: null, startedAt: 1, endedAt: null, owner: { serverId: "s", pid: 1 } });
+  const onDisk = async (id: string) => JSON.parse(await readFile(sessionFile(id), "utf8"));
+
+  it("are kept through a save from a page that never knew them, and a save can't change them", async () => {
+    await createAndSave("j-save", saved("j-save"));
+    await writeFile(sessionFile("j-save"), JSON.stringify({ ...(await onDisk("j-save")), jobs: [job("job-1", "done")] }));
+    expect((await call("PUT", ["j-save"], saved("j-save"))).status).toBe(200);
+    expect((await onDisk("j-save")).jobs).toEqual([job("job-1", "done")]);
+    await call("PUT", ["j-save"], saved("j-save", { jobs: [job("job-9", "running")] }));
+    expect((await onDisk("j-save")).jobs).toEqual([job("job-1", "done")]);
+  });
+
+  it("a session that never had any gets none from a save", async () => {
+    await createAndSave("j-none", saved("j-none", { jobs: [job("job-1", "running")] }));
+    expect("jobs" in (await onDisk("j-none"))).toBe(false);
+  });
+});
+
 describe("the run record on GET", () => {
   it("shows a run that is live in this process, and hides a record a crash left in the file", async () => {
     const hub = await import("../sessions/runHub.ts");

@@ -16,7 +16,9 @@
 //                                   (a run started, asked, ended: data.run
 //                                   is its state, or null), `saved` (data.summary is
 //                                   the list row, data.revision the new revision),
-//                                   `removed`, `thread`, `work` (the work
+//                                   `removed`, `thread`, `jobs` (the session's
+//                                   background jobs changed: data is { jobs,
+//                                   revision }, see work/jobs.ts), `work` (the work
 //                                   list may have changed: id is "", data is {};
 //                                   it means "ask again", it carries no list),
 //                                   `restart` (the restart state changed:
@@ -31,7 +33,7 @@
 //                                   see allowedActions.ts; `status` carries it too). Then
 //                                   every event of that session: `status`, `step`,
 //                                   `ask`, `session` (a patch, see sessionPatch.ts),
-//                                   `saved`, `removed`, `thread`, `ack`.
+//                                   `saved`, `removed`, `thread`, `jobs`, `ack`.
 //
 // Every event is `event: <type>` and one line of JSON in `data:`, and each
 // carries the session's id as `id` next to the rest. A comment line goes out
@@ -74,7 +76,7 @@ const actionsKey = (run: any, actions: string[]) =>
 // (the set of file names in the build folder moved: a new version is on
 // disk) belongs to this stream too, like `restart`: every page listens to it,
 // and it is sent as it happens right after the snapshot.
-const GLOBAL_TYPES = new Set<hub.HubEventType>(["status", "saved", "removed", "thread", "work", "update"]);
+const GLOBAL_TYPES = new Set<hub.HubEventType>(["status", "saved", "removed", "thread", "jobs", "work", "update"]);
 
 // What a `restart` event says, decided here (AGENTS.md: the server decides,
 // the page never works it out itself):

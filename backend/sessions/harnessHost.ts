@@ -10,12 +10,15 @@ import { newId } from "../../shared/lib/uuid.ts";
 import { withFrozenPersona } from "../../shared/state/persona.ts";
 import { nestedSessionFrom } from "../../shared/state/sessionTree.ts";
 import { compactInstruction } from "../prompt/compactInstruction.ts";
+import { listJobs } from "../work/jobs.ts";
 
 export const serverHost: Host = {
   streamChat: (req, onDelta, signal) => streamChat(req, onDelta, signal),
   clearsToolResultsHere: (kind) => connection(kind).clearsToolResultsHere,
   thinkingBack: (connectorId, model, kind, purpose) => thinkingSentBack(connectorId, model, kind, purpose),
   compactInstruction: () => compactInstruction(),
+  // Listing a chat's jobs marks the lost ones (work/jobs.ts).
+  settleJobs: async (sessionId) => void (await listJobs(sessionId)),
   runTool: (call, context, signal) => runTool(call, context, signal),
   runCheckCommand: (workingDir, attachments, folder) => runCheckCommand(workingDir, attachments, folder),
   listModels: (connectorId) => listModels(connectorId),
