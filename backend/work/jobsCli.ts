@@ -27,7 +27,7 @@ import { jobSettings } from "./jobs.ts";
 
 export const USAGE = [
   "Usage: npm run jobs -- <command>",
-  "  list                  the jobs not recorded as ended, newest first",
+  "  list                  the jobs not recorded as ended, and lost ones, newest first",
   "  list --all            every recorded job, ended ones too",
   "  stop <job>            stop one job; <chat-id>:<job-id> when its id is in more than one chat",
   "  stop --all            stop every job not recorded as ended, and any ended one still alive",
@@ -51,6 +51,10 @@ export async function processState(p: JobRegistryEntry["process"]): Promise<Proc
 // A status this version doesn't know counts as not ended, so it is shown.
 const ENDED: ReadonlySet<string> = new Set(["done", "stopped", "lost"]);
 export const isEnded = (e: JobRegistryEntry) => ENDED.has(e.status);
+
+// Whether plain `list` shows the job: not ended, or lost (its process went
+// without word of how it ended), the same jobs the panel shows as in progress.
+export const isListed = (e: JobRegistryEntry) => !isEnded(e) || e.status === "lost";
 
 export interface ListRow {
   job: string;
@@ -86,10 +90,10 @@ export function serverLabel(s: JobServer): string {
   return build ? `${where} ${build}` : where;
 }
 
-// The rows to show, newest first: the jobs not recorded as ended, or all of
-// them with `all`. Asks the OS about each job's process.
+// The rows to show, newest first: the jobs not recorded as ended plus lost
+// ones, or all of them with `all`. Asks the OS about each job's process.
 export async function listRows(entries: JobRegistryEntry[], all: boolean): Promise<ListRow[]> {
-  const shown = entries.filter((e) => all || !isEnded(e)).sort((a, b) => b.startedAt - a.startedAt);
+  const shown = entries.filter((e) => all || isListed(e)).sort((a, b) => b.startedAt - a.startedAt);
   return Promise.all(
     shown.map(async (e) => ({
       job: e.id,
@@ -139,7 +143,7 @@ async function list(options: string[], out: (s: string) => void, err: (s: string
   if (!entries) return 1;
   const rows = await listRows(entries, all);
   if (rows.length) out(table(rows));
-  else out(all ? `No jobs recorded in ${file}.` : `No jobs recorded as running in ${file}. Add --all to see ended ones.`);
+  else out(all ? `No jobs recorded in ${file}.` : `No jobs recorded as running or lost in ${file}. Add --all to see ended ones.`);
   return 0;
 }
 

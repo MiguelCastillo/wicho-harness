@@ -124,11 +124,26 @@ describe("jobs list", () => {
     expect(rowOf((await run("list")).out, "job-1")?.[2]).toBe("unknown (pid 200)");
   });
 
-  it("says so when nothing is running, and points at --all", async () => {
-    await saveJobs([entry("job-done", { status: "lost", endedAt: 2_000 })]);
+  it("shows lost jobs too, since how they ended is unknown, but not other ended ones", async () => {
+    await saveJobs([
+      entry("job-lost", { status: "lost", endedAt: 2_000, startedAt: 2_000 }),
+      entry("job-ok", { status: "done", exitCode: 0, endedAt: 3_000, startedAt: 3_000 }),
+      entry("job-failed", { status: "done", exitCode: 1, endedAt: 3_000, startedAt: 3_000 }),
+      entry("job-stopped", { status: "stopped", endedAt: 3_000, startedAt: 3_000 }),
+      entry("job-run", { startedAt: 1_000 }),
+    ]);
+    processes({});
     const { code, out } = await run("list");
     expect(code).toBe(0);
-    expect(out).toBe(`No jobs recorded as running in ${jobRegistryFile()}. Add --all to see ended ones.`);
+    expect(out.split("\n").slice(1).map((l) => l.split(" ")[0])).toEqual(["job-lost", "job-run"]);
+    expect(rowOf(out, "job-lost")?.slice(1, 3)).toEqual(["lost", "gone (pid 200)"]);
+  });
+
+  it("says so when nothing is running or lost, and points at --all", async () => {
+    await saveJobs([entry("job-done", { status: "stopped", endedAt: 2_000 })]);
+    const { code, out } = await run("list");
+    expect(code).toBe(0);
+    expect(out).toBe(`No jobs recorded as running or lost in ${jobRegistryFile()}. Add --all to see ended ones.`);
   });
 
   it("treats a missing file as no jobs", async () => {

@@ -13,7 +13,7 @@ vi.mock("node:os", async (importOriginal) => {
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
-const { entryOf, jobRegistryFile, readJobRegistry, recordJobs, withJobs, REGISTRY_VERSION } = await import("../work/jobRegistry.ts");
+const { entryOf, jobRegistryFile, pruneJobRegistry, readJobRegistry, recordJobs, withJobs, withoutOldSuccesses, REGISTRY_VERSION } = await import("../work/jobRegistry.ts");
 const { locksDir, resetLockSettings, setLockSettings } = await import("../platform/fileLock.ts");
 
 // A made-up pid the fake liveness check says is running, for a lock another server holds.
@@ -128,5 +128,63 @@ describe("the file", () => {
     expect(aside).toHaveLength(1);
     expect(await readFile(path.join(path.dirname(jobRegistryFile()), aside[0]), "utf8")).toBe("{ not json");
     expect((await readJobRegistry()).map((e) => e.id)).toEqual(["job-1"]);
+  });
+});
+
+describe("old successes", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const now = 10 * DAY;
+  const ago = (ms: number) => now - ms;
+  const entries = () =>
+    [
+      job("old-ok", { status: "done", exitCode: 0, endedAt: ago(DAY + 1) }),
+      job("new-ok", { status: "done", exitCode: 0, endedAt: ago(DAY - 60_000) }),
+      job("old-failed", { status: "done", exitCode: 1, endedAt: ago(5 * DAY) }),
+      job("old-signal", { status: "done", exitCode: null, signal: "SIGTERM", endedAt: ago(5 * DAY) }),
+      job("old-stopped", { status: "stopped", signal: "SIGTERM", endedAt: ago(5 * DAY) }),
+      job("old-lost", { status: "lost", endedAt: ago(5 * DAY) }),
+      job("old-running", { startedAt: ago(5 * DAY) }),
+      job("ok-no-end", { status: "done", exitCode: 0, endedAt: null }),
+    ].map((j) => entryOf("chat-a", j, 1)!);
+
+  it("drop only the jobs that ended with exit code 0 longer ago than the setting", () => {
+    expect(withoutOldSuccesses(entries(), DAY, now).map((e) => e.id)).toEqual(["new-ok", "old-failed", "old-signal", "old-stopped", "old-lost", "old-running", "ok-no-end"]);
+  });
+
+  it("leave the list as it is when none is old", () => {
+    const list = entries().slice(1);
+    expect(withoutOldSuccesses(list, DAY, now)).toBe(list);
+  });
+
+  it("leave the file as a server starts, under the lock, keeping unknown fields", async () => {
+    const real = entries().map((e) => ({ ...e, endedAt: e.endedAt === null ? null : Date.now() - (now - e.endedAt) }));
+    await writeFile(jobRegistryFile(), JSON.stringify({ version: 1, newer: true, jobs: real }));
+    expect(await pruneJobRegistry(DAY)).toBe(1);
+    const file = await saved();
+    expect(file.newer).toBe(true);
+    expect(file.jobs.map((e: any) => e.id)).not.toContain("old-ok");
+    expect(file.jobs).toHaveLength(7);
+    expect(await pruneJobRegistry(DAY)).toBe(0);
+  });
+
+  it("leave the file on a write given the setting, also when the chat hands them over again", async () => {
+    const old = job("old-ok", { status: "done", exitCode: 0, endedAt: Date.now() - DAY - 1 });
+    await recordJobs("chat-a", [old]);
+    expect((await readJobRegistry()).map((e) => e.id)).toEqual(["old-ok"]);
+    await recordJobs("chat-a", [old, job("job-2")], DAY);
+    expect((await readJobRegistry()).map((e) => e.id)).toEqual(["job-2"]);
+    const before = await readFile(jobRegistryFile(), "utf8");
+    await recordJobs("chat-a", [old, job("job-2")], DAY);
+    expect(await readFile(jobRegistryFile(), "utf8")).toBe(before);
+  });
+
+  it("aren't dropped while the lock is held by another server", async () => {
+    await recordJobs("chat-a", [job("old-ok", { status: "done", exitCode: 0, endedAt: 1 })]);
+    await mkdir(locksDir(), { recursive: true });
+    const lock = path.join(locksDir(), "job-registry.lock");
+    await writeFile(lock, JSON.stringify({ pid: OTHER_SERVER_PID, token: "t", at: Date.now() }));
+    expect(await pruneJobRegistry(DAY)).toBe(0);
+    expect((await readJobRegistry()).map((e) => e.id)).toEqual(["old-ok"]);
+    await rm(lock);
   });
 });

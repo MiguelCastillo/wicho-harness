@@ -834,7 +834,15 @@ every write of a chat's jobs (start, end, stop, lost mark). Two servers can
 share it: each update holds the `job-registry` file lock and writes through a
 temporary file and a rename, and an update that fails is logged and made up
 by the chat's next job write. Jobs recorded before the start details existed
-aren't listed, and a deleted chat's jobs stay listed.
+aren't listed, and a deleted chat's jobs stay listed. A job that ended with
+exit code 0 leaves `jobs.json` once it ended longer ago than the `keepDoneMs`
+job setting (24 hours; `backend/work/jobs.ts`): on every write of the file
+and once as a server starts (`pruneDoneJobs`, before `recoverJobs`), under
+the same lock. Only `jobs.json` loses it; the chat's record, its "job
+finished" note in the chat and its output files (`jobs/<id>.log`,
+`jobs/<id>.end`) stay, so the chat never loses history. Failed, stopped, lost
+and running jobs are never dropped. A success with no recorded end time stays
+too.
 
 Jobs keep running when the server stops, and the next server takes them
 over. As the prod server shuts down (a restart, a stop, or the second signal;
@@ -886,17 +894,33 @@ isn't announced here.
 The panel is the **Background jobs** section of the sessions panel, under
 Work in progress (`frontend/components/work/JobsPanel.tsx`). Each job shows its
 command, its state (Running, Orphaned, Done, Failed for a nonzero exit or a
-signal, Stopped, Lost; `jobState` in `frontend/state/jobList.ts`), how long it
+signal, Stopped; `jobState` in `frontend/state/jobList.ts`), how long it
 ran (counting up while it runs), and its chat: Open chat goes there, or it
-says the chat was deleted. Details shows its folder, process id and group,
+says the chat was deleted. A lost job stays in the panel and is shown as
+Orphaned, with the same chip: no server watches it and how it ended is
+unknown. Details shows its folder, process id and group,
 the server that started it (id, pid, port, host, version and commit,
-checkout), the owner now, and any handover or takeover. Running and orphaned
-jobs have Stop, which shows the server's refusal under the job.
+checkout), the owner now, and any handover or takeover; for a lost job it
+also says the process is gone and how it ended is unknown, and names its end
+time "Found gone". Running jobs, orphaned ones included, have Stop, which
+shows the server's refusal under the job; a lost job has none, as its process
+is gone.
+
+A filter at the top of the section picks which jobs show (`inFilter` in
+`frontend/state/jobList.ts`), drawn with the shared small choice toggle
+(`frontend/components/shared/ChoiceToggle.tsx`, also the Ask / Tell the plan
+choice): **In progress**, the default (running and orphaned, lost ones
+included), **Done** (exit code 0; only those that ended within `keepDoneMs`,
+as older ones have left `jobs.json`), **Failed** (a nonzero exit, a signal, or
+stopped) and **All**. The choice lasts while the section is open; it starts
+on In progress again each time the panel is drawn. When the chosen filter has
+no jobs the section says so ("No background jobs in progress.", and so on).
+The section header's count is every listed job, whatever the filter.
 
 **From a terminal**, with or without a server running: `npm run jobs -- list`
 (or `node backend/work/jobsCli.ts list` from any folder) prints the jobs
-`jobs.json` doesn't record as ended, newest first; `list --all` adds the ended
-ones. Each row has the job id, its recorded status, what the OS says of its
+`jobs.json` doesn't record as ended, plus lost ones (how they ended is
+unknown), newest first; `list --all` adds the other ended ones. Each row has the job id, its recorded status, what the OS says of its
 process now (`live`: its pid with its recorded start time; `gone`: no process
 has its pid; `pid reused`: a process has its pid but another start time;
 `unknown`: a process has its pid but no start time was recorded), when it

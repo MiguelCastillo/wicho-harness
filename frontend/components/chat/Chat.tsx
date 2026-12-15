@@ -41,8 +41,6 @@ import {
   Popover,
   Stack,
   TextField,
-  ToggleButton,
-  ToggleButtonGroup,
   Tooltip,
   Typography,
   type SxProps,
@@ -108,6 +106,7 @@ import { toolCallIcon } from "../../lib/toolCallIcon";
 import { groupRounds } from "../../state/stepGroups";
 import { approvalWhy, canMakePlan, readOnlyLabel } from "../../state/approvalWhy";
 import CutOffNote from "./CutOffNote";
+import ChoiceToggle from "../shared/ChoiceToggle";
 import EndedEmptyNote from "./EndedEmptyNote";
 import VerificationLine from "./VerificationLine";
 import { isAppWritten, isCheckIn, isCheckInResume, isRetryNote } from "../../state/verificationCorrection";
@@ -4249,21 +4248,15 @@ function Composer({
       />
       {/* While a plan runs: where the message goes. */}
       {planRunning && (
-        <ToggleButtonGroup
-          size="small"
-          exclusive
+        <ChoiceToggle
           value={tellPlan ? "tell" : "ask"}
-          onChange={(_, v: "ask" | "tell" | null) => v && onTellPlan(v === "tell")}
-          aria-label="Where the message goes"
-          sx={{ alignSelf: "flex-start", "& .MuiToggleButton-root": { py: 0, px: 1, textTransform: "none", fontSize: "0.75rem" } }}
-        >
-          <ToggleButton value="ask" title="A side question: answered now, beside the plan, which never sees it. It can only read.">
-            Ask
-          </ToggleButton>
-          <ToggleButton value="tell" title="A message to the plan: the next step sees it.">
-            Tell the plan
-          </ToggleButton>
-        </ToggleButtonGroup>
+          onChange={(v) => onTellPlan(v === "tell")}
+          label="Where the message goes"
+          choices={[
+            { value: "ask", label: "Ask", title: "A side question: answered now, beside the plan, which never sees it. It can only read." },
+            { value: "tell", label: "Tell the plan", title: "A message to the plan: the next step sees it." },
+          ]}
+        />
       )}
       <TextField
         fullWidth

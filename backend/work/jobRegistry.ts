@@ -18,6 +18,14 @@
 // never wait on each other's lock. An update that fails (the lock stays busy,
 // the disk refuses) is logged and dropped; the chat's next job write hands
 // over all its jobs again and puts it right.
+//
+// Jobs that ended with exit code 0 leave the file a while after they ended
+// (the keepDoneMs job setting in jobs.ts, handed in by the caller): on each
+// write that is given it, and once as a server starts (pruneJobRegistry),
+// under the same lock. Only this file loses them: the chat's own record in
+// its session.json, its note and its output files stay. A job that failed,
+// was stopped, was lost or still runs is never dropped. A success its chat
+// hands over again is put back and dropped in the same write.
 
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -65,6 +73,21 @@ export function withJobs(entries: JobRegistryEntry[], sessionId: string, jobs: B
   return next;
 }
 
+// Whether the entry ended with exit code 0 more than keepMs before now. One
+// with no end time is kept. Pure.
+export const oldSuccess = (e: JobRegistryEntry, keepMs: number, now: number): boolean =>
+  e.status === "done" && e.exitCode === 0 && !e.signal && typeof e.endedAt === "number" && now - e.endedAt > keepMs;
+
+// The entries without the old successes (oldSuccess). The same list (not a
+// copy) when none is dropped. Pure.
+export function withoutOldSuccesses(entries: JobRegistryEntry[], keepMs: number, now: number): JobRegistryEntry[] {
+  const kept = entries.filter((e) => !oldSuccess(e, keepMs, now));
+  return kept.length === entries.length ? entries : kept;
+}
+
+// Whether two lists hold the same entries (the same objects) in the same order.
+const sameList = (a: JobRegistryEntry[], b: JobRegistryEntry[]) => a.length === b.length && a.every((e, i) => e === b[i]);
+
 const isEntry = (e: any): e is JobRegistryEntry => typeof e?.sessionId === "string" && typeof e?.id === "string";
 
 // The file as saved; an empty one when there is none. Throws when it can't be
@@ -101,7 +124,9 @@ function exclusive<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
-async function update(sessionId: string, jobs: BackgroundJob[]): Promise<void> {
+// Puts the session's jobs in (none for a null session), then drops the old
+// successes when keepDoneMs is given. Resolves with how many were dropped.
+async function update(sessionId: string | null, jobs: BackgroundJob[], keepDoneMs?: number): Promise<number> {
   const file = jobRegistryFile();
   let saved: RegistryFile;
   try {
@@ -113,15 +138,34 @@ async function update(sessionId: string, jobs: BackgroundJob[]): Promise<void> {
     log("jobs.registryMovedAside", { to: aside, error: String((e as Error)?.message ?? e) });
     saved = { version: REGISTRY_VERSION, jobs: [] };
   }
-  const next = withJobs(saved.jobs, sessionId, jobs, Date.now());
-  if (next === saved.jobs) return;
+  const now = Date.now();
+  const merged = sessionId === null ? saved.jobs : withJobs(saved.jobs, sessionId, jobs, now);
+  const next = keepDoneMs === undefined ? merged : withoutOldSuccesses(merged, keepDoneMs, now);
+  const dropped = merged.length - next.length;
+  if (dropped) log("jobs.registryPruned", { dropped });
+  if (sameList(next, saved.jobs)) return dropped;
   const text = JSON.stringify({ ...saved, version: REGISTRY_VERSION, jobs: next }, null, 2) + "\n";
   await writeAtomicBatched(file, text, { mode: 0o600, dirMode: 0o700 }, { why: "jobs.registry" });
+  return dropped;
 }
 
-// Puts the session's jobs in the file. Never throws: a failure is logged.
-export function recordJobs(sessionId: string, jobs: BackgroundJob[]): Promise<void> {
-  return exclusive(() => withFileLock("job-registry", () => update(sessionId, jobs))).catch((e) => {
-    log("jobs.registryNotSaved", { session: sessionId, error: String((e as Error)?.message ?? e) });
+// Puts the session's jobs in the file, and with keepDoneMs drops the jobs that
+// ended with exit code 0 longer ago than that. Never throws: a failure is logged.
+export function recordJobs(sessionId: string, jobs: BackgroundJob[], keepDoneMs?: number): Promise<void> {
+  return exclusive(() => withFileLock("job-registry", () => update(sessionId, jobs, keepDoneMs))).then(
+    () => {},
+    (e) => {
+      log("jobs.registryNotSaved", { session: sessionId, error: String((e as Error)?.message ?? e) });
+    },
+  );
+}
+
+// Drops the jobs that ended with exit code 0 longer than keepDoneMs ago, as a
+// server starts. Resolves with how many it dropped; never throws (0 on a
+// failure, which is logged).
+export function pruneJobRegistry(keepDoneMs: number): Promise<number> {
+  return exclusive(() => withFileLock("job-registry", () => update(null, [], keepDoneMs))).catch((e) => {
+    log("jobs.registryNotPruned", { error: String((e as Error)?.message ?? e) });
+    return 0;
   });
 }

@@ -606,6 +606,51 @@ describe("the list of every chat's jobs", () => {
     await listJobs(ID);
     expect((await listed()).map((e) => [e.id, e.status])).toEqual([["job-new", "lost"]]);
   });
+
+  it("drops the old successes, never from the chat's record or its output", async () => {
+    const day = DEFAULT_JOB_SETTINGS.keepDoneMs;
+    const ended = (id: string, extra: Partial<BackgroundJob>): BackgroundJob => ({
+      id,
+      command: "make",
+      cwd: "/repo",
+      exitCode: null,
+      signal: null,
+      startedAt: 1,
+      owner: { serverId: "gone", pid: 2 ** 30 },
+      process: { pid: 5, pgid: 5, osStartTime: null },
+      startedBy: { serverId: "gone", pid: 2 ** 30, port: 0, hostname: "h", version: null, commit: null, checkout: "/c" },
+      origin: { sessionId: ID },
+      tail: "built",
+      anchor: "at:0",
+      status: "done",
+      endedAt: Date.now() - day - 1,
+      ...extra,
+    });
+    const list = [
+      ended("job-old-ok", { exitCode: 0 }),
+      ended("job-new-ok", { exitCode: 0, endedAt: Date.now() }),
+      ended("job-old-failed", { exitCode: 2 }),
+      ended("job-old-stopped", { status: "stopped", signal: "SIGTERM" }),
+      ended("job-old-lost", { status: "lost" }),
+    ];
+    putFile(ID, { id: ID, title: "t", messages: [], jobs: list });
+    await recordJobs(ID, list);
+    fs.mkdirSync(path.dirname(jobOutputFile(ID, "job-old-ok")), { recursive: true });
+    fs.writeFileSync(jobOutputFile(ID, "job-old-ok"), "built\n");
+    const record = JSON.stringify(fileOf(ID));
+    // As a server starts.
+    expect(await jobs.pruneDoneJobs()).toBe(1);
+    expect((await listed()).map((e) => e.id)).toEqual(["job-new-ok", "job-old-failed", "job-old-stopped", "job-old-lost"]);
+    expect(JSON.stringify(fileOf(ID))).toBe(record);
+    expect(await listJobs(ID)).toEqual(list);
+    expect(fs.readFileSync(jobOutputFile(ID, "job-old-ok"), "utf8")).toBe("built\n");
+    // On a job write: the chat hands its jobs over again, the old success stays out.
+    withShell({ command: "serve", untilKilled: true });
+    const served = await startJob(ID, "serve", "/repo");
+    expect((await listed()).map((e) => e.id)).toEqual(["job-new-ok", "job-old-failed", "job-old-stopped", "job-old-lost", served.id]);
+    expect(savedJobs().map((j) => j.id)).toEqual([...list.map((j) => j.id), served.id]);
+    await stopJob(ID, served.id);
+  });
 });
 
 describe("originOf", () => {

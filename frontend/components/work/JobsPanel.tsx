@@ -3,16 +3,20 @@ import { Box, Button, Chip, Collapse, Typography } from "@mui/material";
 import type { JobListItem } from "../../../shared/api";
 import { PANEL_VARIANTS } from "../shared/Panel";
 import { sessionHash } from "../../../shared/state/sessionRoute";
-import { type JobState, canStop, jobDuration, jobEnd, jobState } from "../../state/jobList";
+import ChoiceToggle, { type Choice } from "../shared/ChoiceToggle";
+import { DEFAULT_JOB_FILTER, type JobFilter, type JobState, canStop, inFilter, jobDuration, jobEnd, jobState } from "../../state/jobList";
 
-// The chip's wording and look for each state.
+// The chip's wording and look for each state. A lost job looks orphaned: no
+// server watches it and how it ended is unknown; only its tooltip, its details
+// and the missing Stop tell it apart.
+const ORPHANED_CHIP = { label: "Orphaned", color: "warning", variant: "filled" } as const;
 const STATE_CHIP: Record<JobState, { label: string; color: "info" | "warning" | "success" | "error" | "default"; variant: "filled" | "outlined" }> = {
   running: { label: "Running", color: "info", variant: "filled" },
-  orphaned: { label: "Orphaned", color: "warning", variant: "filled" },
+  orphaned: ORPHANED_CHIP,
   failed: { label: "Failed", color: "error", variant: "outlined" },
   done: { label: "Done", color: "success", variant: "outlined" },
   stopped: { label: "Stopped", color: "default", variant: "outlined" },
-  lost: { label: "Lost", color: "warning", variant: "outlined" },
+  lost: ORPHANED_CHIP,
 };
 
 // What the chip's tooltip says each state means.
@@ -25,19 +29,25 @@ const STATE_MEANING: Record<JobState, string> = {
   lost: "Its process is gone and left no word of how it ended",
 };
 
+// What the details say of a lost job's process.
+const LOST_DETAIL = "Gone; how it ended is unknown";
+
 const time = (t: number) => new Date(t).toLocaleString();
 
 // The job's recorded details, one "label: value" line each; a value left out
 // is not known.
 function detailLines(j: JobListItem): [string, string][] {
   const s = j.startedBy;
+  const lost = jobState(j) === "lost";
   const lines: [string, string | null | undefined][] = [
     ["Folder", j.cwd],
     ["Job id", j.id],
     ["Process", `pid ${j.process.pid}, group ${j.process.pgid}`],
     ["Process start", j.process.osStartTime],
+    ["Process now", lost ? LOST_DETAIL : null],
     ["Started", time(j.startedAt)],
-    ["Ended", j.endedAt ? `${time(j.endedAt)}${jobEnd(j) ? ` (${jobEnd(j)})` : ""}` : null],
+    // A lost job's end time is when it was found gone, not when it ended.
+    [lost ? "Found gone" : "Ended", j.endedAt ? `${time(j.endedAt)}${jobEnd(j) ? ` (${jobEnd(j)})` : ""}` : null],
     ["Plan step", j.origin.stepNumber ? `Step ${j.origin.stepNumber}` : null],
     ["Started by", `server ${s.serverId}, pid ${s.pid}`],
     ["Port", s.port ? String(s.port) : null],
@@ -132,11 +142,30 @@ function JobRow({ job: j, now, onStop }: { job: JobListItem; now: number; onStop
   );
 }
 
-// Every chat's background jobs, newest first: the command, its state, how long
-// it ran, the chat it belongs to, and on request where it came from (process,
-// server, port, host, version, folder). Running ones can be stopped. Rendered
-// inside the sessions panel, under a collapsible section header.
-export default function JobsPanel({ jobs, onStop }: { jobs: JobListItem[]; onStop?: (j: JobListItem) => Promise<void> }) {
+// The filter's choices, and what the panel says when a choice has no jobs.
+const FILTER_CHOICES: (Choice<JobFilter> & { none: string })[] = [
+  { value: "inProgress", label: "In progress", title: "Running or orphaned, lost ones included", none: "No background jobs in progress." },
+  { value: "done", label: "Done", title: "Ended by itself with exit code 0", none: "No finished background jobs." },
+  { value: "failed", label: "Failed", title: "Ended with an error or a signal, or stopped", none: "No failed or stopped background jobs." },
+  { value: "all", label: "All", none: "No background jobs." },
+];
+
+// Every chat's background jobs, newest first, filtered (in progress unless
+// another filter is picked): the command, its state, how long it ran, the chat
+// it belongs to, and on request where it came from (process, server, port,
+// host, version, folder). Running ones can be stopped. Rendered inside the
+// sessions panel, under a collapsible section header.
+export default function JobsPanel({
+  jobs: allJobs,
+  onStop,
+  initialFilter = DEFAULT_JOB_FILTER,
+}: {
+  jobs: JobListItem[];
+  onStop?: (j: JobListItem) => Promise<void>;
+  initialFilter?: JobFilter;
+}) {
+  const [filter, setFilter] = useState<JobFilter>(initialFilter);
+  const jobs = allJobs.filter((j) => inFilter(j, filter));
   const running = jobs.some((j) => j.status === "running");
   // The run time of running jobs counts up while one is shown.
   const [now, setNow] = useState(Date.now());
@@ -148,9 +177,12 @@ export default function JobsPanel({ jobs, onStop }: { jobs: JobListItem[]; onSto
   }, [running]);
   return (
     <Box sx={{ width: "100%" }}>
+      <Box sx={{ px: 1, pb: 1, display: "flex" }}>
+        <ChoiceToggle choices={FILTER_CHOICES} value={filter} onChange={setFilter} label="Which background jobs to show" />
+      </Box>
       {jobs.length === 0 ? (
         <Typography variant="body2" color="text.secondary" sx={{ px: 2 }}>
-          No background jobs.
+          {FILTER_CHOICES.find((c) => c.value === filter)!.none}
         </Typography>
       ) : (
         <Box sx={{ px: 1, pb: 1, display: "flex", flexDirection: "column", gap: 1 }}>

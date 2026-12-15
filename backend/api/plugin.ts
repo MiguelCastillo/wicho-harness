@@ -263,9 +263,14 @@ export function whenServing(httpServer: Server | null, app?: RequestListener, ht
       .then((m) => m.recoverAndResume())
       .catch((e) => console.warn(`Couldn't resume interrupted chats at start-up: ${e}`));
     // The background jobs a restart handed over (or a crash left) are taken
-    // over while still running, or settled once ended (see recoverJobs).
+    // over while still running, or settled once ended (see recoverJobs);
+    // first the old successes leave the list of every chat's jobs (see
+    // pruneDoneJobs).
     void import("../work/jobs.ts")
-      .then((m) => m.recoverJobs())
+      .then(async (m) => {
+        await m.pruneDoneJobs();
+        return m.recoverJobs();
+      })
       .catch((e) => console.warn(`Couldn't take over background jobs at start-up: ${e}`));
     // Changes the other server writes to the shared session files reach this
     // server's pages too (see sessionWatch.ts).

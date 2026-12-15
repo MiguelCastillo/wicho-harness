@@ -19,7 +19,21 @@ export function jobState(j: JobListItem): JobState {
   }
 }
 
-// Whether the panel offers Stop: the job's process may still run.
+// The panel's filter: which jobs it shows. In progress is the default; a lost
+// job counts as in progress, as it is shown as orphaned.
+export type JobFilter = "inProgress" | "done" | "failed" | "all";
+export const DEFAULT_JOB_FILTER: JobFilter = "inProgress";
+
+const FILTER_STATES: Record<Exclude<JobFilter, "all">, JobState[]> = {
+  inProgress: ["running", "orphaned", "lost"],
+  done: ["done"],
+  failed: ["failed", "stopped"],
+};
+
+export const inFilter = (j: JobListItem, f: JobFilter) => f === "all" || FILTER_STATES[f].includes(jobState(j));
+
+// Whether the panel offers Stop: the job's process may still run. Not on a
+// lost job, though it is shown as orphaned: its process is gone.
 export const canStop = (j: JobListItem) => j.status === "running";
 
 // A length of time, to the second under an hour: "42s", "5m 03s", "2h 05m", "3d 4h".

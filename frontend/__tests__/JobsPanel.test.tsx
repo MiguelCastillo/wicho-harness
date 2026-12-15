@@ -5,7 +5,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { JobListItem } from "../../shared/api";
 import JobsPanel from "../components/work/JobsPanel";
-import { formatDuration, jobState } from "../state/jobList";
+import { type JobFilter, formatDuration, inFilter, jobState } from "../state/jobList";
 import { JOB_LIST_REFRESH_MS, watchJobList } from "../hooks/useJobList";
 import { resetAppEvents } from "../state/appEvents";
 
@@ -31,8 +31,9 @@ const job = (over: Partial<JobListItem>): JobListItem => ({
   ...over,
 });
 
-const render = (jobs: JobListItem[], onStop?: (j: JobListItem) => Promise<void>) =>
-  renderToStaticMarkup(<JobsPanel jobs={jobs} onStop={onStop} />);
+// Rendered on All unless a test asks for a filter, so every job shows.
+const render = (jobs: JobListItem[], onStop?: (j: JobListItem) => Promise<void>, filter: JobFilter = "all") =>
+  renderToStaticMarkup(<JobsPanel jobs={jobs} onStop={onStop} initialFilter={filter} />);
 const stop = async () => {};
 
 describe("jobState", () => {
@@ -44,6 +45,19 @@ describe("jobState", () => {
     expect(jobState(job({ status: "done", signal: "SIGSEGV" }))).toBe("failed");
     expect(jobState(job({ status: "stopped", signal: "SIGTERM" }))).toBe("stopped");
     expect(jobState(job({ status: "lost" }))).toBe("lost");
+  });
+
+  it("puts each state under one filter besides All", () => {
+    const filters: JobFilter[] = ["inProgress", "done", "failed"];
+    const under = (j: JobListItem) => filters.filter((f) => inFilter(j, f));
+    expect(under(job({}))).toEqual(["inProgress"]);
+    expect(under(job({ orphaned: true }))).toEqual(["inProgress"]);
+    expect(under(job({ status: "lost" }))).toEqual(["inProgress"]);
+    expect(under(job({ status: "done", exitCode: 0 }))).toEqual(["done"]);
+    expect(under(job({ status: "done", exitCode: 1 }))).toEqual(["failed"]);
+    expect(under(job({ status: "done", signal: "SIGKILL" }))).toEqual(["failed"]);
+    expect(under(job({ status: "stopped", signal: "SIGTERM" }))).toEqual(["failed"]);
+    expect(inFilter(job({ status: "stopped" }), "all")).toBe(true);
   });
 
   it("formats run times", () => {
@@ -70,9 +84,25 @@ describe("JobsPanel", () => {
       ],
       stop,
     );
-    for (const label of ["Orphaned", "Done", "Failed", "Stopped", "Lost"]) expect(html).toContain(`>${label}<`);
+    for (const label of ["Orphaned", "Done", "Failed", "Stopped"]) expect(html).toContain(`>${label}<`);
+    expect(html).not.toContain(">Lost<");
     expect(html).toContain("42s");
     expect(html).toContain("5m 03s · exit 7");
+  });
+
+  it("shows a lost job as orphaned, with the same look, but without Stop", async () => {
+    // The chip's classes (its color and variant) and its label.
+    const chipOf = (html: string) => {
+      const m = html.match(/class="([^"]*MuiChip-root[^"]*)"[^>]*>\s*<span[^>]*>([^<]*)</);
+      return m && `${m[1]} | ${m[2]}`;
+    };
+    const orphaned = render([job({ id: "a", orphaned: true })], stop);
+    const lost = render([job({ id: "b", status: "lost", endedAt: T0 + 1000 })], stop);
+    expect(chipOf(orphaned)).toMatch(/MuiChip-colorWarning.*\| Orphaned$/);
+    expect(chipOf(lost)).toBe(chipOf(orphaned));
+    expect(lost).toContain("left no word of how it ended");
+    expect(lost).not.toContain(">Stop<");
+    expect(orphaned).toContain(">Stop<");
   });
 
   it("links a job to its chat, and says when the chat was deleted", () => {
@@ -102,7 +132,7 @@ describe("JobsPanel (in the page)", () => {
 
   const mount = async (jobs: JobListItem[], onStop?: (j: JobListItem) => Promise<void>) => {
     const root = createRoot(host);
-    await act(async () => root.render(<JobsPanel jobs={jobs} onStop={onStop} />));
+    await act(async () => root.render(<JobsPanel jobs={jobs} onStop={onStop} initialFilter="all" />));
     return root;
   };
   const button = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === text);
@@ -116,6 +146,78 @@ describe("JobsPanel (in the page)", () => {
       expect(text).toContain(part);
     }
     expect(button("Hide details")).toBeTruthy();
+    act(() => root.unmount());
+  });
+
+  it("says under Details that a lost job's process is gone and how it ended is unknown", async () => {
+    const root = await mount([job({ status: "lost", endedAt: T0 + 1000 })], stop);
+    await act(async () => button("Details")!.click());
+    const text = host.textContent!;
+    expect(text).toContain("Process now");
+    expect(text).toContain("Gone; how it ended is unknown");
+    expect(text).toContain("Found gone");
+    expect(button("Stop")).toBeUndefined();
+    act(() => root.unmount());
+  });
+
+  it("keeps Process now out of a running job's details", async () => {
+    const root = await mount([job({ orphaned: true })], stop);
+    await act(async () => button("Details")!.click());
+    expect(host.textContent).not.toContain("Process now");
+    expect(button("Stop")).toBeTruthy();
+    act(() => root.unmount());
+  });
+
+  // One job of each kind, by id.
+  const mixed = [
+    job({ id: "run" }),
+    job({ id: "orph", orphaned: true }),
+    job({ id: "lost", status: "lost", endedAt: T0 + 1000 }),
+    job({ id: "ok", status: "done", exitCode: 0, endedAt: T0 + 1000 }),
+    job({ id: "exit", status: "done", exitCode: 3, endedAt: T0 + 1000 }),
+    job({ id: "sig", status: "done", signal: "SIGKILL", endedAt: T0 + 1000 }),
+    job({ id: "stop", status: "stopped", signal: "SIGTERM", endedAt: T0 + 1000 }),
+  ];
+  const shown = () => [...host.querySelectorAll("[data-job]")].map((e) => e.getAttribute("data-job")!.split("/")[1]);
+  const picked = () => host.querySelector('[aria-label="Which background jobs to show"] [aria-pressed="true"]')?.textContent;
+
+  it("shows only jobs in progress by default, lost ones included", async () => {
+    const root = createRoot(host);
+    await act(async () => root.render(<JobsPanel jobs={mixed} onStop={stop} />));
+    expect(picked()).toBe("In progress");
+    expect(shown()).toEqual(["run", "orph", "lost"]);
+    act(() => root.unmount());
+  });
+
+  it("shows each filter's jobs when picked", async () => {
+    const root = createRoot(host);
+    await act(async () => root.render(<JobsPanel jobs={mixed} onStop={stop} />));
+    const want: Record<string, string[]> = {
+      Done: ["ok"],
+      Failed: ["exit", "sig", "stop"],
+      All: ["run", "orph", "lost", "ok", "exit", "sig", "stop"],
+      "In progress": ["run", "orph", "lost"],
+    };
+    for (const [label, ids] of Object.entries(want)) {
+      await act(async () => button(label)!.click());
+      expect(picked()).toBe(label);
+      expect(shown()).toEqual(ids);
+    }
+    // Clicking the picked filter again keeps it.
+    await act(async () => button("In progress")!.click());
+    expect(picked()).toBe("In progress");
+    act(() => root.unmount());
+  });
+
+  it("says plainly when the picked filter has no jobs", async () => {
+    const root = createRoot(host);
+    await act(async () => root.render(<JobsPanel jobs={[job({ id: "ok", status: "done", exitCode: 0, endedAt: T0 })]} onStop={stop} />));
+    expect(shown()).toEqual([]);
+    expect(host.textContent).toContain("No background jobs in progress.");
+    await act(async () => button("Failed")!.click());
+    expect(host.textContent).toContain("No failed or stopped background jobs.");
+    await act(async () => button("Done")!.click());
+    expect(shown()).toEqual(["ok"]);
     act(() => root.unmount());
   });
 

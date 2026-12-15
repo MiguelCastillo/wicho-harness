@@ -57,7 +57,7 @@ import { HttpError } from "../api/http.ts";
 import { mkdir } from "../io/fs.ts";
 import { processStartTime } from "../io/processInfo.ts";
 import { type AdoptedShell, type ShellEnd, type StartedShell, adoptShell, parseShellEnd, startShell } from "../io/shell.ts";
-import { readJobRegistry, recordJobs } from "./jobRegistry.ts";
+import { pruneJobRegistry, readJobRegistry, recordJobs } from "./jobRegistry.ts";
 import { log } from "../platform/log.ts";
 import { CHECKOUT_DIR, appVersion, serverCommit } from "../platform/serverVersion.ts";
 import * as hub from "../sessions/runHub.ts";
@@ -81,9 +81,20 @@ export interface JobSettings {
   // How often a job taken over from another server is checked for having
   // ended (this server isn't its parent, so it isn't told).
   watchMs: number;
+  // How long after it ended a job that exited with code 0 stays in jobs.json
+  // (the list of every chat's jobs); its chat's own record keeps it.
+  keepDoneMs: number;
 }
 
-export const DEFAULT_JOB_SETTINGS: JobSettings = { maxRunning: 3, readBytes: 20_000, stopGraceMs: 5_000, tailLines: 5, tailBytes: 2_000, watchMs: 2_000 };
+export const DEFAULT_JOB_SETTINGS: JobSettings = {
+  maxRunning: 3,
+  readBytes: 20_000,
+  stopGraceMs: 5_000,
+  tailLines: 5,
+  tailBytes: 2_000,
+  watchMs: 2_000,
+  keepDoneMs: 24 * 60 * 60 * 1000,
+};
 
 let settings: JobSettings = { ...DEFAULT_JOB_SETTINGS };
 
@@ -260,9 +271,19 @@ const endAnchor = (session: any): string => `at:${Array.isArray(session?.message
 
 // Puts the session's jobs in jobs.json and tells the pages that list every
 // chat's jobs to ask again (a `jobList` event; told even when nothing changed).
+// The successes that ended longer than keepDoneMs ago leave it as it's written.
 async function listInRegistry(sessionId: string, jobs: BackgroundJob[]): Promise<void> {
-  await recordJobs(sessionId, jobs);
+  await recordJobs(sessionId, jobs, settings.keepDoneMs);
   hub.publish({ type: "jobList", id: "", data: {} });
+}
+
+// Drops from jobs.json the jobs that ended with exit code 0 longer than
+// keepDoneMs ago, as a server starts (api/plugin.ts); the chats' records keep
+// them. Tells the pages when any went. Resolves with how many; never throws.
+export async function pruneDoneJobs(): Promise<number> {
+  const dropped = await pruneJobRegistry(settings.keepDoneMs);
+  if (dropped) hub.publish({ type: "jobList", id: "", data: {} });
+  return dropped;
 }
 
 // Changes the session's jobs as their owner, tells the pages and puts them in
