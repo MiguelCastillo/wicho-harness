@@ -3410,6 +3410,16 @@ app and a model server. Captures go to `tmp/wire/<label>-<date>/`.
 
 One preference belongs only to llama.cpp connections: Reasoning effort, a choice list that is unset by default and, when unset, uses medium where the model offers it (details below). Sending thinking back and thinking on every request are not preferences.
 
+**Qwen4 hot fix** (no setting; Qwen4 models only). Qwen4 sometimes writes
+`<|endoftext|>` (token 248044) partway through a long thinking phase, and
+llama.cpp ends the reply there, with no text and no tool call
+(https://github.com/QwenLM/Qwen4/issues/26). Every request to a model whose
+id contains "qwen4" sends `"logit_bias": [[248044, -30]]`, which pushes that
+token far down; no other model gets it. A full ban is not possible: llama.cpp
+refuses one when tools are sent. Replaying one real empty plan step request 6
+times gave 4 empty replies as sent and 0 with the bias. The fix lives in the
+llama connector (`qwen4Fields`) and goes once Qwen fixes the model.
+
 - **Sending thinking back** (always on; no setting). Whenever the model's
   template keeps thinking, its replies carry it back on either API style, in the shape the connection uses
   (thinking blocks on the Anthropic style, `reasoning_content` on the OpenAI

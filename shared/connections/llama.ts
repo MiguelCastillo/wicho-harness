@@ -213,6 +213,27 @@ export function thinkingBack(caps: Capabilities | undefined): ThinkingBack {
 // here), choose xhigh in Settings → Llama.
 export const DEFAULT_EFFORT = "medium";
 
+// HOT FIX, Qwen4 only: https://github.com/QwenLM/Qwen4/issues/26
+// Qwen4 sometimes writes <|endoftext|> (token 248044) in the middle of a long
+// thinking phase, most often while drafting a list or code. llama.cpp takes it
+// as the end of the reply, so the reply ends with no text and no tool call.
+// Every request to a Qwen4 model pushes that token far down. A chat turn ends
+// with <|im_end|> (248046), which is left alone.
+// - Why not a ban (`false`): llama.cpp refuses it when tools are sent ("EOG
+//   tokens cannot be banned when a grammar is set").
+// - Why the number, not the text: a text entry biases each piece the text
+//   splits into, not the special token.
+// - Measured: one real plan step request (chat 47bbc66d) replayed 6 times
+//   ended empty 4 times as sent and 0 times with this bias.
+// Remove once Qwen fixes the model or its template.
+const QWEN4_ENDOFTEXT = 248044;
+const QWEN4_ENDOFTEXT_BIAS = -30;
+const QWEN4 = /qwen4(?!\d)/i;
+
+export function qwen4Fields(model: string | undefined): Record<string, unknown> {
+  return model && QWEN4.test(model) ? { logit_bias: [[QWEN4_ENDOFTEXT, QWEN4_ENDOFTEXT_BIAS]] } : {};
+}
+
 export const llama: Connection = {
   // llama.cpp serves both: the Completions wire for "openai", else Messages.
   wire: (api) => (api === "openai" ? completionsWire : messagesWire),
@@ -249,7 +270,7 @@ export const llama: Connection = {
   },
 
   // Not in the SDK's types, but both SDKs send the field.
-  fields: (options, purpose, caps, _keep, prefs) => {
+  fields: (options, purpose, caps, _keep, prefs, model) => {
     const think = thinks(options, purpose);
     const listed = caps?.template?.effortLevels ?? [];
     // Which level is wanted:
@@ -267,7 +288,10 @@ export const llama: Connection = {
     // when the template lists it (the server answers 500 to a level its
     // template does not know, e.g. "high" on the test model).
     const sendEffort = think && listed.includes(effort);
-    return { chat_template_kwargs: { enable_thinking: think, ...(sendEffort ? { reasoning_effort: effort } : {}) } };
+    return {
+      chat_template_kwargs: { enable_thinking: think, ...(sendEffort ? { reasoning_effort: effort } : {}) },
+      ...qwen4Fields(model),
+    };
   },
   headers: () => ({}),
   // llama.cpp has no experiment: the settings are left as they are.

@@ -1249,5 +1249,5 @@ export async function requestParts(
 ) {
   const conn = connection(kind);
   const caps = conn.needsCapabilities ? await getCapabilities(connectorId, model, kind) : undefined;
-  return { fields: conn.fields(options, purpose, caps, keepToolResults, prefs), headers: conn.headers(caps, options) };
+  return { fields: conn.fields(options, purpose, caps, keepToolResults, prefs, model), headers: conn.headers(caps, options) };
 }

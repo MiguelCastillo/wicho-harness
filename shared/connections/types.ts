@@ -149,7 +149,9 @@ export interface Connection {
   // while nothing is cleared.
   // `prefs` are the user's vendor preferences (Settings → Llama) for a reply;
   // a connector reads the ones it knows and ignores the rest.
-  fields(options: ModelOptions | undefined, purpose: Purpose, caps?: Capabilities, keepToolResults?: number, prefs?: VendorPreferences): Record<string, unknown>;
+  // `model` is the model id the request goes to, for a fix only one model
+  // needs (llama.ts, qwen4Fields); left out, no such fix applies.
+  fields(options: ModelOptions | undefined, purpose: Purpose, caps?: Capabilities, keepToolResults?: number, prefs?: VendorPreferences, model?: string): Record<string, unknown>;
   // Headers the request needs for those fields (a beta a field belongs to).
   headers(caps?: Capabilities, options?: ModelOptions): Record<string, string>;
   // The message's settings with the experiments this connection knows added
