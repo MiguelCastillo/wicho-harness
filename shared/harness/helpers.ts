@@ -78,7 +78,7 @@ export function failureLine(failed: string, who = "the llama server", endedBy?: 
   if (full) {
     const calls = `${full[1]} tool call${full[1] === "1" ? "" : "s"}`;
     return full[2]
-      ? `This step has used the model's whole window after ${calls}, so no more requests were sent. Continue starts the step again with an empty window; work saved in files stays.`
+      ? `This step has used the model's whole window after ${calls}, so no more requests were sent. Continue picks the step up where it stopped, summarizing it first if it still doesn't fit; work saved in files stays.`
       : `This reply has used the model's whole window after ${calls}, so no more requests were sent. Nothing was cut from the chat.`;
   }
   if (failed.startsWith("TypeError") || failed.includes(": 502 ")) return `Couldn't reach ${name}.`;

@@ -8,7 +8,7 @@
 import type { ChatMessage, StepStop } from "../types/index.ts";
 import { isWindowFull } from "./helpers.ts";
 
-export const STEP_STOP_KINDS = ["reasoningEnded", "modelError", "appRestarted", "userStopped", "checkCommand", "checkMissing"] as const satisfies readonly StepStop["kind"][];
+export const STEP_STOP_KINDS = ["reasoningEnded", "modelError", "windowFull", "appRestarted", "userStopped", "checkCommand", "checkMissing"] as const satisfies readonly StepStop["kind"][];
 
 const text = (v: unknown): v is string => typeof v === "string";
 
@@ -18,9 +18,10 @@ export function readStepStop(step: { stopped?: unknown } | null | undefined): St
   if (!s || typeof s !== "object" || !(STEP_STOP_KINDS as readonly unknown[]).includes(s.kind)) return null;
   switch (s.kind as StepStop["kind"]) {
     case "reasoningEnded":
+    case "windowFull":
     case "appRestarted":
     case "userStopped":
-      return { kind: s.kind as "reasoningEnded" | "appRestarted" | "userStopped" };
+      return { kind: s.kind as "reasoningEnded" | "windowFull" | "appRestarted" | "userStopped" };
     case "modelError":
       return text(s.message) ? { kind: "modelError", message: s.message } : null;
     case "checkCommand":
@@ -31,12 +32,21 @@ export function readStepStop(step: { stopped?: unknown } | null | undefined): St
 }
 
 // The stop for a step whose reply failed with an error (the reasoning-ended
-// one is runPlan's own). The window-full error is not one: nothing went wrong
-// between the app and the model server, and the step can't go on where it
-// is, so it records none.
+// one is runPlan's own). The window-full error is its own kind, not a model
+// error: nothing went wrong between the app and the model server, the step's
+// history just no longer fits the window.
 export function stopForError(error: string): StepStop | null {
-  return isWindowFull(error) ? null : { kind: "modelError", message: error };
+  return isWindowFull(error) ? { kind: "windowFull" } : { kind: "modelError", message: error };
 }
+
+// A step that stopped on a full window and still doesn't fit when picked up
+// is summarized first (runTurn's `pickUpFull`). When that summary fails, the
+// reply ends with this error, nothing else is sent, and runPlan leaves the
+// step stopped with its windowFull stop (never a model error) and this line
+// as its note, with why the summary failed.
+export const PICK_UP_SUMMARY_FAILED = "The step's history still doesn't fit the model's context window, and its summary failed";
+export const pickUpSummaryFailed = (why: string) => `${PICK_UP_SUMMARY_FAILED} (${why}).`;
+export const isPickUpSummaryFailed = (error: string | undefined) => !!error?.includes(PICK_UP_SUMMARY_FAILED);
 
 // What the model is told when a stopped step is picked up: the reason for the
 // retry and nothing else, no guess at the cause and no instruction. A new kind
@@ -47,6 +57,8 @@ export function stepStopNote(stop: StepStop): string {
       return "Your last attempt ended in a reasoning block, with no tool call and no reply.";
     case "modelError":
       return `Your last attempt was cut off by an error between the app and the model server: ${stop.message}.`;
+    case "windowFull":
+      return "Your last attempt stopped because it filled the model's context window.";
     case "appRestarted":
       return "Your last attempt was cut off because the app restarted.";
     case "userStopped":
@@ -66,6 +78,21 @@ export function stepStopNote(stop: StepStop): string {
 export function stepStopMessage(stop: StepStop, planStep: string): ChatMessage {
   return { role: "user", content: stepStopNote(stop), retryNote: true, planStep };
 }
+
+// The step stopped partway: failed, or back to pending with a note or a
+// recorded stop (readable or not). Continue picks such a step up and never
+// starts it over; only Rerun step does (it sends the step back to pending with
+// neither). A pending step with neither (never run, rerun, or answered) and a
+// waiting one are not stopped. The plan card's list reads the same rule.
+export function isStoppedStep(step: { status: string; note?: string; stopped?: unknown }): boolean {
+  return step.status === "failed" || (step.status === "pending" && (!!step.note || step.stopped !== undefined));
+}
+
+// What a Continue on a stopped step that can't be picked up (pickUpAt is -1)
+// ends with. Nothing is sent and the step is left as it was: inside a plan
+// step, Continue never starts a step over.
+export const cantPickUp = (n: number) =>
+  `Error: step ${n} can't be continued where it stopped, because none of its work was kept. Use Rerun step ${n} to start it over.`;
 
 // Where a stopped step is picked up: the index in `messages` of the step's
 // latest "Do step N" message (marked `opensStep`), whose history is sent again

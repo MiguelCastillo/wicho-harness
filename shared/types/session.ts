@@ -295,6 +295,8 @@ export type StepStop =
   | { kind: "reasoningEnded" }
   // An error between the app and the model server cut the reply off.
   | { kind: "modelError"; message: string }
+  // What the step would send no longer fit the model's context window.
+  | { kind: "windowFull" }
   // The app restarted (or its server died) while the step ran.
   | { kind: "appRestarted" }
   // The user pressed Stop (Pause) while the step ran.

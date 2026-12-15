@@ -15,7 +15,7 @@
 // only thing offered is Take over: this server must not touch what that one
 // writes.
 
-import { canMarkDone, pickUpAt } from "../../shared/harness/index.ts";
+import { canMarkDone, isStoppedStep, pickUpAt } from "../../shared/harness/index.ts";
 import type { ChatMessage, PlanStep } from "../../shared/types/index.ts";
 import { holderOf, ownerOf, serverId, type RunRecord } from "./runRecord.ts";
 
@@ -58,7 +58,7 @@ export interface PlanState {
 // be picked up; without them it can't (unknown removes Continue, never adds it).
 export function planState(steps: PlanStep[], running: boolean, messages: ChatMessage[] = []): PlanState {
   const next = steps.find((s) => s.status !== "done");
-  const stopped = next?.status === "failed" || (next?.status === "pending" && (!!next.note || next.stopped !== undefined));
+  const stopped = !!next && isStoppedStep(next);
   return {
     next: next?.status ?? null,
     finished: steps.every((s) => s.status === "done"),

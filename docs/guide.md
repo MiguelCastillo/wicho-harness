@@ -1627,7 +1627,9 @@ and "Principles: full wording").
 ### Continue or Rerun step
 
 A step that stops partway (it failed, or went back to pending after a Pause,
-an error or a restart) has two ways on, and they never do the same thing:
+an error, a full window or a restart) has two ways on, and they never do the
+same thing. **Inside a plan step, Continue never starts a step over; only
+Rerun step does.**
 
 - **Continue picks the step up where it stopped.** It sends no new "Do step
   N" message. The model gets the step's own history again, from the step's
@@ -1638,7 +1640,14 @@ an error or a restart) has two ways on, and they never do the same thing:
   user message marked `retryNote`, conversation bucket (`stepStopMessage`),
   and the chat draws it as the quiet "Asked to continue" line. Messages you
   sent while the plan ran join the chat at its end, so the model sees them
-  between the step's history and the note.
+  between the step's history and the note. A stopped step with nothing to
+  pick up (`pickUpAt` is -1) is not started over instead: nothing is sent,
+  the step is left as it was, and the run ends with "Error: step N can't be
+  continued where it stopped, because none of its work was kept. Use Rerun
+  step N to start it over." (`cantPickUp`). Which steps count as stopped is
+  one rule shared by the plan runner and the card's list (`isStoppedStep`,
+  `shared/harness/stepStop.ts`): a failed step, or a pending one with a note
+  or a recorded stop.
 - **Rerun step N starts the step over**: back to pending, the recorded stop
   cleared, and a new "Do step N" message, as on its first run.
 
@@ -1650,16 +1659,32 @@ note (`stepStopNote`):
 |---|---|---|
 | `reasoningEnded` | The reply ended on reasoning alone twice (see [When a round ends on reasoning alone](#when-a-round-ends-on-reasoning-alone)) | "Your last attempt ended in a reasoning block, with no tool call and no reply." |
 | `modelError` | The reply failed with an error | "Your last attempt was cut off by an error between the app and the model server: <the error message>." |
+| `windowFull` | What the step would send filled the model's window (the window-full guard) | "Your last attempt stopped because it filled the model's context window." |
 | `appRestarted` | wicho restarted mid-reply (a clean shutdown, or a server that died, found at the next start) | "Your last attempt was cut off because the app restarted." |
 | `userStopped` | You pressed **Pause** (the run's Stop) | "The user stopped your last attempt." |
 | `checkCommand` | The folder's check command still failed | "`<command>` still fails: <first lines of output>." |
 | `checkMissing` | The step check (when on) still said the step isn't done, after a dispute that didn't hold or the recovery rounds | "The check still says this step isn't done: <what's missing>." |
 
-Nothing is saved for a waiting, disputed or done step, for a reply that filled
-the model's whole window (picking up there would only start the step over), or
-when another server took the run over. A kind the app doesn't know, or one
+Nothing is saved for a waiting, disputed or done step, or when another server
+took the run over. A kind the app doesn't know, or one
 missing its details, reads as none (`readStepStop`), as do chats saved before
 this.
+
+**A step whose window was full is summarized first when it must be.** On
+Continue after a `windowFull` stop, what the step would send now (from its
+latest summary, with the note) is measured against the current model's window
+with the same test that ended it, the real count replaced by an estimate
+(`estimateIsFull`, `shared/harness/toolResults.ts`; the turn loop's
+`pickUpFull`). Still full: the step writes a summary first, whatever
+`stepContext` says (see [Step compaction](#step-compaction)), its request cut
+as in trim mode since sending everything is what no longer fits, and the note
+follows the summary. It fits (a bigger window on the server, or another model,
+since the stop): the kept history and the note go as they are, with no
+summary. From then on the step is sent from its latest summary in either
+setting. If the summary fails, nothing else is sent: the step stays stopped
+with its `windowFull` stop, its note says the summary failed and why
+(`PICK_UP_SUMMARY_FAILED`), and Continue tries again. Continue never starts a
+step over; only Rerun step does.
 
 **After the picked-up reply** the step goes through the usual path as if this
 were its first reply: the check command, then the step check if it's on, then
@@ -1671,9 +1696,11 @@ again.
 step the server lists `continue` only when the step can be picked up
 (`pickUpAt`): it has a stop that can be read and some kept work (a reply round
 or tool result that is sent) after its latest "Do step N" message. Otherwise
-(no stop saved, an unknown kind, an unmarked start, nothing kept) Continue
-would send what Rerun step sends, so the card shows only **Rerun step N**
-(plus **Mark step N done** where it applies). A stopped step always has
+(no stop saved, an unknown kind, an unmarked start, nothing kept) there is
+nothing for Continue to pick up and the runner would refuse it, so the card
+shows only **Rerun step N** (plus **Mark step N done** where it applies). A
+`windowFull` stop is no exception: it gets Continue whenever work is kept,
+also after a summary that failed or one that filled the window again. A stopped step always has
 **Rerun step N**. When the plan just moves on after a done step, **Continue**
 shows as before. A waiting or disputed step is unchanged.
 
@@ -2077,7 +2104,6 @@ Continue:
   check-in;
 - narrowing: noticing that a few subjects dominate the recent calls;
 - checking "tests pass" claims against the runs the app recorded;
-- compacting a step whose window is full instead of ending it;
 - sending the digest to a second, stronger model for the check-in;
 - the chat proposing a split of a stopped step.
 
@@ -2652,8 +2678,9 @@ labelled buttons in the bottom row, with the step's number in the label:
 
 `continue` for a stopped next step is listed only when the step can be picked
 up where it stopped (`pickUpAt`; see
-[Continue or Rerun step](#continue-or-rerun-step)); otherwise it would do what
-Rerun step does, so only Rerun step is listed.
+[Continue or Rerun step](#continue-or-rerun-step)); otherwise the plan runner
+would refuse it, since Continue never starts a step over, so only Rerun step
+is listed.
 
 Both are listed only when nothing holds the chat (no plan run and no chat
 turn by this server), the plan exists and is neither running nor finished,
@@ -3698,14 +3725,13 @@ not send it. It ends at the end of the round with a failure, `windowFullError`,
 shown by `failureLine`. For a plan step:
 
 > This step has used the model's whole window after N tool calls, so no more
-> requests were sent. Continue starts the step again with an empty window; work
-> saved in files stays.
+> requests were sent. Continue picks the step up where it stopped, summarizing
+> it first if it still doesn't fit; work saved in files stays.
 
-A step that ends this way goes back to pending with no recorded stop, since
-picking it up would only fill the window again, so the server lists **Rerun
-step N** and not Continue (see
-[Continue or Rerun step](#continue-or-rerun-step)); a rerun step starts with
-an empty history. For a reply in the main chat the same
+A step that ends this way goes back to pending with a `windowFull` stop;
+Continue picks it up, summarizing it first when it still doesn't fit the
+window, and Rerun step starts it again with an empty history (see
+[Continue or Rerun step](#continue-or-rerun-step)). For a reply in the main chat the same
 line ends "Nothing was cut from the chat." and does not mention Continue. The
 model's own text is not changed and the saved history is never cut. The guard
 counts only this reply's own results, so it can miss a case where older kept
@@ -4176,7 +4202,10 @@ thinking instead (Tool result trimming). A step can summarize itself instead.
   to continue the step from the summary and not repeat work it says is done
   (`STEP_CONTINUE_NOTE`, never saved, counted as conversation), then every
   message after the compaction. A second compaction starts from that shorter
-  history, so the first summary is part of it.
+  history, so the first summary is part of it. This holds in "trim" mode too:
+  a step picked up after its window filled is summarized once whatever the
+  setting (see [Continue or Rerun step](#continue-or-rerun-step)), and is
+  sent from that summary afterwards, trimmed as usual.
 - **When it fails.** Each time the line is reached it is tried up to
   `MAX_COMPACT_TRIES` (2) times in a row, once only when the server has no
   instruction text. With no summary, the failed messages are taken out again,

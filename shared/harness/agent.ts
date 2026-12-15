@@ -7,7 +7,7 @@ import { closeOpenToolCalls } from "./closeOpenToolCalls.ts";
 import { COMPACT_REFUSAL, MAX_COMPACT_ROUNDS, MAX_COMPACT_TRIES, stepHistory, stepReachesStart, summaryOf } from "./compact.ts";
 import { callKey, CHANGES_DISK, shareTokens, isEmptyReply, windowFullError } from "./helpers.ts";
 import { ProgressWatch, resultUnusable } from "./progress.ts";
-import { fixedEstimate, itemSizes, nextResultsWindow, oldResults, replyWindow, requestCount, thinkingItemChars, tokensOf, windowIsFull, type CutItems, type ReplyWindow } from "./toolResults.ts";
+import { estimateIsFull, fixedEstimate, itemSizes, nextResultsWindow, oldResults, replyWindow, requestCount, thinkingItemChars, tokensOf, windowIsFull, type CutItems, type ReplyWindow } from "./toolResults.ts";
 import { applyTodoCall, openTodos } from "./todos.ts";
 import { addNote, isNoteTool, noteFromCall, planNotesMessage } from "./replyNotes.ts";
 import { NOTE_KEPT_FOR_PLAN_ANSWER } from "./replyNoteKinds.ts";
@@ -242,6 +242,14 @@ export interface RunTurnConfig {
   // stopped step up (runPlan). Only the saved message carries them.
   opensStep?: boolean;
   retryNote?: boolean;
+  // This turn picks up a plan step that stopped because its window was full
+  // (runPlan, a windowFull stop). Before the note goes, the step's history is
+  // measured against the current window (estimateIsFull, the window-full
+  // test with an estimate in place of a real count); when it still doesn't
+  // fit, the step is summarized first (compactInStep, whatever `stepContext`
+  // says), and the note follows the summary. A summary that fails ends the
+  // turn with pickUpSummaryFailed's error and sends nothing else.
+  pickUpFull?: boolean;
   // When set, only these tools may run; a call to another gets an error
   // result (a side question uses ASIDE_TOOLS, see plan.ts).
   allowedTools?: ReadonlySet<string>;
@@ -382,12 +390,15 @@ export async function runTurn(
   const { allowedTools, compact } = config;
   // A plan step that compacts inside itself instead of cutting (compact.ts).
   const compactsStep = !!planStep && config.stepContext === "compact" && !compact;
-  // What its requests send of the history: from its latest summary on
-  // (stepHistory); any other turn sends the history as it is.
+  // What a plan step's requests send of the history: from its latest summary
+  // on (stepHistory), in either setting, since a step picked up on a full
+  // window is summarized whatever the setting (pickUpFull); with no summary
+  // that is the history as it is. Any other turn sends the history as it is.
   // A round that ended with no text and no tool call is left out here, so the
   // request asked again never holds it, whatever the host does (a reply the
   // app stopped is left out by the host's streamChat, which is told of it).
-  const toSend = (h: ChatMessage[]) => (compactsStep ? stepHistory(h, planStep!) : h).filter((m) => !m.endedEmpty);
+  const fromSummary = !!planStep && !compact;
+  const toSend = (h: ChatMessage[]) => (fromSummary ? stepHistory(h, planStep!) : h).filter((m) => !m.endedEmpty);
   // Its compaction just failed, every try of it: the next request is cut as
   // in trim mode, so the step goes on, and its reply's log says so
   // (ReplyLog.compactionFallback).
@@ -404,15 +415,14 @@ export async function runTurn(
   const update = toolsOn && toolContextUpdate !== seenUpdate ? { update: toolContextUpdate } : {};
   // A call left without a result (Stop, a reload) would break every request
   // after it, so it's closed here, and the repaired history is what's kept.
-  let history: ChatMessage[] = [
-    ...closeOpenToolCalls(baseHistory),
-    {
-      role: "user", content: text, ...update, ...(noteText && { note: noteText }), ...(images ? { images } : {}), ...(replyTo ? { replyTo: { text: replyTo } } : {}),
-      ...(config.opensStep ? { opensStep: true as const } : {}), ...(config.retryNote ? { retryNote: true as const } : {}), ...tag,
-    },
-  ];
+  const opening: ChatMessage = {
+    role: "user", content: text, ...update, ...(noteText && { note: noteText }), ...(images ? { images } : {}), ...(replyTo ? { replyTo: { text: replyTo } } : {}),
+    ...(config.opensStep ? { opensStep: true as const } : {}), ...(config.retryNote ? { retryNote: true as const } : {}), ...tag,
+  };
+  let history: ChatMessage[] = [...closeOpenToolCalls(baseHistory), opening];
   // Where the question is, for verification: the reply is what follows it.
-  const questionAt = history.length - 1;
+  // Moves only when a picked-up step is summarized before its note (pickUpFull).
+  let questionAt = history.length - 1;
   // A main-chat reply is checked once it ends, at most once per turn.
   const checks = !!config.verifyAnswers && !!callbacks.verifyAnswer && planning && !planStep && !config.aside && !compact && toolsOn;
   let checked = false;
@@ -490,7 +500,10 @@ export async function runTurn(
     // and the model asked again, MAX_COMPACT_ROUNDS requests at most. null
     // when it got a summary; without one (no instruction, a failed request,
     // no text, a stop) its messages are taken back out and it says why.
-    const compactInStep = async (round: number): Promise<StepCompactionFailure | null> => {
+    // `cut`: its requests leave old results out as in trim mode instead of
+    // sending everything, for a step whose history no longer fits whole
+    // (pickUpFull).
+    const compactInStep = async (round: number, cut = false): Promise<StepCompactionFailure | null> => {
       const mark = history.length;
       const failed = (why: StepCompactionFailure) => {
         history = history.slice(0, mark);
@@ -522,7 +535,7 @@ export async function runTurn(
               messages: systemPrompt ? [{ role: "system" as const, content: systemPrompt }, ...asked] : asked,
               options: modelOptions,
               purpose: turnPurpose(round, { planning, planStep: true, aside: false }),
-              keepAll: true,
+              ...(cut ? {} : { keepAll: true }),
               ...(contextSize ? { contextSize } : {}),
               ...(fixedScale ? { fixedScale } : {}),
               ...(reasoningEffort ? { reasoningEffort } : {}),
@@ -551,6 +564,26 @@ export async function runTurn(
       if (controller.signal.aborted || !summaryOf(history.slice(mark))) return failed("no summary");
       return null;
     };
+
+    // A step picked up after its window filled (pickUpFull): measured as it
+    // would be sent now, with the note, against the current window. Still
+    // full: summarized once, before the note, with its requests cut as in
+    // trim mode (sending everything is what no longer fits); the note then
+    // follows the summary, and from here on the step is sent from it
+    // (stepHistory). Fits (a bigger window now, say): it goes on as it is.
+    // A failed summary ends the turn here, with nothing else sent.
+    if (config.pickUpFull && planStep && !compact) {
+      const whole = toSend(history);
+      const fixed = { messages: systemPrompt ? [{ role: "system", content: systemPrompt }, ...whole] : whole, items: cutItems, tools: toolsOn ? toolDefinitions : undefined, scale: fixedScale };
+      if (estimateIsFull({ contextSize, fixed, resultSizes: itemSizes(whole, cutItems) })) {
+        history = history.slice(0, questionAt);
+        setMessages([...forgotten, ...history]);
+        const failure = await compactInStep(0, true);
+        if (failure) throw new Error(pickUpSummaryFailed(failure));
+        history = [...history, opening];
+        questionAt = history.length - 1;
+      }
+    }
 
     for (let round = 0; ; round++) {
       const reply: ChatMessage = { role: "assistant", content: "", reasoning: "", model, ...tag };
@@ -1142,7 +1175,7 @@ import {
   type WholeFile,
 } from "./plan.ts";
 import { withoutAsides } from "./asides.ts";
-import { pickUpAt, readStepStop, stepStopNote, stopForError } from "./stepStop.ts";
+import { cantPickUp, isPickUpSummaryFailed, isStoppedStep, pickUpAt, pickUpSummaryFailed, readStepStop, stepStopNote, stopForError } from "./stepStop.ts";
 
 // The stop a failed check command leaves on its step: the command and the
 // first lines it printed (the same lines as the step's note).
@@ -1217,7 +1250,8 @@ export interface RunPlanCallbacks {
   planRef: { current: PlanStep[] | null };
   setStep: (id: string, patch: Omit<PlanStep, "id" | "text">) => void;
   // `opensStep` and `retryNote` mark the message sent (see RunTurnConfig).
-  reply: (text: string, before: ChatMessage[], opts?: { planning?: boolean; planStep?: string; from?: number; images?: { id: string; mediaType: string }[]; replyTo?: string; compact?: boolean; opensStep?: boolean; retryNote?: boolean }) => Promise<{ ok: boolean; messages: ChatMessage[]; error?: string }>;
+  // `pickUpFull` picks up a step that stopped on a full window (see RunTurnConfig).
+  reply: (text: string, before: ChatMessage[], opts?: { planning?: boolean; planStep?: string; from?: number; images?: { id: string; mediaType: string }[]; replyTo?: string; compact?: boolean; opensStep?: boolean; retryNote?: boolean; pickUpFull?: boolean }) => Promise<{ ok: boolean; messages: ChatMessage[]; error?: string }>;
   // The context for the plan, sent with each step (see stepPrompt).
   context?: string | null;
   // The step check setting (Settings → Agent), read when the run starts. Left
@@ -1299,6 +1333,18 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
         if (!steps || i < 0 || steps[i].status === "disputed") break;
       }
       const { id, text } = steps[i];
+      // A step that stopped partway (isStoppedStep) is picked up where it
+      // stopped (pickUpAt), never started over: only Rerun step does that, by
+      // sending it back to pending with no note or stop. One that can't be
+      // picked up is left as it was, nothing is sent, and the run ends saying
+      // to use Rerun step. Read before anything joins the chat or the running
+      // patch below clears the stop.
+      const stop = readStepStop(steps[i]);
+      const pickUp = stop ? pickUpAt(msgs, steps[i]) : -1;
+      if (isStoppedStep(steps[i]) && pickUp < 0) {
+        setError(cantPickUp(i + 1));
+        break;
+      }
       // Messages the user sent during the previous step (or while Pause held)
       // come in here, before this step's own messages begin.
       const added = callbacks.userNotes?.({ id, number: i + 1 }) ?? [];
@@ -1310,12 +1356,9 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
       // patches replace the rest, so a patch that leaves the step to run again
       // carries them, or a rerun would lose the answer.
       const keep = steps[i].answer ? { answer: steps[i].answer, asked: steps[i].asked } : {};
-      // A step that stopped mid-reply is picked up where it stopped (pickUpAt):
-      // read before the running patch below clears its stop. Its history from
-      // its latest "Do step N" message is sent as it is, with the stop's note
-      // after it, instead of a new "Do step N".
-      const stop = readStepStop(steps[i]);
-      const pickUp = stop ? pickUpAt(msgs, steps[i]) : -1;
+      // A picked-up step's history from its latest "Do step N" message is sent
+      // as it is, with the stop's note after it, instead of a new "Do step N".
+      // The user's messages above join after it, so pickUp still points there.
       setStep(id, { status: "running", ...keep });
       const start = pickUp >= 0 ? pickUp : msgs.length;
       const startedAt = performance.now();
@@ -1337,8 +1380,10 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
       });
       // Once this reply ends, a picked-up step goes on as if it were its first
       // reply: the check command, the check if on, then the usual retries.
+      // One that stopped on a full window is summarized first when it still
+      // doesn't fit (pickUpFull, see RunTurnConfig).
       let r = stop && pickUp >= 0
-        ? await reply(stepStopNote(stop), msgs, { planStep: id, from, retryNote: true })
+        ? await reply(stepStopNote(stop), msgs, { planStep: id, from, retryNote: true, ...(stop.kind === "windowFull" ? { pickUpFull: true } : {}) })
         : await reply(stepPrompt(steps, i, changed, callbacks.context, noted, results), msgs, { planStep: id, from, opensStep: true });
       msgs = r.messages;
       // Whether the step needed any retry before it passed (a failed command
@@ -1433,6 +1478,13 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
         // plan halts. The error is recorded as the stop (stopForError); a
         // reply that ended with no error (a Stop, a round limit) records none
         // here: the runner records a Stop's own.
+        // A step picked up on a full window whose summary failed keeps its
+        // windowFull stop, and its note says the summary failed: it is never
+        // restarted, and Continue tries the summary again.
+        if (stop?.kind === "windowFull" && isPickUpSummaryFailed(r.error)) {
+          setStep(id, { status: "pending", note: r.error!.replace(/^Error:\s*/, ""), ...keep, stopped: stop });
+          break;
+        }
         const stopped = r.error ? stopForError(r.error) : null;
         setStep(id, r.error
           ? { status: "pending", note: `The reply failed: ${failureLine(r.error, connector.name || connector.kind)}`, ...keep, ...(stopped ? { stopped } : {}) }

@@ -14,7 +14,7 @@ vi.mock("../../api", async (importOriginal) => {
 });
 
 import { runPlan, runTurn, REASONING_ENDED_ERROR, type RunPlanCallbacks, type RunTurnCallbacks } from "../agent";
-import { pickUpAt, readStepStop, STEP_STOP_KINDS, stopForError, stepStopMessage, stepStopNote, windowFullError } from "../index";
+import { cantPickUp, pickUpAt, readStepStop, STEP_STOP_KINDS, stopForError, stepStopMessage, stepStopNote, windowFullError } from "../index";
 
 // The check's answers in order ("DONE" or "MISSING: ..."); one nobody expected fails the test.
 function scriptChecks(answers: string[]) {
@@ -112,14 +112,19 @@ describe("runPlan records how a step stopped", () => {
     expect(planRef.current![0]).toMatchObject({ status: "pending", stopped: { kind: "modelError", message: error } });
   });
 
-  it("no stop for a full window or a reply that ended with no error (a Stop is the runner's to record)", async () => {
-    for (const turn of [{ text: "", ok: false, error: `Error: ${windowFullError(12, true)}` }, { text: "", ok: false }]) {
-      const { cb, planRef } = setup(one(), scriptReplies([turn]));
-      scriptChecks([]);
-      await runPlan(cb);
-      expect(planRef.current![0].status).toBe("pending");
-      expect(planRef.current![0]).not.toHaveProperty("stopped");
-    }
+  it("windowFull: what the step would send no longer fit the window", async () => {
+    const { cb, planRef } = setup(one(), scriptReplies([{ text: "", ok: false, error: `Error: ${windowFullError(12, true)}` }]));
+    scriptChecks([]);
+    await runPlan(cb);
+    expect(planRef.current![0]).toMatchObject({ status: "pending", stopped: { kind: "windowFull" } });
+  });
+
+  it("no stop for a reply that ended with no error (a Stop is the runner's to record)", async () => {
+    const { cb, planRef } = setup(one(), scriptReplies([{ text: "", ok: false }]));
+    scriptChecks([]);
+    await runPlan(cb);
+    expect(planRef.current![0].status).toBe("pending");
+    expect(planRef.current![0]).not.toHaveProperty("stopped");
   });
 
   it.each([true, false])("checkCommand: the command and the first lines it printed (step check %s)", async (checkSteps) => {
@@ -177,7 +182,7 @@ describe("runPlan records how a step stopped", () => {
 
   it("running the step again clears its recorded stop", async () => {
     scriptChecks(["DONE"]);
-    const { cb, planRef, setStep } = setup(one({ stopped: { kind: "reasoningEnded" } }), scriptReplies([{ text: "Set it." }]));
+    const { cb, planRef, setStep } = setup(one({ stopped: { kind: "reasoningEnded" } }), scriptReplies([{ text: "Set it." }]), { messages: stoppedHistory() });
     await runPlan(cb);
     expect(setStep.mock.calls[0][1]).not.toHaveProperty("stopped");
     expect(planRef.current![0]).not.toHaveProperty("stopped");
@@ -189,6 +194,7 @@ describe("readStepStop", () => {
     const all: PlanStep["stopped"][] = [
       { kind: "reasoningEnded" },
       { kind: "modelError", message: "Couldn't reach" },
+      { kind: "windowFull" },
       { kind: "appRestarted" },
       { kind: "userStopped" },
       { kind: "checkCommand", command: "npm test", output: "FAIL" },
@@ -207,11 +213,13 @@ describe("readStepStop", () => {
 
   it("drops fields it doesn't know", () => {
     expect(readStepStop({ stopped: { kind: "userStopped", extra: 1 } })).toEqual({ kind: "userStopped" });
+    expect(readStepStop({ stopped: { kind: "windowFull", tokens: "lots" } })).toEqual({ kind: "windowFull" });
   });
 
-  it("stopForError: a model error, except a full window", () => {
+  it("stopForError: a model error, and a full window as its own kind", () => {
     expect(stopForError("TypeError: fetch failed")).toEqual({ kind: "modelError", message: "TypeError: fetch failed" });
-    expect(stopForError(windowFullError(3, true))).toBeNull();
+    expect(stopForError(windowFullError(3, true))).toEqual({ kind: "windowFull" });
+    expect(stopForError(`Error: ${windowFullError(3, true)}`)).toEqual({ kind: "windowFull" });
   });
 });
 
@@ -220,6 +228,7 @@ describe("the note sent when a stopped step is picked up", () => {
   const notes: [NonNullable<PlanStep["stopped"]>, string][] = [
     [{ kind: "reasoningEnded" }, "Your last attempt ended in a reasoning block, with no tool call and no reply."],
     [{ kind: "modelError", message: "TypeError: fetch failed" }, "Your last attempt was cut off by an error between the app and the model server: TypeError: fetch failed."],
+    [{ kind: "windowFull" }, "Your last attempt stopped because it filled the model's context window."],
     [{ kind: "appRestarted" }, "Your last attempt was cut off because the app restarted."],
     [{ kind: "userStopped" }, "The user stopped your last attempt."],
     [{ kind: "checkCommand", command: "npm test", output: "FAIL src/a.test.ts expected 300, got 30" }, "`npm test` still fails: FAIL src/a.test.ts expected 300, got 30."],
@@ -246,6 +255,7 @@ const OPENS = 1;
 const notesByKind: Record<(typeof STEP_STOP_KINDS)[number], NonNullable<PlanStep["stopped"]>> = {
   reasoningEnded: { kind: "reasoningEnded" },
   modelError: { kind: "modelError", message: "TypeError: fetch failed" },
+  windowFull: { kind: "windowFull" },
   appRestarted: { kind: "appRestarted" },
   userStopped: { kind: "userStopped" },
   checkCommand: { kind: "checkCommand", command: "npm test", output: "FAIL" },
@@ -351,15 +361,78 @@ describe("runPlan picks a stopped step up where it stopped", () => {
     expect(planRef.current![0]).toMatchObject({ status: "failed", stopped: { kind: "checkMissing", missing: "the test" } });
   });
 
-  it("sends a new Do step when nothing would be picked up (no kept work, no mark)", async () => {
-    for (const messages of [stoppedHistory().slice(0, 2), stoppedHistory().map(({ opensStep: _o, ...m }) => m)]) {
+});
+
+describe("Continue never starts a step over; only Rerun step does", () => {
+  const unmarked = () => stoppedHistory().map(({ opensStep: _o, ...m }) => m);
+  // Started steps that can't be picked up: no kept work, no marked start, no
+  // messages at all, and a note with no stop (chats saved before stop kinds).
+  const cases: [string, PlanStep[], ChatMessage[]][] = [
+    ...STEP_STOP_KINDS.map((kind): [string, PlanStep[], ChatMessage[]] => [`${kind}, nothing kept`, one({ status: "failed", stopped: notesByKind[kind] }), stoppedHistory().slice(0, 2)]),
+    ["no marked start", one({ status: "pending", stopped: { kind: "userStopped" } }), unmarked()],
+    ["no messages", one({ status: "failed", stopped: { kind: "checkMissing", missing: "the test" } }), []],
+    ["a note and no stop", one({ status: "pending", note: "The reply failed: timeout" }), stoppedHistory()],
+    ["failed with no stop", one({ status: "failed", note: "the test" }), stoppedHistory()],
+    ["an unknown stop kind", one({ status: "pending", stopped: { kind: "somethingNew" } as any }), stoppedHistory()],
+  ];
+
+  it.each(cases)("a Continue that can't pick up (%s) sends nothing, changes nothing and says to use Rerun step", async (_name, steps, messages) => {
+    scriptChecks([]);
+    const reply = markedReplies([]);
+    const before = structuredClone(steps);
+    const userNotes = vi.fn(() => []);
+    const { cb, planRef, setStep } = setup(steps, reply, { messages, userNotes });
+    await runPlan(cb);
+    expect(reply).not.toHaveBeenCalled();
+    expect(setStep).not.toHaveBeenCalled();
+    expect(userNotes).not.toHaveBeenCalled();
+    expect(planRef.current).toEqual(before);
+    expect(cb.setError).toHaveBeenCalledWith(cantPickUp(1));
+    expect(cantPickUp(1)).toMatch(/^Error: .*Use Rerun step 1/);
+  });
+
+  it("a Continue on a stopped step sends its note, never a second Do step", async () => {
+    scriptChecks(["DONE"]);
+    const reply = markedReplies(["Set it."]);
+    const { cb } = setup(one({ status: "failed", stopped: { kind: "userStopped" } }), reply, { messages: stoppedHistory() });
+    await runPlan(cb);
+    const sent = reply.mock.calls.map((c) => c[0] as string);
+    expect(sent.some((t) => t.includes("Do step"))).toBe(false);
+    expect(reply.mock.calls.some((c) => (c[2] as { opensStep?: boolean })?.opensStep)).toBe(false);
+  });
+
+  it("Rerun step (back to pending, no note or stop) sends a new Do step, history or not", async () => {
+    for (const messages of [stoppedHistory(), stoppedHistory().slice(0, 2), unmarked(), []]) {
       scriptChecks(["DONE"]);
       const reply = markedReplies(["Set it."]);
-      const { cb } = setup(one({ status: "failed", stopped: { kind: "reasoningEnded" } }), reply, { messages });
+      const { cb, planRef } = setup(one(), reply, { messages });
       await runPlan(cb);
       expect(reply.mock.calls[0][0]).toContain("Do step 1 of 1");
       expect(reply.mock.calls[0][2]).toMatchObject({ from: messages.length, opensStep: true });
+      expect(cb.setError).not.toHaveBeenCalled();
+      expect(planRef.current![0].status).toBe("done");
     }
+  });
+
+  it("an answered question reruns the step with a new Do step that carries the answer", async () => {
+    scriptChecks(["DONE"]);
+    const reply = markedReplies(["Set it."]);
+    const { cb } = setup(one({ answer: "src/a.ts", asked: "Which file?" }), reply, { messages: stoppedHistory() });
+    await runPlan(cb);
+    expect(reply.mock.calls[0][0]).toContain("Do step 1 of 1");
+    expect(reply.mock.calls[0][0]).toContain("src/a.ts");
+    expect(reply.mock.calls[0][2]).toMatchObject({ opensStep: true });
+  });
+
+  it("the next step after a done one starts with its Do step, as before", async () => {
+    scriptChecks(["DONE"]);
+    const reply = markedReplies(["Did two."]);
+    const steps: PlanStep[] = [{ id: "s1", text: "Set the limit", status: "done" }, { id: "s2", text: "Test it", status: "pending" }];
+    const { cb, planRef } = setup(steps, reply, { messages: stoppedHistory() });
+    await runPlan(cb);
+    expect(reply.mock.calls[0][0]).toContain("Do step 2 of 2");
+    expect(reply.mock.calls[0][2]).toMatchObject({ planStep: "s2", opensStep: true });
+    expect(planRef.current![1].status).toBe("done");
   });
 });
 

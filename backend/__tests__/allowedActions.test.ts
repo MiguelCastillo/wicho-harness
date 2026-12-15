@@ -263,13 +263,14 @@ describe("sessionActions: the holder is decided from the run record", () => {
     const stops: Record<(typeof STEP_STOP_KINDS)[number], NonNullable<PlanStep["stopped"]>> = {
       reasoningEnded: { kind: "reasoningEnded" },
       modelError: { kind: "modelError", message: "TypeError: fetch failed" },
+      windowFull: { kind: "windowFull" },
       appRestarted: { kind: "appRestarted" },
       userStopped: { kind: "userStopped" },
       checkCommand: { kind: "checkCommand", command: "npm test", output: "FAIL" },
       checkMissing: { kind: "checkMissing", missing: "the test" },
     };
     // How each kind leaves the step: failed, or back to pending with a note.
-    const statusOf = (kind: string): PlanStep["status"] => (kind === "userStopped" || kind === "appRestarted" || kind === "modelError" ? "pending" : "failed");
+    const statusOf = (kind: string): PlanStep["status"] => (kind === "userStopped" || kind === "appRestarted" || kind === "modelError" || kind === "windowFull" ? "pending" : "failed");
     const done: PlanStep = { id: "s1", text: "a", status: "done" };
     const stoppedStep = (stopped: unknown, status: PlanStep["status"] = "failed"): PlanStep => ({ id: "s2", text: "b", status, note: "Stopped", ...(stopped === undefined ? {} : { stopped }) }) as PlanStep;
     // The step's "Do step 2" and a round of its work that is kept.
@@ -322,6 +323,51 @@ describe("sessionActions: the holder is decided from the run record", () => {
         expect(actions(s, { startedAt: 1 })).toEqual([]);
         expect(actions(s, "garbage")).toEqual([]);
       }
+    });
+
+    // A full window: Continue picks the step up (summarizing it first if it
+    // still doesn't fit), so it is offered like any other kind; Rerun step stays
+    // next to it, the only way to start the step over.
+    describe("a step whose window filled", () => {
+      const full = (note: string, messages: ChatMessage[] = kept) => ({
+        plan: [done, { id: "s2", text: "b", status: "pending", note, stopped: { kind: "windowFull" } } as PlanStep],
+        messages,
+      });
+      const note = "Your last attempt stopped because it filled the model's context window.";
+      // A summary written on an earlier Continue, then the step filled the window again.
+      const summarized: ChatMessage[] = [
+        ...kept,
+        { role: "user", content: "Write a summary of the step so far.", planStep: "s2" },
+        { role: "assistant", content: "The summary.", planStep: "s2" },
+        { role: "user", content: note, planStep: "s2" },
+        { role: "assistant", content: "", toolCalls: [{ id: "r2", name: "read_file", arguments: "{}" }], planStep: "s2" },
+        { role: "tool", toolCallId: "r2", content: "more", planStep: "s2" },
+      ];
+
+      it("gets Continue and Rerun step, and no Mark done", () => {
+        expect(actions(full(note), null)).toEqual(["approve", "continue", "discard", "edit", "rerunStep", "resend", "send"]);
+      });
+
+      it("keeps Continue after a summary that failed, and after one that worked and filled up again", () => {
+        expect(actions(full(`${note} The summary failed: server refused.`), null)).toContain("continue");
+        expect(actions(full(note, summarized), null)).toContain("continue");
+      });
+
+      it("has no Continue when none of its work was kept: Rerun step only", () => {
+        const got = actions(full(note, nothingKept), null);
+        expect(got).not.toContain("continue");
+        expect(got).not.toContain("run");
+        expect(got).toContain("rerunStep");
+      });
+
+      it("only Take over when another server owns the run; nothing when the owner is unknown", () => {
+        for (const s of [full(note), full(note, summarized)]) {
+          expect(actions(s, other)).toEqual(["takeOver"]);
+          expect(actions(s, { startedAt: 1 })).toEqual([]); // no owner
+          expect(actions(s, { startedAt: 1, owner: { pid: "x" } })).toEqual([]);
+          expect(actions(s, "garbage")).toEqual([]);
+        }
+      });
     });
 
     it("going on to the next pending step after a done one keeps Continue, with no Rerun step", () => {

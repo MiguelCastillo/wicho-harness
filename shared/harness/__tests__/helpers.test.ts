@@ -252,8 +252,9 @@ describe("failureLine", () => {
 
   it("says a plan step used the model's whole window, how many calls, and what Continue does", () => {
     expect(failureLine(`Error: ${windowFullError(287, true)}`, "Anthropic")).toBe(
-      "This step has used the model's whole window after 287 tool calls, so no more requests were sent. Continue starts the step again with an empty window; work saved in files stays.",
+      "This step has used the model's whole window after 287 tool calls, so no more requests were sent. Continue picks the step up where it stopped, summarizing it first if it still doesn't fit; work saved in files stays.",
     );
+    expect(failureLine(windowFullError(3, true))).not.toMatch(/starts the step again|empty window/);
   });
 
   it("says a chat reply used the whole window, without offering Continue", () => {

@@ -28,6 +28,6 @@ export { makeReply, attachedPaths, modelLoaded } from "./runnerReply.ts";
 export type { RunnerEnv, RunnerHandle, Ask, Answer } from "./runnerTypes.ts";
 export { askForReport, fallbackReport, heldNotesText, withHeldNotes } from "./threadReport.ts";
 export type { ReportInput } from "./threadReport.ts";
-export { STEP_STOP_KINDS, readStepStop, stopForError, stepStopNote, stepStopMessage, pickUpAt } from "./stepStop.ts";
+export { STEP_STOP_KINDS, readStepStop, stopForError, stepStopNote, stepStopMessage, pickUpAt, isStoppedStep, cantPickUp } from "./stepStop.ts";
 export { readTodos } from "./todos.ts";
 export { toolResultStub, clearOldToolResults, clearedBy, cutItemsFor, cutState, fixedEstimate, type FixedPart, itemSizes, justFinishedPlan, keptItemTokens, oldResults, nextResultsWindow, replyBudget, replyWindow, requestCount, requestLines, type RequestLines, rereads, resultCount, thinkingId, thinkingNote, thinkingReadBacks, THINKING_TOOL, windowIsFull, withoutOldThinking, type CutItems } from "./toolResults.ts";

@@ -51,7 +51,7 @@ export async function modelLoaded(h: RunnerHandle): Promise<boolean> {
 // and whether the model finished (not stopped, failed or cut off by a limit).
 // `planStep`: the turn runs that plan step; its messages carry the step's id.
 export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
-  return async (text, given, { planning = false, planStep, from, images, replyTo, compact = false, opensStep = false, retryNote = false } = {}) => {
+  return async (text, given, { planning = false, planStep, from, images, replyTo, compact = false, opensStep = false, retryNote = false, pickUpFull = false } = {}) => {
     const { connector, model, toolsOn, modelOptions, toolContext } = h.env;
     // A plan step never sees a side question (see shared/harness/asides.ts): `before` is
     // the plan's own messages, and what the turn writes has them put back where
@@ -364,6 +364,7 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
         ...(compact ? { compact: true } : {}),
         ...(opensStep ? { opensStep: true } : {}),
         ...(retryNote ? { retryNote: true } : {}),
+        ...(pickUpFull ? { pickUpFull: true } : {}),
         // A plan step compacts instead of cutting when the user chose it.
         ...(planStep && h.env.stepContext ? { stepContext: h.env.stepContext } : {}),
         ...(verifyAnswers ? { verifyAnswers: true } : {}),

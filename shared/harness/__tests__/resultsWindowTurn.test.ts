@@ -167,12 +167,12 @@ describe("the guard against a request that cannot fit", () => {
     expect(tools.every((m) => !m.content.startsWith("[Removed"))).toBe(true);
   });
 
-  it("ends a plan step with the step's line, which says Continue starts it again with an empty window", async () => {
+  it("ends a plan step with the step's line, which says Continue picks it up, summarizing it first if it still doesn't fit", async () => {
     const failures: (string | null)[] = [];
     const { all, result } = await run({ scale: 1.4, fixed: growing, cut: true, resultChars: 12_000, planStep: "s1", failed: (e) => failures.push(e) });
     expect(result.ok).toBe(false);
     expect(failureLine(result.error!)).toBe(
-      `This step has used the model's whole window after ${all.length} tool calls, so no more requests were sent. Continue starts the step again with an empty window; work saved in files stays.`,
+      `This step has used the model's whole window after ${all.length} tool calls, so no more requests were sent. Continue picks the step up where it stopped, summarizing it first if it still doesn't fit; work saved in files stays.`,
     );
     // A step's failure goes to the plan's step note, not the chat's failed mark.
     expect(failures.filter(Boolean)).toEqual([]);

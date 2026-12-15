@@ -227,9 +227,26 @@ export const WINDOW_FULL_SHARE = 0.92;
 export function windowIsFull({ contextSize, usage, resultSizes, newestThinkingChars = 0 }: { contextSize?: number; usage?: Pick<Usage, "contextTokens" | "scale" | "keptResultTokens">; resultSizes: number[]; newestThinkingChars?: number }): boolean {
   const split = realSplit(contextSize, usage, newestThinkingChars);
   if (!split) return false;
-  const all = resultSizes.reduce((n, chars) => n + tokensOf(chars), 0) * split.scale;
-  const atFloor = Math.min(all, Math.max(RESULTS_FLOOR_TOKENS, newestReal(resultSizes, split.scale)));
-  return split.rest + atFloor > WINDOW_FULL_SHARE * contextSize!;
+  return fullAt(contextSize!, split.rest, split.scale, resultSizes);
+}
+
+// The projection both tests share: `rest` real tokens that can't be left out
+// plus the results at their floor, above WINDOW_FULL_SHARE of the window.
+function fullAt(contextSize: number, rest: number, scale: number, resultSizes: number[]): boolean {
+  const all = resultSizes.reduce((n, chars) => n + tokensOf(chars), 0) * scale;
+  const atFloor = Math.min(all, Math.max(RESULTS_FLOOR_TOKENS, newestReal(resultSizes, scale)));
+  return rest + atFloor > WINDOW_FULL_SHARE * contextSize;
+}
+
+// The same test for a request with no real count of its own yet (a stopped
+// plan step picked up, runTurn's `pickUpFull`): what can't be left out is the
+// request's fixed part estimated (fixedEstimate: no tool results, no thinking
+// items) and calibrated by `fixed.scale`, and `resultSizes` are all its items.
+// False when the window is unknown (never decides on a guess of the window).
+export function estimateIsFull({ contextSize, fixed, resultSizes }: { contextSize?: number; fixed: FixedPart; resultSizes: number[] }): boolean {
+  if (typeof contextSize !== "number" || !Number.isFinite(contextSize) || contextSize <= 0) return false;
+  const scale = typeof fixed.scale === "number" && Number.isFinite(fixed.scale) && fixed.scale > 0 ? fixed.scale : 1;
+  return fullAt(contextSize, fixedEstimate(fixed) * scale, scale, resultSizes);
 }
 
 type Message = { role: string; content: string; reasoning?: string; toolCalls?: { id: string; name: string; arguments?: string }[]; toolCallId?: string; planStep?: string; outline?: string; checkIn?: true; retryNote?: true; update?: string };
