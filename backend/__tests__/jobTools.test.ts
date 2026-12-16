@@ -36,12 +36,13 @@ const start = tool("start_job");
 const read = tool("read_job");
 const stop = tool("stop_job");
 
-const ctx = (o: { chatId?: string; workingDir?: string | null; approved?: object | null } = {}) =>
+const ctx = (o: { chatId?: string; workingDir?: string | null; approved?: object | null; inStep?: boolean } = {}) =>
   ({
     chatId: o.chatId ?? ID,
     workingDir: o.workingDir === undefined ? work : o.workingDir,
     attachments: [],
     approved: o.approved ? JSON.stringify(o.approved) : null,
+    ...(o.inStep === undefined ? {} : { inStep: o.inStep }),
   }) as unknown as ToolContext;
 
 let shell: FakeShell | null = null;
@@ -56,7 +57,10 @@ const settle = () => new Promise((r) => setTimeout(r, 5));
 async function started(args: { command: string; cwd?: string; reason?: string; when_done?: string }, c = ctx()): Promise<string> {
   const asked = await start.run(c, args).catch((e) => e);
   expect(asked).toBeInstanceOf(ApprovalNeeded);
-  const text = await start.run(ctx({ chatId: (c as any).chatId, workingDir: (c as any).workingDir, approved: asked.approval }), args);
+  const text = await start.run(
+    ctx({ chatId: (c as any).chatId, workingDir: (c as any).workingDir, approved: asked.approval, inStep: (c as any).inStep }),
+    args,
+  );
   return /Started job (job-[\w-]+)/.exec(String(text))![1];
 }
 
@@ -159,6 +163,39 @@ describe("start_job", () => {
     expect(fileOf(ID).jobs[0].whenDone).toBe("x".repeat(10));
   });
 
+  // A plan step isn't offered when_done (its jobs never wake the chat), so a
+  // step's call that sends one anyway is refused and starts nothing.
+  it("refuses when_done from a plan step, before asking or starting, approval or not", async () => {
+    const fake = withShell({ command: "npm run dev", untilKilled: true });
+    const args = { command: "npm run dev", when_done: "Stop the server." };
+    for (const c of [ctx({ inStep: true }), ctx({ inStep: true, approved: { type: "command", command: "npm run dev", cwd: work, background: true } })]) {
+      const err = await start.run(c, args).catch((e) => e);
+      expect(err).toBeInstanceOf(ToolError);
+      expect(err.message).toBe(
+        "when_done isn't available in plan steps, and nothing was started. Call start_job again without it, " +
+          "and do the follow-up work yourself in this step",
+      );
+    }
+    expect(fake.started).toHaveLength(0);
+    expect(fileOf(ID).jobs ?? []).toEqual([]);
+  });
+
+  it("starts a plan step's job without when_done, or with a blank one, as before", async () => {
+    withShell({ command: /^npm run dev/, untilKilled: true });
+    await started({ command: "npm run dev" }, ctx({ inStep: true }));
+    await started({ command: "npm run dev -- --port 5160", when_done: "  " }, ctx({ inStep: true }));
+    const jobs = fileOf(ID).jobs as BackgroundJob[];
+    expect(jobs).toHaveLength(2);
+    for (const j of jobs) expect(j).not.toHaveProperty("whenDone");
+  });
+
+  it("still takes when_done from a call that isn't a plan step's (inStep false or missing)", async () => {
+    withShell({ command: /^ls/, untilKilled: true });
+    await started({ command: "ls", when_done: "Rebuild." }, ctx({ inStep: false }));
+    await started({ command: "ls -a", when_done: "Rebuild." });
+    expect((fileOf(ID).jobs as BackgroundJob[]).map((j) => j.whenDone)).toEqual(["Rebuild.", "Rebuild."]);
+  });
+
   it("names the cap in the argument's description", () => {
     const params = (start.definition as any).function.parameters;
     expect(params.required).toEqual(["command"]);
@@ -221,6 +258,68 @@ describe("read_job", () => {
     withShell({ command: "ls", untilKilled: true });
     const id = await started({ command: "ls" }, ctx({ chatId: OTHER }));
     await expect(read.run(ctx(), { id })).rejects.toThrow("This chat has no jobs");
+  });
+
+  it("with wait, returns as soon as the job ends, with its status and output", async () => {
+    const fake = withShell({ command: "suite", untilKilled: true, output: "one\n" });
+    const id = await started({ command: "suite" });
+    const begun = Date.now();
+    const answer = read.run(ctx(), { id, wait: 60 });
+    await settle();
+    fake.started[0].write("two\n");
+    fake.started[0].end({ code: 0, killedBy: null });
+    expect(await answer).toBe(`Job ${id} ($ suite): ended, exit code 0\none\ntwo`);
+    expect(Date.now() - begun).toBeLessThan(5_000);
+  });
+
+  it("with wait, says the job is still running once the wait is over", async () => {
+    withShell({ command: "serve", untilKilled: true, output: "listening\n" });
+    const id = await started({ command: "serve" });
+    expect(await read.run(ctx(), { id, wait: 0.03 })).toBe(
+      `Job ${id} ($ serve): running\n(Waited up to 0.03 seconds; it is still running.)\nlistening`,
+    );
+  });
+
+  it("clamps the wait to the maxWaitSeconds setting, 300 by default", async () => {
+    expect(DEFAULT_JOB_SETTINGS.maxWaitSeconds).toBe(300);
+    const desc = (read.definition as any).function;
+    expect(desc.description).toContain("pass wait instead");
+    expect(desc.description).toContain("at most 300 seconds");
+    expect(desc.parameters.properties.wait.description).toContain("at most 300; more counts as 300");
+    expect(desc.parameters.required).toEqual(["id"]);
+    setJobSettings({ maxWaitSeconds: 0.05 });
+    withShell({ command: "serve", untilKilled: true });
+    const id = await started({ command: "serve" });
+    const begun = Date.now();
+    expect(await read.run(ctx(), { id, wait: 1_000 })).toBe(
+      `Job ${id} ($ serve): running\n(Waited up to 0.05 seconds; it is still running.)\n(no new output)`,
+    );
+    expect(Date.now() - begun).toBeLessThan(5_000);
+  });
+
+  it("without wait (or with none above zero) answers at once, exactly as before", async () => {
+    withShell({ command: "serve", untilKilled: true, output: "hi\n" });
+    const id = await started({ command: "serve" });
+    expect(await read.run(ctx(), { id })).toBe(`Job ${id} ($ serve): running\nhi`);
+    expect(await read.run(ctx(), { id, wait: 0 })).toBe(`Job ${id} ($ serve): running\n(no new output)`);
+    expect(await read.run(ctx(), { id, wait: "soon" })).toBe(`Job ${id} ($ serve): running\n(no new output)`);
+  });
+
+  it("with wait, answers a job that already ended at once, with no wait line", async () => {
+    withShell({ command: "make", output: "done\n" });
+    const id = await started({ command: "make" });
+    await settle();
+    expect(await read.run(ctx(), { id, wait: 300 })).toBe(`Job ${id} ($ make): ended, exit code 0\ndone`);
+  });
+
+  it("with wait, stops waiting when the call is given up on", async () => {
+    withShell({ command: "serve", untilKilled: true });
+    const id = await started({ command: "serve" });
+    const abort = new AbortController();
+    const answer = read.run({ ...ctx(), signal: abort.signal } as ToolContext, { id, wait: 300 });
+    await settle();
+    abort.abort();
+    expect(await answer).toContain(`Job ${id} ($ serve): running`);
   });
 
   it("reads the session's jobs from a call under a suffixed id", async () => {

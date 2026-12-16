@@ -10,8 +10,16 @@ import { readShellLoginEnv, runShell } from "../io/shell.ts";
 import { log } from "../platform/log.ts";
 import { type ToolContext, ToolError, type ToolSpec, fn, note, reasonOf, requireApproval, textFact } from "./toolkit.ts";
 
-// start_job's description names it as the length past which to use a job.
+// How long run_command lets a command run before killing it. start_job's
+// description names TIMEOUT_MS as the length past which to use a job. A call
+// from a plan step (ToolContext.inStep) gets STEP_TIMEOUT_MS instead: a step
+// gets no next message, so it waits for a result in the call itself.
 export const TIMEOUT_MS = 2 * 60 * 1000;
+export const STEP_TIMEOUT_MS = 5 * 60 * 1000;
+
+// The limit that applies to a run_command call: only a call the tool route
+// marked as a plan step's (inStep true) gets the longer one.
+export const commandTimeoutMs = (ctx: Pick<ToolContext, "inStep">): number => (ctx.inStep === true ? STEP_TIMEOUT_MS : TIMEOUT_MS);
 const MAX_OUTPUT_CHARS = 50_000;
 
 // The folder to run in: the one the model named, or else the chat's working
@@ -116,8 +124,15 @@ export async function commandEnv(signal?: AbortSignal): Promise<NodeJS.ProcessEn
 // stdin is closed and git is told not to prompt, so a command waiting for
 // input fails instead of hanging until the timeout. An aborted signal stops
 // it, and everything it started, at once, including while the login
-// environment is still being read.
-export async function exec(command: string, cwd: string, signal?: AbortSignal, why = "terminal.run"): Promise<string> {
+// environment is still being read. timeoutMs is the limit after which it is
+// killed, named in the result when it applies.
+export async function exec(
+  command: string,
+  cwd: string,
+  signal?: AbortSignal,
+  why = "terminal.run",
+  timeoutMs = TIMEOUT_MS,
+): Promise<string> {
   const env = await commandEnv(signal);
   const { output, cut, code, killedBy, timedOut, aborted } = await runShell({
     shell: SHELL,
@@ -125,15 +140,43 @@ export async function exec(command: string, cwd: string, signal?: AbortSignal, w
     cwd,
     env,
     why,
-    timeoutMs: TIMEOUT_MS,
+    timeoutMs,
     maxOutputChars: MAX_OUTPUT_CHARS,
     signal,
   });
   if (aborted) throw new ToolError(STOPPED);
   const body = output.length > MAX_OUTPUT_CHARS || cut ? `${output.slice(0, MAX_OUTPUT_CHARS)}\n… (output cut)` : output;
-  const status = timedOut ? `killed after ${TIMEOUT_MS / 1000} seconds` : killedBy ? `killed by ${killedBy}` : `exit code ${code}`;
+  const status = timedOut ? `killed after ${timeoutMs / 1000} seconds` : killedBy ? `killed by ${killedBy}` : `exit code ${code}`;
   return `$ ${command}\n${body.trimEnd() || "(no output)"}\n[${status}]`;
 }
+
+const runCommandParameters = {
+  type: "object",
+  properties: {
+    command: { type: "string", description: "The command, as you'd type it in a terminal." },
+    cwd: {
+      type: "string",
+      description: "Folder to run in, absolute or relative to the working directory. Defaults to the working directory.",
+    },
+    reason: {
+      type: "string",
+      description:
+        "One plain sentence on why this is needed, in terms of what the user asked for. Don't repeat the command.",
+    },
+    read_only: {
+      type: "boolean",
+      description:
+        "True only if the command just looks and changes nothing (git log, git status, ls, grep, cat). " +
+        "False if it changes files, branches, packages or the network.",
+    },
+  },
+  required: ["command"],
+};
+
+// The opening both definitions share: what the tool does and how it runs.
+const RUN_COMMAND_OPENING =
+  "Run a shell command on the user's computer, for example git, gh, npm or ls. The user sees the command and " +
+  "approves it before it runs. It runs non-interactively (no input, no password prompts) and is stopped ";
 
 const runCommand: ToolSpec = {
   name: "run_command",
@@ -144,32 +187,21 @@ const runCommand: ToolSpec = {
   summary: `Run a shell command after you approve it, for up to ${TIMEOUT_MS / 60000} minutes.`,
   definition: fn(
     "run_command",
-    "Run a shell command on the user's computer, for example git, gh, npm or ls. The user sees the command and " +
-      "approves it before it runs. It runs non-interactively (no input, no password prompts) and is stopped " +
+    RUN_COMMAND_OPENING +
       `after ${TIMEOUT_MS / 60000} minutes. Returns the combined output and exit code. For anything that may ` +
       "take longer (a test suite, a batch run), use start_job instead of repeated sleep-and-check commands.",
-    {
-      type: "object",
-      properties: {
-        command: { type: "string", description: "The command, as you'd type it in a terminal." },
-        cwd: {
-          type: "string",
-          description: "Folder to run in, absolute or relative to the working directory. Defaults to the working directory.",
-        },
-        reason: {
-          type: "string",
-          description:
-            "One plain sentence on why this is needed, in terms of what the user asked for. Don't repeat the command.",
-        },
-        read_only: {
-          type: "boolean",
-          description:
-            "True only if the command just looks and changes nothing (git log, git status, ls, grep, cat). " +
-            "False if it changes files, branches, packages or the network.",
-        },
-      },
-      required: ["command"],
-    },
+    runCommandParameters,
+  ),
+  // A plan step's calls get STEP_TIMEOUT_MS (commandTimeoutMs), and a step
+  // gets no next message, so a command whose result it needs runs here, not
+  // as a background job it then waits on.
+  stepDefinition: fn(
+    "run_command",
+    RUN_COMMAND_OPENING +
+      `after ${STEP_TIMEOUT_MS / 60000} minutes. Returns the combined output and exit code. If you need a ` +
+      "command's result, a test suite included, use this, not start_job: background jobs are for something " +
+      "that must keep running while you go on working.",
+    runCommandParameters,
   ),
   async run(ctx, args) {
     const command = String(args.command ?? "").trim();
@@ -186,7 +218,7 @@ const runCommand: ToolSpec = {
       ...(reason ? { reason } : {}),
       ...(readOnly === undefined ? {} : { readOnly }),
     });
-    const out = await exec(command, cwd, ctx.signal);
+    const out = await exec(command, cwd, ctx.signal, "terminal.run", commandTimeoutMs(ctx));
     // exec ends its text with "[exit code N]", "[killed after N seconds]" or "[killed by SIGNAL]".
     const status = /\[([^\]\n]*)\]$/.exec(out)?.[1] ?? "";
     const exit = /^exit code (\d+)$/.exec(status);

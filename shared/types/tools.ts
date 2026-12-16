@@ -79,6 +79,11 @@ export interface ToolCallContext {
   // (summarize_plan_results; see backend/work/threads.ts).
   connectorId?: string;
   model?: string;
+  // Set by the turn loop on a plan step's own calls (RunTurnConfig.planStep),
+  // left out on any other. Only a claim: the server believes it only while it
+  // is running a step in that chat itself (ToolContext.inStep in
+  // backend/tools/toolkit.ts), so a caller can't make a chat call a step's.
+  planStep?: boolean;
 }
 
 export interface ToolContext {

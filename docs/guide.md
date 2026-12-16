@@ -772,7 +772,11 @@ The reply pauses on the command and folder with Run / Deny, and it runs only
 if you approve exactly that. It runs as you, with your login shell's
 environment (PATH and so on), network and credentials: the model can't reach GitHub, but a `git push`
 it suggests can. Commands get no input (git won't prompt for a password) and
-are stopped after 2 minutes; the output and exit code go back to the model.
+are stopped after 2 minutes in a chat (`TIMEOUT_MS`) and after 5 minutes in a
+plan step (`STEP_TIMEOUT_MS`, picked by `commandTimeoutMs` when the call
+carries `ctx.inStep`; see "Commands and jobs in a plan step" below); the
+output and exit code go back to the model. The limit is when the command is
+killed, not how often it is checked.
 That environment is read once, when the server starts, from a login shell run with no
 terminal, so a profile line that asks for something (`ssh-add` wanting a
 passphrase) fails instead of waiting. A profile that takes longer than 5
@@ -785,10 +789,55 @@ For runs longer than that, the group also has background jobs
 like `run_command`, in the same folders (its approval is marked `background`),
 then returns the job's id at once while the command keeps running.
 `read_job` returns the job's status and the output printed since the last
-read, 20,000 bytes at most; `stop_job` stops it and everything it started.
+read, 20,000 bytes at most. With `wait` (seconds, capped by the
+`maxWaitSeconds` job setting, 300) it first waits for a running job to end,
+hearing the end through `onJobEnd` rather than polling, and answers as soon as
+it does, or at the cap with a line saying it is still running (`waitForJob` in
+`backend/work/jobs.ts`); a job this server doesn't watch (on another live
+server, or orphaned) is answered at once, saying it couldn't wait. Without
+`wait` it answers at once. `stop_job` stops it and everything it started.
 Neither asks: they only reach the chat's own jobs. A chat may have 3 jobs
 running at once. Where reads continue from is kept in memory only, so a read
 after a restart starts again from the beginning of the output.
+
+**Commands and jobs in a plan step.** A step has no next message, so a job
+can't tell it anything later: a job is only worth it there for something that
+must keep running while the step goes on working. The step's system prompt
+ends the Terminal group's step wording with this rule (`stepCommandRule` in
+`backend/tools/tools.ts`, its "5 minutes" taken from `STEP_TIMEOUT_MS`):
+
+> Commands in a plan step. If you need a command's result, use run_command
+> (up to 5 minutes). If you need something to keep running while you go on
+> working, like a web server, start a background job. Stop every job you
+> started before you finish the step.
+
+Why: in one run of a plan (cube run 4dc05bc3) steps started 10 background
+jobs. Seven were tests or scripts the step only waited on, calling `read_job`
+3-4 times in a row, because the job tool text told it both "don't poll it
+with read_job" and "a plan step gets no next message, so read its result
+before you finish the step"; only 3 were web servers for browser checks, the
+real use. One step also set `when_done`, which never fires in a step. Hence
+the longer step limit for `run_command`, the rule above, `read_job`'s `wait`
+(one call instead of repeated checks), and no `when_done` in steps.
+
+To back the rule, a plan step is sent its own definitions of `run_command`,
+`start_job` and `read_job` (`stepDefinition` on the tool spec, used for the
+step variant of the tool context); every other tool, and every chat, gets the
+usual one, unchanged. In a step, `run_command` says it stops after 5 minutes
+and is the way to get a command's result; `start_job` has no `when_done`
+parameter and is for something that must keep running while the step works (a
+web server for a browser check), stopped before the step finishes; `read_job`
+points to `wait` and leaves out the chat's advice to end the reply. wicho
+doesn't offer `when_done` in a step rather than telling the model not to use
+it; a step's call that sends a non-blank `when_done` anyway is refused with an
+`Error:` before anything is asked or started. How the server knows a call
+comes from a step: the harness marks a step's tool calls `planStep: true`, and
+the tool route sets `ctx.inStep` only when this server is really running a
+step in that chat (`stepRunningHere` in `backend/sessions/runners.ts`);
+missing information leaves it unset, so the chat behaviour applies. Chats keep
+the 2-minute limit and their job wording, since there a job's end is reported
+to the chat (and a when-done note can wake it). Tests: `terminal.test.ts`,
+`jobTools.test.ts`, `stepContext.test.ts`, `toolCallInStep.test.ts`.
 
 Each job records, as it starts, what it is and where it came from
 (`BackgroundJob` in `shared/types/session.ts`): `process`, its own pid, its
@@ -823,8 +872,9 @@ connection and model — a chat with neither is refused plainly (409 "no model",
 the job recovery in `backend/api/plugin.ts`.
 
 A wake is owed only when the job carries a note, was **not started by a plan
-step** (a step must read its job before it finishes, so a wake there would
-race the step; `origin.stepId`), and this server owns the chat's session. If a
+step** (steps aren't offered `when_done` and a step's note is refused, as
+above; a step job carrying one from before would race the step, so it is
+still never woken; `origin.stepId`), and this server owns the chat's session. If a
 reply is already running, the wake waits for that reply to end. It is dropped
 when a message of the chat has since reported the job — that message's chat
 update already says it ended — and each job wakes at most once. The wake's
@@ -1300,7 +1350,16 @@ reprocess everything after it (measured: about a minute for a 40k-token chat).
     Threads, Todos, Ideas and action items, Disk, Write, Worktrees and
     Terminal. They say what really happens in a step: approvals still pause
     the step until you answer, a denied change isn't retried another way, a
-    note doesn't end the step, a worktree is left for later steps. Skills,
+    note doesn't end the step, a worktree is left for later steps. The
+    Terminal group's step wording ends with the step's command rule
+    (`stepCommandRule`): use `run_command` for a command whose result you
+    need (5 minutes in a step, 2 in a chat), a background job only for
+    something that keeps running while you work, like a web server, and stop
+    every job before finishing. With it, a step gets its own definitions of
+    `run_command`, `start_job` (no `when_done`) and `read_job` (with `wait`);
+    see "Commands and jobs in a plan step" under the Terminal group for the
+    wording and why (a run where steps waited on jobs and checked them over
+    and over). Skills,
     Web, Images and Thinking keep the chat's wording. The plan group's
     instructions and `create_plan` are left out, as before.
   - **Kept as in the chat:** the project's instructions (`AGENTS.md`), the

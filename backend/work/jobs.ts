@@ -92,6 +92,8 @@ export interface JobSettings {
   // that starts another job that ends into another reply. A user message resets
   // the count.
   maxWakesInARow: number;
+  // The most seconds one read_job call may wait for a job to end (its `wait`).
+  maxWaitSeconds: number;
 }
 
 export const DEFAULT_JOB_SETTINGS: JobSettings = {
@@ -104,6 +106,7 @@ export const DEFAULT_JOB_SETTINGS: JobSettings = {
   keepDoneMs: 24 * 60 * 60 * 1000,
   whenDoneChars: 300,
   maxWakesInARow: 3,
+  maxWaitSeconds: 300,
 };
 
 let settings: JobSettings = { ...DEFAULT_JOB_SETTINGS };
@@ -666,6 +669,42 @@ export function wholeChars(buf: Buffer): number {
   const b = buf[lead];
   const size = b >= 0xf0 ? 4 : b >= 0xe0 ? 3 : b >= 0xc0 ? 2 : 1;
   return buf.length - lead < size ? lead : buf.length;
+}
+
+// How a wait for a job ended (waitForJob): "ended" when it isn't running
+// (any more), "still running" at the time limit or when the caller gave up,
+// "not watched" when this server doesn't watch it (it runs on another live
+// server, or is orphaned), so its end can't be heard here.
+export type JobWait = "ended" | "still running" | "not watched";
+
+// Waits up to `ms` for a job of the session to end, as this server hears it
+// (onJobEnd), without polling. Answers at once for a job that isn't running or
+// that this server doesn't watch. `signal` ends the wait early.
+export async function waitForJob(sessionId: string, jobId: string, ms: number, signal?: AbortSignal): Promise<JobWait> {
+  let heard!: () => void;
+  const ended = new Promise<void>((resolve) => (heard = resolve));
+  // Listened to before looking, so an end in between isn't missed.
+  const unlisten = onJobEnd((s, j) => {
+    if (s === sessionId && j.id === jobId) heard();
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+  try {
+    const job = findJob(await currentJobs(sessionId), jobId);
+    if (job.status !== "running") return "ended";
+    if (!live.has(keyOf(sessionId, job.id))) return "not watched";
+    if (signal?.aborted) return "still running";
+    const gaveUp = new Promise<"still running">((resolve) => {
+      timer = setTimeout(() => resolve("still running"), Math.max(0, ms));
+      onAbort = () => resolve("still running");
+      signal?.addEventListener("abort", onAbort, { once: true });
+    });
+    return await Promise.race([ended.then(() => "ended" as const), gaveUp]);
+  } finally {
+    unlisten();
+    clearTimeout(timer);
+    if (onAbort) signal?.removeEventListener("abort", onAbort);
+  }
 }
 
 // The job's record and its output since the last read (from the start the

@@ -30,7 +30,7 @@ vi.mock("../prompt/stepFraming.ts", async (importOriginal) => {
 
 const fs = await import("node:fs");
 const nodePath = await import("node:path");
-const { toolRoutes } = await import("../tools/tools.ts");
+const { stepCommandRule, toolRoutes } = await import("../tools/tools.ts");
 const { planInstructions } = await import("../tools/plan.ts");
 const { stepThreadInstructions, threadInstructions } = await import("../work/threads.ts");
 const { stepTodoInstructions, todoInstructions } = await import("../work/todos.ts");
@@ -73,6 +73,13 @@ describe("the tools and prompt of a plan step", () => {
     expect(systemPrompt.length).toBeGreaterThan(step.systemPrompt.length);
   });
 
+  it("only run_command and the start and read job tools have step wording; every other definition is the chat's", async () => {
+    const { definitions, step } = await ask({ forSteps: true });
+    const chat = new Map(definitions.map((d: any) => [d.function.name, d]));
+    const differ = step.definitions.filter((d: any) => JSON.stringify(d) !== JSON.stringify(chat.get(d.function.name)));
+    expect(names(differ).sort()).toEqual(["read_job", "run_command", "start_job"]);
+  });
+
   it("the page's own request gets no step variant", async () => {
     expect((await ask()).step).toBeUndefined();
   });
@@ -80,6 +87,79 @@ describe("the tools and prompt of a plan step", () => {
   it("a model that takes no tools has none in a step either", async () => {
     const { step } = await ask({ forSteps: true, withoutTools: true });
     expect(step.definitions).toEqual([]);
+  });
+});
+
+// A plan step gets no next message, so a command whose result it needs runs
+// with run_command (5 minutes in a step), and a background job is for
+// something that keeps running while it works, stopped before it finishes.
+// The chat's definitions keep their own wording.
+describe("a plan step's command and job tools", () => {
+  const def = (defs: any[], name: string) => defs.find((d) => d.function.name === name).function;
+
+  it("run_command says 5 minutes in a step, and 2 and start_job for longer in a chat", async () => {
+    const { definitions, step } = await ask({ forSteps: true });
+    const chat = def(definitions, "run_command");
+    const inStep = def(step.definitions, "run_command");
+    expect(chat.description).toContain("is stopped after 2 minutes");
+    expect(chat.description).toContain("use start_job instead of repeated sleep-and-check commands");
+    expect(inStep.description).toContain("is stopped after 5 minutes");
+    expect(inStep.description).toContain("If you need a command's result, a test suite included, use this, not start_job");
+    expect(inStep.description).not.toContain("2 minutes");
+    expect(inStep.parameters).toEqual(chat.parameters);
+  });
+
+  it("start_job in a step has no when_done and is for something that keeps running, stopped before the step ends", async () => {
+    const { definitions, step } = await ask({ forSteps: true });
+    const chat = def(definitions, "start_job");
+    const inStep = def(step.definitions, "start_job");
+    expect(Object.keys(inStep.parameters.properties)).toEqual(["command", "cwd", "reason"]);
+    expect(inStep.parameters.required).toEqual(["command"]);
+    expect(inStep.description).not.toContain("when_done");
+    expect(inStep.description).toContain("for something that must keep running while you go on working, like a web server");
+    expect(inStep.description).toContain("If you need a command's result, use run_command instead (up to 5 minutes)");
+    expect(inStep.description).toContain("Stop every job you started with stop_job before you finish the step");
+    // The chat's keeps when_done and its wording.
+    expect(Object.keys(chat.parameters.properties)).toEqual(["command", "cwd", "reason", "when_done"]);
+    expect(chat.description).toContain("pass when_done");
+    expect(chat.description).toContain("anything that may take over 2 minutes");
+    for (const k of ["command", "cwd", "reason"]) expect(inStep.parameters.properties[k]).toEqual(chat.parameters.properties[k]);
+  });
+
+  it("read_job in a step points to the wait, without the chat's advice to end the reply", async () => {
+    const { definitions, step } = await ask({ forSteps: true });
+    const chat = def(definitions, "read_job");
+    const inStep = def(step.definitions, "read_job");
+    expect(inStep.description).toContain("To wait for a job to end, pass wait instead of calling it over and over");
+    expect(inStep.description).toContain("at most 300 seconds");
+    expect(inStep.description).not.toContain("end your reply");
+    expect(inStep.description).not.toContain("the user's next message");
+    expect(chat.description).toContain("end your reply and let the chat update on the user's next message report the end");
+    expect(chat.description).toContain("pass wait instead");
+    expect(inStep.parameters).toEqual(chat.parameters);
+  });
+
+  it("the step prompt carries the user's rule for commands and jobs; the chat prompt doesn't", async () => {
+    const { step, systemPrompt } = await ask({ forSteps: true });
+    const rule =
+      "Commands in a plan step. If you need a command's result, use run_command (up to 5 minutes). " +
+      "If you need something to keep running while you go on working, like a web server, start a " +
+      "background job. Stop every job you started before you finish the step.";
+    expect(stepCommandRule).toBe(rule);
+    expect(step.systemPrompt).toContain(rule);
+    expect(systemPrompt).not.toContain("Commands in a plan step");
+    // Nothing in the step prompt sends long commands to a job, asks it to
+    // read a job before finishing, or mentions when_done.
+    for (const s of ["when_done", "read_job", "read its result", "take over", "longer", "next message"]) {
+      expect(step.systemPrompt, s).not.toContain(s);
+    }
+  });
+
+  it("the chat's definitions are the same whether or not a step variant is asked for", async () => {
+    const withStep = await ask({ forSteps: true });
+    const page = await ask();
+    expect(JSON.stringify(withStep.definitions)).toBe(JSON.stringify(page.definitions));
+    expect(JSON.stringify(page.definitions)).not.toContain("Stop every job you started");
   });
 });
 

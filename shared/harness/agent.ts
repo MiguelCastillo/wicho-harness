@@ -810,8 +810,11 @@ export async function runTurn(
         // check-in's round, the repeat guard, a stopped reply) failed for the
         // app's reason, not the work's, and is no failure to the watch.
         let ranTool = false;
-        const runRecorded = async (context: ToolCallContext) => {
+        const runRecorded = async (base: ToolCallContext) => {
           ranTool = true;
+          // A plan step's calls say so; the server checks the claim (planStep
+          // in ToolCallContext). Any other call says nothing.
+          const context: ToolCallContext = planStep ? { ...base, planStep: true } : base;
           if (!records) return host.runTool(call, context, killSignal);
           await setStarted(true);
           const out = await host.runTool(call, context, killSignal);

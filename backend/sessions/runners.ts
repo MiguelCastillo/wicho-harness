@@ -197,6 +197,15 @@ export function runKindOf(id: string): Entry["kind"] | null {
   return e && !e.ended ? e.kind : null;
 }
 
+// Whether the session has a plan step under way in this process. The tool
+// route believes a call's claim to come from a plan step (planStep in
+// ToolCallContext) only while this says so (ToolContext.inStep): a session
+// with no step running here, or not running here at all, gets no step calls.
+export function stepRunningHere(id: string): boolean {
+  const e = store.get(id);
+  return !!e && !e.ended && e.kind === "plan" && e.runningStep !== null;
+}
+
 const notRunning = () => new HttpError(409, "No plan is running in this session.", { reason: "not running" });
 const alreadyRunning = () => new HttpError(409, "This plan is already running.", { reason: "already running" });
 const busy = () =>

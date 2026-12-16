@@ -25,6 +25,11 @@ export interface ToolContext {
   // has to ask a model. Missing when the caller didn't say.
   connectorId?: string;
   model?: string;
+  // True only for a call a plan step's reply made, and only when this server
+  // is running a step in that chat (stepRunningHere in sessions/runners.ts);
+  // set by the tool route, never taken from the body as it is. Missing or
+  // false: a chat reply, a side question, a check, or not known.
+  inStep?: boolean;
   // Aborted when the caller gives up on the call (Stop everything closes its
   // request): a tool that starts something long, like run_command, stops it.
   signal?: AbortSignal;
@@ -52,6 +57,11 @@ export interface ToolSpec {
   summary: string;
   // OpenAI-style function definition, sent to the model as-is.
   definition: { type: "function"; function: { name: string; description: string; parameters: object } };
+  // Optional: what a plan step is sent in its place (the step variant of the
+  // tool context, see toolContextAnswer), only where the chat wording is wrong
+  // for a step: run_command's longer limit, start_job without when_done.
+  // Tools without one give a step their chat definition.
+  stepDefinition?: ToolSpec["definition"];
   // Plain text for the model, or (as its second value) a result carrying
   // images: references to images the session's store holds; the turn loop
   // reads their bytes and puts them on the tool message (ToolOutcome.images).

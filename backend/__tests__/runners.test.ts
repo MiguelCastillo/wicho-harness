@@ -471,3 +471,20 @@ describe("changes from outside the run", () => {
     await expect(hub.replace("a", () => makeSession("a", 1))).resolves.toMatchObject({ revision: expect.any(Number) });
   });
 });
+
+// What the tool route asks before it believes a call is a plan step's
+// (ToolContext.inStep).
+describe("stepRunningHere", () => {
+  it("is true only while a step of the plan runs in this server", async () => {
+    expect(runners.stepRunningHere("a")).toBe(false);
+    await start("a", 1);
+    await flush();
+    expect(stepStatuses("a")).toEqual(["running"]);
+    expect(runners.stepRunningHere("a")).toBe(true);
+    // Another chat has no step running.
+    expect(runners.stepRunningHere("b")).toBe(false);
+    finish("a", "s1");
+    await flush();
+    expect(runners.stepRunningHere("a")).toBe(false);
+  });
+});

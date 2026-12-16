@@ -117,6 +117,8 @@ describe("a chat reply run on the server", () => {
     // While it streams the session is a run's: kind turn, a request in flight.
     expect(hub.liveRun("a")).toMatchObject({ kind: "turn", status: "running", streaming: true });
     expect(runners.isRunning("a")).toBe(true);
+    // A chat reply is no plan step: its tool calls never count as a step's.
+    expect(runners.stepRunningHere("a")).toBe(false);
 
     release(true);
     await started.done;

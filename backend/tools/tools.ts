@@ -37,7 +37,7 @@ import { sessionHash } from "../../shared/state/sessionRoute.ts";
 import { THREAD_TOOLS, stepThreadInstructions, threadInstructions } from "../work/threads.ts";
 import { TODO_TOOLS, stepTodoInstructions, todoInstructions } from "../work/todos.ts";
 import { REPLY_NOTE_TOOLS, replyNoteInstructions, stepReplyNoteInstructions } from "./replyNotes.ts";
-import { TERMINAL_TOOLS, exec } from "./terminal.ts";
+import { STEP_TIMEOUT_MS, TERMINAL_TOOLS, exec } from "./terminal.ts";
 import { JOB_TOOLS } from "./jobTools.ts";
 import { WEB_TOOLS } from "./web.ts";
 import { THINKING_TOOLS } from "./thinking.ts";
@@ -59,6 +59,15 @@ interface Group {
   // it). Groups without one give a step their chat text.
   stepInstructions?: string;
 }
+
+// A plan step gets no next message, so it can't be told when a job ends: a
+// command whose result it needs runs with run_command (STEP_TIMEOUT_MS in a
+// step), and a job is only for something that keeps running while it works.
+// The wording is the user's; the chat's prompt doesn't have it.
+export const stepCommandRule =
+  "Commands in a plan step. If you need a command's result, use run_command " +
+  `(up to ${STEP_TIMEOUT_MS / 60000} minutes). If you need something to keep running while you go on ` +
+  "working, like a web server, start a background job. Stop every job you started before you finish the step.";
 
 const GROUPS: Group[] = [
   {
@@ -215,7 +224,8 @@ const GROUPS: Group[] = [
       "answer. Run one command at a time, explain what it's for, and never run anything destructive " +
       "(rm -rf, force pushes, resets) unless the step asks for it. Whenever a tool needs the user's approval, " +
       "always fill `reason` with one plain sentence about why, in terms of this step's work, not a " +
-      "restatement of the command or path (good: 'Checking which commit that hash is'; bad: 'Running git log').",
+      "restatement of the command or path (good: 'Checking which commit that hash is'; bad: 'Running git log').\n\n" +
+      stepCommandRule,
   },
 ];
 
@@ -478,14 +488,15 @@ export async function toolContextAnswer(body: any, host: unknown) {
     systemPrompt: toolsSystemPrompt(...promptPieces),
     // A plan step is not offered create_plan (a running plan never changes),
     // so its request has neither the definition nor the text that explains
-    // it. It opens with the step framing instead of the persona and the
+    // it. A tool with a step definition (run_command, the job tools) gives
+    // that one instead of its chat one. It opens with the step framing instead of the persona and the
     // user's rules (see toolsSystemPrompt); the framing is read here, when a
     // run asks at its start. Built only when the caller asks (a run does; the
     // page doesn't).
     ...(body.forSteps === true
       ? {
           step: {
-            definitions: withoutTools ? [] : TOOLS.filter((t) => t.name !== PLAN_TOOL).map((t) => t.definition),
+            definitions: withoutTools ? [] : TOOLS.filter((t) => t.name !== PLAN_TOOL).map((t) => t.stepDefinition ?? t.definition),
             systemPrompt: toolsSystemPrompt(...promptPieces, true, (await stepFraming()).text),
           },
         }
@@ -861,7 +872,12 @@ export async function toolRoutes({ req, res, parts, method }: Route): Promise<bo
     res.on?.("close", () => {
       if (!res.writableFinished) gone.abort();
     });
-    const ctx = { ...(await contextFor(body)), signal: gone.signal };
+    const base = await contextFor(body);
+    // A plan step's call: the turn loop says so (planStep) and this server is
+    // running a step in that chat. Either missing, it is not one. The runners
+    // are loaded late: they import this registry.
+    const inStep = body.planStep === true && (await import("../sessions/runners.ts")).stepRunningHere(base.chatId);
+    const ctx = { ...base, signal: gone.signal, ...(inStep ? { inStep: true } : {}) };
     // The chat's persona is fixed once it starts, so the saved session names it.
     const persona = await personaForCall(ctx.chatId, ctx.store.defaultPersona);
     sendJson(res, 200, await runTool(String(body.name), body.arguments, ctx, persona));
