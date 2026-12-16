@@ -167,6 +167,29 @@ const store = new Map<string, Entry>();
 
 export const isRunning = (id: string) => store.has(id);
 
+// Listeners for runs ending in any chat (jobWake.ts wakes a chat when a job
+// it was waiting for can start now). Each is told the chat's id once the run
+// is over and the hub has let go of the session, after a queued message had
+// its chance to start (its own end tells them again). Returns the way to stop
+// listening.
+type RunEndListener = (sessionId: string) => void;
+const runEndListeners = new Set<RunEndListener>();
+
+export function onRunEnd(listener: RunEndListener): () => void {
+  runEndListeners.add(listener);
+  return () => void runEndListeners.delete(listener);
+}
+
+function notifyRunEnd(sessionId: string): void {
+  for (const listener of [...runEndListeners]) {
+    try {
+      listener(sessionId);
+    } catch (err) {
+      console.warn(`A run-end listener failed for session ${sessionId}: ${err}`);
+    }
+  }
+}
+
 // What kind of run the session has going in this process: a plan, one chat
 // reply, or none. For a tool that must not run inside a plan (see TOOL_KIT).
 export function runKindOf(id: string): Entry["kind"] | null {
@@ -934,6 +957,10 @@ async function end(e: Entry) {
   }
   // Only once the session is the hub's again can the next reply start.
   if (next) await startQueued(e.id, next, e.deps.next);
+  // The session is free: whoever listens for runs ending (jobWake.ts) can look
+  // at it now. A discarded entry (taken over by another server, or reset for a
+  // test) says nothing.
+  if (!e.discarded) notifyRunEnd(e.id);
 }
 
 // What a reply's end does to the session's queue, as part of its last save: a

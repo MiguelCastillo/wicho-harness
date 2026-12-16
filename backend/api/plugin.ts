@@ -262,6 +262,14 @@ export function whenServing(httpServer: Server | null, app?: RequestListener, ht
     void import("../sessions/resume.ts")
       .then((m) => m.recoverAndResume())
       .catch((e) => console.warn(`Couldn't resume interrupted chats at start-up: ${e}`));
+    // A chat whose background job ended with a when-done note gets a short
+    // reply of its own (work/jobWake.ts), started with the chat's stored
+    // connection and model. Installed before the job recovery below, so a job
+    // that ends while it runs is heard; a failure is a warning only, and the
+    // chat update reports the job on the user's next message either way.
+    void import("../sessions/jobWakeStart.ts")
+      .then((m) => m.startJobWakes())
+      .catch((e) => console.warn(`Couldn't start the job wakes at start-up: ${e}`));
     // The background jobs a restart handed over (or a crash left) are taken
     // over while still running, or settled once ended (see recoverJobs);
     // first the old successes leave the list of every chat's jobs (see

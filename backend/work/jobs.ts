@@ -36,7 +36,8 @@
 // the jobs panel lists it as such (listEveryJob).
 //
 // Later layers attach here: onJobEnd hears every job that ends, with its final
-// record; the jobs list on the session is what the chat page or a waiting
+// record (jobWake.ts wakes a chat when an ended job carries a when-done note);
+// the jobs list on the session is what the chat page or a waiting
 // plan step reads. An ended job keeps its last output lines (`tail`), which
 // the next request's chat update shows (shared/harness/jobNotes.ts), and where
 // the chat was when it ended (`anchor`). The chat draws no entry for a job.
@@ -84,6 +85,13 @@ export interface JobSettings {
   // How long after it ended a job that exited with code 0 stays in jobs.json
   // (the list of every chat's jobs); its chat's own record keeps it.
   keepDoneMs: number;
+  // The most characters a job's when-done note (start_job's `when_done`) may have.
+  whenDoneChars: number;
+  // The most wake replies (backend/work/jobWake.ts) one chat may start in a
+  // row without the user sending a message, to stop a job ending into a reply
+  // that starts another job that ends into another reply. A user message resets
+  // the count.
+  maxWakesInARow: number;
 }
 
 export const DEFAULT_JOB_SETTINGS: JobSettings = {
@@ -94,6 +102,8 @@ export const DEFAULT_JOB_SETTINGS: JobSettings = {
   tailBytes: 2_000,
   watchMs: 2_000,
   keepDoneMs: 24 * 60 * 60 * 1000,
+  whenDoneChars: 300,
+  maxWakesInARow: 3,
 };
 
 let settings: JobSettings = { ...DEFAULT_JOB_SETTINGS };
@@ -482,10 +492,16 @@ export function listJobs(sessionId: string): Promise<BackgroundJob[]> {
   return currentJobs(sessionId);
 }
 
+// What a job may be started with besides its command and folder.
+export interface JobStartOptions {
+  // Kept on the record as `whenDone`; the caller has checked it against whenDoneChars.
+  whenDone?: string;
+}
+
 // Starts `command` in `cwd` for the session and records it as running.
 // Refused, with nothing started, when the chat already has the most running
 // jobs it may. The caller has checked the folder and asked for approval.
-export async function startJob(sessionId: string, command: string, cwd: string): Promise<BackgroundJob> {
+export async function startJob(sessionId: string, command: string, cwd: string, options: JobStartOptions = {}): Promise<BackgroundJob> {
   const pending = starting.get(sessionId) ?? 0;
   starting.set(sessionId, pending + 1);
   try {
@@ -520,6 +536,7 @@ export async function startJob(sessionId: string, command: string, cwd: string):
       process: { pid: shell.pid, pgid: shell.pid, osStartTime },
       startedBy,
       origin: { sessionId },
+      ...(options.whenDone ? { whenDone: options.whenDone } : {}),
     };
     const key = keyOf(sessionId, id);
     const entry: Live = { shell, recheck: null, stopping: false, lastSignal: null, finished: Promise.resolve(null) };

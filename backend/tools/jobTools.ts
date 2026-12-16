@@ -17,6 +17,18 @@ const sessionOf = (ctx: ToolContext): string => ctx.chatId.split(":")[0];
 
 const jobIdOf = (args: any): string => String(args?.id ?? "").trim();
 
+// start_job's when-done note, trimmed, with its lines joined into one; empty
+// when none was given. Refused, before anything is asked or started, when it
+// is longer than the whenDoneChars job setting.
+function whenDoneOf(args: any): string {
+  const text = String(args?.when_done ?? "").replace(/\s+/g, " ").trim();
+  const max = jobSettings().whenDoneChars;
+  if (text.length > max) {
+    throw new ToolError(`when_done is ${text.length} characters; keep it to ${max} or fewer, one short sentence`);
+  }
+  return text;
+}
+
 const idParam = { type: "string", description: "The job's id, as start_job returned it." };
 
 const startJobTool: ToolSpec = {
@@ -33,8 +45,14 @@ const startJobTool: ToolSpec = {
       "While it runs, go on with steps that don't need its result, or end your reply and say what is running " +
       "(a plan step gets no next message, so read its result before you finish the step); " +
       "don't poll it with read_job or sleep commands. Call read_job once you need its result, and stop_job when " +
-      "you no longer need it. Once it ends, the chat update on the next message says how, with its last output " +
-      `lines. A chat may have ${jobSettings().maxRunning} jobs running at once.`,
+      "you no longer need it. If you want something done once the job ends (a rebuild, a worktree cleanup), " +
+      "pass when_done: when the job ends the server then starts a short reply in this chat by itself, and that " +
+      "reply does the work. A job a plan step started never wakes the chat; a step reads its job before it " +
+      "finishes. Without a note, you only run again when the user sends a message, never when the job ends: " +
+      "don't promise to do anything \"when it finishes\". If work is left for after the job, say what it is " +
+      "and that you will do it on the user's next message. Once a job ends, the chat update on the user's next " +
+      "message says how, with its last output lines. " +
+      `A chat may have ${jobSettings().maxRunning} jobs running at once.`,
     {
       type: "object",
       properties: {
@@ -48,6 +66,13 @@ const startJobTool: ToolSpec = {
           description:
             "One plain sentence on why this is needed, in terms of what the user asked for. Don't repeat the command.",
         },
+        when_done: {
+          type: "string",
+          description:
+            "Optional. What is left to do once the job ends (a rebuild, a worktree cleanup), as one short plain " +
+            `sentence, at most ${jobSettings().whenDoneChars} characters. When the job ends, the server starts a ` +
+            "short reply in this chat to do it (never for a job a plan step started). read_job shows it.",
+        },
       },
       required: ["command"],
     },
@@ -55,10 +80,11 @@ const startJobTool: ToolSpec = {
   async run(ctx, args) {
     const command = String(args.command ?? "").trim();
     if (!command) throw new ToolError("command is required");
+    const whenDone = whenDoneOf(args);
     const cwd = await workingDir(ctx, args.cwd);
     const reason = reasonOf(args);
     requireApproval(ctx, { type: "command", command, cwd, ...(reason ? { reason } : {}), background: true });
-    const job = await startJob(sessionOf(ctx), command, cwd);
+    const job = await startJob(sessionOf(ctx), command, cwd, whenDone ? { whenDone } : {});
     note(ctx, { job: job.id });
     return (
       `Started job ${job.id}: $ ${command} (in ${cwd}). It runs in the background. ` +
@@ -80,7 +106,8 @@ const readJobTool: ToolSpec = {
     "Return a background job's status (running, orphaned, ended with its exit code, stopped or lost) and the output it " +
       `printed since the last read_job, at most ${jobSettings().readBytes} bytes; the rest comes with the next ` +
       "call. Only this chat's jobs. Call it when you need the result; don't call it repeatedly to wait for a " +
-      "job: do other work in between, or end your reply and let the chat update report the end.",
+      "job: do other work in between, or end your reply and let the chat update on the user's next message " +
+      "report the end.",
     { type: "object", properties: { id: idParam }, required: ["id"] },
   ),
   async run(ctx, args) {
@@ -88,6 +115,7 @@ const readJobTool: ToolSpec = {
     note(ctx, { status: job.status, bytes: Buffer.byteLength(output), more, ...(orphaned ? { orphaned } : {}) });
     return [
       `Job ${job.id} ($ ${job.command}): ${jobStatusText(job, orphaned)}`,
+      ...(job.whenDone ? [`When done: ${job.whenDone}`] : []),
       output.trimEnd() || "(no new output)",
       ...(more ? [`[${more} more bytes of output; call read_job again for them]`] : []),
     ].join("\n");

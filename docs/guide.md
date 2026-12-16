@@ -809,8 +809,39 @@ told once: one whose id is already in an earlier message's update is left
 out. Before each reply the server marks the chat's lost jobs, so they are
 told too. The block is conversation in the context breakdown.
 
+`start_job` can take a **when-done note** (`when_done`, one short sentence, at
+most `whenDoneChars` characters; a longer note is refused before anything is
+started, a blank one is left off). It is kept on the job as `whenDone`, and
+when such a job ends the server starts a short reply in that chat by itself,
+so follow-up work (a rebuild, a worktree cleanup) happens without waiting for
+the user's next message. `backend/work/jobWake.ts` decides and schedules the
+wake, hearing job ends through `onJobEnd` (so jobs taken over from another
+server count too); `backend/sessions/jobWakeStart.ts` starts the reply itself,
+through the same starter a chat message uses, with the chat's stored
+connection and model — a chat with neither is refused plainly (409 "no model",
+404) and left as it is. The listeners are installed at server start, next to
+the job recovery in `backend/api/plugin.ts`.
+
+A wake is owed only when the job carries a note, was **not started by a plan
+step** (a step must read its job before it finishes, so a wake there would
+race the step; `origin.stepId`), and this server owns the chat's session. If a
+reply is already running, the wake waits for that reply to end. It is dropped
+when a message of the chat has since reported the job — that message's chat
+update already says it ended — and each job wakes at most once. The wake's
+opening entry (`jobWakeEntry`, conversation in the context breakdown) holds
+the ended job's line exactly as the chat update says it plus the note, and the
+chat draws it as one small line where the reply begins
+(`frontend/components/chat/JobWakeLine.tsx`); because the run's own update
+carries the job's line, the job is not reported again on the user's next
+message. To stop a loop — a wake reply that starts another when-done job that
+ends into another wake — a chat may wake `maxWakesInARow` times (3, a
+`JobSettings` field) in a row without a user message; a user message resets
+the count. The queue is held in memory only: a restart loses a queued wake,
+and the chat update reports the job on the user's next message either way.
+
 Background jobs aren't part of the chat, so the chat draws no entry for a
-job, running or ended. The record still keeps where the chat was when the job
+job, running or ended — the one exception is a wake's opening line, which is
+the wake reply's own entry. The record still keeps where the chat was when the job
 ended (the job's `anchor`, "at:N"). Every write of a chat's jobs goes out as a
 `jobs` event `{ jobs, revision }` on the list-wide event stream, so the open
 chat's job list (in the session store) is current as soon as a job ends, and
@@ -855,9 +886,11 @@ is above them, one group with the box.
 The limits are named settings, `JobSettings` in `backend/work/jobs.ts`
 (changed with `setJobSettings`): `maxRunning` (3 running jobs per chat),
 `readBytes` (20,000 bytes per read), `stopGraceMs` (5 seconds from SIGTERM to
-SIGKILL), and `tailLines` / `tailBytes` (the last 5 lines, from the last
-2,000 bytes, that an ended job keeps), and `watchMs` (2 seconds between
-checks on a job taken over from another server, below). The jobs are `jobs` on the chat's
+SIGKILL), `tailLines` / `tailBytes` (the last 5 lines, from the last
+2,000 bytes, that an ended job keeps), `watchMs` (2 seconds between
+checks on a job taken over from another server, below), `whenDoneChars` (300,
+the longest a when-done note may be) and `maxWakesInARow` (3 wake replies in
+a row per chat without a user message, above). The jobs are `jobs` on the chat's
 `session.json`, and each output goes to `jobs/<id>.log` in its session folder.
 When a job ends, its own shell writes how it ended to `jobs/<id>.end`
 (`exit <code>` or `signal SIG<name>`), even with no server watching; only a

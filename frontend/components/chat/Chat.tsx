@@ -108,6 +108,7 @@ import { approvalWhy, canMakePlan, readOnlyLabel } from "../../state/approvalWhy
 import CutOffNote from "./CutOffNote";
 import ChoiceToggle from "../shared/ChoiceToggle";
 import EndedEmptyNote from "./EndedEmptyNote";
+import JobWakeLine from "./JobWakeLine";
 import VerificationLine from "./VerificationLine";
 import { isAppWritten, isCheckIn, isCheckInResume, isRetryNote } from "../../state/verificationCorrection";
 import { createMessageBox, type MessageBox, type PendingDocument, type PendingImage } from "../../state/messageBox";
@@ -188,7 +189,7 @@ import { NoticeAlert } from "../shared/NoticeAlert";
 import ErrorBanner from "./ErrorBanner";
 import { drawnActions, pastPlanActions, type Action } from "../../state/actions";
 import { PlanView } from "../plan/Plan";
-import { applyThreadEvent, noteAskKind, noteView, onlyVerdict, planResult, runningStep, shownText, threadStatus, worktreeLines, type RunningStep, type ThreadStatus } from "../../../shared/harness/index";
+import { applyThreadEvent, isJobWakeEntry, noteAskKind, noteView, onlyVerdict, planResult, runningStep, shownText, threadStatus, worktreeLines, type RunningStep, type ThreadStatus } from "../../../shared/harness/index";
 import {
   allViews,
   askAside,
@@ -4664,6 +4665,10 @@ export const MessageBubble = memo(function MessageBubble({
   // it): labelled, and quieter than the chat's own messages.
   const isAside = !!parts[0].aside;
   const isCompaction = !!parts[0].compaction && parts[0].role === "user";
+  // A job wake's opening entry (backend/work/jobWake.ts starts the reply with
+  // it): drawn as one small line naming the ended job and its note, not as a
+  // user bubble (JobWakeLine). The entry stays in the chat's history either way.
+  const isWake = isUser && !parts[0].compaction && isJobWakeEntry(parts[0].content);
   // The small buttons on the top edge of a message you sent (shown on hover):
   // what was sent unseen, and formatted/raw. None while it streams or is empty.
   const userActions =
@@ -5030,14 +5035,17 @@ export const MessageBubble = memo(function MessageBubble({
     <Box
       // The turn's first message index, so the chat can find this message to pin it under the top bar after sending.
       data-turn-start={start}
-      sx={{ display: "flex", flexDirection: "column", alignItems: isUser ? "flex-end" : "flex-start", gap: 1, opacity: isAside ? 0.85 : 1 }}
+      sx={{ display: "flex", flexDirection: "column", alignItems: isUser && !isWake ? "flex-end" : "flex-start", gap: 1, opacity: isAside ? 0.85 : 1 }}
     >
       {isAside && (
         <Typography variant="caption" color="text.secondary" sx={{ mb: -0.5 }}>
           Side question
         </Typography>
       )}
-      {isCompaction ? null : isUser ? (
+      {isCompaction ? null : isWake ? (
+        // The wake entry: one small line where the reply begins (JobWakeLine).
+        <JobWakeLine entry={parts[0].content} />
+      ) : isUser ? (
         // What you typed: drawn by the Panel, which owns its look and its
         // hover toolbar (Panel.tsx).
         <Panel variant={isAside ? "messageAside" : "message"} error={hasError} tools={userActions}>
@@ -5051,7 +5059,7 @@ export const MessageBubble = memo(function MessageBubble({
         </Panel>
       )}
       {/* Which project file the model was given, from this message's update. */}
-      {isUser && !isAside && <ProjectInstructionsLine project={projectInstructions} />}
+      {isUser && !isAside && !isWake && <ProjectInstructionsLine project={projectInstructions} />}
       {/* A message sent to a running plan: which step saw it. */}
       {isUser && (parts[0].seenByStep || parts[0].notSeen) && (
         <Typography variant="caption" color="text.secondary">

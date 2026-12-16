@@ -261,6 +261,10 @@ export interface BackgroundJob {
   // chat a plan thread came from), and the plan step running then, if any.
   // Missing on jobs recorded before it.
   origin?: JobOrigin;
+  // What the model said it would do once the job ends (start_job's
+  // `when_done`), short plain text, at most the whenDoneChars job setting.
+  // Missing when it gave none, and on jobs recorded before it.
+  whenDone?: string;
   // The last lines of its output when it ended, for the chat update that says
   // so (see jobsUpdate in shared/harness/jobNotes.ts). Missing while it runs,
   // and when it printed nothing.

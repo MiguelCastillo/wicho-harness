@@ -90,6 +90,7 @@ import { HttpError, type Route, readJson, sendJson } from "../api/http.ts";
 import * as hub from "./runHub.ts";
 import * as restartState from "./restartState.ts";
 import { startAsideFromOptions, startFromOptions, startTurnFromOptions, storedModel } from "./runStart.ts";
+import { noteUserMessage } from "./jobWakeStart.ts";
 import * as runners from "./runners.ts";
 import { AUTO_KINDS, type AutoKind, withAuto } from "../../shared/state/autoApprove.ts";
 import { readSession, sessionFolder } from "./sessionFile.ts";
@@ -368,6 +369,11 @@ export async function commandRoutes({ req, res, parts, method }: Route, given: C
       const images = body.images;
       const text = body.text ?? "";
       if (typeof text !== "string") throw new HttpError(400, "text must be given");
+      // A user message arrived in this chat: a wake's cap of replies in a row
+      // starts again (jobWake.ts), and a wake the message made stale is dropped
+      // by its already-reported check. Nothing is installed in a test server:
+      // this is a no-op there.
+      noteUserMessage(id);
       // A restart was asked for: the message waits in the session's queue
       // (paused), instead of starting a reply or being folded into a run.
       if (restartState.isAsked()) {

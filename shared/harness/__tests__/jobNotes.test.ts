@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BackgroundJob } from "../../types/index";
-import { JOB_COMMAND_MAX, JOBS_UPDATE_INTRO, jobStatusText, jobsUpdate, withoutJobsUpdate } from "../jobNotes";
+import { JOB_COMMAND_MAX, JOB_WAKE_INTRO, JOBS_UPDATE_INTRO, isJobWakeEntry, jobReported, jobStatusText, jobsUpdate, jobWakeEntry, parseJobWakeEntry, withoutJobsUpdate } from "../jobNotes";
 
 const job = (id: string, o: Partial<BackgroundJob> = {}): BackgroundJob => ({
   id,
@@ -94,5 +94,64 @@ describe("withoutJobsUpdate", () => {
     expect(withoutJobsUpdate(block)).toBe("");
     expect(withoutJobsUpdate("ctx")).toBe("ctx");
     expect(withoutJobsUpdate("")).toBe("");
+  });
+});
+
+describe("jobWakeEntry", () => {
+  it("is the job's line as the chat update says it, with the when-done note under it", () => {
+    const text = jobWakeEntry(job("job-a", { tail: "12 passed\ndone", whenDone: "rebuild the page" }));
+    expect(text).toBe(
+      [
+        JOB_WAKE_INTRO,
+        "- job-a ($ npm test): ended, exit code 0",
+        "  Last lines:",
+        "    12 passed",
+        "    done",
+        "",
+        "When done: rebuild the page",
+      ].join("\n"),
+    );
+  });
+
+  it("holds no note line when the job carries none", () => {
+    const text = jobWakeEntry(job("job-a"));
+    expect(text).toBe([JOB_WAKE_INTRO, "- job-a ($ npm test): ended, exit code 0", "  No output to show."].join("\n"));
+    expect(text).not.toContain("When done:");
+  });
+});
+
+describe("parseJobWakeEntry", () => {
+  it("reads a wake entry back: the job, how it ended and its note, without the output tail", () => {
+    expect(parseJobWakeEntry(jobWakeEntry(job("job-a", { tail: "12 passed\ndone", whenDone: "rebuild the page" })))).toEqual({
+      jobId: "job-a",
+      command: "npm test",
+      status: "ended, exit code 0",
+      whenDone: "rebuild the page",
+    });
+  });
+
+  it("has no note when the entry holds none, and reads a clipped command as it stands", () => {
+    expect(parseJobWakeEntry(jobWakeEntry(job("job-a", { command: "make build", exitCode: null, signal: "SIGSEGV" })))?.whenDone).toBeNull();
+    const long = jobWakeEntry(job("job-l", { command: `echo a\n${"x".repeat(JOB_COMMAND_MAX * 2)}` }));
+    expect(parseJobWakeEntry(long)?.jobId).toBe("job-l");
+  });
+
+  it("is null for anything that is not a wake entry, or whose job line doesn't parse", () => {
+    expect(parseJobWakeEntry("hello")).toBeNull();
+    expect(parseJobWakeEntry(undefined as unknown as string)).toBeNull();
+    expect(parseJobWakeEntry(`${JOB_WAKE_INTRO}\nnonsense`)).toBeNull();
+    expect(isJobWakeEntry(jobWakeEntry(job("job-a")))).toBe(true);
+    expect(isJobWakeEntry("hello")).toBe(false);
+    expect(isJobWakeEntry(undefined)).toBe(false);
+  });
+});
+
+describe("jobReported", () => {
+  it("is true only when a message's update names the job", () => {
+    const text = jobsUpdate([job("job-a")], []);
+    expect(jobReported([], "job-a")).toBe(false);
+    expect(jobReported([{ update: text }], "job-a")).toBe(true);
+    expect(jobReported([{ update: "ctx" }], "job-a")).toBe(false);
+    expect(jobReported([{ update: text }, { update: "ctx" }], "job-b")).toBe(false);
   });
 });

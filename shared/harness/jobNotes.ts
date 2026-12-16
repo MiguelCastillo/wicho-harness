@@ -36,24 +36,60 @@ const clipCommand = (command: string): string => {
   return one.length > JOB_COMMAND_MAX ? `${one.slice(0, JOB_COMMAND_MAX).trimEnd()}…` : one;
 };
 
-// Whether a message's update already told the model about this job.
-const reportedIn = (history: Pick<ChatMessage, "update">[], id: string): boolean =>
+// One ended job's line: how it ended, with its last lines under it. The chat
+// update and a wake entry (jobWakeEntry) say a job the same way.
+const jobLine = (j: BackgroundJob): string =>
+  `- ${j.id} ($ ${clipCommand(j.command)}): ${jobStatusText(j)}` +
+  (j.tail ? `\n  Last lines:\n${j.tail.split("\n").map((l) => `    ${l}`).join("\n")}` : "\n  No output to show.");
+
+// Whether a message's update already told the model about this job. The wake
+// reply's own entry counts: its update carries the job's line (see jobWake.ts).
+export const jobReported = (history: Pick<ChatMessage, "update">[], id: string): boolean =>
   history.some((m) => !!m.update && m.update.includes(id));
 
 // The jobs block for the next request: one line per ended job not yet
 // reported in `history`, with its last output lines under it. Empty when there
 // is none (a running job is never in it).
 export function jobsUpdate(jobs: BackgroundJob[] | undefined, history: Pick<ChatMessage, "update">[]): string {
-  const ended = (jobs ?? []).filter((j) => j.status !== "running" && !reportedIn(history, j.id));
+  const ended = (jobs ?? []).filter((j) => j.status !== "running" && !jobReported(history, j.id));
   if (ended.length === 0) return "";
-  return [
-    JOBS_UPDATE_INTRO,
-    ...ended.map(
-      (j) =>
-        `- ${j.id} ($ ${clipCommand(j.command)}): ${jobStatusText(j)}` +
-        (j.tail ? `\n  Last lines:\n${j.tail.split("\n").map((l) => `    ${l}`).join("\n")}` : "\n  No output to show."),
-    ),
-  ].join("\n");
+  return [JOBS_UPDATE_INTRO, ...ended.map(jobLine)].join("\n");
+}
+
+// The conversation entry a wake reply starts with (backend/work/jobWake.ts):
+// the ended job's line, as the chat update says it, and the note the job was
+// started with. The wake run's own chat update carries the job's line too, so
+// the next message does not report it again (jobReported finds it there).
+export const JOB_WAKE_INTRO = "A background job you started in this chat has ended:";
+
+export function jobWakeEntry(job: BackgroundJob): string {
+  const note = job.whenDone ? `\n\nWhen done: ${job.whenDone}` : "";
+  return `${JOB_WAKE_INTRO}\n${jobLine(job)}${note}`;
+}
+
+// A wake entry read back (the chat's small line, frontend's JobWakeLine):
+// the job, how it ended and the when-done note. The entry's output tail is
+// left out; the jobs tab and read_job hold it.
+export type JobWakeInfo = { jobId: string; command: string; status: string; whenDone: string | null };
+
+// Whether a message's text is a wake entry: jobWakeEntry made it, so its text
+// starts with the intro. The page draws such a message as a small line, not a
+// user bubble (JobWakeLine); nothing else in the app starts a message with it.
+export const isJobWakeEntry = (text: string | undefined): boolean =>
+  typeof text === "string" && text.startsWith(JOB_WAKE_INTRO);
+
+// The parts of a wake entry the small line names. Null when the text is not a
+// wake entry or its job line doesn't parse: an unknown shape is then drawn as
+// "the job ended" and nothing more, never as if it were known. The note is a
+// line of its own (jobWakeEntry joins it to one line); the entry's indented
+// tail lines can't start with it.
+export function parseJobWakeEntry(text: string): JobWakeInfo | null {
+  if (!isJobWakeEntry(text)) return null;
+  const lines = text.slice(JOB_WAKE_INTRO.length).replace(/^\n/, "").split("\n");
+  const head = /^- (\S+) \(\$ (.*?)\): (.*)$/.exec(lines[0] ?? "");
+  if (!head) return null;
+  const note = lines.find((l) => l.startsWith("When done: "));
+  return { jobId: head[1], command: head[2], status: head[3], whenDone: note ? note.slice("When done: ".length) : null };
 }
 
 // An update without its jobs block, to compare with the next update's other parts.

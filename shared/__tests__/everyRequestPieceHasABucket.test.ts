@@ -3,7 +3,7 @@
 // If a new kind of text is added to the request (a new message role, a new
 // bucket) without being assigned, this fails.
 import { describe, expect, it } from "vitest";
-import { VERIFICATION_PROMPT, verificationCorrectionPrompt, checkInPrompt, CHECKIN_RESUME, breakdownRows, verifyAnswer, countBuckets, scaleBuckets, SKILL_TOOL, STEP_REPORTS_INTRO, withStepReports, withoutOldThinking, keptItemTokens, STEP_CONTINUE_NOTE, stepHistory, REASONING_RETRY_NOTE, stepStopMessage, jobsUpdate } from "../harness/index";
+import { VERIFICATION_PROMPT, verificationCorrectionPrompt, checkInPrompt, CHECKIN_RESUME, breakdownRows, verifyAnswer, countBuckets, scaleBuckets, SKILL_TOOL, STEP_REPORTS_INTRO, withStepReports, withoutOldThinking, keptItemTokens, STEP_CONTINUE_NOTE, stepHistory, REASONING_RETRY_NOTE, stepStopMessage, jobsUpdate, jobWakeEntry } from "../harness/index";
 import type { Buckets, ChatMessage } from "../types/index";
 import { countRequest } from "../api";
 import { connection } from "../connections/index";
@@ -111,6 +111,16 @@ describe("every request piece has a bucket", () => {
     const msg: ChatMessage = { role: "user", content: "go", update: jobsUpdate([job], []) };
     for (const conn of [connection("llama"), connection("anthropic")]) {
       const before = countRequest([{ role: "user", content: "go" }], undefined, undefined, conn);
+      const after = countRequest([msg], undefined, undefined, conn);
+      expect(BUCKETS.filter((k) => after[k] > before[k])).toEqual(["conversation"]);
+    }
+  });
+
+  it("the job wake entry (a wake reply's opening message) is conversation, and nothing else", () => {
+    const job = { id: "job-a", command: "npm test", cwd: "/r", status: "done" as const, exitCode: 0, signal: null, startedAt: 1, endedAt: 2, owner: { serverId: "s", pid: 1 }, tail: "f".repeat(400), whenDone: "rebuild the page" };
+    const msg: ChatMessage = { role: "user", content: jobWakeEntry(job) };
+    for (const conn of [connection("llama"), connection("anthropic")]) {
+      const before = countRequest([], undefined, undefined, conn);
       const after = countRequest([msg], undefined, undefined, conn);
       expect(BUCKETS.filter((k) => after[k] > before[k])).toEqual(["conversation"]);
     }
