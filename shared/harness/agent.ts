@@ -406,6 +406,18 @@ export async function runTurn(
   let trimNext: ReplyLog["compactionFallback"] | null = null;
   let error: string | undefined;
   let ok = false;
+  // What the reply returns, on every way out. A reply whose controller was
+  // aborted (Stop, Pause) is never ok, whatever path it ended on: one cut off
+  // in its reasoning has no text and no tool call, and would otherwise end as
+  // a finished reply, so a plan step would count it done. Its streamed text
+  // and reasoning stay in the history.
+  const turnResult = (): RunTurnResult => ({
+    ok: ok && !controller.signal.aborted,
+    messages: [...forgotten, ...history],
+    attached,
+    error,
+    ...(resultsWindow ? { resultsWindow } : {}),
+  });
 
   // Both change when the user picks paths during tool execution: a folder
   // chosen as the working directory is where the rest of this reply's calls
@@ -767,7 +779,7 @@ export async function runTurn(
       }
 
       for (const call of toolCalls) {
-        if (controller.signal.aborted) return { ok, messages: [...forgotten, ...history], attached, error, ...(resultsWindow ? { resultsWindow } : {}) };
+        if (controller.signal.aborted) return turnResult();
         let toolStarted = performance.now();
         let result: string;
         let diff: string | undefined;
@@ -860,7 +872,7 @@ export async function runTurn(
               outcome = { needsLocation: { ...outcome.needsLocation, canSetWorkingDir: true } };
             }
             const answer = await askUser(outcome as any, controller.signal);
-            if (controller.signal.aborted) return { ok, messages: [...forgotten, ...history], attached, error, ...(resultsWindow ? { resultsWindow } : {}) };
+            if (controller.signal.aborted) return turnResult();
             toolStarted = performance.now();
             // Make plan answers any question the same way: nothing was done, and
             // the work goes into a plan.
@@ -1159,7 +1171,7 @@ export async function runTurn(
     );
     setMessages([...forgotten, ...history]);
   }
-  return { ok, messages: [...forgotten, ...history], attached, error, ...(resultsWindow ? { resultsWindow } : {}) };
+  return turnResult();
 }
 
 // ── plan runner ──────────────────────────────────────────────────────────────
@@ -1410,6 +1422,8 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
       }
       // With the step check off, a reply that ended ok (and passed the check
       // command above) counts as done, so the dispute and recovery below never run.
+      // A reply cut off by Stop or Pause is never ok (runTurn's turnResult), so
+      // it is neither checked nor done: it goes back to pending below.
       let check = !r.ok ? null : callbacks.checkSteps === false ? { done: true } : await checkStep(text, msgs.slice(start), msgs.filter((m) => m.planStep), {
         host, connector, model, setAbort, setError, modelLoaded,
         models, workingDir, attachments, attachedPaths, sessionId, modelOptions, toolDefinitions,

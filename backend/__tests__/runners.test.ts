@@ -16,9 +16,17 @@ vi.mock("node:os", async (importOriginal) => {
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 vi.mock("../sessions/sessionFile.ts", async (original) => (await import("./memorySessions.ts")).withMemory(await original<object>()));
+// The request to the model server, for the one test that runs the real
+// runPlan and makeReply; the fake runs never reach it.
+const { streamChat } = vi.hoisted(() => ({ streamChat: vi.fn() }));
+vi.mock("../../shared/api.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../shared/api.ts")>();
+  return { ...actual, streamChat };
+});
 
 const hub = await import("../sessions/runHub.ts");
 const runners = await import("../sessions/runners.ts");
+const { makeReply } = await import("../../shared/harness/index.ts");
 const { SAVE_DELAY, SAVE_MAX_WAIT } = runners;
 
 // No model and no server: the run is a fake that walks the plan the way
@@ -310,6 +318,42 @@ describe("stop", () => {
     expect(started).toEqual(["s1"]);
     expect(saved.run).toBeUndefined();
     expect(events.filter((e) => e.type === "status").at(-1).data).toEqual({ run: null });
+  });
+
+  // The real runPlan and makeReply, with the step check off: Pause lands while
+  // the step's reply has streamed only reasoning, and the wire hands back what
+  // it had (no text, no tool call, no stop reason) instead of throwing.
+  // (Chat 7851be66: that step was saved as done.)
+  it("keeps a step paused mid-thinking 'Paused', not done, with the step check off", async () => {
+    streamChat.mockReset();
+    streamChat.mockImplementation(
+      (_req: unknown, onDelta: (d: { reasoning?: string }) => void, signal: AbortSignal) =>
+        new Promise((resolve) => {
+          onDelta({ reasoning: "Let me look at the files first…" });
+          const done = () => resolve({ toolCalls: [] });
+          if (signal.aborted) done();
+          else signal.addEventListener("abort", done);
+        }),
+    );
+    putFile("a", { ...makeSession("a", 2), revision: 1 });
+    await runners.startRunner("a", { ...env, checkSteps: false }, {
+      save,
+      reply: (h) => (handles.set(h.sessionId, h), makeReply(h)),
+      modelLoaded: async () => true,
+    });
+    await vi.waitFor(() => expect(streamChat).toHaveBeenCalled());
+    await flush();
+    expect(live("a").plan!.map((s) => s.status)).toEqual(["running", "pending"]);
+
+    await runners.stopRun("a");
+    expect(run("a")).toBeNull();
+    const [s1, s2] = fileOf("a").plan;
+    expect(s1).toMatchObject({ status: "pending", note: "Paused", stopped: { kind: "userStopped" } });
+    expect(s1).not.toHaveProperty("outcome");
+    // No later step ran: only the paused step's reply went to the model.
+    expect(s2.status).toBe("pending");
+    expect(s2.note).toBeUndefined();
+    expect(streamChat).toHaveBeenCalledTimes(1);
   });
 
   it("records how the step in flight stopped: the user's Stop, or a restart", async () => {
