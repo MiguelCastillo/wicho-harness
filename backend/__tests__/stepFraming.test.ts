@@ -38,7 +38,14 @@ describe("the shipped step framing", () => {
     expect(text).toContain("no one to talk to in the middle of the step");
     expect(text).toContain("finished, checked");
     expect(text).toContain("reported in your closing reply");
-    expect(text).toContain("the plan itself is not yours to change");
+  });
+
+  // The stop-or-ask rule is said once, in each step's message next to the task
+  // (STEP_STUCK_NOTE in shared/harness/plan.ts), never again in the framing.
+  it("leaves the stop-or-ask rule to the step's message", async () => {
+    const text = (await stepFraming()).text!;
+    expect(text).not.toMatch(/not yours to change/i);
+    expect(text).not.toMatch(/asks? the user/i);
   });
 
   it("is only the framing: nothing in it addressed to people", async () => {

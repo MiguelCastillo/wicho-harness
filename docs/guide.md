@@ -1791,7 +1791,9 @@ and "Principles: full wording").
   also opens differently (step working rules and the step framing, no persona,
   no rules file; see [What the model is told](#what-the-model-is-told)). Every step's prompt also
   ends with: "If you can't do this step as written, say why in your reply and
-  stop, or ask the user what to do. The plan is not yours to change."
+  stop, or ask the user what to do in your reply. The plan is not yours to
+  change." This is the only place a step is told so: the step framing leaves
+  it out, so the rule sits next to the task and is never said twice.
 - Each step always starts with a **fresh context**; there is no setting for
   it: the model gets the step, the
   plan so far (earlier steps ticked, each with its title and the result it

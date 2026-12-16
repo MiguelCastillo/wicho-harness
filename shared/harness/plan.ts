@@ -145,8 +145,11 @@ export const STEP_NOTES_NOTE =
 
 // Added to every step: a step can't change the plan, so one it can't do says so.
 // The unfinished step is checked and, if blocked, recoveryPrompt lets it ask.
+// The only place a step is told this: the step framing
+// (content/prompts/plan/step-framing.md) leaves it out, so the rule sits next
+// to the task and is never said twice.
 export const STEP_STUCK_NOTE =
-  "If you can't do this step as written, say why in your reply and stop, or ask the user what to do. The plan is not yours to change.";
+  "If you can't do this step as written, say why in your reply and stop, or ask the user what to do in your reply. The plan is not yours to change.";
 
 // The message that runs step i: just that step, with the plan for context.
 // Steps start with a fresh context (see runPlan), so the prompt carries what
