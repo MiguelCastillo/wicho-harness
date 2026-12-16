@@ -28,6 +28,7 @@ export const guardTests = [
   "frontend/__tests__/connectionProblem.test.ts",
   "frontend/__tests__/errorBannersSayHowTheyEnd.test.ts",
   "frontend/__tests__/folderNotice.test.ts",
+  "frontend/__tests__/handPickedText.test.ts",
   "frontend/__tests__/modelListOnlyFillsMenu.test.ts",
   "frontend/__tests__/modelNotListed.test.ts",
   "frontend/__tests__/noAlertActionProp.test.ts",

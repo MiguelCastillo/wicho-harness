@@ -222,6 +222,9 @@ Details: docs/guide.md, "Servers, ports and protocols (full wording)".
 - **Any other px: stop and ask the user first**, saying what it is and why rem
   won't do. Approved exceptions: the empty-chat drawings' coordinates and MUI's
   breakpoints.
+- **Card text uses the text roles** (`frontend/components/shared/TextRoles.tsx`),
+  never a hand-picked font, size or `color="text.secondary"` (guide, "Text
+  roles: which one when"; test `handPickedText`).
 
 Details: docs/guide.md, "Styling (full wording)".
 

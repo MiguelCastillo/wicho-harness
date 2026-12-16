@@ -1,28 +1,108 @@
-import { useEffect, useId, useState } from "react";
-import { Box, Button, ButtonBase, CircularProgress, Collapse, Typography } from "@mui/material";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { Box, Button, ButtonBase, Collapse, Typography } from "@mui/material";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutlineOutlined";
 import type { BackgroundJob } from "../../../shared/types/index.ts";
-import { failedEnd, failedLabel, isFailedJob, jobDetailLines, jobsTabLabel, unseenFailures } from "../../state/jobsTab";
-import { formatDuration } from "../../state/jobList";
+import {
+  failedEnd,
+  failedLabel,
+  isFailedJob,
+  jobDetailGroups,
+  jobMark,
+  jobRowLine,
+  jobsTabLabel,
+  unseenFailures,
+  type JobDetailGroup,
+} from "../../state/jobsTab";
 import { loadSeenFailures, saveSeenFailures } from "../../state/seenJobFailures";
+import { CardDetail, CardMainLine, Code } from "../shared/TextRoles";
 
 // Marks the tab so the box's group can give it the box's focus border.
 export const JOBS_TAB_ATTR = "data-jobs-tab";
 
-// One job in the open list: its command cut to one line, which opens its
-// details when tapped. A running job shows how long it has run and Stop; a
-// refusal from the server shows its reason under the line. A failed job shows
-// how it ended, in red, and no Stop.
+// Red text the size of a card detail, for how a failed job ended. The text
+// roles have no red, and a detail is always grey, so this one stays caption
+// (the size cardDetail copies) in the error color.
+function FailedText({ children, line }: { children: ReactNode; line?: boolean }) {
+  return (
+    <Typography variant="caption" component="div" color="error" sx={line ? { flexShrink: 0, lineHeight: ROW_LINE } : undefined}>
+      {children}
+    </Typography>
+  );
+}
+
+// One group of an opened job's details, with no heading (the labels say enough;
+// the gap between groups keeps them apart), all card details: label/value
+// lines, a failure's state in red, the folder, job id and process as code. The
+// label column has one minimum width (wide enough for "Process"), so values
+// line up across the stacked groups.
+function DetailGroup({ group: g }: { group: JobDetailGroup }) {
+  return (
+    <Box data-group={g.title} sx={{ minWidth: 0 }}>
+      <Box component="dl" aria-label={g.title} sx={{ m: 0, display: "grid", gridTemplateColumns: "minmax(4.5em, auto) 1fr", columnGap: 1 }}>
+        {g.lines.map((d) => (
+          <Box key={d.label} sx={{ display: "contents" }}>
+            <Box component="dt">
+              <CardDetail>{d.label}</CardDetail>
+            </Box>
+            <Box component="dd" sx={{ m: 0, minWidth: 0 }}>
+              {d.failed ? <FailedText>{d.value}</FailedText> : <CardDetail>{d.mono ? <Code>{d.value}</Code> : d.value}</CardDetail>}
+            </Box>
+          </Box>
+        ))}
+      </Box>
+    </Box>
+  );
+}
+
+// The height of the command's first line (body2's line height), so the mark
+// and the red end sit level with it.
+const ROW_LINE = "1.25rem";
+
+// A row's mark on its left, level with the command's first line: a red mark
+// when the job failed, an empty space of the same width otherwise so the
+// commands line up. Drawn only while the list holds a failed job; otherwise
+// no row has a mark and none keeps the space. The red mark is one main line
+// tall: the box takes the main-line role's size and the icon inherits it.
+function StatusMark({ mark }: { mark: "failed" | null }) {
+  return (
+    <Box
+      data-mark={mark ?? ""}
+      role={mark ? "img" : undefined}
+      aria-label={mark === "failed" ? "Failed" : undefined}
+      sx={{
+        flexShrink: 0,
+        width: "0.875rem",
+        height: ROW_LINE,
+        display: "flex",
+        alignItems: "center",
+        typography: "cardMain",
+        color: mark === "failed" ? "error.main" : "text.secondary",
+      }}
+    >
+      {mark === "failed" && <ErrorOutlineIcon fontSize="inherit" />}
+    </Box>
+  );
+}
+
+// One job in the open list: its mark column when the list holds a failure
+// (`marks`), its command cut to one line, and a grey second line with the
+// folder's last part, start time and run time (counting up while it runs).
+// Tapping it opens its details. Opened, the same command wraps to its full
+// length in place, selectable, so it is shown once; closed, it is cut again. A
+// running job shows Stop; a refusal from the server shows its reason under the
+// line. A failed job shows how it ended, in red, and no Stop.
 function JobLine({
   job: j,
   now,
   open,
+  marks,
   onToggle,
   onStop,
 }: {
   job: BackgroundJob;
   now: number;
   open: boolean;
+  marks: boolean;
   onToggle: () => void;
   onStop?: (j: BackgroundJob) => Promise<unknown>;
 }) {
@@ -38,28 +118,46 @@ function JobLine({
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
       .finally(() => setStopping(false));
   };
+  // A click that ends a text selection in the opened command keeps it open.
+  const toggle = () => {
+    if (open && !(window.getSelection()?.isCollapsed ?? true)) return;
+    onToggle();
+  };
   return (
     <Box data-job={j.id} sx={{ minWidth: 0 }}>
-      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+      <Box sx={{ display: "flex", alignItems: open ? "flex-start" : "center", gap: 1 }}>
+        {/* A div, not a button, so the opened command's text can be selected. */}
         <ButtonBase
+          component="div"
           aria-expanded={open}
           aria-controls={detailsId}
           title={open ? "Hide the details" : "Show the full command and details"}
-          onClick={onToggle}
-          sx={{ flex: 1, minWidth: 0, justifyContent: "flex-start", gap: 1, py: 0.25, borderRadius: 1, textAlign: "left" }}
+          onClick={toggle}
+          sx={{
+            flex: 1,
+            minWidth: 0,
+            justifyContent: "flex-start",
+            alignItems: "flex-start",
+            gap: 1,
+            py: 0.25,
+            borderRadius: 1,
+            textAlign: "left",
+          }}
         >
-          <Typography variant="body2" noWrap sx={{ flex: 1, minWidth: 0, fontFamily: "monospace" }}>
-            {j.command}
-          </Typography>
-          {failed ? (
-            <Typography variant="caption" color="error" sx={{ flexShrink: 0 }}>
-              {failedEnd(j)}
-            </Typography>
-          ) : (
-            <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>
-              {formatDuration(now - j.startedAt)}
-            </Typography>
-          )}
+          {marks && <StatusMark mark={jobMark(j)} />}
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            {/* The command as code in the card's main line. Opened, it keeps
+                its own line breaks too, and its text can be selected. */}
+            <Box data-command="" sx={open ? { whiteSpace: "pre-wrap", userSelect: "text", cursor: "text" } : undefined}>
+              <CardMainLine oneLine={!open}>
+                <Code>{j.command}</Code>
+              </CardMainLine>
+            </Box>
+            <Box data-row-line="">
+              <CardDetail oneLine>{jobRowLine(j, now)}</CardDetail>
+            </Box>
+          </Box>
+          {failed && <FailedText line>{failedEnd(j)}</FailedText>}
         </ButtonBase>
         {onStop && !failed && (
           <Button size="small" color="error" disabled={stopping} onClick={stop} sx={{ flexShrink: 0 }}>
@@ -68,31 +166,32 @@ function JobLine({
         )}
       </Box>
       {error && (
-        <Typography variant="caption" color="error" component="div" role="alert">
-          {error}
-        </Typography>
+        <Box role="alert">
+          <FailedText>{error}</FailedText>
+        </Box>
       )}
       <Collapse in={open} unmountOnExit>
-        <Box id={detailsId} sx={{ pb: 0.5 }}>
-          <Typography
-            variant="body2"
-            component="div"
-            sx={{ fontFamily: "monospace", whiteSpace: "pre-wrap", overflowWrap: "anywhere", userSelect: "text" }}
-          >
-            {j.command}
-          </Typography>
-          <Box component="dl" sx={{ m: 0, mt: 0.5, display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 1 }}>
-            {jobDetailLines(j).map(([label, value]) => (
-              <Box key={label} sx={{ display: "contents" }}>
-                <Typography component="dt" variant="caption" color="text.secondary">
-                  {label}
-                </Typography>
-                <Typography component="dd" variant="caption" sx={{ m: 0, overflowWrap: "anywhere", userSelect: "text" }}>
-                  {value}
-                </Typography>
-              </Box>
-            ))}
-          </Box>
+        {/* A shaded box indented under the command with only what the row
+            doesn't show, its groups stacked at every width. */}
+        <Box
+          id={detailsId}
+          sx={{
+            ml: 2,
+            mt: 0.25,
+            mb: 0.75,
+            px: 1,
+            py: 0.75,
+            bgcolor: "action.hover",
+            borderRadius: 1,
+            display: "grid",
+            gridTemplateColumns: "1fr",
+            gap: 1,
+            userSelect: "text",
+          }}
+        >
+          {jobDetailGroups(j).map((g) => (
+            <DetailGroup key={g.title} group={g} />
+          ))}
         </Box>
       </Collapse>
     </Box>
@@ -100,8 +199,8 @@ function JobLine({
 }
 
 // A small tab on the message box's top edge, left-aligned, sharing the box's
-// border: a spinner and "N jobs running" while this chat has a background job
-// running. With none it draws nothing, so the box looks as it does without it.
+// border: "Job" (or "Jobs" for more than one) while this chat has a background
+// job running. With none it draws nothing, so the box looks as it does without it.
 // It sits in the layout's strip above the box, so the strip grows by its
 // height and the chat makes room instead of being covered. Its bottom overlaps
 // the box's top border by the border's width, hiding that piece of the line so
@@ -139,6 +238,8 @@ export default function JobsTab({
   const [details, setDetails] = useState<ReadonlySet<string>>(new Set());
   const listId = useId();
   const empty = listed.length === 0;
+  // The rows' mark column, only while a listed job failed and needs its mark.
+  const marks = listed.some(isFailedJob);
   useEffect(() => {
     if (empty) {
       setOpen(false);
@@ -201,9 +302,10 @@ export default function JobsTab({
           aria-label="This chat's background jobs"
           sx={{ px: 1.25, pt: 0.75, maxHeight: "16rem", overflowY: "auto", color: "text.primary" }}
         >
-          {listed.map((j) => (
-            <Box role="listitem" key={j.id}>
-              <JobLine job={j} now={now} open={details.has(j.id)} onToggle={() => toggleDetails(j.id)} onStop={onStop} />
+          {/* A faint line between jobs, none above the first or after the last. */}
+          {listed.map((j, i) => (
+            <Box role="listitem" key={j.id} sx={i > 0 ? { borderTop: "1px solid", borderColor: "divider" } : undefined}>
+              <JobLine job={j} now={now} open={details.has(j.id)} marks={marks} onToggle={() => toggleDetails(j.id)} onStop={onStop} />
             </Box>
           ))}
         </Box>
@@ -223,20 +325,16 @@ export default function JobsTab({
         }}
       >
         <Box role="status" sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
-          {label && (
-            <>
-              <CircularProgress size="0.875rem" color="inherit" sx={{ flexShrink: 0 }} />
-              <Typography variant="caption">{label}</Typography>
-            </>
-          )}
+          {label && <CardDetail oneLine>{label}</CardDetail>}
           {failed && (
-            <Box data-failed="" sx={{ display: "flex", alignItems: "center", gap: 0.5, color: "error.main" }}>
-              <ErrorOutlineIcon sx={{ fontSize: "0.875rem" }} />
-              <Typography variant="caption">{failed}</Typography>
+            // The icon takes the main-line role's size, as the row's red mark does.
+            <Box data-failed="" sx={{ display: "flex", alignItems: "center", gap: 0.5, typography: "cardMain", color: "error.main" }}>
+              <ErrorOutlineIcon fontSize="inherit" />
+              <FailedText>{failed}</FailedText>
             </Box>
           )}
           {/* Open on failures already seen, with none running. */}
-          {!label && !failed && <Typography variant="caption">No jobs running</Typography>}
+          {!label && !failed && <CardDetail oneLine>No jobs running</CardDetail>}
         </Box>
       </ButtonBase>
     </Box>

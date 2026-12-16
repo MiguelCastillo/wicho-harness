@@ -824,7 +824,8 @@ is drawn only when needed, so a chat with nothing to show has the box as it
 always was. It lists this chat's jobs only; the sessions panel's Background
 jobs section (below) still lists every chat's.
 
-- **Running:** a spinner and "1 job running" / "N jobs running".
+- **Running:** "Job", or "Jobs" for more than one; no count and no spinner,
+  since a background job runs on its own and nothing waits on it.
 - **Failed:** a job that exited with a nonzero code, ended by a signal the
   user's Stop didn't send, or was lost (`isFailedJob`) adds a red "N failed",
   drawn even with nothing running, until the user taps the tab once. A job
@@ -834,13 +835,17 @@ jobs section (below) still lists every chat's.
   doesn't bring them back; a first layer that can move to the server later.
 - **The list:** tapping the tab opens a list upward from it, inside the same
   outline (up to 36rem wide, scrolling past 16rem tall); tapping again closes
-  it, and it starts closed. One line per running job: the command cut to one
-  line, its run time counting up, and Stop (the jobs panel's stop route; a
-  refusal shows its reason on that line). The failed jobs the opening tap saw
-  are listed too, in red with how they ended ("exit 2", the signal, "lost") and
-  no Stop, until the list closes. Tapping a line shows the full command
-  (selectable) and the job's id, folder, start, end and process. Ended jobs
-  leave the list; when nothing is left it closes and the tab goes.
+  it, and it starts closed. One line per running job, with no spinner: the
+  command cut to one line, a grey line with the folder's last part, start time
+  and run time counting up, and Stop (the jobs panel's stop route; a refusal
+  shows its reason on that line). The failed jobs the opening tap saw are
+  listed too, with a red mark on the left and how they ended ("exit 2", the
+  signal, "lost") and no Stop, until the list closes; the mark's column is
+  drawn only while a failed job is listed. Tapping a line wraps its command
+  in place (shown once, selectable) and shows only what the row doesn't: the
+  state where the row doesn't say it, the end time, the full cwd, job id
+  and process. Ended jobs leave the list; when nothing is left it closes and
+  the tab goes.
 
 The tab sits in the chat layout's strip above the box, so the chat area
 shrinks by its height instead of the tab covering text. The reply-to quote
@@ -5323,6 +5328,76 @@ need a secure context without a fallback: `crypto.randomUUID` (use `newId` in
   text sized inside a viewBox), which are the drawing's own units and scale
   with it; and MUI's breakpoints, which the library takes in px. A new
   drawing follows the same pattern; anything else is new, so ask.
+- **Grey text: `color={GREY_TEXT}`, never `color="text.secondary"`.** MUI 9
+  removed the system props (its "Upgrade to v9" guide, "System props"), so
+  Typography's `color` now matches only its own names (palette names and
+  `textPrimary` / `textSecondary` / `textDisabled`). A theme path such as
+  `"text.secondary"` is dropped without a warning and the text keeps the
+  primary color. The supported ways are Typography's own name, kept once as
+  `GREY_TEXT` in the theme module (`frontend/lib/theme.ts`), or `sx={{ color:
+  "text.secondary" }}` on other components. Places still written the old way
+  render in the primary color until they move. Test: `greyText`.
+- **Text roles: the app's text standard, defined once in the theme**
+  (`frontend/lib/theme.ts`) as Typography variants. `cardMain` is a card's
+  main line (body2's font and size, a `p`); `cardDetail` is its details and
+  metadata (caption's size, a `p`, in the scheme's secondary grey, set in the
+  theme's Typography overrides so dark mode gets its own grey); `code` is
+  commands, paths and ids (a `code` element in `CODE_FONT`, the monospace
+  stack, at `0.85em` of the text around it, because monospace looks larger
+  and heavier at the same size; color and weight inherit, so it works inside
+  either card role). Sizes are rem, `code` is em. Chat and plan text stays
+  `body1`. Test: `textRoles`.
+- **Draw the roles with their shared components**
+  (`frontend/components/shared/TextRoles.tsx`): `CardMainLine`, `CardDetail`,
+  `Code` (inside either of the others) and `CodeBlock` (code on its own lines:
+  keeps line breaks, wraps long lines instead of scrolling, sized like code in
+  a main line). They take content only, no `sx`, variant, color or style, so a
+  card can't pick a size, font or grey; layout goes on a wrapper. All wrap
+  long words (`overflowWrap: anywhere`); the two card lines take `oneLine` to
+  cut with an ellipsis instead; `Code` and `CodeBlock` put a break chance
+  after each `/` of a plain-text path, so paths break between folders first.
+  Test: `textRoleComponents`.
+- **No hand-picked fonts or sizes outside the theme and the role
+  components.** A guard fails when a frontend file writes a font family, the
+  word monospace in a string, or a font size (an `sx`/style key, or a size
+  prop with a literal value). MUI's icon sizes (`small`, `medium`, `large`)
+  and `inherit` don't count, nor do comments, reading a size, or passing a
+  variable through. Allowed: the theme, the role components, and the
+  empty-chat drawings (their SVG coordinates). Places from before the
+  standard are on the guard's to-migrate list with their count; a count may
+  only go down (lower it as you migrate, remove the file at zero), and a file
+  not on the list must have none. Test: `handPickedText`.
+
+### Text roles: which one when
+
+| Text on a card | Draw it with | Looks like |
+|---|---|---|
+| What the card is about: a title, a name, a one-line summary | `CardMainLine` | body2 size (0.875rem), primary color |
+| Everything else: status, times, counts, sizes, a short explanation | `CardDetail` | caption size (0.75rem), the scheme's grey |
+| A command, path, branch, id or hash inside either line | `Code` | monospace at 0.85em of its line, its line's color |
+| A command, output or path that needs its own lines | `CodeBlock` | monospace sized like `Code` in a main line, keeps line breaks |
+
+- **One main line per card**; if two lines feel equally important, the second
+  is a detail. Don't make a detail bold or larger to promote it.
+- **Code is always `Code` or `CodeBlock`**, even a short id, so monospace keeps
+  one size and one font everywhere. Inside a `CardDetail` it stays grey.
+- **Rows that must stay one line tall** (lists, tabs) use `oneLine`; everything
+  else wraps.
+- **Not for chat or plan text.** Messages, answers and plan steps stay `body1`
+  and are drawn by the chat's own components; the markdown display keeps its
+  own code style for now (it is on the to-migrate list).
+- **No grey on its own.** A grey line is a `CardDetail`; text outside the roles
+  that must be grey uses `GREY_TEXT`, never `color="text.secondary"`.
+
+**Migrating a card** (later work, one file at a time): replace its
+`Typography variant="body2"` / `"caption"`, hand-set `fontFamily` and
+`fontSize` with the role components; move margins and flex to a wrapper; then
+lower that file's count on the to-migrate list in
+`frontend/__tests__/handPickedText.test.ts` (remove it at zero). Old
+`color="text.secondary"` lines draw in the primary color until moved, so a
+migrated card may look greyer than before; that is the intended look.
+Adding a role is one theme variant, one component and a line in the table
+above; a card never gets its own.
 
 ## Layout and the phone keyboard
 
@@ -5581,6 +5656,13 @@ HTTPS_PORT=5167 HTTP_PORT=5166 npm run prod`) and stop it when done.
 - **Approved exceptions:** coordinates inside the empty-chat drawings (their
   own units, scaling with the drawing; new drawings follow the same pattern)
   and MUI's breakpoints. Anything else is new, so ask.
+- **Card text uses the text roles, never a hand-picked font or size.** A
+  card's main line, its grey details and code are drawn with the shared role
+  components (`frontend/components/shared/TextRoles.tsx`), which take content
+  only. Grey outside them is `GREY_TEXT`, never `color="text.secondary"`
+  (ignored by MUI 9). New hand-set fonts or sizes fail `handPickedText`; old
+  ones sit on its to-migrate list. Which role when, and how to migrate: "Text
+  roles: which one when" in the Styling section above.
 
 ### Layout and the phone keyboard (full wording)
 
