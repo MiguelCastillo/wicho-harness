@@ -20,7 +20,12 @@ const { setChangedFileSink } = await import("../work/changedFiles.ts");
 const { writeSession } = await import("../sessions/sessionFile.ts");
 
 const work = realpathSync(mkdtempSync(path.join(home.dir, "work-")));
-const settled = () => new Promise((r) => setTimeout(r, 50));
+
+// Every change the fs wrapper makes notes the file through the hub's
+// per-session queue, and the write doesn't wait for that note: by the time a
+// write resolves its note is queued, so an empty pass through the same queue
+// means every note has been processed. Patient by construction, no fixed sleep.
+const drained = (id: string) => hub.locked(id, async () => {});
 
 describe("files changed during a run, kept in the run record", () => {
   it("a change made for a chat is appended to its record, once, apart from the audit line", async () => {
@@ -33,7 +38,7 @@ describe("files changed during a run, kept in the run record", () => {
       await fsio.write(a, "y", undefined, { why: "t.write" });
       await fsio.write(b, "x", undefined, { why: "t.write" });
     });
-    await settled();
+    await drained("cf1");
     expect((await fileRunStore.read("cf1"))?.changed).toEqual([a, b]);
     await hub.endRun("cf1");
   });
@@ -43,7 +48,7 @@ describe("files changed during a run, kept in the run record", () => {
     await hub.beginRun("cf2");
     await runWithCause({ session: "cf2" }, () => fsio.write(path.join(work, "no-such-dir", "f.txt"), "x", undefined, { why: "t.bad" }).catch(() => {}));
     await runWithCause({ session: "someone-else" }, () => fsio.write(path.join(work, "c.txt"), "x", undefined, { why: "t.write" }));
-    await settled();
+    await drained("cf2");
     expect((await fileRunStore.read("cf2"))?.changed).toBeUndefined();
     await hub.endRun("cf2");
   });
