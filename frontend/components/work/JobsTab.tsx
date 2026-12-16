@@ -30,26 +30,27 @@ function FailedText({ children, line }: { children: ReactNode; line?: boolean })
   );
 }
 
-// One group of an opened job's details, with no heading (the labels say enough;
-// the gap between groups keeps them apart), all card details: label/value
-// lines, a failure's state in red, the folder, job id and process as code. The
-// label column has one minimum width (wide enough for "Process"), so values
-// line up across the stacked groups.
-function DetailGroup({ group: g }: { group: JobDetailGroup }) {
+// One group of an opened job's details, with no heading (the labels say enough),
+// all card details: label/value lines, a failure's state in red, the cwd, job
+// id and process as code. Its rows join the details box's one grid, so the
+// label column is as wide as the longest label in any group and values line
+// up across groups; a group after the first starts with a small gap.
+function DetailGroup({ group: g, first }: { group: JobDetailGroup; first: boolean }) {
   return (
-    <Box data-group={g.title} sx={{ minWidth: 0 }}>
-      <Box component="dl" aria-label={g.title} sx={{ m: 0, display: "grid", gridTemplateColumns: "minmax(4.5em, auto) 1fr", columnGap: 1 }}>
-        {g.lines.map((d) => (
+    <Box component="dl" data-group={g.title} aria-label={g.title} sx={{ m: 0, display: "contents" }}>
+      {g.lines.map((d, i) => {
+        const gap = !first && i === 0 ? { pt: 0.75 } : {};
+        return (
           <Box key={d.label} sx={{ display: "contents" }}>
-            <Box component="dt">
+            <Box component="dt" sx={gap}>
               <CardDetail>{d.label}</CardDetail>
             </Box>
-            <Box component="dd" sx={{ m: 0, minWidth: 0 }}>
+            <Box component="dd" sx={{ m: 0, minWidth: 0, ...gap }}>
               {d.failed ? <FailedText>{d.value}</FailedText> : <CardDetail>{d.mono ? <Code>{d.value}</Code> : d.value}</CardDetail>}
             </Box>
           </Box>
-        ))}
-      </Box>
+        );
+      })}
     </Box>
   );
 }
@@ -125,7 +126,8 @@ function JobLine({
   };
   return (
     <Box data-job={j.id} sx={{ minWidth: 0 }}>
-      <Box sx={{ display: "flex", alignItems: open ? "flex-start" : "center", gap: 1 }}>
+      {/* Stop stays centred on the row, opened or not. */}
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
         {/* A div, not a button, so the opened command's text can be selected. */}
         <ButtonBase
           component="div"
@@ -171,26 +173,27 @@ function JobLine({
         </Box>
       )}
       <Collapse in={open} unmountOnExit>
-        {/* A shaded box indented under the command with only what the row
-            doesn't show, its groups stacked at every width. */}
+        {/* A shaded box under the command, flush with the row's left edge,
+            with only what the row doesn't show: one grid of label/value lines,
+            labels as wide as the longest, values on the labels' baseline. */}
         <Box
           id={detailsId}
           sx={{
-            ml: 2,
             mt: 0.25,
             mb: 0.75,
             px: 1,
-            py: 0.75,
+            py: 0.5,
             bgcolor: "action.hover",
             borderRadius: 1,
             display: "grid",
-            gridTemplateColumns: "1fr",
-            gap: 1,
+            gridTemplateColumns: "max-content minmax(0, 1fr)",
+            columnGap: 1.5,
+            alignItems: "baseline",
             userSelect: "text",
           }}
         >
-          {jobDetailGroups(j).map((g) => (
-            <DetailGroup key={g.title} group={g} />
+          {jobDetailGroups(j).map((g, i) => (
+            <DetailGroup key={g.title} group={g} first={i === 0} />
           ))}
         </Box>
       </Collapse>

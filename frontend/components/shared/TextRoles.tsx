@@ -10,8 +10,10 @@ import { Typography } from "@mui/material";
 // and inside a long word (a hash, an id) only when nothing else fits.
 const WRAP = { overflowWrap: "anywhere" } as const;
 
-// One line, cut with an ellipsis, for rows that must stay one line tall.
-const ONE_LINE = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } as const;
+// One line, cut with an ellipsis, for rows that must stay one line tall. The
+// break points code puts after a path's slashes are hidden here: browsers break
+// at a <wbr> even under nowrap, which made a "one line" path wrap.
+const ONE_LINE = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", "& wbr": { display: "none" } } as const;
 
 // A path breaks after a slash before it breaks inside a name: a plain string
 // gets a break opportunity after each "/". Anything else is drawn as given.
