@@ -202,8 +202,8 @@ function JobLine({
 }
 
 // A small tab on the message box's top edge, left-aligned, sharing the box's
-// border: "Job" (or "Jobs" for more than one) while this chat has a background
-// job running. With none it draws nothing, so the box looks as it does without it.
+// border: "Jobs" while this chat has a background job running. With none it
+// draws nothing, so the box looks as it does without it.
 // It sits in the layout's strip above the box, so the strip grows by its
 // height and the chat makes room instead of being covered. Its bottom overlaps
 // the box's top border by the border's width, hiding that piece of the line so

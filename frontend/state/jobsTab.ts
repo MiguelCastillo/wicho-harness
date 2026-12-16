@@ -9,12 +9,11 @@ import { folderName } from "./sessionFolder";
 // The jobs still running, in the order the chat recorded them.
 export const runningJobs = (jobs: BackgroundJob[]) => jobs.filter((j) => j.status === "running");
 
-// The tab's word for the running jobs: "Job", "Jobs" for more than one, or
-// null when none runs. No count and no "running": the open list shows them.
+// The tab's word for the running jobs: "Jobs" while any runs, or null when
+// none does. No count and no "running": the open list shows them. It stays
+// "Jobs" for one or many, since no number is drawn to match.
 export function jobsTabLabel(jobs: BackgroundJob[]): string | null {
-  const n = runningJobs(jobs).length;
-  if (n === 0) return null;
-  return n === 1 ? "Job" : "Jobs";
+  return runningJobs(jobs).length === 0 ? null : "Jobs";
 }
 
 // Whether a job failed, as the tab counts it: it ended by itself with a

@@ -81,7 +81,7 @@ describe("jobs tab", () => {
     expect(render([failedA])).not.toContain("running");
     expect(render([failedA])).not.toMatch(/>Jobs?</);
     const html = render([job({ id: "r" }), failedA, job({ id: "b", status: "lost", endedAt: 1 })]);
-    expect(html).toMatch(/>Job</);
+    expect(html).toMatch(/>Jobs</);
     expect(html).toContain("2 failed");
     expect(html).toContain("data-failed");
   });
@@ -105,9 +105,9 @@ describe("jobs tab", () => {
     expect(loadSeenFailures(CHAT).size).toBe(0);
   });
 
-  it("says one job in the singular, with no count or spinner", () => {
+  it("says Jobs for one job, with no count or spinner", () => {
     const html = render([job({})]);
-    expect(html).toMatch(/>Job</);
+    expect(html).toMatch(/>Jobs</);
     expect(html).not.toContain("running");
     expect(html).not.toContain('role="progressbar"');
     expect(html).toContain('role="status"');
@@ -349,7 +349,7 @@ describe("jobs tab (in the page)", () => {
     expect(listed()).toEqual(["a", "b"]);
     await act(async () => tab().click());
     expect(listed()).toEqual([]);
-    expect(tab().textContent).toBe("Job");
+    expect(tab().textContent).toBe("Jobs");
   });
 
   it("doesn't bring a seen failure back after a reload", async () => {
