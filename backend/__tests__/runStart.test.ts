@@ -19,8 +19,16 @@ vi.mock("node:os", async (importOriginal) => {
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 vi.mock("../sessions/sessionFile.ts", async (original) => (await import("./memorySessions.ts")).withMemory(await original<object>()));
+// The step framing file's text, as a test sets it (the shipped file stays as
+// it is), and how many times it was read.
+const framing = vi.hoisted(() => ({ text: "", reads: 0 }));
+vi.mock("../prompt/stepFraming.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../prompt/stepFraming.ts")>();
+  return { ...actual, stepFraming: async () => (framing.reads++, { text: framing.text }) };
+});
 
 const { load, save } = await import("../sessions/store.ts");
+const { toolRoutes } = await import("../tools/tools.ts");
 const { connectorRoutes } = await import("../models/connectors.ts");
 const { setApiOrigin } = await import("../../shared/api.ts");
 const { startFromOptions, startTurnFromOptions } = await import("../sessions/runStart.ts");
@@ -44,6 +52,8 @@ interface Call {
 }
 const calls: Call[] = [];
 let modelsStatus = 200;
+// On: the tools' answer is the server's real one, not the made-up toolContext.
+let realContext = false;
 
 async function ownApi(url: string, init: RequestInit = {}): Promise<Response> {
   const { pathname, search } = new URL(url);
@@ -65,6 +75,14 @@ async function ownApi(url: string, init: RequestInit = {}): Promise<Response> {
     return modelsStatus === 200
       ? respond(200, JSON.stringify({ data: [{ id: "m", status: { value: "loaded" } }] }))
       : respond(modelsStatus, JSON.stringify({ error: "Can't reach Studio: connection refused" }));
+  }
+  if (pathname === "/api/tools/context" && realContext) {
+    // The server's real answer, built from the step framing the test set.
+    const req = Readable.from([Buffer.from(body)]) as unknown as IncomingMessage;
+    let text = "";
+    const res = { statusCode: 200, setHeader() {}, end: (t: string) => void (text = t) } as unknown as ServerResponse;
+    await toolRoutes({ req, res, parts: ["tools", "context"], method: "POST", search: "" });
+    return respond(res.statusCode, text);
   }
   if (pathname === "/api/tools/context") return respond(200, JSON.stringify(toolContext));
   return respond(404, JSON.stringify({ error: "Not found" }));
@@ -101,6 +119,9 @@ beforeEach(async () => {
   calls.length = 0;
   envs.length = 0;
   modelsStatus = 200;
+  realContext = false;
+  framing.text = "";
+  framing.reads = 0;
   await save({
     ...(await load()),
     experiments: { progressNotes: false, planWorktrees: false },
@@ -796,5 +817,70 @@ describe("a plan that hasn't started", () => {
       expect(createdWorktrees(messages)).toEqual([]);
       expect(fileOf("child-1").workingDir).toBe("/work/app");
     });
+  });
+});
+
+// The step framing is read once, when a run starts, and every step of that run
+// gets the same text: a plan never changes while it runs. An edit to the file
+// reaches the next run (Continue, or Run after Rerun step, starts one).
+describe("the step framing a run uses", () => {
+  // Runs each pending step through the reply, the way runPlan does, changing
+  // the framing file after the first step. Each reply keeps the step prompt
+  // its run handed it.
+  const seen: string[] = [];
+  const editAfterFirst = async (cb: any) => {
+    cb.planRunningRef.current = true;
+    try {
+      for (const [i, step] of cb.planRef.current.filter((s: any) => s.status === "pending").entries()) {
+        if (i === 1) framing.text = "Framing edited mid-run.";
+        cb.setStep(step.id, { status: "running" });
+        await cb.reply(`Do step ${i + 1}`, [], { planStep: step.id });
+        cb.setStep(step.id, { status: "done" });
+      }
+    } finally {
+      cb.planRunningRef.current = false;
+    }
+  };
+  const keepsPrompt = (h: any) => {
+    handles.set(h.sessionId, h);
+    return async (_text: string, before: any) => {
+      seen.push(h.env.toolContext.step.systemPrompt);
+      return { ok: true, messages: before };
+    };
+  };
+  beforeEach(() => {
+    seen.length = 0;
+    realContext = true;
+  });
+
+  it("is read once at the start and kept for every step, even when the file changes mid-run", async () => {
+    framing.text = "Framing at the start.";
+    saved("fr", { workingDir: "/work/app" });
+    await startFromOptions("fr", options, { run: editAfterFirst, reply: keepsPrompt });
+    await vi.waitFor(() => expect(hub.liveRun("fr")).toBeNull());
+    expect(fileOf("fr").plan.map((s: any) => s.status)).toEqual(["done", "done"]);
+    expect(calls.filter((c) => c.url === "/api/tools/context")).toHaveLength(1);
+    expect(framing.reads).toBe(1);
+    expect(seen).toHaveLength(2);
+    for (const prompt of seen) {
+      expect(prompt).toContain("Framing at the start.");
+      expect(prompt).not.toContain("Framing edited mid-run.");
+    }
+  });
+
+  it("an edit reaches the next run", async () => {
+    framing.text = "Framing at the start.";
+    saved("fr", { workingDir: "/work/app" });
+    await startFromOptions("fr", options, { run: editAfterFirst, reply: keepsPrompt });
+    await vi.waitFor(() => expect(hub.liveRun("fr")).toBeNull());
+    // Rerun step sends a step back to pending; Continue starts a new run.
+    putFile("fr", { ...fileOf("fr"), plan: fileOf("fr").plan.map((s: any) => ({ ...s, status: "pending" })) });
+    framing.text = "Framing for the next run.";
+    seen.length = 0;
+    await startFromOptions("fr", options, { run: editAfterFirst, reply: keepsPrompt });
+    await vi.waitFor(() => expect(hub.liveRun("fr")).toBeNull());
+    expect(framing.reads).toBe(2);
+    expect(seen).toHaveLength(2);
+    for (const prompt of seen) expect(prompt).toContain("Framing for the next run.");
   });
 });

@@ -32,6 +32,14 @@ const WORKING_HEADING =
 // A habit for every persona and both modes, so it is one shared line.
 const CORRECTION_STAYS = "- A correction or scope limit from the user stays in force on later turns until the user lifts it.";
 
+// Habits worded the same for a chat and a plan step, so each is said once.
+const BASE_CLAIMS =
+  "- Base claims about code, settings, logs, git history, or a provider's prices, limits or API behaviour on " +
+  "what you have just looked at or read in its own docs, and say what you checked.";
+const FIND_THE_CAUSE = "- When something is broken, find the cause before changing anything.";
+const LOOK_BEFORE_OVERWRITING =
+  "- Treat unfamiliar files or changes as possibly the user's own work: look before you overwrite or delete them.";
+
 // Common baseline: what every persona does, with tools on or off. With tools
 // on it holds the look-first habits, each said once so personas don't repeat
 // them: answering a question includes looking, find things out by looking,
@@ -58,11 +66,10 @@ export function commonBaseline(withTools: boolean): string[] {
     "- If the next step toward a complete answer is a look that changes nothing, do it now instead of offering " +
       "it or listing it as a gap. List a gap only if it needs the user's decision or something you can't reach, " +
       "and say why.",
-    "- Base claims about code, settings, logs, git history, or a provider's prices, limits or API behaviour on " +
-      "what you have just looked at or read in its own docs, and say what you checked.",
-    "- When something is broken, find the cause before changing anything.",
+    BASE_CLAIMS,
+    FIND_THE_CAUSE,
     "- Don't agree just to agree: if what you found disagrees with the user, say so.",
-    "- Treat unfamiliar files or changes as possibly the user's own work: look before you overwrite or delete them.",
+    LOOK_BEFORE_OVERWRITING,
     CORRECTION_STAYS,
   ];
 }
@@ -93,6 +100,40 @@ function harnessRules(withTools: boolean): string[] {
 export function workingRules(withTools: boolean, personaText = ""): string {
   const persona = withTools ? personaText.trim() : "";
   return [WORKING_HEADING, ...harnessRules(withTools), ...commonBaseline(withTools), ...(persona ? [persona] : [])].join("\n");
+}
+
+// A plan step works on its own: no one is talking to it while it runs, and no
+// user rules follow (the rules file is for chats only), so its heading says so.
+const STEP_WORKING_HEADING = "How to work on this step. These are built in.";
+
+// The step's version of the harness and the baseline, for a step's system
+// prompt (steps always have tools). Same habits as a chat, reworded where the
+// chat wording assumes a user talking: no question-or-request split, no waiting
+// for the user's say-so (the step is the say-so for its own work), no asking
+// again after a denial, disagreement goes into the reply. Then the step framing
+// (content/prompts/plan/step-framing.md, read by stepFraming) when given; with
+// none the step still runs with these lines. No persona and no user rules here.
+export function stepWorkingRules(framingText?: string | null): string {
+  const framing = framingText?.trim() ?? "";
+  return [
+    STEP_WORKING_HEADING,
+    "- If a tool or a command is refused, don't try it again another way: use what you already have, " +
+      "say in your closing reply what you couldn't check, and carry on.",
+    "- Use add_idea for something worth doing that the step didn't ask for, and add_action_item for anything left " +
+      "that only the user can do, instead of writing either as a line in your reply.",
+    "- Looking is part of the work: read, search and run read-only commands freely. Make the changes the step " +
+      "asks for, and no others.",
+    "- When you need to find something out, look first with the tools you have. Say you don't know only after " +
+      "trying, and say what you tried.",
+    "- If the next move toward a complete result is a look that changes nothing, do it now instead of listing it " +
+      "as a gap. List a gap only if it needs the user's decision or something you can't reach, and say why.",
+    BASE_CLAIMS,
+    FIND_THE_CAUSE,
+    "- Don't agree just to agree: if what you found disagrees with the step or the plan, say so in your reply.",
+    LOOK_BEFORE_OVERWRITING,
+    "- A correction or scope limit given with the plan stays in force for the whole step.",
+    ...(framing ? [framing] : []),
+  ].join("\n");
 }
 
 // The user's rules as the model first meets them: the governing rule set, which

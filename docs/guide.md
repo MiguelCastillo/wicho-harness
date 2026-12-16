@@ -1129,7 +1129,7 @@ reprocess everything after it (measured: about a minute for a 40k-token chat).
 
 | Layer | What it holds | When it's sent | How long it holds |
 |---|---|---|---|
-| **System prompt** | What holds for the whole session: the fixed start, the common baseline, the chat's persona, then your standing rules, then how to use each tool group, the plan rules, your home folder, the working directory (see [Personas](#personas)) | First in every request, and never changed in a session, except when compaction moves the history start | The whole session |
+| **System prompt** | What holds for the whole session: the fixed start, the common baseline, the chat's persona, then your standing rules, then how to use each tool group, the plan rules, your home folder, the working directory (see [Personas](#personas)); a plan step's opens differently (below) | First in every request, and never changed in a session, except when compaction moves the history start | The whole session |
 | **Chat update** | Facts about the session that changed since: other attachments, a new working directory, tools turned off | After your next message, only when the facts changed | Until the next chat update replaces it |
 | **Note** | An instruction for one turn: the planning note (see [How plans work](#how-plans-work)) | After the message it's for | That turn only |
 
@@ -1229,6 +1229,53 @@ reprocess everything after it (measured: about a minute for a 40k-token chat).
   applies from the next message and makes the model reprocess the start of
   that chat once. The model can read the rules (they are in its prompt) but
   cannot change the file.
+- **A plan step's system prompt** is built differently at its start, since a
+  step is an agent working alone on one step of a plan, with no one to talk
+  to mid-step. It is the `step` variant of the tool context (`forSteps`, see
+  [How plans work](#how-plans-work)), built by the same `toolsSystemPrompt`:
+  - **It opens with the step's working rules** (`stepWorkingRules` in
+    `backend/prompt/rules.ts`), the same habits as the chat's built-in way of
+    working, reworded where the chat wording assumes a user talking: no
+    question-or-request split, no waiting for the user's say-so (the step is
+    the say-so for its own work, and makes only the changes it asks for), a
+    refused tool isn't tried again another way and goes in the closing reply,
+    disagreement goes in the reply, and a scope limit given with the plan
+    holds for the whole step. The lines on basing claims, finding the cause
+    and looking before overwriting are the very same text as the chat's.
+  - **Then the step framing**, a role description of the job (alone on one
+    step; asks the user by saying so and stopping; done means the work is
+    finished, checked and reported; the plan is not its to change). It lives
+    in `content/prompts/plan/step-framing.md`, read by `stepFraming` in
+    `backend/prompt/stepFraming.ts`. It is written like a persona but is not
+    one: it isn't in `content/personas`, the persona picker or Settings, and
+    no persona can replace it. It is read once when a run starts, with the
+    rest of the step prompt, and every step and retry of that run uses that
+    text (a plan never changes while it runs); an edit takes effect on the
+    next run (Run, Continue, or the resume after a restart). If the file is
+    missing, empty or unreadable, steps get no framing and still run with the
+    step working rules alone; nothing fails and nothing is shown.
+  - **No persona and no rules of yours.** The persona and `~/.wicho/rules.md`
+    apply to chats only; a step's prompt has neither, not even the "standing
+    rules" heading.
+  - **Step wording for the tool groups** where the chat's doesn't fit (a
+    group's optional `stepInstructions`, used instead of its `instructions`):
+    Threads, Todos, Ideas and action items, Disk, Write, Worktrees and
+    Terminal. They say what really happens in a step: approvals still pause
+    the step until you answer, a denied change isn't retried another way, a
+    note doesn't end the step, a worktree is left for later steps. Skills,
+    Web, Images and Thinking keep the chat's wording. The plan group's
+    instructions and `create_plan` are left out, as before.
+  - **Kept as in the chat:** the project's instructions (`AGENTS.md`), the
+    skills list, the home folder, working directory and session lines, the
+    same tools minus `create_plan`, and the per-step user message.
+
+  **The chat's system prompt is unchanged** by any of this, byte for byte, so
+  its prompt cache is too (`backend/__tests__/stepContext.test.ts`,
+  `rules.test.ts`; the read-once rule in `runStart.test.ts`). **Not built
+  yet**, as later layers: moving the step-ending lines (`STEP_NOTES_NOTE`,
+  `STEP_STUCK_NOTE` in `shared/harness/plan.ts`) from the step message into
+  the system prompt, a replay comparing step runs with and without the
+  framing, and an optional rules file just for steps.
 - A path the model made up, where neither it nor its folder exists, is answered with an error
   that tells it to use `locate_path` or ask you, for its first two such guesses
   in a session; only a model that keeps guessing is brought to you with the
@@ -1269,6 +1316,11 @@ the cause before fixing live in the common baseline, not in personas, so every
 persona gets them and none repeats them. A persona that repeats one (for
 example "say what you didn't check") makes the model list read-only looks it
 could have done, so leave those lines out.
+
+Personas apply to chats only. A plan step gets no persona; it gets the step
+framing (`content/prompts/plan/step-framing.md`) instead, written by the same
+principle but not a persona and not in the picker (see "A plan step's system
+prompt" in [What the model is told](#what-the-model-is-told)).
 
 - **Where they live.** One file per persona, ending in `.md`, in the app's
   `content/personas` folder of the project. They ship with the app and
@@ -1638,7 +1690,9 @@ and "Principles: full wording").
   in the tool context request, sent when a run starts; the answer's `step`
   field), and the page's own request doesn't ask.
   The step list differs from the chat's, so a llama.cpp prompt cache is shared
-  between steps but not between a step and the chat. Every step's prompt also
+  between steps but not between a step and the chat. The step's system prompt
+  also opens differently (step working rules and the step framing, no persona,
+  no rules file; see [What the model is told](#what-the-model-is-told)). Every step's prompt also
   ends with: "If you can't do this step as written, say why in your reply and
   stop, or ask the user what to do. The plan is not yours to change."
 - Each step always starts with a **fresh context**; there is no setting for

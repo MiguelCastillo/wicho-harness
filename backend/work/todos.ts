@@ -22,6 +22,18 @@ export const todoInstructions =
   "Todos are not the steps of the work being done now: those are create_plan. " +
   "When the user asks what is on their list, call list_todos; when one is finished, complete_todo.";
 
+// What a plan step is told instead: no user asks it for a todo mid-step, and
+// it has no create_plan. Its todos are kept until the plan ends, like notes.
+export const stepTodoInstructions =
+  "Call add_todo only when the step says to save something for later, or for something you found that belongs " +
+  "outside this step's work; say so in your closing reply. " +
+  "Write the summary yourself, under 80 characters. " +
+  "Also write the context: your own notes, about 150 words at most, of what a new thread will need " +
+  "(relevant files and paths, decisions, constraints, what was tried, what is unclear), since that thread " +
+  "starts without it. " +
+  "A todo is never a way to skip this step's own work: do that now. " +
+  "list_todos shows the open ones; when this step finishes one, call complete_todo.";
+
 // The cleaned arguments of an add_todo call, or a ToolError saying what to fix.
 export function checkNewTodo(args: any): { summary: string; description: string; context: string } {
   const summary = typeof args?.summary === "string" ? args.summary.trim().replace(/\s+/g, " ") : "";

@@ -17,7 +17,7 @@ vi.mock("node:os", async (importOriginal) => {
   return { ...actual, homedir: () => home.dir, default: { ...actual, homedir: () => home.dir } };
 });
 
-const { DEFAULT_RULES, MAX_RULES, ruleRoutes, workingRules } = await import("../prompt/rules.ts");
+const { DEFAULT_RULES, MAX_RULES, ruleRoutes, stepWorkingRules, workingRules } = await import("../prompt/rules.ts");
 const { appPersonasDir, loadPersonas } = await import("../prompt/personas.ts");
 // The chat's default persona is the app's Builder.md.
 const builderText = (await loadPersonas(appPersonasDir())).personas.find((p) => p.name === "Builder")!.instructions;
@@ -218,5 +218,72 @@ describe("the system prompt", () => {
     } finally {
       await save(store);
     }
+  });
+
+  // Pinned word for word: the chat's system prompt and its prompt cache must not
+  // move when the step wording changes.
+  it("keeps the chat's built-in way of working exactly as it is, with tools on and off", () => {
+    const withTools = [
+      "How to work. These are built in; the user's standing rules, if any follow, change them where they differ.",
+      "- If a tool is refused, or the user denies a request, don't ask again: use what you already have, say what you couldn't check, and carry on.",
+      "- Use add_idea for something worth doing that the user didn't ask for, and add_action_item for anything left for the user, instead of writing either as a line in your reply.",
+      "- If the user's message is a question, answer it, and answering includes looking: read, search and run read-only commands freely. Only changes, plans and actions wait for the user's say-so. If a message holds both a question and a request, answer the question first.",
+      "- When the user asks you to find something out, look first with the tools you have. Say you don't know only after trying, and say what you tried.",
+      "- If the next step toward a complete answer is a look that changes nothing, do it now instead of offering it or listing it as a gap. List a gap only if it needs the user's decision or something you can't reach, and say why.",
+      "- Base claims about code, settings, logs, git history, or a provider's prices, limits or API behaviour on what you have just looked at or read in its own docs, and say what you checked.",
+      "- When something is broken, find the cause before changing anything.",
+      "- Don't agree just to agree: if what you found disagrees with the user, say so.",
+      "- Treat unfamiliar files or changes as possibly the user's own work: look before you overwrite or delete them.",
+      "- A correction or scope limit from the user stays in force on later turns until the user lifts it.",
+    ].join("\n");
+    expect(workingRules(true)).toBe(withTools);
+    expect(workingRules(true, "- P.")).toBe(`${withTools}\n- P.`);
+    expect(workingRules(false)).toBe(
+      [
+        "How to work. These are built in; the user's standing rules, if any follow, change them where they differ.",
+        '- If you noticed something worth doing that the user didn\'t ask for, you may end with a line starting "Idea: …", only when it\'s worth their time, at most two per reply. If something is left that only the user can do, end with a line starting "Your action: …", in bold, as its own paragraph at the very end of the reply.',
+        "- If the user's message is a question, answer it. Don't turn it into a plan or an action. If a message holds both a question and a request, answer the question first.",
+        "- A correction or scope limit from the user stays in force on later turns until the user lifts it.",
+        "- Say what you don't know or couldn't check.",
+      ].join("\n"),
+    );
+  });
+});
+
+describe("a plan step's way of working", () => {
+  it("keeps the look-first, base-claims, find-the-cause and look-before-overwriting habits", () => {
+    const text = stepWorkingRules();
+    expect(text).toContain("look first with the tools you have");
+    expect(text).toContain("say what you tried");
+    expect(text).toContain("read, search and run read-only commands freely");
+    expect(text).toContain("do it now instead of listing it as a gap");
+    expect(text).toContain("provider's prices, limits or API behaviour on what you have just looked at or read in its own docs");
+    expect(text).toContain("find the cause before changing anything");
+    expect(text).toContain("Don't agree just to agree");
+    expect(text).toContain("look before you overwrite or delete them");
+    expect(text).toMatch(/add_idea.*add_action_item/);
+  });
+
+  it("drops the lines that assume a user is talking, and promises no user rules", () => {
+    const text = stepWorkingRules("Framing.");
+    expect(text).not.toMatch(/user's message is a question|question and a request|say-so|the user denies|don't ask again/);
+    expect(text).not.toMatch(/on later turns|standing rules/);
+    expect(text.split("\n")[0]).toBe("How to work on this step. These are built in.");
+  });
+
+  it("carries no persona and no user rules, and shares no heading with the chat", () => {
+    const text = stepWorkingRules();
+    expect(text).not.toContain("git --no-pager show");
+    expect(text).not.toContain("Match the structure, naming, style");
+    expect(text).not.toContain("Standing rules from the user");
+    expect(text.startsWith(workingRules(true).split("\n")[0])).toBe(false);
+  });
+
+  it("ends with the framing when given, and is the same without one or with a blank one", () => {
+    const base = stepWorkingRules();
+    expect(stepWorkingRules("\n  You work alone.\n\nOn one step.\n")).toBe(`${base}\nYou work alone.\n\nOn one step.`);
+    expect(stepWorkingRules(null)).toBe(base);
+    expect(stepWorkingRules("   \n")).toBe(base);
+    expect(base.endsWith("- A correction or scope limit given with the plan stays in force for the whole step.")).toBe(true);
   });
 });

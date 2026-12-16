@@ -20,6 +20,17 @@ export const replyNoteInstructions =
   'If one of them is turned off in Settings, write that one as a plain line at the end of your reply instead: ' +
   '"Idea: …", or "Your action: …" in bold as its own paragraph.';
 
+// What a plan step is told instead: in a step a note never ends the reply
+// (the harness keeps it until the plan ends and the step runs on), so the
+// chat's "your reply ends after the call" would be wrong there.
+export const stepReplyNoteInstructions =
+  NOTE_KINDS.map((k) => `${k.tool}: ${noteDescription(k)}`).join("\n") +
+  "\nEach is shown to the user in its own box, so don't repeat it in your reply text. " +
+  "In a plan step a note doesn't end your reply: notes are kept until the plan ends, and you go on with the " +
+  "step and still end it with a written closing reply. " +
+  'If one of them is turned off in Settings, write that one as a plain line at the end of your reply instead: ' +
+  '"Idea: …", or "Your action: …" in bold as its own paragraph.';
+
 // The cleaned text of a note call, or a ToolError saying what to fix.
 export function checkNote(args: any): string {
   const text = typeof args?.text === "string" ? args.text.trim().replace(/\s+/g, " ") : "";

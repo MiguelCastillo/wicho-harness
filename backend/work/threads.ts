@@ -62,6 +62,16 @@ export const threadInstructions =
   "a model and costs money, so don't use it first. Never say you don't know what a thread did without reading it, " +
   "and don't guess from the report alone.";
 
+// What a plan step is told instead: a step has no user talking to it and
+// can't make a plan, so it reads a thread only when its own work needs what
+// that thread did.
+export const stepThreadInstructions =
+  "Threads are plans this chat ran apart from it. When this step needs what a thread did or found, call " +
+  "read_plan_results: it gives a short overview: the outcome, each step with its note, the result, the files " +
+  "changed and the worktrees. Call it with `step` (the step's number) only to see why one step went wrong. Call " +
+  "summarize_plan_results, with in `focus` what you need, only when the overview and a step can't give it: it " +
+  "sends the whole thread to a model and costs money. Never guess what a thread did from its report alone.";
+
 const clip = (text: string, max: number) => {
   const one = text.replace(/\s+/g, " ").trim();
   return one.length > max ? `${one.slice(0, max).trimEnd()}…` : one;

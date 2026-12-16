@@ -7,7 +7,8 @@ import { audit, noteSession, whoOf } from "../platform/audit.ts";
 import { currentCause, newId, runWithCause } from "../platform/auditContext.ts";
 import { DISK_TOOLS, checkAttachments, checkWorkingDir } from "./disk.ts";
 import { HttpError, type Route, readJson, sendJson } from "../api/http.ts";
-import { governingRules, readRules, workingRules } from "../prompt/rules.ts";
+import { governingRules, readRules, stepWorkingRules, workingRules } from "../prompt/rules.ts";
+import { stepFraming } from "../prompt/stepFraming.ts";
 import { readRecentFolders, withFolder, writeRecentFolders } from "../sessions/recentFolders.ts";
 import { load, save } from "../sessions/store.ts";
 import {
@@ -33,9 +34,9 @@ import { DATA_NAME, dataPathText } from "../../shared/lib/dataNames.ts";
 import { readSession, sessionFolder } from "../sessions/sessionFile.ts";
 import { SKILL_TOOLS, loadSkills, skillSources, skillsPromptText } from "../prompt/skills.ts";
 import { sessionHash } from "../../shared/state/sessionRoute.ts";
-import { THREAD_TOOLS, threadInstructions } from "../work/threads.ts";
-import { TODO_TOOLS, todoInstructions } from "../work/todos.ts";
-import { REPLY_NOTE_TOOLS, replyNoteInstructions } from "./replyNotes.ts";
+import { THREAD_TOOLS, stepThreadInstructions, threadInstructions } from "../work/threads.ts";
+import { TODO_TOOLS, stepTodoInstructions, todoInstructions } from "../work/todos.ts";
+import { REPLY_NOTE_TOOLS, replyNoteInstructions, stepReplyNoteInstructions } from "./replyNotes.ts";
 import { TERMINAL_TOOLS, exec } from "./terminal.ts";
 import { JOB_TOOLS } from "./jobTools.ts";
 import { WEB_TOOLS } from "./web.ts";
@@ -51,8 +52,11 @@ interface Group {
   // What the model should know to use this group's tools well. Part of the
   // system prompt, which never changes (see toolsSystemPrompt).
   instructions: string;
-  // What a plan step's request has in its place, when it differs: a step is
-  // not offered create_plan, so it must not be told how to use it.
+  // What a plan step's request has in its place, only where the chat wording
+  // is wrong for a step: a step has no create_plan and no one talking to it,
+  // a note doesn't end its reply, and an approval pauses it until the user
+  // answers (the same prompt as in chat; in a thread the chat's note carries
+  // it). Groups without one give a step their chat text.
   stepInstructions?: string;
 }
 
@@ -66,7 +70,7 @@ const GROUPS: Group[] = [
       "plan runs in a thread of its own, the chat that started it gets a short report, and the model can " +
       "read the thread, or ask its own model for a fuller summary, when you ask about the result.",
     instructions: `${planInstructions}\n\n${threadInstructions}`,
-    stepInstructions: threadInstructions,
+    stepInstructions: stepThreadInstructions,
   },
   {
     id: "todos",
@@ -75,6 +79,7 @@ const GROUPS: Group[] = [
       "Things you want to come back to. When you ask, the model saves one in the session; My Todos, on the " +
       "empty chat, lists them across sessions and starts one where it was saved.",
     instructions: todoInstructions,
+    stepInstructions: stepTodoInstructions,
   },
   {
     id: "replyNotes",
@@ -83,6 +88,7 @@ const GROUPS: Group[] = [
       "Instead of writing an idea or something left for you at the end of a reply, the model hands it over as a " +
       "note shown in its own box under the reply. Not available to side questions.",
     instructions: replyNoteInstructions,
+    stepInstructions: stepReplyNoteInstructions,
   },
   {
     id: "skills",
@@ -107,6 +113,12 @@ const GROUPS: Group[] = [
       "their absolute path, call the disk tools with it: the user is asked to allow it. If they name one without " +
       'its path ("my notes", "the wicho project"), don\'t guess paths: call locate_path and they\'ll pick it. ' +
       "Mention which files you looked at.",
+    stepInstructions:
+      "Relative paths are relative to the working directory, named at the end of this prompt. Other files and " +
+      'folders the user attached are in "Chat update" notes on the step\'s message; the latest one is current. ' +
+      "If the step needs another file or folder on this computer and you have its absolute path, call the disk " +
+      "tools with it: the user is asked to allow it, and the step waits for the answer. If you only know it by " +
+      "name, don't guess paths: call locate_path and the user picks it. Mention which files you looked at.",
   },
   {
     id: "write",
@@ -118,6 +130,11 @@ const GROUPS: Group[] = [
       "You can create and change files with write_file and edit_file. The user sees each change and approves " +
       "it before it's written; if they don't, ask what they'd like instead. Read a file before editing it, and " +
       "use edit_file for changes to part of a file.",
+    stepInstructions:
+      "You can create and change files with write_file and edit_file. The user sees each change and approves " +
+      "it before it's written, unless they chose to approve all changes for this session; the step waits for " +
+      "the answer. If they don't approve, nothing is written: don't make the change another way, and say in your " +
+      "closing reply what was refused. Read a file before editing it, and use edit_file for changes to part of a file.",
   },
   {
     id: "worktree",
@@ -132,6 +149,14 @@ const GROUPS: Group[] = [
       "using its path as cwd. It holds only the files git tracks, so install dependencies before running " +
       "tests. Remove it with remove_worktree when done: that is the one step the user is asked to approve. " +
       "The branch and its commits stay.",
+    stepInstructions:
+      "To change a repo without touching the user's own checkout, call create_worktree with the repo's path " +
+      "(it must be in their home folder). It makes the worktree on a new branch in this session's own folder " +
+      "without asking the user, and you can then read, write and run commands in it with no further approval, " +
+      "using its path as cwd. It holds only the files git tracks, so install dependencies before running " +
+      "tests. If an earlier step already made one, keep working in it. Leave it in place when this step ends: " +
+      "later steps and the user build on it. Call remove_worktree only when the step asks for it; the user is " +
+      "asked to approve that, and the branch and its commits stay.",
   },
   {
     id: "web",
@@ -182,6 +207,14 @@ const GROUPS: Group[] = [
       "before it runs. Run one command at a time, explain what it's for, and never run anything destructive " +
       "(rm -rf, force pushes, resets) unless the user asked for it. Whenever a tool needs the user's approval, " +
       "always fill `reason` with one plain sentence about why, in terms of what the user asked for, not a " +
+      "restatement of the command or path (good: 'Checking which commit that hash is'; bad: 'Running git log').",
+    stepInstructions:
+      "You can run shell commands with run_command, for example git, gh or npm; it runs on the user's computer, " +
+      "which has network access and their credentials even though you don't. The user approves each command " +
+      "before it runs, unless they chose to approve all commands for this session, and the step waits for the " +
+      "answer. Run one command at a time, explain what it's for, and never run anything destructive " +
+      "(rm -rf, force pushes, resets) unless the step asks for it. Whenever a tool needs the user's approval, " +
+      "always fill `reason` with one plain sentence about why, in terms of this step's work, not a " +
       "restatement of the command or path (good: 'Checking which commit that hash is'; bad: 'Running git log').",
   },
 ];
@@ -271,6 +304,10 @@ const isOffered = (ctx: ToolContext, t: ToolSpec) => ctx.store.toolsEnabled && !
 // shared by every session in a project, and a session reuses another's cache
 // up to the first line that differs.
 // personaText is the chat's persona instructions (personas/*.md).
+// A plan step (forStep) opens instead with the step's working rules and the
+// step framing (framingText, content/prompts/plan/step-framing.md; null when
+// the file is missing or broken): no persona and no user rules, which are for
+// chats only. Everything after the opening is built the same way.
 function toolsSystemPrompt(
   promptDir: string | null,
   rulesText: string,
@@ -280,6 +317,7 @@ function toolsSystemPrompt(
   skillsText = "",
   project: ProjectInstructions | null = null,
   forStep = false,
+  framingText: string | null = null,
 ): string {
   // The built-in way of working comes first (the same for everyone), then the
   // user's rules, which tune it; the tools' help, the home folder and the
@@ -288,7 +326,9 @@ function toolsSystemPrompt(
   // chat in a project, so the cache stays shared); with tools off they end
   // the prompt, since the principles apply either way.
   const rules = governingRules(rulesText);
-  const start = [workingRules(withTools, personaText), ...(rules ? [rules] : [])];
+  const start = forStep
+    ? [stepWorkingRules(framingText)]
+    : [workingRules(withTools, personaText), ...(rules ? [rules] : [])];
   const projectPart = project ? [projectInstructionsText(project)] : [];
   if (!withTools) return [...start, ...projectPart].join("\n\n");
   return [
@@ -438,12 +478,15 @@ export async function toolContextAnswer(body: any, host: unknown) {
     systemPrompt: toolsSystemPrompt(...promptPieces),
     // A plan step is not offered create_plan (a running plan never changes),
     // so its request has neither the definition nor the text that explains
-    // it. Built only when the caller asks (a run does; the page doesn't).
+    // it. It opens with the step framing instead of the persona and the
+    // user's rules (see toolsSystemPrompt); the framing is read here, when a
+    // run asks at its start. Built only when the caller asks (a run does; the
+    // page doesn't).
     ...(body.forSteps === true
       ? {
           step: {
             definitions: withoutTools ? [] : TOOLS.filter((t) => t.name !== PLAN_TOOL).map((t) => t.definition),
-            systemPrompt: toolsSystemPrompt(...promptPieces, true),
+            systemPrompt: toolsSystemPrompt(...promptPieces, true, (await stepFraming()).text),
           },
         }
       : {}),
