@@ -97,6 +97,10 @@ export interface Tracked {
   failed(e: unknown): void;
   // The body has finished or broken: pass the error pipeline rejected with, if any.
   end(error?: unknown): void;
+  // How the request ended ("done", "client-closed", ...), once failed or end
+  // has been called; undefined before. The wire recording (wireRecording.ts)
+  // saves the same word the log line has.
+  outcome(): string | undefined;
 }
 
 // What the log reads from a stream is the wire's own business (see tap.ts in
@@ -125,6 +129,7 @@ export function track(req: IncomingMessage, res: ServerResponse, connector: stri
   let clientGone = false;
   let upstreamError: unknown;
   let done = false;
+  let ended: string | undefined;
   // Token counts, for a reply on a wire's path (Messages or Chat Completions).
   const usage = method === "POST" ? tapForPath(path) : undefined;
   // The request's own fields (thinking settings and the like), once seen.
@@ -164,6 +169,7 @@ export function track(req: IncomingMessage, res: ServerResponse, connector: stri
   const finish = (outcome: string, extra: Record<string, unknown> = {}) => {
     if (done) return;
     done = true;
+    ended = outcome;
     open.delete(id);
     const ms = Date.now() - startedAt;
     if (outcome === "done" && (method === "GET" || method === "HEAD") && ms < SLOW_MS) return;
@@ -227,5 +233,6 @@ export function track(req: IncomingMessage, res: ServerResponse, connector: stri
       if (e !== undefined) return finish("upstream-error", errorFields(e));
       finish("done");
     },
+    outcome: () => ended,
   };
 }

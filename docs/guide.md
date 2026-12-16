@@ -3588,6 +3588,79 @@ app and a model server. Captures go to `tmp/wire/<label>-<date>/`.
   reply, then stops the app and relay. The capture folder also gets the app's
   log and each chat's saved `session.json` to compare with the wire.
 
+## Recording model traffic (the Dev tab)
+
+**Record model traffic** (Settings → Dev, off by default; the `recordWire`
+preference) records the exact request and streamed reply every model request
+puts over the wire, so debugging rests on the real bytes rather than on what
+`session.json` claims. The proxy (`backend/models/connectors.ts`) decides per
+request, reading the preference on the same settings load it already does, so
+flipping the switch takes effect on the next request with no restart. Only
+requests with a body are recorded (GETs like `/v1/models` never are), and the
+recording never touches the reply: a recording failure is logged once
+(`wire.record-failed`) and the request carries on.
+
+One folder per request under
+`~/.wicho/wire/<chat id or "no-chat">/<request id>/`
+(`backend/platform/wireRecording.ts`):
+
+- `meta.json` — what the request was and how it ended: id, chat, connector,
+  method, path (without its query string, in case a provider puts a key
+  there), model, start and end time, outcome, the kept headers and the
+  dropped-header count per side, sizes, the response's status and chunk count,
+  and the token counts and stop reason from the wire's own tap.
+- `request.bin` / `response.bin` — both bodies, byte for byte.
+- `chunks.jsonl` — one line per response chunk: time in ms since the request
+  started, its offset and its size.
+
+The request id is the proxy's own request id: the same id as the `upstream.end`
+log line and the `x-wicho-request` response header. The chat folder is decided
+server-side from the chat the request names; only a well-formed id of a saved
+chat is accepted, anything else goes under `no-chat`.
+
+**Headers: an allow-list, never a deny-list.** Only these names are kept,
+values as they were: on requests `content-type`, `anthropic-version` and
+`anthropic-beta`; on responses `content-type`, `request-id` (Anthropic's) and
+`x-request-id` (OpenAI-style servers). Everything else is dropped, not masked,
+and the recording keeps only HOW MANY were dropped per side — no names. So an
+API key, a cookie or a header nobody thought of never reaches the disk. Adding
+a name means changing `WIRE_HEADER_ALLOW_LIST` in
+`backend/platform/wireRecording.ts` and its test. Files are owner-only, and
+every write goes through `backend/io/fs.ts` in batched mode, so the audit log
+gets one line per file per minute and never the content.
+
+**Cleanup: after 3 days, unless kept.** At start-up and then every hour,
+`pruneRecordings` deletes recordings whose start is more than 3 days old
+(`WIRE_RETENTION_MS` in `shared/lib/wireRetention.ts`), skipping kept ones and
+ones still being written; a chat's folder goes when its last recording does.
+The viewer marks, unmarks and deletes through the `/api/wire` routes
+(`backend/api/wireRoutes.ts`, behind the same `isAllowed` gate as every route;
+headers are filtered by the allow-list again on the way out, so an edited
+`meta.json` can't serve a key either).
+
+**The viewer.** Dev-only for now, a page of its own
+(`frontend/components/wire/WireViewer.tsx`) at `#/wire`, one recording at
+`#/wire/<chat>/<id>`, opened in its own browser tab by the Dev tab's
+"Recordings → Open viewer" link. The list groups recordings by chat, newest
+first, with a chat filter. A recording's page shows the request as its wire
+reads it (`shared/connections/requestView.ts`, one reader per wire, picked by
+path like `tapForPath` — the page never reads a vendor's field itself): model
+and parameters, the system prompt, the tools with their input schemas, and
+every message including thinking sent back; then the reply in arrival order
+(`shared/connections/replyView.ts`) with per-part times, the server's timings,
+token counts and stop reason; both raw bodies behind Show buttons; and
+**Compare with previous request**, which finds the same chat's earlier request
+and highlights the first differing character (`compareRequests` in
+`shared/lib/textDiff.ts`) — where a request stops matching the one before it.
+
+**Not a model tool.** Nothing about recordings goes into any prompt or tool
+list. When debugging, the assistant reads the recordings as files or via a
+command, not through a tool.
+
+The wire capture scripts above stay as they are; the two are different tools.
+The relay records every exchange with masked headers chosen by name pattern;
+the recorder is in-app, off by default, and keeps only allow-listed headers.
+
 ## Llama options
 
 One preference belongs only to llama.cpp connections: Reasoning effort, a choice list that is unset by default and, when unset, uses medium where the model offers it (details below). Sending thinking back and thinking on every request are not preferences.
@@ -5663,6 +5736,9 @@ and in the headers of requests to its own server, and nowhere else: not in
 (only `hasKey`), not in a prompt, tool result, log or `session.json`. The key that
 unlocks `.keys` lives outside `~/.wicho`, in `~/.config/wicho/secret.key`
 (or `LLAMA_MUI_SECRET_KEY`), so copying `~/.wicho` copies nothing usable.
+Wire recordings (Settings → Dev, see "Recording model traffic") keep only
+headers on their fixed allow-list (`WIRE_HEADER_ALLOW_LIST`); every other
+header is dropped and counted, so a key never lands on disk there.
 Code that writes session data must never be handed a key; nothing scrubs for you.
 
 ### Session files (full wording)

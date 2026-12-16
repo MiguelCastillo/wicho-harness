@@ -11,6 +11,8 @@ import { auditedFetch } from "../io/fetch.ts";
 import { type Api, type Connector, type Kind, type Store, load, save } from "../sessions/store.ts";
 import { REQUEST_ID_HEADER } from "../../shared/connections/tap.ts";
 import { track } from "../platform/upstreamLog.ts";
+import { currentCause } from "../platform/auditContext.ts";
+import { type WireRecorder, chunkTap, recordRequest, requestModel } from "../platform/wireRecording.ts";
 
 const ANTHROPIC_URL = "https://api.anthropic.com";
 
@@ -117,39 +119,52 @@ function nameOrHost(raw: unknown, url: string): string {
 // Forwards /api/c/<id>/v1/... to that connector, streaming the reply so
 // chat tokens arrive as they're generated.
 async function proxy(req: IncomingMessage, res: ServerResponse, id: string, rest: string) {
-  const c = find(await load(), id);
+  const store = await load();
+  const c = find(store, id);
   const controller = new AbortController();
   // Closing the browser request (the Stop button) cancels generation upstream.
   res.on("close", () => controller.abort());
 
   const hasBody = req.method !== "GET" && req.method !== "HEAD";
   const tracked = track(req, res, c.name, rest, kindOf(c));
+  // A model request (one with a body) is recorded when the Dev switch is on,
+  // read for each request (wireRecording.ts). Off: none of this runs.
+  let rec: WireRecorder | undefined;
+  const settle = () => void rec?.end(tracked.outcome());
   let upstream: Response;
   try {
     const payload = hasBody ? new Uint8Array(await readBody(req)) : undefined;
     // The log reads what the request asked for (a stream's thinking blocks mean
     // different things by it), see upstreamLog.ts.
     if (payload) tracked.sent(payload);
-    upstream = await auditedFetch(
-      `${c.url}${rest}`,
-      {
-        method: req.method,
-        headers: {
-          ...authHeaders(c.apiKey, kindOf(c)),
-          ...(req.headers["content-type"] ? { "Content-Type": req.headers["content-type"] } : {}),
-          ...(typeof req.headers["anthropic-version"] === "string" && { "anthropic-version": req.headers["anthropic-version"] }),
-          ...(typeof req.headers["anthropic-beta"] === "string" && { "anthropic-beta": req.headers["anthropic-beta"] }),
-        },
-        body: payload,
-        signal: controller.signal,
-      },
-      { why: "model.proxy" },
-    );
+    const headers: Record<string, string> = {
+      ...authHeaders(c.apiKey, kindOf(c)),
+      ...(req.headers["content-type"] ? { "Content-Type": req.headers["content-type"] } : {}),
+      ...(typeof req.headers["anthropic-version"] === "string" && { "anthropic-version": req.headers["anthropic-version"] }),
+      ...(typeof req.headers["anthropic-beta"] === "string" && { "anthropic-beta": req.headers["anthropic-beta"] }),
+    };
+    if (payload && store.preferences.recordWire) {
+      // The headers as sent: the recording keeps only its allow-list, so the
+      // key in them is dropped there and only counted.
+      rec = recordRequest({
+        id: tracked.id,
+        chat: currentCause().session,
+        connector: c.name,
+        method: req.method ?? "POST",
+        path: rest,
+        model: requestModel(rest, payload),
+        requestHeaders: headers,
+        requestBody: payload,
+      });
+    }
+    upstream = await auditedFetch(`${c.url}${rest}`, { method: req.method, headers, body: payload, signal: controller.signal }, { why: "model.proxy" });
   } catch (e: any) {
     tracked.failed(e);
+    settle();
     throw new HttpError(502, `Can't reach ${c.name}: ${describeNetworkError(e)}`);
   }
   tracked.answered(upstream.status);
+  rec?.response(upstream.status, upstream.headers);
   res.statusCode = upstream.status;
   for (const h of ["content-type", "cache-control"]) {
     const v = upstream.headers.get(h);
@@ -159,16 +174,18 @@ async function proxy(req: IncomingMessage, res: ServerResponse, id: string, rest
   if (hasBody) res.setHeader(REQUEST_ID_HEADER, tracked.id);
   if (!upstream.body) {
     res.end();
-    return tracked.end();
+    tracked.end();
+    return settle();
   }
   // Rejects when the browser aborts mid-stream or the model server's connection
   // breaks; the reply can't say so any more, so the log does (upstreamLog.ts).
   const body = Readable.fromWeb(upstream.body as any);
   tracked.watch(body);
-  await pipeline(body, tracked.counter, res).then(
+  await (rec ? pipeline(body, tracked.counter, chunkTap(rec), res) : pipeline(body, tracked.counter, res)).then(
     () => tracked.end(),
     (e) => tracked.end(e),
   );
+  settle();
 }
 
 // Handles /api/c/* and /api/connectors/*; returns false for anything else.

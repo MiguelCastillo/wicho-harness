@@ -44,11 +44,13 @@ import PetsOutlinedIcon from "@mui/icons-material/PetsOutlined";
 import ChatOutlinedIcon from "@mui/icons-material/ChatOutlined";
 import SmartphoneOutlinedIcon from "@mui/icons-material/SmartphoneOutlined";
 import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
+import CodeOutlinedIcon from "@mui/icons-material/CodeOutlined";
 import { type ConnectorList, type TestResult, createConnector, deleteConnector, getConnectors, testConnector, updateConnector } from "../../../shared/api";
 import type { Api, Kind, Connector } from "../../../shared/types/index";
 import AgentSection from "./AgentSection";
 import SkillsSection from "./SkillsSection";
 import ChatSection from "./ChatSection";
+import DevSection from "./DevSection";
 import LlamaSection from "./LlamaSection";
 import { useConnectorKinds } from "../../hooks/useConnectorKinds";
 import ModelsSection from "../models/ModelsSection";
@@ -71,6 +73,7 @@ const ALL_SECTIONS = [
   { id: "llama", label: "Llama", icon: <PetsOutlinedIcon />, Component: LlamaSection },
   { id: "paired-sessions", label: "Pairing", icon: <SmartphoneOutlinedIcon />, Component: PairedSessionsSection },
   { id: "usage", label: "Usage", icon: <BarChartOutlinedIcon />, Component: UsageSection },
+  { id: "dev", label: "Dev", icon: <CodeOutlinedIcon />, Component: DevSection },
 ];
 
 // Pages that exist only for one kind of connector.

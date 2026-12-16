@@ -195,7 +195,7 @@ export type BatchedOptions = { mode?: number; dirMode?: number; sync?: boolean }
 
 // Writes `file` through a temporary file and a rename, so a crash mid-write
 // cannot leave it cut short; makes its folder first. Counts as one write of `file`.
-export function writeAtomicBatched(file: string, data: string, options: BatchedOptions, { why }: Why): Promise<void> {
+export function writeAtomicBatched(file: string, data: string | Uint8Array, options: BatchedOptions, { why }: Why): Promise<void> {
   return batched(why, file, sizeOf(data), async () => {
     await nodeMkdir(dirnameOf(file), { recursive: true, mode: options.dirMode });
     const tmp = `${file}.tmp`;
@@ -224,7 +224,7 @@ export function writeAtomicBatched(file: string, data: string, options: BatchedO
 }
 
 // Adds to the end of `file`, making its folder first. Counts as one write.
-export function appendBatched(file: string, data: string, options: BatchedOptions, { why }: Why): Promise<void> {
+export function appendBatched(file: string, data: string | Uint8Array, options: BatchedOptions, { why }: Why): Promise<void> {
   return batched(why, file, sizeOf(data), async () => {
     await nodeMkdir(dirnameOf(file), { recursive: true, mode: options.dirMode });
     await appendFile(file, data, { mode: options.mode });

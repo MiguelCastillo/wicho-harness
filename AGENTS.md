@@ -160,8 +160,10 @@ discussing it with you. In the guide's words (docs/guide.md, "Words used here"):
 
 A saved key lives encrypted in `~/.wicho/.keys` and in request headers to its
 own server, and nowhere else: not in `settings.json`, a browser response (only
-`hasKey`), a prompt, tool result, log or `session.json`. Code that writes
-session data must never be handed a key; nothing scrubs for you.
+`hasKey`), a prompt, tool result, log or `session.json`. Wire recordings
+(Settings → Dev) keep only headers on their fixed allow-list; every other
+header is dropped and counted, so a key never lands on disk there. Code that
+writes session data must never be handed a key; nothing scrubs for you.
 Details: docs/guide.md, "API keys (full wording)".
 
 ## Session files

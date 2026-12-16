@@ -12,6 +12,7 @@ import { log, logHint, logProcessEnd, pruneLogs } from "./log.ts";
 import { liveRunIds } from "../sessions/runners.ts";
 import { openRequests } from "./upstreamLog.ts";
 import { startWatching } from "../models/watch.ts";
+import { startRecordingCleanup } from "./wireRecording.ts";
 
 export type Mode = "prod" | "dev" | "preview";
 
@@ -19,6 +20,8 @@ export function logServing(httpServer: Server | null, mode: Mode): void {
   logProcessEnd();
   pruneLogs();
   startAuditPruning();
+  // Not awaited: the pass never throws and the server needn't wait for it.
+  void startRecordingCleanup();
   log("server.start", { mode, node: process.version, cwd: process.cwd() });
   if (httpServer) {
     const announce = () => {

@@ -6,6 +6,7 @@ import Welcome from "./components/chat/Welcome";
 import { ApiError, getConnectors } from "../shared/api";
 import Pair from "./components/settings/Pair";
 import UnpairedPairing from "./components/settings/UnpairedPairing";
+import WireViewer from "./components/wire/WireViewer";
 import { WELCOME_HASH, hasWelcomeMarker, settingsHash, welcomeHidden, welcomeRedirect } from "./state/welcomeState";
 import { openChatHash, routeSession } from "../shared/state/sessionRoute";
 
@@ -37,6 +38,8 @@ export default function App() {
   const onWelcome = /^#\/welcome/.test(hash);
   // "#/pair/<code>": a phone that scanned the QR code in Settings → Phone.
   const pairing = hash.match(/^#\/pair\/([\w-]+)/);
+  // "#/wire" and "#/wire/<chat>/<id>": the wire recordings viewer.
+  const onWire = /^#\/wire(\/|$)/.test(hash);
 
   // On load, a first-time user (no connectors, checklist not exited) goes to
   // the checklist; nothing shows until that's known. A page opened straight
@@ -52,12 +55,15 @@ export default function App() {
         return "stay" as const;
       })
       .then((d) => {
-        if (d === "redirect" && !/^#\/(settings|welcome)/.test(location.hash)) location.replace(WELCOME_HASH);
+        if (d === "redirect" && !/^#\/(settings|welcome|wire)/.test(location.hash)) location.replace(WELCOME_HASH);
         setBooted(true);
       });
   }, []);
   if (pairing) return <Pair token={pairing[1]} />;
   if (unpaired) return <UnpairedPairing />;
+  // The wire recordings viewer is a page of its own, opened in its own tab
+  // from Settings → Dev: no chat is mounted under it.
+  if (onWire) return <WireViewer hash={hash} />;
   if (!booted) return <CircularProgress sx={{ display: "block", mx: "auto", mt: 12 }} />;
 
   return (

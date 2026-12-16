@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dataDir } from "../platform/dataDir.ts";
 import path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -270,6 +270,50 @@ describe("the reasoning effort preference", () => {
 
   it("must be a string", async () => {
     await expect(invoke("PATCH", { reasoningEffort: 3 })).rejects.toThrow(/Invalid preference/);
+  });
+});
+
+describe("the record model traffic preference (Settings → Dev)", () => {
+  const settingsFile = () => path.join(dataDir(home.dir), "settings.json");
+  const writeSettings = (preferences: object) => {
+    mkdirSync(dataDir(home.dir), { recursive: true });
+    writeFileSync(settingsFile(), JSON.stringify({ preferences }));
+  };
+  const savedPreferences = () => JSON.parse(readFileSync(settingsFile(), "utf8")).preferences;
+
+  it("is off for a file saved before it existed, and on the route", async () => {
+    writeSettings({ renderMarkdown: false });
+    expect((await load()).preferences.recordWire).toBe(false);
+    expect((await invoke("GET")).body.recordWire).toBe(false);
+  });
+
+  it("reads anything but true in the file as off", async () => {
+    for (const value of ["yes", 1, null, "true", {}]) {
+      writeSettings({ recordWire: value });
+      expect((await load()).preferences.recordWire).toBe(false);
+    }
+  });
+
+  it("is saved on through the route, read back, and turned off again", async () => {
+    writeSettings({});
+    expect((await invoke("PATCH", { recordWire: true })).body.recordWire).toBe(true);
+    expect(savedPreferences().recordWire).toBe(true);
+    expect((await load()).preferences.recordWire).toBe(true);
+    expect((await invoke("PATCH", { recordWire: false })).body.recordWire).toBe(false);
+    expect((await load()).preferences.recordWire).toBe(false);
+  });
+
+  it("must be a boolean, and a bad value saves nothing", async () => {
+    writeSettings({ recordWire: true });
+    await expect(invoke("PATCH", { recordWire: "on" })).rejects.toThrow(/Invalid preference: recordWire/);
+    expect(savedPreferences()).toEqual({ recordWire: true });
+  });
+});
+
+describe("the record model traffic preference with no settings file", () => {
+  it("is off", async () => {
+    rmSync(path.join(dataDir(home.dir), "settings.json"), { force: true });
+    expect((await load()).preferences.recordWire).toBe(false);
   });
 });
 

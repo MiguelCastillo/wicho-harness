@@ -44,6 +44,7 @@ import { whisperRoutes } from "../models/whisper.ts";
 import { scrollTraceRoutes } from "./scrollTrace.ts";
 import { pageWatchRoutes } from "./pageWatch.ts";
 import { pageConnectionRoutes } from "./pageConnection.ts";
+import { wireRoutes } from "./wireRoutes.ts";
 import { startUpdateWatch } from "../sessions/buildFreshness.ts";
 import { startServerVersion } from "../platform/serverVersion.ts";
 
@@ -74,6 +75,7 @@ async function route(r: Route) {
   if (await scrollTraceRoutes(r)) return;
   if (await pageWatchRoutes(r)) return;
   if (await pageConnectionRoutes(r)) return;
+  if (await wireRoutes(r)) return;
   throw new HttpError(404, "Not found");
 }
 

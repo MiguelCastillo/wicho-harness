@@ -596,6 +596,9 @@ export interface Preferences {
   // How plan steps keep their requests under the window: "trim" or
   // "compact". No Settings row draws it yet.
   stepContext: StepContext;
+  // Record what wicho sends to model servers and receives (Settings → Dev).
+  // Off by default.
+  recordWire: boolean;
 }
 // One verification kind the server offers. The server owns the list;
 // the page only draws it.
@@ -827,6 +830,51 @@ export interface UsageReport {
 }
 export const getUsage = (sessionId?: string) =>
   call<UsageReport>("GET", `/api/usage${sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : ""}`);
+
+// Wire recordings (backend/api/wireRoutes.ts, stored by
+// backend/platform/wireRecording.ts): what went over the wire for one model
+// request, for the dev-only viewer. Headers are only the allow-listed ones;
+// the rest are counted, never named. Nothing here is a model tool.
+export interface WireRecordingSummary {
+  // The folder it is under: the chat's id, or "no-chat".
+  chat: string;
+  // The chat's title, or null for no-chat or a chat that is gone.
+  chatTitle: string | null;
+  id: string;
+  // ISO times; endedAt is null while it is still being written.
+  startedAt: string;
+  endedAt: string | null;
+  connector: string;
+  method: string;
+  path: string;
+  model: string | null;
+  keep: boolean;
+  // null when the model server never answered.
+  status: number | null;
+  // How it ended, in upstreamLog.ts's words ("done", "upstream-error", ...).
+  outcome: string | null;
+  requestBytes: number;
+  responseBytes: number;
+  chunks: number;
+  droppedHeaders: { request: number; response: number };
+  // Read by the wire's own tap from the reply's usage; null when it read none.
+  tokens: { input: number; cacheRead: number; cacheWrite: number; output: number } | null;
+  stopReason: string | null;
+}
+export interface WireRecordingDetail extends WireRecordingSummary {
+  request: { headers: Record<string, string>; droppedHeaders: number; bytes: number; base64: string };
+  // null when the model server never answered.
+  response: { status: number; headers: Record<string, string>; droppedHeaders: number; bytes: number; base64: string } | null;
+  // Each response chunk as it arrived: ms since the start, and which bytes of the body.
+  chunkTimes: { t: number; offset: number; bytes: number }[];
+}
+const wirePath = (chat: string, id?: string) => `/api/wire/${encodeURIComponent(chat)}${id ? `/${encodeURIComponent(id)}` : ""}`;
+export const listWireRecordings = () => call<{ recordings: WireRecordingSummary[] }>("GET", "/api/wire");
+export const getWireRecording = (chat: string, id: string) => call<WireRecordingDetail>("GET", wirePath(chat, id));
+export const setWireKeep = (chat: string, id: string, keep: boolean) => call<{ keep: boolean }>("PUT", `${wirePath(chat, id)}/keep`, { keep });
+export const setWireChatKeep = (chat: string, keep: boolean) => call<{ keep: boolean; marked: number }>("PUT", `${wirePath(chat)}/keep`, { keep });
+export const deleteWireRecording = (chat: string, id: string) => call<{ deleted: number }>("DELETE", wirePath(chat, id));
+export const deleteWireChat = (chat: string) => call<{ deleted: number }>("DELETE", wirePath(chat));
 export const pairDevice = (token: string) => call<{ ok: true; name: string }>("POST", "/api/pair", { token });
 // The short code a person types in on the other device names the same pairing as the token.
 export const pairByCode = (code: string) => call<{ ok: true; name: string }>("POST", "/api/pair", { code });

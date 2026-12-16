@@ -22,6 +22,8 @@ const VALIDATORS: Record<keyof Preferences, (v: unknown) => boolean> = {
   // How plan steps keep their requests under the window: "trim" or "compact".
   // No Settings row yet: set in settings.json or by PATCH.
   stepContext: isStepContext,
+  // Settings → Dev: record model traffic.
+  recordWire: (v) => typeof v === "boolean",
 };
 
 // The saved preferences with the server's lists of verification and step check

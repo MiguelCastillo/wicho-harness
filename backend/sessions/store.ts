@@ -78,6 +78,10 @@ export interface Preferences {
   // history summarised in place). "trim" by default; anything else in the file
   // reads as "trim". Set only in settings.json for now: no Settings row.
   stepContext: StepContext;
+  // Record what wicho sends to model servers and what they answer (Settings →
+  // Dev; backend/platform/wireRecording.ts). Off by default; a file without
+  // it, or with anything but true, reads as off.
+  recordWire: boolean;
 }
 
 // The values stepContext may hold, for the preferences route to check against.
@@ -167,7 +171,7 @@ const empty = (): Store => ({
   connectors: [],
   toolsEnabled: true,
   disabledTools: [],
-  preferences: { showContextMeter: true, renderMarkdown: true, showModelName: false, answerVerification: DEFAULT_VERIFICATION, stepCheck: DEFAULT_STEP_CHECK, stepContext: "trim" },
+  preferences: { showContextMeter: true, renderMarkdown: true, showModelName: false, answerVerification: DEFAULT_VERIFICATION, stepCheck: DEFAULT_STEP_CHECK, stepContext: "trim", recordWire: false },
   experiments: { ...EXPERIMENT_DEFAULTS },
   models: {},
   checkCommands: {},
@@ -244,6 +248,8 @@ async function loadNow(): Promise<Store> {
   if (typeof preferences.reasoningEffort !== "string" || preferences.reasoningEffort === "") delete preferences.reasoningEffort;
   // A step mode this version doesn't know reads as "trim".
   if (!isStepContext(preferences.stepContext)) preferences.stepContext = "trim";
+  // Recording is on only when the file says true; anything else reads as off.
+  preferences.recordWire = preferences.recordWire === true;
   // Known experiments only, each a boolean; anything else in the file is dropped.
   const experiments = { ...EXPERIMENT_DEFAULTS };
   for (const key of Object.keys(EXPERIMENT_DEFAULTS) as (keyof Experiments)[]) {
