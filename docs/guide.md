@@ -1511,7 +1511,8 @@ prompt" in [What the model is told](#what-the-model-is-told)).
 ### Skills
 
 A skill is a folder of instructions the model can open when a task matches.
-You write them; the app only reads them.
+You write them; the app only reads them. How to write one, and what a good
+one looks like, is in `docs/skills.md`; this section is how the app treats them.
 
 - **Layout.** Each skill is a folder with a file named `SKILL.md` inside
   a source folder, for example `~/.wicho/skills/pdf-forms/SKILL.md` in the
