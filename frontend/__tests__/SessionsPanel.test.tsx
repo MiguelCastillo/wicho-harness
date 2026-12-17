@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { WorkEntry } from "../../shared/api";
 import type { SessionSummary } from "../../shared/types/index";
@@ -78,6 +78,24 @@ describe("SessionsPanel", () => {
     // Both entries show, each under its own kind's group.
     expect(html).toContain("Make the thing");
     expect(html).toContain("Old one");
+  });
+
+  it("renders a section folded in this browser as folded", () => {
+    const data = new Map([["wicho:panel-work", "0"]]);
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, v),
+      removeItem: (k: string) => void data.delete(k),
+    });
+    try {
+      const html = render({ workEntries: [entry({})] });
+      // The band reads collapsed…
+      expect(html).toMatch(/Work in progress[\s\S]*?aria-expanded="false"/);
+      // …and the section body is not drawn.
+      expect(html).not.toContain("Make the thing");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("keeps the sessions header band as the collapse button, with the new-session button inside it", () => {

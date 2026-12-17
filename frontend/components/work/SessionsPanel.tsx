@@ -35,6 +35,7 @@ import WorkPanel from "./WorkPanel";
 import WorkFilterMenu from "./WorkFilterMenu";
 import JobsPanel from "./JobsPanel";
 import JobsFilterMenu from "./JobsFilterMenu";
+import { readSectionOpen, setSectionOpen } from "../../state/panelSections";
 import { DEFAULT_JOB_BUCKETS, type JobBucket } from "../../state/jobList";
 import { defaultBuckets, type WorkBucket } from "../../state/workList";
 import { buildSessionTree, deleteLockedIds, groupNames, groupTree, type SessionNode } from "../../../shared/state/sessionTree";
@@ -378,10 +379,10 @@ export default function SessionsPanel({
   const [editing, setEditing] = useState<{ id: string; value: string } | null>(null);
   // Rows whose nested sessions are hidden. Kept here only, not saved.
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
-  // The work-in-progress section, open by default. Kept here only, not saved.
-  const [workOpen, setWorkOpen] = useState(true);
-  // The background jobs section, open by default. Kept here only, not saved.
-  const [jobsOpen, setJobsOpen] = useState(true);
+  // The work-in-progress section, open unless folded in this browser.
+  const [workOpen, setWorkOpen] = useState(() => readSectionOpen("work"));
+  // The background jobs section, open unless folded in this browser.
+  const [jobsOpen, setJobsOpen] = useState(() => readSectionOpen("jobs"));
   // Which work buckets the list shows; the filter dropdown sits above the
   // work list. Kept here only, not saved. `null` means "every bucket": a
   // bucket the entries only grow into (a new kind of work card) is checked
@@ -390,10 +391,9 @@ export default function SessionsPanel({
   // Which job buckets the list shows; the filter dropdown sits in the jobs
   // section's header. Kept here only, not saved; In progress to start.
   const [jobBuckets, setJobBuckets] = useState<JobBucket[]>(DEFAULT_JOB_BUCKETS);
-  // The sessions section (search + list), open by default. Kept here only, not
-  // saved: the panel already remembers its width, and the section's state is
-  // per-visit, like the groups' and the work section's.
-  const [sessionsOpen, setSessionsOpen] = useState(true);
+  // The sessions section (search + list), open unless folded in this browser,
+  // like the panel's width and the other sections.
+  const [sessionsOpen, setSessionsOpen] = useState(() => readSectionOpen("sessions"));
   // The checked work buckets, with "every bucket" (null state) resolved
   // against the entries the server sent.
   const checkedWork = workBucketsChecked ?? defaultBuckets(workEntries ?? []);
@@ -473,7 +473,11 @@ export default function SessionsPanel({
       <SectionHeader
         title="Sessions"
         open={sessionsOpen}
-        onToggle={() => setSessionsOpen((o) => !o)}
+        onToggle={() => {
+          const next = !sessionsOpen;
+          setSessionsOpen(next);
+          setSectionOpen("sessions", next);
+        }}
         count={sessions.length}
         action={
           <Tooltip title="New session">
@@ -529,7 +533,11 @@ export default function SessionsPanel({
       <SectionHeader
         title="Work in progress"
         open={workOpen}
-        onToggle={() => setWorkOpen((o) => !o)}
+        onToggle={() => {
+          const next = !workOpen;
+          setWorkOpen(next);
+          setSectionOpen("work", next);
+        }}
         count={(workEntries ?? []).length}
         sx={{ mt: 1, mx: -1 }}
       />
@@ -553,7 +561,11 @@ export default function SessionsPanel({
       <SectionHeader
         title="Background jobs"
         open={jobsOpen}
-        onToggle={() => setJobsOpen((o) => !o)}
+        onToggle={() => {
+          const next = !jobsOpen;
+          setJobsOpen(next);
+          setSectionOpen("jobs", next);
+        }}
         count={(jobs ?? []).length}
         sx={{ mt: 1, mx: -1 }}
       />
