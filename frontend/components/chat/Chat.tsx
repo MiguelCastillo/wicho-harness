@@ -114,7 +114,7 @@ import { createMessageBox, type MessageBox, type PendingDocument, type PendingIm
 import { useVoiceRecorder } from "../../hooks/useVoiceRecorder";
 import { useModelLoad } from "../../hooks/useModelLoad";
 import { loadBarFor, loadChipLabel } from "../../../shared/lib/loadProgress";
-import { LoadingBar } from "../models/LoadingBar";
+
 import { ChatLayout } from "./ChatLayout";
 import JobsTab, { JOBS_TAB_ATTR } from "../work/JobsTab";
 import { holdPin, pinSpacer } from "../../scroll/pinSent";
@@ -3403,13 +3403,18 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
                     {m.status !== "unknown" && (
                       <Box onClick={(e) => e.stopPropagation()} sx={{ flexShrink: 0 }}>
                         {modelBusy === m.id || loadBar ? (
-                          <Box sx={{ minWidth: "2.125rem", display: "flex", alignItems: "center", justifyContent: "center", gap: 1 }}>
-                            {modelBusy === m.id && <CircularProgress size="1rem" />}
-                            {loadBar && (
-                              <Box sx={{ width: "7rem" }}>
-                                <LoadingBar id={m.id} percent={loadBar.percent} />
-                              </Box>
-                            )}
+                          /* One spinner for a load or unload, drawn from the click
+                             (modelBusy) and the server's own state (loadBar), so a
+                             refresh keeps it. Percent rides on the status chip
+                             (loadChipLabel); the ring is determinate only when the
+                             percent is known, else indeterminate. The slot keeps the
+                             icons lined up. */
+                          <Box sx={{ minWidth: "2.125rem", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                            <CircularProgress
+                              size="1rem"
+                              variant={loadBar?.percent != null ? "determinate" : "indeterminate"}
+                              value={loadBar?.percent ?? 0}
+                            />
                           </Box>
                         ) : m.status === "loaded" || m.status === "unloaded" ? (
                           <Tooltip title={m.status === "loaded" ? "Unload model" : "Load model"}>

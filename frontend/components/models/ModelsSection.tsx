@@ -49,7 +49,7 @@ import type { ModelDetails, Connector, Effort, Model } from "../../../shared/typ
 import { loadBarFor } from "../../../shared/lib/loadProgress";
 import { useModelLoad } from "../../hooks/useModelLoad";
 import AnthropicModels from "./AnthropicModels";
-import { LoadingBar } from "./LoadingBar";
+
 import ModelKnobs from "./ModelKnobs";
 import ModelHeader from "./ModelHeader";
 import DefaultButton from "../shared/DefaultButton";
@@ -767,14 +767,26 @@ export default function ModelsSection() {
                     ) : null}
                     {/* The span keeps the tooltip working while the button is disabled. */}
                     {loading[m.id] || loadBar ? (
-                      <Box sx={{ minWidth: "2.125rem", display: "flex", alignItems: "center", justifyContent: "center", gap: 1 }}>
-                        {loading[m.id] && <CircularProgress size="1rem" />}
-                        {loadBar && (
-                          <Box sx={{ width: "7rem" }}>
-                            <LoadingBar id={m.id} percent={loadBar.percent} />
-                          </Box>
-                        )}
-                      </Box>
+                      /* One spinner for a load, drawn from the click (loading)
+                         and the server's own state (loadBar), so a refresh keeps
+                         it. This card has no status chip, so the percent rides on
+                         the tooltip and aria-label; the ring is determinate only
+                         when the percent is known, else indeterminate. The slot
+                         keeps the icons lined up. */
+                      <Tooltip
+                        title={loadBar?.percent != null ? `Loading ${loadBar.percent}%` : `Loading ${m.id}`}
+                      >
+                        <Box sx={{ minWidth: "2.125rem", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                          <CircularProgress
+                            size="1rem"
+                            variant={loadBar?.percent != null ? "determinate" : "indeterminate"}
+                            value={loadBar?.percent ?? 0}
+                            aria-label={
+                              loadBar?.percent != null ? `Loading ${m.id}: ${loadBar.percent}%` : `Loading ${m.id}`
+                            }
+                          />
+                        </Box>
+                      </Tooltip>
                     ) : m.status === "loaded" ? (
                       <Tooltip title="Unload model">
                         <IconButton size="small" onClick={() => setLoaded(m.id, false)} aria-label={`Unload ${m.id}`}>

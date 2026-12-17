@@ -9,7 +9,6 @@ import { StatusIcon } from "../plan/StatusMark";
 import { getSavedModelsConnectorId, pickModelsConnector } from "../../models/modelsConnector";
 import { useModelLoad } from "../../hooks/useModelLoad";
 import { loadBarFor, loadChipLabel } from "../../../shared/lib/loadProgress";
-import { LoadingBar } from "../models/LoadingBar";
 
 function Step({ done, title, children }: { done: boolean; title: string; children: React.ReactNode }) {
   return (
@@ -179,11 +178,6 @@ export default function Welcome() {
                 {kind === "llama" && m.status && (
                   <Chip size="small" variant="outlined" label={loadChipLabel(m.status, loadBar)} color={m.status === "loaded" ? "success" : "default"} />
                 )}
-                {loadBar && (
-                  <Box sx={{ width: "7rem" }}>
-                    <LoadingBar id={m.id} percent={loadBar.percent} />
-                  </Box>
-                )}
                 {kind === "llama" && m.status === "unloaded" && busy !== m.id && (
                   <Tooltip title="Load model">
                     <span>
@@ -198,10 +192,19 @@ export default function Welcome() {
                     </span>
                   </Tooltip>
                 )}
-                {busy === m.id ? (
-                  <Typography variant="body2" role="status">
-                    Loading…
-                  </Typography>
+                {busy === m.id || loadBar ? (
+                  /* One spinner for the load, drawn from the click (busy) and the
+                     server's own state (loadBar), so a refresh keeps it. Percent
+                     rides on the status chip (loadChipLabel); the ring is
+                     determinate only when the percent is known, else
+                     indeterminate. */
+                  <Box role="status" aria-label={`Loading ${m.id}`} sx={{ display: "flex", alignItems: "center" }}>
+                    <CircularProgress
+                      size="1rem"
+                      variant={loadBar?.percent != null ? "determinate" : "indeterminate"}
+                      value={loadBar?.percent ?? 0}
+                    />
+                  </Box>
                 ) : (
                   <Button size="small" variant={selected ? "contained" : "outlined"} disabled={busy !== null || (selected && modelReady(kind, m))} onClick={() => choose(m)}>
                     {selected && modelReady(kind, m) ? "Chosen" : "Use this one"}
