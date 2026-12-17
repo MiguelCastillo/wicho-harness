@@ -76,14 +76,16 @@ function JobRow({ job: j, now, onStop }: { job: JobListItem; now: number; onStop
       .finally(() => setStopping(false));
   };
   return (
-    // The look of a quiet panel (Panel.tsx), without its hover toolbar.
-    <Box sx={PANEL_VARIANTS.actionDone} data-job={`${j.sessionId}/${j.id}`}>
+    // A flowing entry (Panel.tsx's flowEntry): no fill, no left bar, a hairline
+    // under each entry but the last, so rows read as one list, not as boxes.
+    <Box sx={PANEL_VARIANTS.flowEntry} data-job={`${j.sessionId}/${j.id}`}>
       <Box sx={{ width: "100%", minWidth: 0 }}>
         <Typography
           variant="body2"
           title={j.command}
           sx={{
             fontFamily: "monospace",
+            fontWeight: 500,
             overflowWrap: "anywhere",
             display: "-webkit-box",
             WebkitLineClamp: 3,
@@ -93,15 +95,17 @@ function JobRow({ job: j, now, onStop }: { job: JobListItem; now: number; onStop
         >
           {j.command}
         </Typography>
+        {/* The chat it belongs to, right under the title like the work entries'
+            branch line, so both kinds of entry read the same way down. */}
+        <Typography variant="caption" color="text.secondary" component="div" sx={{ overflowWrap: "anywhere" }}>
+          {j.title === null ? "Its chat was deleted" : `In ${j.title || "an untitled chat"}`}
+        </Typography>
         <Box sx={{ mt: 0.5, display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 1 }}>
           <Chip size="small" label={chip.label} color={chip.color} variant={chip.variant} title={STATE_MEANING[state]} />
           <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: "anywhere" }}>
             {[jobDuration(j, now), state === "failed" ? end : ""].filter(Boolean).join(" · ")}
           </Typography>
         </Box>
-        <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.5, overflowWrap: "anywhere" }}>
-          {j.title === null ? "Its chat was deleted" : `In ${j.title || "an untitled chat"}`}
-        </Typography>
         <Collapse in={open} unmountOnExit>
           <Box component="dl" sx={{ m: 0, mt: 0.5, display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 1 }}>
             {detailLines(j).map(([label, value]) => (
@@ -123,11 +127,11 @@ function JobRow({ job: j, now, onStop }: { job: JobListItem; now: number; onStop
         )}
         <Box sx={{ mt: 0.5, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1 }}>
           {j.title !== null && (
-            <Button size="small" component="a" href={sessionHash(j.sessionId)}>
+            <Button size="small" variant="outlined" component="a" href={sessionHash(j.sessionId)}>
               Open chat
             </Button>
           )}
-          <Button size="small" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          <Button size="small" variant="outlined" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
             {open ? "Hide details" : "Details"}
           </Button>
           {onStop && canStop(j) && (
@@ -175,7 +179,7 @@ export default function JobsPanel({
           {checked.length === 0 ? "Nothing is checked; pick which jobs to show with the filter." : "No jobs match."}
         </Typography>
       ) : (
-        <Box sx={{ px: 1, pb: 1, display: "flex", flexDirection: "column", gap: 1 }}>
+        <Box sx={{ pb: 1, display: "flex", flexDirection: "column", gap: 1 }}>
           {jobs.map((j) => (
             <JobRow key={`${j.sessionId}/${j.id}`} job={j} now={now} onStop={onStop} />
           ))}

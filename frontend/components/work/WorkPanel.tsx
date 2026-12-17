@@ -15,7 +15,10 @@ const FILES_SHOWN = 5;
 // Leftover files are never "merged": they still have to be cleaned up.
 const isMerged = (e: WorkEntry) => e.merged && e.uncommitted === 0;
 
-// The chip's look for each state, chosen from the state's wording.
+// The chip's look for each state, chosen from the state's wording. One
+// convention across the panel's entries: a solid fill only when the state
+// wants attention now, an outline for everything else (the jobs panel follows
+// the same rule).
 function stateChip(state: string): { color: "warning" | "success" | "default"; variant: "filled" | "outlined" } {
   switch (state) {
     case "Needs a decision":
@@ -23,9 +26,9 @@ function stateChip(state: string): { color: "warning" | "success" | "default"; v
     case "Has uncommitted files":
       return { color: "warning", variant: "outlined" };
     case "Finished and committed":
-      return { color: "success", variant: "filled" };
+      return { color: "success", variant: "outlined" };
     default:
-      return { color: "default", variant: "filled" };
+      return { color: "default", variant: "outlined" };
   }
 }
 
@@ -61,8 +64,10 @@ function Entry({ entry: e, onFollowUp }: { entry: WorkEntry; onFollowUp?: (entry
   const shown = e.files.slice(0, FILES_SHOWN);
   const more = e.filesTotal - shown.length;
   return (
-    // The look of a quiet panel (Panel.tsx), without its hover toolbar.
-    <Box sx={{ ...PANEL_VARIANTS.actionDone, opacity: isMerged(e) ? 0.6 : 1 }}>
+    // A flowing entry (Panel.tsx's flowEntry): no fill, no left bar, a hairline
+    // under each entry but the last, so rows read as one list, not as boxes.
+    // Merged entries dim, like before.
+    <Box sx={{ ...PANEL_VARIANTS.flowEntry, opacity: isMerged(e) ? 0.6 : 1 }}>
       <Box sx={{ width: "100%", minWidth: 0 }} data-work-entry={e.kind}>
         <Typography
           variant="body2"
@@ -103,7 +108,7 @@ function Entry({ entry: e, onFollowUp }: { entry: WorkEntry; onFollowUp?: (entry
         {(e.source || (onFollowUp && !isMerged(e))) && (
           <Box sx={{ mt: 0.5, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1 }}>
             {e.source && (
-              <Button size="small" component="a" href={sessionHash(e.source)}>
+              <Button size="small" variant="outlined" component="a" href={sessionHash(e.source)}>
                 Open chat
               </Button>
             )}
@@ -149,14 +154,14 @@ export default function WorkPanel({
           Nothing matches the filter.
         </Typography>
       ) : (
-        <Box sx={{ overflowY: "auto", flexGrow: 1, px: 1, pb: 1, display: "flex", flexDirection: "column", gap: 2 }}>
+        <Box sx={{ overflowY: "auto", flexGrow: 1, pb: 1, display: "flex", flexDirection: "column", gap: 2 }}>
           {GROUPS.map((g) => {
             // Array.sort is stable, so equal ranks keep the server's order.
             const items = visible.filter((e) => e.kind === g.kind).sort((a, b) => attentionRank(a) - attentionRank(b));
             if (items.length === 0) return null;
             return (
               <Box key={g.kind} component="section" aria-label={g.title} sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
-                <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500, px: 0.5 }}>
+                <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500 }}>
                   {g.title} ({items.length})
                 </Typography>
                 {items.map((e) => (

@@ -155,6 +155,26 @@ describe("JobsPanel", () => {
     expect(html.match(/>Stop</g)?.length).toBe(2);
     expect(render([job({})])).not.toContain(">Stop<");
   });
+
+  it("fills only the attention states' chips and outlines every other", () => {
+    // The one convention across the panel's entries (the work panel follows it
+    // too): a solid fill only when the state wants attention now.
+    const chip = (html: string) => html.match(/class="([^"]*MuiChip-root[^"]*)"/)?.[1] ?? "";
+    expect(chip(render([job({ id: "a" })], stop))).toContain("MuiChip-filled"); // Running
+    expect(chip(render([job({ id: "b", orphaned: true })], stop))).toContain("MuiChip-filled"); // Orphaned
+    for (const html of [
+      render([job({ id: "c", status: "done", exitCode: 0, endedAt: T0 })], stop),
+      render([job({ id: "d", status: "done", exitCode: 7, endedAt: T0 })], stop),
+      render([job({ id: "e", status: "stopped", signal: "SIGTERM", endedAt: T0 })], stop),
+    ]) expect(chip(html)).toContain("MuiChip-outlined");
+  });
+
+  it("draws every entry action as an outlined button", () => {
+    const html = render([job({})], stop);
+    // Open chat, Details and Stop, and no borderless button beside them.
+    expect(html.match(/MuiButton-outlined/g)?.length).toBe(3);
+    expect(html).not.toContain("MuiButton-text");
+  });
 });
 
 describe("JobsPanel (in the page)", () => {

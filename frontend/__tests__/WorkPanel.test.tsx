@@ -110,6 +110,24 @@ describe("WorkPanel", () => {
     expect(chip(entry({ merged: true }))).toContain("MuiChip-colorDefault");
   });
 
+  it("fills only the attention state's chip and outlines every other", () => {
+    // The one convention across the panel's entries (the jobs panel follows
+    // it too): a solid fill only when the state wants attention now.
+    const chip = (e: WorkEntry) => render([e]).match(/<div class="MuiChip-root[^"]*"/)?.[0] ?? "";
+    expect(chip(entry({ kind: "branch" }))).toContain("MuiChip-filled"); // Needs a decision
+    expect(chip(entry({}))).toContain("MuiChip-outlined"); // Finished and committed
+    expect(chip(entry({ uncommitted: 2 }))).toContain("MuiChip-outlined"); // Has uncommitted files
+    expect(chip(entry({ merged: true }))).toContain("MuiChip-outlined"); // Merged
+  });
+
+  it("draws every entry action as an outlined button", () => {
+    const f = () => {};
+    const html = renderToStaticMarkup(<WorkPanel entries={[entry({})]} onFollowUp={f} />);
+    // Open chat and Follow up, and no borderless button beside them.
+    expect(html.match(/MuiButton-outlined/g)?.length).toBe(2);
+    expect(html).not.toContain("MuiButton-text");
+  });
+
   it("puts entries needing attention first and merged ones last", () => {
     const html = render([
       entry({ purpose: "Merged one", merged: true }),

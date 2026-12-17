@@ -17,7 +17,7 @@ import { useToolbarReveal } from "../../scroll/tapReveal";
 //   left-aligned and styled like the buttons in the approval prompts: the main
 //   answer is a filled button, the others are outlined.
 
-export type PanelVariant = "idea" | "action" | "actionDone" | "message" | "messageAside" | "queued" | "reply" | "replyAside";
+export type PanelVariant = "idea" | "action" | "actionDone" | "message" | "messageAside" | "queued" | "reply" | "replyAside" | "flowEntry";
 
 export const PANEL_VARIANTS: Record<PanelVariant, SxProps<Theme>> = {
   // Standing out, but less than an action: an info-coloured bar and tint.
@@ -84,6 +84,28 @@ export const PANEL_VARIANTS: Record<PanelVariant, SxProps<Theme>> = {
     borderStyle: "dashed",
     bgcolor: (t) => alpha(t.palette.primary.main, 0.06),
     color: "text.primary",
+  },
+  // A flowing list entry (the sessions panel's "Work in progress" and
+  // "Background jobs" rows): no fill, no left bar — the content sits on the
+  // panel background, and a faint hairline separates it from its neighbours.
+  // The entry pads itself top and bottom so the hairline has air above and
+  // below it instead of touching the content. The entry's state colour stays
+  // in its chip, not in the entry. The hairline is suppressed on the last
+  // entry, so entries must be the last children of their list (a header or a
+  // toolbar above them is fine). Hover gets the same faint highlight as the
+  // session rows, so an entry reads as a row you can act on, not as text.
+  flowEntry: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: 1,
+    alignItems: "center",
+    py: 2,
+    borderRadius: 1,
+    "&:hover": { bgcolor: "action.hover" },
+    "&:not(:last-child)": {
+      borderBottom: 1,
+      borderColor: "divider",
+    },
   },
   // A message waiting for the running reply to end: the shape of a sent
   // message but lighter (a fainter tint, dimmer text), so it reads as not sent yet.

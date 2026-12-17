@@ -458,6 +458,11 @@ export default function SessionsPanel({
         height: "100%",
         display: "flex",
         flexDirection: "column",
+        // The column owns the panel's one horizontal inset; the sections below
+        // carry none of their own, so everything lines up by construction.
+        // The section bands are the exception: they run edge to edge past this
+        // inset (their mx: -1), like a table's header rows.
+        px: 1,
         // The drawer takes three quarters of the screen, so titles have room
         // beside their action buttons.
         ...(narrow && { width: "75vw" }),
@@ -490,15 +495,15 @@ export default function SessionsPanel({
             </span>
           </Tooltip>
         }
-        sx={{ mt: 1 }}
+        sx={{ mt: 1, mx: -1 }}
       />
       {sessionsOpen &&
         (sessions.length === 0 ? (
-          <Typography variant="body2" color="text.secondary" sx={{ px: 2 }}>
+          <Typography variant="body2" color="text.secondary">
             Your sessions show up here once you send a message.
           </Typography>
         ) : (
-          <List dense sx={{ overflowY: "auto", flex: "0 1 auto", minHeight: SESSIONS_MIN_HEIGHT, px: 1, display: "flex", flexDirection: "column", gap: 0.25 }}>
+          <List dense sx={{ overflowY: "auto", flex: "0 1 auto", minHeight: SESSIONS_MIN_HEIGHT, display: "flex", flexDirection: "column", gap: 0.25 }}>
             {groups.map((g, i) => {
               const key = `group:${g.name}`;
               // The sessions in no group get a header only beside named groups.
@@ -526,20 +531,20 @@ export default function SessionsPanel({
         open={workOpen}
         onToggle={() => setWorkOpen((o) => !o)}
         count={(workEntries ?? []).length}
-        sx={{ mt: 1 }}
+        sx={{ mt: 1, mx: -1 }}
       />
       {/* The filter select sits at the top of the section, above the list's
           own scroll, like the jobs filter. The rows come from the entries'
           own buckets (workList.ts), so a new kind of work card gets one. */}
       {workOpen && (
-        <Box sx={{ px: 1, pt: 0.5, pb: 1 }}>
+        <Box sx={{ pt: 0.5, pb: 1 }}>
           <WorkFilterMenu entries={workEntries ?? []} checked={checkedWork} onChange={setWorkBucketsChecked} />
         </Box>
       )}
       {workOpen && (
         // Its own scroll, so a long list never pushes the panel's resize
         // handle out of reach.
-        <Box sx={{ overflowY: "auto", flex: "1 1 0", minHeight: WORK_MIN_HEIGHT, px: 1 }}>
+        <Box sx={{ overflowY: "auto", flex: "1 1 0", minHeight: WORK_MIN_HEIGHT }}>
           <WorkPanel entries={workEntries ?? []} onFollowUp={onFollowUp} checked={checkedWork} />
         </Box>
       )}
@@ -550,15 +555,15 @@ export default function SessionsPanel({
         open={jobsOpen}
         onToggle={() => setJobsOpen((o) => !o)}
         count={(jobs ?? []).length}
-        sx={{ mt: 1 }}
+        sx={{ mt: 1, mx: -1 }}
       />
       {jobsOpen && (
-        <Box sx={{ px: 1, pt: 0.5, pb: 1 }}>
+        <Box sx={{ pt: 0.5, pb: 1 }}>
           <JobsFilterMenu jobs={jobs ?? []} checked={jobBuckets} onChange={setJobBuckets} />
         </Box>
       )}
       {jobsOpen && (
-        <Box sx={{ overflowY: "auto", flex: "1 1 0", minHeight: JOBS_MIN_HEIGHT, px: 1 }}>
+        <Box sx={{ overflowY: "auto", flex: "1 1 0", minHeight: JOBS_MIN_HEIGHT }}>
           <JobsPanel jobs={jobs ?? []} onStop={onStopJob} checked={jobBuckets} />
         </Box>
       )}
