@@ -2,7 +2,8 @@
 // verification and step check kinds (Settings → Agent).
 
 import { HttpError, type Route, readJson, sendJson } from "./http.ts";
-import { type Preferences, isStepContext, load, save } from "../sessions/store.ts";
+import { type Preferences, load, save } from "../sessions/store.ts";
+import { STEP_CONTEXT_KINDS, isStepContext } from "../sessions/stepContextKinds.ts";
 import { VERIFICATION_KINDS, isVerificationKind } from "../sessions/verificationKinds.ts";
 import { STEP_CHECK_KINDS, isStepCheckKind } from "../sessions/stepCheckKinds.ts";
 import type { PreferencesAnswer } from "../../shared/api.ts";
@@ -19,19 +20,20 @@ const VALIDATORS: Record<keyof Preferences, (v: unknown) => boolean> = {
   stepCheck: isStepCheckKind,
   // A level name; "" clears it back to unset.
   reasoningEffort: (v) => typeof v === "string",
-  // How plan steps keep their requests under the window: "trim" or "compact".
-  // No Settings row yet: set in settings.json or by PATCH.
+  // One of the server's step context kinds, by id ("trim" or "compact").
   stepContext: isStepContext,
   // Settings → Dev: record model traffic.
   recordWire: (v) => typeof v === "boolean",
 };
 
-// The saved preferences with the server's lists of verification and step check
-// kinds, which the page draws as they are (never saved in settings.json).
+// The saved preferences with the server's lists of verification, step check
+// and step context kinds, which the page draws as they are (never saved in
+// settings.json).
 const answer = (preferences: Preferences): PreferencesAnswer => ({
   ...preferences,
   verificationKinds: VERIFICATION_KINDS.map((k) => ({ ...k })),
   stepCheckKinds: STEP_CHECK_KINDS.map((k) => ({ ...k })),
+  stepContextKinds: STEP_CONTEXT_KINDS.map((k) => ({ ...k })),
 });
 
 // Handles /api/preferences; returns false for anything else.

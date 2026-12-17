@@ -593,8 +593,8 @@ export interface Preferences {
   // default (medium where the model lists it) when it builds a request. The
   // default is not saved here. Send "" to go back to that.
   reasoningEffort?: string;
-  // How plan steps keep their requests under the window: "trim" or
-  // "compact". No Settings row draws it yet.
+  // How plan steps keep their requests under the window (Settings → Agent):
+  // the id of one of the server's step context kinds, "trim" or "compact".
   stepContext: StepContext;
   // Record what wicho sends to model servers and receives (Settings → Dev).
   // Off by default.
@@ -614,12 +614,20 @@ export interface StepCheckKind {
   label: string;
   description: string;
 }
+// One plan-step context choice the server offers ("trim" or "compact"). The
+// server owns the list; the page only draws it.
+export interface StepContextKind {
+  id: StepContext;
+  label: string;
+  description: string;
+}
 // What the preferences routes answer: the saved preferences, plus the server's
-// lists of verification and step check kinds to draw (never saved, never sent
-// back).
+// lists of verification kinds, step check kinds and step context kinds to draw
+// (never saved, never sent back).
 export interface PreferencesAnswer extends Preferences {
   verificationKinds: VerificationKind[];
   stepCheckKinds: StepCheckKind[];
+  stepContextKinds: StepContextKind[];
 }
 export const getPreferences = () => call<PreferencesAnswer>("GET", "/api/preferences");
 export const updatePreferences = (changes: Partial<Preferences>) => call<PreferencesAnswer>("PATCH", "/api/preferences", changes);

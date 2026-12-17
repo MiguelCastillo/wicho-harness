@@ -4670,13 +4670,23 @@ A plan step is often one long reply, so the chat's compaction (after a reply
 ends) never reaches it; by default a long step trims old tool results and
 thinking instead (Tool result trimming). A step can summarize itself instead.
 
-- **The setting.** `stepContext` in `~/.wicho/settings.json`: `"trim"` (the
-  default, the trimming above) or `"compact"`. There is no Settings row yet.
-  Saving any other value is refused, and a saved value that is neither reads
-  as `"trim"` (`backend/sessions/store.ts`, `backend/api/preferences.ts`). It
-  is read once when a run starts (`backend/sessions/runStart.ts`) and travels
-  in the run's environment; a run already going keeps what it started with.
-  Chats are unaffected: they still compact at 60% as above.
+- **The setting.** Settings → Agent → **Plan step context**, just below
+  **Plan step replies**, saved as `stepContext` in `~/.wicho/settings.json`.
+  Two choices: **Trim old tool results and thinking (default)** (`"trim"`,
+  the trimming above) and **Summarize the step when it gets long**
+  (`"compact"`, a summary as described below). The choices and their labels
+  come from the server's list (`backend/sessions/stepContextKinds.ts`), sent
+  with the preferences answer as `stepContextKinds` (id, label, description);
+  the page (`frontend/components/settings/AgentStepContext.tsx`) only draws
+  that list, the saved one selected, and draws no row until the server has
+  answered. Saving any id not in the list is refused, and a saved value that
+  is neither reads as `"trim"` (`backend/sessions/store.ts`,
+  `backend/api/preferences.ts`). It is read once when a run starts
+  (`backend/sessions/runStart.ts`) and travels in the run's environment, so a
+  change applies from the next plan run; a run already going keeps what it
+  started with, as the row says. Chats are unaffected: they still compact at
+  60% as above. To add a choice, see the comment at the top of
+  `stepContextKinds.ts`.
 - **No trimming.** In "compact" mode every request of a step goes out whole
   (`keepAll` on the request), with no results or thinking cut.
 - **When.** Between two tool rounds: after a round's results, before the next

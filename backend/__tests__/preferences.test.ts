@@ -331,11 +331,32 @@ describe("the step context preference", () => {
     expect((await invoke("GET")).body.stepContext).toBe("trim");
   });
 
-  it("reads a value it doesn't know as trim", async () => {
+  it("reads a value it doesn't know as trim, and the route reports trim", async () => {
     writeSettings({ stepContext: "summarise" });
     expect((await load()).preferences.stepContext).toBe("trim");
+    expect((await invoke("GET")).body.stepContext).toBe("trim");
     writeSettings({ stepContext: true });
     expect((await load()).preferences.stepContext).toBe("trim");
+    expect((await invoke("GET")).body.stepContext).toBe("trim");
+  });
+
+  it("reports the saved value on the route", async () => {
+    writeSettings({ stepContext: "compact" });
+    expect((await invoke("GET")).body.stepContext).toBe("compact");
+    expect((await invoke("PATCH", { renderMarkdown: true })).body.stepContext).toBe("compact");
+  });
+
+  it("comes with the server's list of choices on every answer, which is never saved", async () => {
+    writeSettings({ stepContext: "compact" });
+    const kinds = [
+      { id: "trim", label: "Trim old tool results and thinking (default)", description: expect.any(String) },
+      { id: "compact", label: "Summarize the step when it gets long", description: expect.any(String) },
+    ];
+    expect((await invoke("GET")).body.stepContextKinds).toEqual(kinds);
+    expect((await invoke("PATCH", { stepContext: "trim" })).body.stepContextKinds).toEqual(kinds);
+    expect(savedPreferences()).not.toHaveProperty("stepContextKinds");
+    expect((await load()).preferences).not.toHaveProperty("stepContextKinds");
+    await expect(invoke("PATCH", { stepContextKinds: [] })).rejects.toThrow(/Invalid preference/);
   });
 
   it("saves compact through the route, and back to trim", async () => {
