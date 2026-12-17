@@ -13,6 +13,7 @@ import {
 import { type RequestView, type ViewPart, requestViewForPath } from "../../../shared/connections/requestView";
 import { type ReplyPart, type ReplyView, replyChunks, replyViewForPath } from "../../../shared/connections/replyView";
 import { compareRequests } from "../../../shared/lib/textDiff";
+import { type ConversationComparison, NO_REPLY_NOTE, compareConversations } from "../../../shared/lib/conversationDiff";
 import { WIRE_RETENTION_MS } from "../../../shared/lib/wireRetention";
 import type { ChatError } from "../../state/chatErrors";
 import ErrorBanner from "../chat/ErrorBanner";
@@ -462,22 +463,49 @@ function RecordingPage({ chat, id }: { chat: string; id: string }) {
   );
 }
 
-// The recording before this one in the same chat, loaded when the section is
-// opened: the list arrives newest first, so the first recording of this chat
-// that started earlier is the previous one. no-chat collects requests that
-// belong to no chat, so it never has one.
+// The recording whose request (plus its reply) a server would still hold when
+// `rec` arrived: the newest earlier recording in the same chat that went to
+// the same path with the same model. A request to another model or endpoint in
+// between (a title, a verification on another model) never filled that cache,
+// so it is skipped. The list arrives newest first, so the first match is it.
+export function previousRecording(rec: WireRecordingSummary, recordings: WireRecordingSummary[]): WireRecordingSummary | null {
+  return recordings.find((r) => r.chat === rec.chat && r.startedAt < rec.startedAt && r.path === rec.path && r.model === rec.model) ?? null;
+}
+
+export const noPreviousNote = (rec: Pick<WireRecordingSummary, "path" | "model">) =>
+  `No earlier request in this chat went to ${rec.path}${rec.model ? ` with model ${rec.model}` : ""}, so there is nothing to compare with.`;
+
+// The previous recording's reply as the server wrote it, or, when it can't be
+// used, null and a note saying why; the compare then uses the requests only.
+// Missing: the server never answered or the recording isn't finished. Failed:
+// an HTTP error, an outcome other than "done", or an error in the stream.
+// Can't be read: no wire reads this path or the body.
+export function previousReply(prev: WireRecordingDetail): { view: ReplyView | null; note: string | null } {
+  const only = "so this compares the requests only.";
+  if (prev.response === null) return { view: null, note: `The previous request got no answer from the model server, ${only}` };
+  if (prev.endedAt === null) return { view: null, note: `The previous reply is still being recorded, ${only}` };
+  if (prev.response.status < 200 || prev.response.status >= 300) return { view: null, note: `The previous reply failed (HTTP ${prev.response.status}), ${only}` };
+  if (prev.outcome !== null && prev.outcome !== "done") return { view: null, note: `The previous reply didn't finish (${prev.outcome}), ${only}` };
+  const view = readReply(prev).view;
+  if (!view) return { view: null, note: `The previous reply isn't one a wire reads, ${only}` };
+  if (view.streamError) return { view: null, note: `The previous reply failed (${view.streamError.type}: ${view.streamError.message}), ${only}` };
+  return { view, note: null };
+}
+
+// The previous recording (see previousRecording), loaded when the section is
+// opened. no-chat collects requests that belong to no chat, so it never has one.
 function usePreviousRequest(rec: WireRecordingDetail): { prev: WireRecordingDetail | null; note: string | null } {
   const [state, setState] = useState<{ prev: WireRecordingDetail | null; note: string | null }>({ prev: null, note: null });
   useEffect(() => {
     let live = true;
     listWireRecordings()
       .then(({ recordings }) => {
-        const earlier = recordings.filter((r) => r.chat === rec.chat && r.startedAt < rec.startedAt);
-        if (earlier.length === 0) {
-          if (live) setState({ prev: null, note: "This is the first recorded request in this chat." });
+        const match = previousRecording(rec, recordings);
+        if (!match) {
+          if (live) setState({ prev: null, note: noPreviousNote(rec) });
           return;
         }
-        return getWireRecording(rec.chat, earlier[0].id).then((prev) => {
+        return getWireRecording(rec.chat, match.id).then((prev) => {
           if (live) setState({ prev, note: null });
         });
       })
@@ -493,19 +521,101 @@ function usePreviousRequest(rec: WireRecordingDetail): { prev: WireRecordingDeta
 
 function CompareBody({ rec }: { rec: WireRecordingDetail }) {
   const { prev, note } = usePreviousRequest(rec);
-  if (note) return <CardDetail>{note}</CardDetail>;
+  if (note)
+    return (
+      <Box data-wire-compare-note>
+        <CardDetail>{note}</CardDetail>
+      </Box>
+    );
   if (!prev) return <CardDetail>Looking for the previous request…</CardDetail>;
   return <Compare current={rec} previous={prev} />;
 }
 
-// Where this request stops matching the previous one: the first differing
-// character, its position, the little text on each side, and how much matched.
+// The labels of the two sides. A server with a prompt cache holds the previous
+// request plus the reply it wrote, so that is the left side; when the reply
+// can't be used (previousReply says why) the left side is the request alone.
+export const SERVER_SIDE_LABEL = "The server had (previous request + its reply)";
+export const SERVER_SIDE_NO_REPLY_LABEL = "The server had (previous request only)";
+export const THIS_SIDE_LABEL = "This request";
+
+// How much of what the server had the new request repeated, in words.
+export function matchedLine(c: ConversationComparison): string {
+  const d = c.difference;
+  const had = `${c.serverMessages} ${c.serverMessages === 1 ? "message" : "messages"}`;
+  if (!d) return `The system prompt, the tools and all ${had} the server had matched.`;
+  if (d.section === "system") return "The difference is in the system prompt, so nothing after it matched.";
+  if (d.section === "tools") return "The system prompt matched; the difference is in the tools, so no message matched.";
+  const before = (d.message ?? 1) - 1;
+  if (before === 0) return `The system prompt and the tools matched, but none of the ${had} the server had.`;
+  return `The system prompt and the tools matched, and the first ${before} of the ${had} the server had.`;
+}
+
+// The first letter in capitals, for a summary that opens a sentence.
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const paramValue = (v: string | null) => (v === null ? "(none)" : v);
+
+// Where this request stops matching what the server had after the previous
+// one (that request plus its reply, compared through the wires' views by
+// compareConversations): the place in words, each side's text around it, how
+// much matched, then parameter changes and notes apart. When either request
+// isn't one a wire reads, the raw bodies are compared instead.
 function Compare({ current, previous }: { current: WireRecordingDetail; previous: WireRecordingDetail }) {
-  const currentText = bodyText(current.request.base64);
-  const previousText = bodyText(previous.request.base64);
+  const currentRequest = readRequest(current);
+  const previousRequest = readRequest(previous);
+  const reply = previousReply(previous);
+  const link = (
+    <CardMainLine>
+      Previous request:{" "}
+      <a href={wireRecordingHash(previous.chat, previous.id)} data-wire-previous={previous.id}>
+        {time(previous.startedAt)} · {previous.model ?? previous.path}
+      </a>
+    </CardMainLine>
+  );
+  if (!currentRequest.view || !previousRequest.view) return <RawCompare link={link} previousText={previousRequest.text} currentText={currentRequest.text} />;
+
+  const c = compareConversations(previousRequest.view, reply.view, currentRequest.view);
+  // previousReply already said why the reply isn't used, in its own words.
+  const notes = [reply.note, ...c.notes.filter((n) => !(reply.note && n === NO_REPLY_NOTE))].filter((n): n is string => !!n);
+  const d = c.difference;
+  return (
+    <Stack spacing={1} sx={{ px: 1 }} data-wire-compare>
+      {link}
+      {notes.map((n) => (
+        <Box key={n} data-wire-reply-note>
+          <CardDetail>{n}</CardDetail>
+        </Box>
+      ))}
+      <Box data-wire-compare-location>
+        <CardMainLine>{d ? `First difference: ${d.location}` : `${sentence(c.summary)}.`}</CardMainLine>
+      </Box>
+      <Box data-wire-compare-matched>
+        <CardDetail>{matchedLine(c)}</CardDetail>
+      </Box>
+      {d && (
+        <>
+          <DiffSide label={reply.view ? SERVER_SIDE_LABEL : SERVER_SIDE_NO_REPLY_LABEL} before={d.previousBefore} after={d.previousAfter} />
+          <DiffSide label={THIS_SIDE_LABEL} before={d.currentBefore} after={d.currentAfter} />
+        </>
+      )}
+      {c.params.length > 0 && (
+        <Box data-wire-compare-params>
+          <CardDetail>Parameters that differ (they don't change the conversation, so they aren't the first difference):</CardDetail>
+          {c.params.map((p) => (
+            <CardDetail key={p.name}>
+              {p.name} <Code>{paramValue(p.previous)}</Code> → <Code>{paramValue(p.current)}</Code>
+            </CardDetail>
+          ))}
+        </Box>
+      )}
+    </Stack>
+  );
+}
+
+// The fallback when either request isn't one a wire reads: the first
+// differing character of the raw bodies, how much matched, and each side.
+function RawCompare({ link, previousText, currentText }: { link: ReactNode; previousText: string; currentText: string }) {
   const diff = compareRequests(previousText, currentText);
   const identical = diff.common === previousText.length && diff.common === currentText.length;
-  const line = currentText.slice(0, diff.common).split("\n").length;
   const percent = currentText.length === 0 ? 100 : (diff.common / currentText.length) * 100;
   const note = identical
     ? "The two request bodies are identical."
@@ -515,25 +625,21 @@ function Compare({ current, previous }: { current: WireRecordingDetail; previous
         ? `This request ends ${previousText.length - diff.common} characters before the previous one does: its last part never went out again.`
         : "This is where the two requests stop matching.";
   return (
-    <Stack spacing={1} sx={{ px: 1 }} data-wire-compare>
+    <Stack spacing={1} sx={{ px: 1 }} data-wire-compare data-wire-compare-raw>
+      {link}
+      <CardDetail>One of the requests isn't one a wire reads, so this compares their raw bodies, without the previous reply.</CardDetail>
       <CardMainLine>
-        Previous request:{" "}
-        <a href={wireRecordingHash(previous.chat, previous.id)} data-wire-previous={previous.id}>
-          {time(previous.startedAt)} · {previous.model ?? previous.path}
-        </a>
-        {previous.path !== current.path ? ` (that one went to ${previous.path})` : ""}
-      </CardMainLine>
-      <CardMainLine>
-        Matched the first {diff.common} of {currentText.length} characters ({percent.toFixed(1)}% of this request), up to line {line} — {note}
+        Matched the first {diff.common} of {currentText.length} characters ({percent.toFixed(1)}% of this request) — {note}
       </CardMainLine>
       <DiffSide label="Previous request" before={diff.previousBefore} after={diff.previousAfter} />
-      <DiffSide label="This request" before={diff.currentBefore} after={diff.currentAfter} />
+      <DiffSide label={THIS_SIDE_LABEL} before={diff.currentBefore} after={diff.currentAfter} />
     </Stack>
   );
 }
 
 // One side of the difference: the text before the first difference, then the
-// differing piece lit up (or "(end)" when this side ran out first).
+// differing piece lit up; "(end)" when this side ran out after some text,
+// "(nothing)" when this side has no piece there at all.
 function DiffSide({ label, before, after }: { label: string; before: string; after: string }) {
   return (
     <Box data-wire-diff-side={label}>
@@ -546,7 +652,7 @@ function DiffSide({ label, before, after }: { label: string; before: string; aft
           </Box>
         ) : (
           <Box component="span" sx={{ opacity: 0.55 }}>
-            (end)
+            {before === "" ? "(nothing)" : "(end)"}
           </Box>
         )}
       </CodeBlock>

@@ -3649,9 +3649,60 @@ and parameters, the system prompt, the tools with their input schemas, and
 every message including thinking sent back; then the reply in arrival order
 (`shared/connections/replyView.ts`) with per-part times, the server's timings,
 token counts and stop reason; both raw bodies behind Show buttons; and
-**Compare with previous request**, which finds the same chat's earlier request
-and highlights the first differing character (`compareRequests` in
-`shared/lib/textDiff.ts`) — where a request stops matching the one before it.
+**Compare with previous request**, described next.
+
+**Compare: what the server had against this request.** A server with a prompt
+cache (llama.cpp's slot, for one) holds the previous request plus the reply it
+wrote, and can reuse only as far as the new request repeats that. So the
+compare puts the same two things side by side: on the left "The server had
+(previous request + its reply)", on the right "This request", and names the
+first place they differ. Comparing raw request text would always stop where
+the newest turn begins; this finds the first real difference, such as
+sent-back thinking cut short, which is what shows why a long reply's cache
+could be reused only in part.
+
+- **Which previous recording.** The newest earlier recording in the same chat
+  that went to the same path and the same model (`previousRecording` in
+  `WireViewer.tsx`); a request to another model or endpoint in between is
+  skipped. When none matches, the section says so ("No earlier request in this
+  chat went to … with model …") and compares nothing.
+- **Which reply.** The reply that recording got, as its wire reads it
+  (`previousReply`). It is left out, with a note ending "…, so this compares
+  the requests only.", when there was no answer, it is still being recorded,
+  the HTTP status is outside 2xx, the outcome isn't "done" (a reply the user
+  stopped counts as failed), no wire reads it, or the stream carried an error.
+  The left side is then labelled "previous request only".
+- **How it compares.** `compareConversations` (`shared/lib/conversationDiff.ts`)
+  works only on the vendor-neutral views, never a vendor's field: it adds the
+  reply's parts, in order, to the previous request as one assistant message,
+  then compares the system prompt, the tools (count, name, description,
+  schema), and each message's role and parts in order. Cache markers are
+  ignored, since they move every turn; tool-call arguments that differ only in
+  JSON spacing match (the views pretty-print them), while key order and values
+  still count.
+- **The location wording.** "First difference:" then where it falls, pieces
+  joined by "·": `system prompt`, `tools` (`tools · 2 before, 1 now (removed:
+  write_file)`, or a tool's name, description or schema), or `message N
+  (role)` with message numbers counted from 1 in what the server had, then the
+  part (`sent-back thinking`, `sent-back redacted thinking`, `tool call
+  <name> arguments`, a tool result, text; `part N` when a message has several
+  of one kind), then the place in it: `character N of M` (first differing
+  character, M the server's length), `cut after character N of M` (the new
+  request has only the first N), `goes on after all M characters`, `missing
+  from the new request`, `only in the new request`, or `part N: X before, Y
+  now`. Example: `message 2 (assistant) · sent-back thinking · cut after
+  character 40 of 84`. A line under it says how much matched (the system
+  prompt, the tools, the first N messages), and each side shows a little text
+  before the difference with the differing piece lit up ("(end)" when that
+  side ran out, "(nothing)" when it has no piece there). When everything
+  matched it says so and where the new turn starts.
+- **Parameters apart.** Differing parameters (and the model) are listed in
+  their own note, "Parameters that differ…", as old → new; they don't change
+  the conversation, so they are never the first difference.
+- **Raw-text fallback.** When either request isn't one a wire reads, the
+  section says so and compares the raw bodies instead, without the reply: the
+  first differing character (`compareRequests` in `shared/lib/textDiff.ts`),
+  how many characters matched, and each side.
 
 **Not a model tool.** Nothing about recordings goes into any prompt or tool
 list. When debugging, the assistant reads the recordings as files or via a

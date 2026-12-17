@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { ThemeProvider, createTheme } from "@mui/material";
-import WireViewer, { wireRecordingHash, wireRoute } from "../components/wire/WireViewer";
+import WireViewer, { SERVER_SIDE_LABEL, THIS_SIDE_LABEL, matchedLine, noPreviousNote, previousReply, wireRecordingHash, wireRoute } from "../components/wire/WireViewer";
+import { type ConversationDifference, EMPTY_REPLY_NOTE, NO_REPLY_NOTE } from "../../shared/lib/conversationDiff";
+import type { WireRecordingDetail } from "../../shared/api";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -381,13 +383,213 @@ describe("wire recordings viewer", () => {
     // The previous one is the earlier request of this chat: not the newer
     // r3, not the same chat's r2, not the other chat's rx.
     expect(section?.querySelector("a")?.getAttribute("href")).toBe("#/wire/c1/r1");
-    let i = 0;
-    while (prevBody[i] === curBody[i]) i++;
-    expect(text).toContain(`Matched the first ${i} of ${curBody.length} characters`);
     expect(text).toContain("Previous request:");
+    // Compared as conversations, not raw text: the reply's empty body can't be
+    // read, so the server had the previous request alone; all of it matched
+    // and the new turn is message 2.
+    expect(section?.querySelector("[data-wire-compare-raw]")).toBeNull();
+    expect(section?.querySelector("[data-wire-compare-location]")?.textContent).toBe("All matched; the new turn starts at message 2.");
+    expect(section?.querySelector("[data-wire-compare-matched]")?.textContent).toBe("The system prompt, the tools and all 1 message the server had matched.");
+    expect(section?.querySelector("[data-wire-reply-note]")?.textContent).toBe("The previous reply isn't one a wire reads, so this compares the requests only.");
+    expect(text).not.toContain(EMPTY_REPLY_NOTE);
+    expect(text).not.toMatch(/up to line|line 1/);
+    // Nothing differs, so no sides are drawn.
+    expect(section?.querySelector("[data-wire-diff-side]")).toBeNull();
+    expect(urls).toEqual(["/api/wire/c1/r2", "/api/wire", "/api/wire/c1/r1"]);
+  });
+
+  it("names where the new request stops matching the previous request plus its reply, shows both sides, and lists parameters apart", async () => {
+    const ev = (o: unknown) => `data: ${JSON.stringify(o)}\n\n`;
+    // The previous reply: long thinking, then a short answer.
+    const thought = "First I will read the file, then I will fix the bug in it.";
+    const sse = Buffer.from(
+      [
+        { type: "message_start", message: { model: "qwen" } },
+        { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } },
+        { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: thought } },
+        { type: "content_block_start", index: 1, content_block: { type: "text", text: "" } },
+        { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "Done." } },
+        { type: "message_delta", delta: { stop_reason: "end_turn" } },
+      ]
+        .map(ev)
+        .join(""),
+      "utf8",
+    );
+    const prevBody = { model: "qwen", temperature: 0.7, system: "You are wicho.", messages: [{ role: "user", content: "fix it" }] };
+    // The new request sends the thinking back cut short, and a new temperature.
+    const curBody = {
+      model: "qwen",
+      temperature: 0.6,
+      system: "You are wicho.",
+      messages: [
+        { role: "user", content: "fix it" },
+        { role: "assistant", content: [{ type: "thinking", thinking: thought.slice(0, 20) }, { type: "text", text: "Done." }] },
+        { role: "user", content: "thanks" },
+      ],
+    };
+    const detail = (id: string, body: unknown, startedAt: string, response: unknown) =>
+      Response.json({
+        ...summary({ chat: "c1", id, startedAt }),
+        request: { headers: {}, droppedHeaders: 0, bytes: 1, base64: b64(JSON.stringify(body)) },
+        response,
+        chunkTimes: [],
+      });
+    const section = await openCompare("c1", "r2", (url) => {
+      if (url === "/api/wire")
+        return Response.json({
+          recordings: [summary({ chat: "c1", id: "r2", startedAt: "2025-01-01T12:00:00.000Z" }), summary({ chat: "c1", id: "r1", startedAt: "2025-01-01T11:00:00.000Z" })],
+        });
+      if (url === "/api/wire/c1/r2") return detail("r2", curBody, "2025-01-01T12:00:00.000Z", null);
+      if (url === "/api/wire/c1/r1") return detail("r1", prevBody, "2025-01-01T11:00:00.000Z", { status: 200, headers: {}, droppedHeaders: 0, bytes: sse.length, base64: sse.toString("base64") });
+      throw new Error(`unexpected url ${url}`);
+    });
+    expect(section?.querySelector("[data-wire-compare-location]")?.textContent).toBe(
+      `First difference: message 2 (assistant) · sent-back thinking · cut after character 20 of ${thought.length}`,
+    );
+    expect(section?.querySelector("[data-wire-compare-matched]")?.textContent).toBe("The system prompt and the tools matched, and the first 1 of the 2 messages the server had.");
+    const server = section?.querySelector(`[data-wire-diff-side="${SERVER_SIDE_LABEL}"]`);
+    const mine = section?.querySelector(`[data-wire-diff-side="${THIS_SIDE_LABEL}"]`);
+    expect(SERVER_SIDE_LABEL).toBe("The server had (previous request + its reply)");
+    // The server's side goes on past the cut; this request's side ends there.
+    expect(server?.textContent).toContain(thought.slice(0, 30));
+    expect(mine?.textContent).toContain("(end)");
+    expect(section?.querySelector("[data-wire-reply-note]")).toBeNull();
+    // The temperature is a note of its own, not the first difference.
+    expect(section?.querySelector("[data-wire-compare-params]")?.textContent).toContain("temperature 0.7 → 0.6");
+    expect(section?.textContent).not.toMatch(/up to line/);
+  });
+
+  it("says how much of what the server had matched, by section", () => {
+    const base = { serverMessages: 3, newTurnAt: null, summary: "", params: [], notes: [] };
+    const diff = (over: Pick<ConversationDifference, "section" | "message">): ConversationDifference => ({ location: "", previousBefore: "", previousAfter: "", currentBefore: "", currentAfter: "", ...over });
+    expect(matchedLine({ ...base, difference: null, newTurnAt: 4 })).toBe("The system prompt, the tools and all 3 messages the server had matched.");
+    expect(matchedLine({ ...base, difference: diff({ section: "system" }) })).toBe("The difference is in the system prompt, so nothing after it matched.");
+    expect(matchedLine({ ...base, difference: diff({ section: "tools" }) })).toBe("The system prompt matched; the difference is in the tools, so no message matched.");
+    expect(matchedLine({ ...base, difference: diff({ section: "messages", message: 1 }) })).toBe("The system prompt and the tools matched, but none of the 3 messages the server had.");
+    expect(matchedLine({ ...base, difference: diff({ section: "messages", message: 3 }) })).toBe("The system prompt and the tools matched, and the first 2 of the 3 messages the server had.");
+  });
+
+  it("falls back to the raw bodies when a request isn't one a wire reads", async () => {
+    const detail = (id: string, text: string, startedAt: string) =>
+      Response.json({
+        ...summary({ chat: "c1", id, startedAt, path: "/v1/other" }),
+        request: { headers: {}, droppedHeaders: 0, bytes: 1, base64: b64(text) },
+        response: null,
+        chunkTimes: [],
+      });
+    const section = await openCompare("c1", "r2", (url) => {
+      if (url === "/api/wire")
+        return Response.json({
+          recordings: [
+            summary({ chat: "c1", id: "r2", startedAt: "2025-01-01T12:00:00.000Z", path: "/v1/other" }),
+            summary({ chat: "c1", id: "r1", startedAt: "2025-01-01T11:00:00.000Z", path: "/v1/other" }),
+          ],
+        });
+      if (url === "/api/wire/c1/r2") return detail("r2", "hello there", "2025-01-01T12:00:00.000Z");
+      if (url === "/api/wire/c1/r1") return detail("r1", "hello world", "2025-01-01T11:00:00.000Z");
+      throw new Error(`unexpected url ${url}`);
+    });
+    expect(section?.querySelector("[data-wire-compare-raw]")).toBeTruthy();
+    expect(section?.textContent).toContain("Matched the first 6 of 11 characters");
+    expect(section?.textContent).not.toMatch(/up to line/);
     expect(section?.querySelector('[data-wire-diff-side="Previous request"]')).toBeTruthy();
     expect(section?.querySelector('[data-wire-diff-side="This request"]')).toBeTruthy();
-    expect(urls).toEqual(["/api/wire/c1/r2", "/api/wire", "/api/wire/c1/r1"]);
+  });
+
+  // Opens a recording's Compare section and waits for it to settle.
+  async function openCompare(chat: string, id: string, answer: (url: string) => Response) {
+    await mount(wireRecordingHash(chat, id), answer);
+    const header = document.querySelector('[data-wire-section="Compare with previous request"] [aria-expanded]') as HTMLElement;
+    await act(async () => header.click());
+    for (let i = 0; i < 20 && !document.querySelector("[data-wire-compare], [data-wire-compare-note]"); i++) await act(async () => {});
+    return document.querySelector('[data-wire-section="Compare with previous request"]');
+  }
+  const recordingDetail = (over: Record<string, unknown>, response: unknown) =>
+    Response.json({
+      ...summary({ chat: "c1", ...over }),
+      request: { headers: {}, droppedHeaders: 0, bytes: 1, base64: b64(JSON.stringify({ model: "qwen", messages: [{ role: "user", content: "hi" }] })) },
+      response,
+      chunkTimes: [],
+    });
+
+  it("compares with the newest earlier request of the same chat, path and model, skipping others in between, and says when its reply is missing", async () => {
+    const urls: string[] = [];
+    const section = await openCompare("c1", "r4", (url) => {
+      urls.push(url);
+      if (url === "/api/wire")
+        return Response.json({
+          recordings: [
+            summary({ chat: "c1", id: "r4", startedAt: "2025-01-01T14:00:00.000Z" }),
+            // Earlier, same chat, but another model or another endpoint: a
+            // title or a check that never filled this model's cache.
+            summary({ chat: "c1", id: "r3", startedAt: "2025-01-01T13:00:00.000Z", model: "claude-x" }),
+            summary({ chat: "c1", id: "r2", startedAt: "2025-01-01T12:00:00.000Z", path: "/v1/chat/completions" }),
+            summary({ chat: "c1", id: "r1", startedAt: "2025-01-01T11:00:00.000Z" }),
+            summary({ chat: "c1", id: "r0", startedAt: "2025-01-01T10:00:00.000Z" }),
+          ],
+        });
+      if (url === "/api/wire/c1/r4") return recordingDetail({ id: "r4", startedAt: "2025-01-01T14:00:00.000Z" }, null);
+      if (url === "/api/wire/c1/r1") return recordingDetail({ id: "r1", startedAt: "2025-01-01T11:00:00.000Z", status: null, outcome: "connect-failed" }, null);
+      throw new Error(`unexpected url ${url}`);
+    });
+    expect(section?.querySelector("[data-wire-previous]")?.getAttribute("href")).toBe("#/wire/c1/r1");
+    expect(urls).toEqual(["/api/wire/c1/r4", "/api/wire", "/api/wire/c1/r1"]);
+    expect(section?.querySelector("[data-wire-reply-note]")?.textContent).toBe("The previous request got no answer from the model server, so this compares the requests only.");
+    // The requests are still compared, and the left side says it has no reply.
+    expect(section?.querySelector("[data-wire-compare-location]")?.textContent).toBe("All matched; the new request adds nothing after message 1.");
+    // previousReply's note says why; the comparison's own no-reply note isn't repeated.
+    expect(section?.textContent).not.toContain(NO_REPLY_NOTE);
+  });
+
+  it("says plainly when no earlier request matches the chat, path and model", async () => {
+    const urls: string[] = [];
+    const section = await openCompare("c1", "r2", (url) => {
+      urls.push(url);
+      if (url === "/api/wire")
+        return Response.json({
+          recordings: [
+            summary({ chat: "c1", id: "r2", startedAt: "2025-01-01T12:00:00.000Z" }),
+            summary({ chat: "c1", id: "r1", startedAt: "2025-01-01T11:00:00.000Z", model: "claude-x" }),
+            summary({ chat: "c2", id: "rx", startedAt: "2025-01-01T10:00:00.000Z" }),
+          ],
+        });
+      if (url === "/api/wire/c1/r2") return recordingDetail({ id: "r2", startedAt: "2025-01-01T12:00:00.000Z" }, null);
+      throw new Error(`unexpected url ${url}`);
+    });
+    expect(section?.querySelector("[data-wire-compare]")).toBeNull();
+    expect(section?.querySelector("[data-wire-compare-note]")?.textContent).toBe(noPreviousNote({ path: "/v1/messages", model: "qwen" }));
+    expect(noPreviousNote({ path: "/v1/messages", model: "qwen" })).toBe("No earlier request in this chat went to /v1/messages with model qwen, so there is nothing to compare with.");
+    expect(urls).toEqual(["/api/wire/c1/r2", "/api/wire"]);
+  });
+
+  it("uses the previous reply only when it finished and a wire reads it, and says why otherwise", () => {
+    const ev = (o: unknown) => `data: ${JSON.stringify(o)}\n\n`;
+    const sse = (...events: unknown[]) => {
+      const bytes = Buffer.from(events.map(ev).join(""), "utf8");
+      return { status: 200, headers: {}, droppedHeaders: 0, bytes: bytes.length, base64: bytes.toString("base64") };
+    };
+    const good = sse(
+      { type: "message_start", message: { model: "qwen" } },
+      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+      { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Hello." } },
+      { type: "message_delta", delta: { stop_reason: "end_turn" } },
+    );
+    const rec = (over: Record<string, unknown>, response: unknown) =>
+      ({ ...summary({ chat: "c1", id: "p" }), request: { headers: {}, droppedHeaders: 0, bytes: 0, base64: "" }, response, chunkTimes: [], ...over }) as unknown as WireRecordingDetail;
+
+    const ok = previousReply(rec({}, good));
+    expect(ok.note).toBeNull();
+    expect(ok.view?.parts.map((p) => p.kind)).toEqual(["text"]);
+
+    const only = "so this compares the requests only.";
+    expect(previousReply(rec({ status: null }, null))).toEqual({ view: null, note: `The previous request got no answer from the model server, ${only}` });
+    expect(previousReply(rec({ endedAt: null }, good))).toEqual({ view: null, note: `The previous reply is still being recorded, ${only}` });
+    expect(previousReply(rec({ status: 500, outcome: "upstream-error" }, { ...good, status: 500 }))).toEqual({ view: null, note: `The previous reply failed (HTTP 500), ${only}` });
+    expect(previousReply(rec({ outcome: "aborted" }, good))).toEqual({ view: null, note: `The previous reply didn't finish (aborted), ${only}` });
+    expect(previousReply(rec({ path: "/v1/other" }, good))).toEqual({ view: null, note: `The previous reply isn't one a wire reads, ${only}` });
+    const broken = previousReply(rec({}, sse({ type: "message_start", message: { model: "qwen" } }, { type: "error", error: { type: "overloaded_error", message: "Overloaded" } })));
+    expect(broken.view).toBeNull();
+    expect(broken.note).toMatch(/^The previous reply failed \(.*Overloaded\), so this compares the requests only\.$/);
   });
 
   it("picks recordings with row checkboxes without following the row's link", async () => {
