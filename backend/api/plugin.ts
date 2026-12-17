@@ -45,6 +45,7 @@ import { scrollTraceRoutes } from "./scrollTrace.ts";
 import { pageWatchRoutes } from "./pageWatch.ts";
 import { pageConnectionRoutes } from "./pageConnection.ts";
 import { wireRoutes } from "./wireRoutes.ts";
+import { trajectoryRoutes } from "./trajectoryRoutes.ts";
 import { startUpdateWatch } from "../sessions/buildFreshness.ts";
 import { startServerVersion } from "../platform/serverVersion.ts";
 
@@ -76,6 +77,7 @@ async function route(r: Route) {
   if (await pageWatchRoutes(r)) return;
   if (await pageConnectionRoutes(r)) return;
   if (await wireRoutes(r)) return;
+  if (await trajectoryRoutes(r)) return;
   throw new HttpError(404, "Not found");
 }
 

@@ -58,6 +58,11 @@ async function migrateChats(): Promise<void> {
 
 let migration: Promise<void> | undefined;
 
+// The one-time move of old chat files into session folders, once per server.
+// Route modules that list sessions call it before reading the folder, so a
+// list never misses a session still in the old folder (see trajectoryRoutes.ts).
+export const migrated = (): Promise<void> => (migration ??= migrateChats());
+
 // Handles /api/sessions; returns false for anything else.
 //   GET          → [summary], newest first; a summary is { id, title, updatedAt,
 //                  modelName, userName, group, todos, parentId } (see summaryOf)
@@ -125,7 +130,7 @@ async function offeredEnvironment(): Promise<Record<string, unknown>> {
 export async function sessionRoutes({ req, res, parts, method }: Route): Promise<boolean> {
   if (parts[0] !== "sessions") return false;
   // Before the first request is answered, so a list never misses a session still in the old folder.
-  await (migration ??= migrateChats());
+  await migrated();
 
   if (parts.length === 1 && method === "GET") {
     const names = await readdir(sessionsDir).catch(() => [] as string[]);

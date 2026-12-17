@@ -12,8 +12,15 @@ import type { QueuedMessage } from "../../shared/types/index.ts";
 import { readQueue } from "../../shared/state/queue.ts";
 
 // Ids come from the browser and become folder names, so only plain ones pass.
+const SESSION_ID_SHAPE = /^[a-z0-9-]{1,64}$/;
+
+// Whether a string is a session id's shape: an id shaped like a path, or
+// holding anything else, is not (the trajectory routes refuse one with this
+// before it gets near the disk).
+export const isSessionId = (id: string) => SESSION_ID_SHAPE.test(id);
+
 export function sessionFolder(id: string): string {
-  if (!/^[a-z0-9-]{1,64}$/.test(id)) throw new HttpError(400, "Bad session id");
+  if (!isSessionId(id)) throw new HttpError(400, "Bad session id");
   return path.join(sessionsDir, id);
 }
 

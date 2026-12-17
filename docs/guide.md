@@ -3636,6 +3636,38 @@ app and a model server. Captures go to `tmp/wire/<label>-<date>/`.
   reply, then stops the app and relay. The capture folder also gets the app's
   log and each chat's saved `session.json` to compare with the wire.
 
+**Replaying a captured request.** `npm run replay -- <recording folder |
+request body file> [runs] [out folder] [--connector name] [--path /v1/...]
+[--server http://127.0.0.1:5172]` (`scripts/replay.ts`) sends one captured
+chat request again and again and records how each reply ended. The source is
+either a recording folder from the Dev tab below (its connector and path come
+from `meta.json`, its body byte for byte from `request.bin`) or a saved request
+body file: for a body file the connector is resolved by name against the
+server's `GET /api/connectors` (the only one when the server has just one),
+and the wire path from `--path` or the body's shape (a top-level `system` is
+Messages, a `system` role message is Chat Completions). Only `/v1/messages`
+and `/v1/chat/completions` can be replayed — the two wires the shared readers
+know.
+
+The request goes through a running wicho server's own proxy, at
+`/api/c/<connector id><path>`, so the stored key is added by the server: the
+script never reads a key or settings file and never talks to the model server
+directly; the only thing it sends is the recorded body plus the allow-listed
+request headers the recording kept. `--server` defaults to the plain-http port
+of the main checkout (5172); `runs` defaults to 5.
+
+Per run the out folder (default
+`tmp/wire/replay/<name>-<timestamp>`) gets `<n>.res.raw`, the reply body as
+received, and `summary.jsonl` gains one line per run as it finishes: outcome
+(`acted` — text or a tool call —, `empty`, `length`, or `error`), the stop
+reason, the model, tokens (input, `cacheRead` reused tokens when the server
+reports them, cache write, output), seconds, tool call names, text and thinking
+lengths, any stream error, and the request id the proxy labelled the reply
+with (`x-wicho-request`, so a replayed request can be found in the recordings).
+A `summary.json` with the totals is written at the end. The reply's own reading
+comes from `shared/connections/tap.ts` and `shared/connections/replyView.ts` —
+no vendor parsing in the script.
+
 ## Recording model traffic (the Dev tab)
 
 **Record model traffic** (Settings → Dev, off by default; the `recordWire`
@@ -3759,6 +3791,55 @@ command, not through a tool.
 The wire capture scripts above stay as they are; the two are different tools.
 The relay records every exchange with masked headers chosen by name pattern;
 the recorder is in-app, off by default, and keeps only allow-listed headers.
+
+## The trajectory view (the Dev tab)
+
+A debugging page of its own, like the wire viewer and not a tab next to the
+chat: a chat's run as an ordered list of events, with its plan steps, their
+status and a strip across the whole run
+(`frontend/components/trajectory/TrajectoryViewer.tsx`). Opened in its own
+browser tab by the Dev tab's "Trajectory → Open view" link, at `#/trajectory`
+for a chat picker (every saved chat, newest first) and `#/trajectory/<chat id>`
+for one chat's run.
+
+**What it reads.** Read-only, from the server's `/api/trajectories` routes
+(`backend/api/trajectoryRoutes.ts`, behind the same `isAllowed` gate): the
+list, then one chat's trajectory built by the pure reader
+`shared/sessions/trajectory.ts` from what the chat's `session.json` saved.
+Reading never writes. The reader knows four event kinds: `user` (a message the
+user wrote), `model` (one round: text, thinking length, why the reply ended,
+output tokens, times and speeds, each only where saved), `tool` (a call with
+its arguments and its result where saved; a result starting `Error:` counts as
+failed, the convention `shared/harness/progress.ts` already reads), and
+`marker` — the app's own lines (step start and end with the step's saved
+status, check-ins, retries, the verification fix, the compaction request),
+which become markers instead of user messages. It never guesses: a missing
+time stays missing, never zero, and the session is never changed.
+
+**What it draws.** A totals line for the run (events, output tokens, total
+time — only summed from saved values, "not recorded" where nothing was); a
+three-lane strip across the run — Input green, Model purple, Tools orange,
+failed tool calls and cut-off replies red — where a block's width is a saved
+duration and a thin tick is an event whose time wasn't saved (the view never
+makes one up); a search box; and the rows: "Outside plan steps" plus one
+section per plan step (past plans labelled "Past plan n"), each step with its
+status chip, its saved outcome and time, its own strip and its rows. A tool
+row shows the call's name, short arguments and an arrow to the start of its
+result ("failed: …" in red when it failed); a model row shows the start of its
+text. Tapping a row opens the full arguments, result or text.
+
+**Search and filters.** A chip row under the search box: one chip per event
+kind (You / Model / Tools / Markers, coloured like their strip lanes) and an
+"Errors only" toggle — the same marks that turn the strip red (failed tool
+call, cut-off reply, failed step). Search and filters combine into one
+predicate; each step's rows and strip narrow together, while the whole-run
+strip stays unfiltered on purpose. When nothing matches, the message says
+whether the query or the filters emptied the list.
+
+**Not yet.** Saving run ids to group events, comparing two trajectories, and
+linking an event to its wire recording are separate, later work, as is the
+duration/turns/calls filters from the design reference. Like the recordings,
+nothing on this page goes into any prompt or tool list.
 
 ## Llama options
 

@@ -24,6 +24,7 @@ import { closeOpenToolCalls, countBuckets, scaleBuckets, toolResultSizes, clearO
 import { type Connection, type Experiments, type ThinkingBack, type VendorPreferences, capabilitiesFromList, connection } from "./connections/index.ts";
 import { installedDetails } from "./models/modelCapabilities.ts";
 import type { ToolCall, ChatMessage, StreamDelta, ChatRequest, ChatReply, Kind, Api, Buckets, ToolResultSize, Cleared, Model, Connector, ModelDetails, ModelOptions, Purpose, Capabilities, ToolOutcome, ToolCallContext, ToolContext, ProjectInstructionsFixed, Attachment, AttachmentTarget, Session, FolderProblem, SessionSummary, Todo, BackgroundJob, JobRegistryEntry, WorktreeStatus, Effort, StepContext } from "./types/index.ts";
+import type { Trajectory } from "./sessions/trajectory.ts";
 export { EFFORTS, isEffort, type Experiments } from "./connections/index.ts";
 
 export interface SearchResult {
@@ -883,6 +884,23 @@ export const setWireKeep = (chat: string, id: string, keep: boolean) => call<{ k
 export const setWireChatKeep = (chat: string, keep: boolean) => call<{ keep: boolean; marked: number }>("PUT", `${wirePath(chat)}/keep`, { keep });
 export const deleteWireRecording = (chat: string, id: string) => call<{ deleted: number }>("DELETE", wirePath(chat, id));
 export const deleteWireChat = (chat: string) => call<{ deleted: number }>("DELETE", wirePath(chat));
+
+// Trajectories (backend/api/trajectoryRoutes.ts, read by
+// shared/sessions/trajectory.ts): a saved chat as an ordered list of events,
+// for the dev-only trajectory view. Read-only; nothing here is a model tool.
+export interface TrajectorySummary {
+  id: string;
+  title: string;
+  // When the chat was last saved, as its session file says (ms since the epoch).
+  updatedAt: number;
+  // The chat has a plan: the current one or a past one, with steps.
+  hasPlan: boolean;
+}
+export interface TrajectoryDetail extends TrajectorySummary {
+  trajectory: Trajectory;
+}
+export const listTrajectories = () => call<{ chats: TrajectorySummary[] }>("GET", "/api/trajectories");
+export const getTrajectory = (id: string) => call<TrajectoryDetail>("GET", `/api/trajectories/${encodeURIComponent(id)}`);
 export const pairDevice = (token: string) => call<{ ok: true; name: string }>("POST", "/api/pair", { token });
 // The short code a person types in on the other device names the same pairing as the token.
 export const pairByCode = (code: string) => call<{ ok: true; name: string }>("POST", "/api/pair", { code });

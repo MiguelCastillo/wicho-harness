@@ -3,6 +3,7 @@ import { Alert, Box, Button, CircularProgress, Paper, Stack, Switch, Typography 
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import SettingsOption from "../shared/SettingsOption";
 import { WIRE_HASH } from "../wire/WireViewer";
+import { TRAJECTORY_HASH } from "../trajectory/TrajectoryViewer";
 import { usePreferences } from "../../hooks/usePreferences";
 
 export const RECORD_WIRE_LABEL = "Record model traffic";
@@ -51,6 +52,15 @@ export default function DevSection() {
             control={
               <Button size="small" variant="outlined" href={WIRE_HASH} target="_blank" rel="noopener" endIcon={<OpenInNewIcon fontSize="small" />}>
                 Open viewer
+              </Button>
+            }
+          />
+          <SettingsOption
+            label="Trajectory"
+            description="Opens the trajectory view in a new tab: a chat's run as an ordered list of events, with plan steps, their status, and a strip of the run."
+            control={
+              <Button size="small" variant="outlined" href={TRAJECTORY_HASH} target="_blank" rel="noopener" endIcon={<OpenInNewIcon fontSize="small" />}>
+                Open view
               </Button>
             }
           />
