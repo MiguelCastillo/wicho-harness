@@ -32,9 +32,11 @@ import type { JobListItem, WorkEntry } from "../../../shared/api";
 import type { SessionSummary } from "../../../shared/types/index";
 import { StatusIcon } from "../plan/StatusMark";
 import WorkPanel from "./WorkPanel";
+import WorkFilterMenu from "./WorkFilterMenu";
 import JobsPanel from "./JobsPanel";
 import JobsFilterMenu from "./JobsFilterMenu";
 import { DEFAULT_JOB_BUCKETS, type JobBucket } from "../../state/jobList";
+import { defaultBuckets, type WorkBucket } from "../../state/workList";
 import { buildSessionTree, deleteLockedIds, groupNames, groupTree, type SessionNode } from "../../../shared/state/sessionTree";
 import { ARROW_SLOT } from "../shared/SectionHeader";
 import SectionHeader from "../shared/SectionHeader";
@@ -380,6 +382,11 @@ export default function SessionsPanel({
   const [workOpen, setWorkOpen] = useState(true);
   // The background jobs section, open by default. Kept here only, not saved.
   const [jobsOpen, setJobsOpen] = useState(true);
+  // Which work buckets the list shows; the filter dropdown sits above the
+  // work list. Kept here only, not saved. `null` means "every bucket": a
+  // bucket the entries only grow into (a new kind of work card) is checked
+  // from the moment it appears, without the filter being touched.
+  const [workBucketsChecked, setWorkBucketsChecked] = useState<WorkBucket[] | null>(null);
   // Which job buckets the list shows; the filter dropdown sits in the jobs
   // section's header. Kept here only, not saved; In progress to start.
   const [jobBuckets, setJobBuckets] = useState<JobBucket[]>(DEFAULT_JOB_BUCKETS);
@@ -387,6 +394,9 @@ export default function SessionsPanel({
   // saved: the panel already remembers its width, and the section's state is
   // per-visit, like the groups' and the work section's.
   const [sessionsOpen, setSessionsOpen] = useState(true);
+  // The checked work buckets, with "every bucket" (null state) resolved
+  // against the entries the server sent.
+  const checkedWork = workBucketsChecked ?? defaultBuckets(workEntries ?? []);
   const tree = useMemo(() => buildSessionTree(sessions), [sessions]);
   const groups = useMemo(() => groupTree(tree), [tree]);
   const names = useMemo(() => groupNames(sessions), [sessions]);
@@ -518,11 +528,19 @@ export default function SessionsPanel({
         count={(workEntries ?? []).length}
         sx={{ mt: 1 }}
       />
+      {/* The filter select sits at the top of the section, above the list's
+          own scroll, like the jobs filter. The rows come from the entries'
+          own buckets (workList.ts), so a new kind of work card gets one. */}
+      {workOpen && (
+        <Box sx={{ px: 1, pt: 0.5, pb: 1 }}>
+          <WorkFilterMenu entries={workEntries ?? []} checked={checkedWork} onChange={setWorkBucketsChecked} />
+        </Box>
+      )}
       {workOpen && (
         // Its own scroll, so a long list never pushes the panel's resize
         // handle out of reach.
         <Box sx={{ overflowY: "auto", flex: "1 1 0", minHeight: WORK_MIN_HEIGHT, px: 1 }}>
-          <WorkPanel entries={workEntries ?? []} onFollowUp={onFollowUp} />
+          <WorkPanel entries={workEntries ?? []} onFollowUp={onFollowUp} checked={checkedWork} />
         </Box>
       )}
       {/* Every chat's background jobs, under their own header. The filter

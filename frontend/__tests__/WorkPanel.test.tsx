@@ -171,6 +171,57 @@ describe("WorkPanel", () => {
     expect(html.slice(open, follow)).not.toMatch(/<(p|span class="MuiTypography)/);
   });
 
+  it("shows only the checked buckets, keeping the grouping by kind", () => {
+    const html = renderToStaticMarkup(
+      <WorkPanel
+        entries={[entry({}), entry({ kind: "branch", name: "old", branch: "old", purpose: "Old one" }), entry({ merged: true, uncommitted: 0 })]}
+        checked={["Finished and committed"]}
+      />,
+    );
+    expect(html).toContain("Thread branches (1)");
+    expect(html).toContain("Make the thing");
+    expect(html).not.toContain("Old one");
+    expect(html).not.toContain("Needs a decision");
+    expect(html).not.toContain("Merged");
+  });
+
+  it("removes only the unchecked rows, keeping the group's header and its other rows", () => {
+    // Two thread branches: one finished, one merged. Unchecking "Merged"
+    // removes the merged row only; the group stays with its other row and a
+    // count that follows what is shown, like JobsPanel's list does.
+    const html = renderToStaticMarkup(
+      <WorkPanel
+        entries={[
+          entry({ purpose: "Kept one" }),
+          entry({ purpose: "Dropped one", merged: true, uncommitted: 0, filesTotal: 0, files: [] }),
+          entry({ kind: "loose", name: "main", branch: null, uncommitted: 3, unmerged: null, purpose: null, source: null, lastCommitTime: null, files: [], filesTotal: 3 }),
+        ]}
+        checked={["Has uncommitted files", "Finished and committed"]}
+      />,
+    );
+    expect(html).toContain("Thread branches (1)");
+    expect(html).toContain("Kept one");
+    expect(html).not.toContain("Dropped one");
+    expect(html).toContain("Loose files (1)");
+    expect(html).not.toContain("Nothing matches the filter.");
+  });
+
+  it("says nothing matches when the checked buckets hide every entry", () => {
+    const html = renderToStaticMarkup(<WorkPanel entries={[entry({})]} checked={[]} />);
+    expect(html).toContain("Nothing matches the filter.");
+    expect(html).not.toContain("Nothing is in progress.");
+    expect(html).not.toContain("Make the thing");
+  });
+
+  it("shows every entry without a checked set", () => {
+    // SessionsPanel always passes checked; without it (tests, other callers)
+    // the panel shows everything.
+    const html = render([entry({}), entry({ merged: true, uncommitted: 0 })]);
+    expect(html).toContain("Make the thing");
+    expect(html).toContain("Merged");
+    expect(html).not.toContain("Nothing matches the filter.");
+  });
+
   it("names states in plain words", () => {
     expect(workState(entry({ merged: true }))).toBe("Merged");
     expect(workState(entry({ uncommitted: 2 }))).toBe("Has uncommitted files");

@@ -69,6 +69,17 @@ describe("SessionsPanel", () => {
     expect(html).toContain("Nothing is in progress.");
   });
 
+  it("shows the work filter above the work list, defaulting to every bucket", () => {
+    const html = render({ workEntries: [entry({}), entry({ kind: "branch", name: "old", branch: "old", purpose: "Old one" })] });
+    // The filter select sits in the section, labelled for screen readers…
+    expect(html).toContain("Filter work");
+    // …and with every bucket of the entries checked, its selection reads All.
+    expect(html).toMatch(/Filter work[\s\S]*>All</);
+    // Both entries show, each under its own kind's group.
+    expect(html).toContain("Make the thing");
+    expect(html).toContain("Old one");
+  });
+
   it("keeps the sessions header band as the collapse button, with the new-session button inside it", () => {
     const html = render({ workEntries: [] });
     // The band is the collapse button (it carries the expanded state)…

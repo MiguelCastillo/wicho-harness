@@ -3,21 +3,17 @@ import type { WorkEntry } from "../../../shared/api";
 import { PANEL_VARIANTS } from "../shared/Panel";
 import { sessionHash } from "../../../shared/state/sessionRoute";
 import { ago } from "./SessionsPanel";
+import { matchesBuckets, workState, type WorkBucket } from "../../state/workList";
+
+// The state wording lives in the filter's state module (workList.ts) so the
+// panel and the filter read one definition; re-exported for existing importers.
+export { workState };
 
 // How many file names an entry lists before "and N more".
 const FILES_SHOWN = 5;
 
 // Leftover files are never "merged": they still have to be cleaned up.
 const isMerged = (e: WorkEntry) => e.merged && e.uncommitted === 0;
-
-// What state the work is in, in plain words.
-export function workState(e: WorkEntry): string {
-  if (e.kind === "loose") return "Has uncommitted files";
-  if (e.uncommitted > 0) return "Has uncommitted files";
-  if (e.merged) return "Merged";
-  if (e.kind === "worktree") return "Finished and committed";
-  return "Needs a decision";
-}
 
 // The chip's look for each state, chosen from the state's wording.
 function stateChip(state: string): { color: "warning" | "success" | "default"; variant: "filled" | "outlined" } {
@@ -125,25 +121,38 @@ function Entry({ entry: e, onFollowUp }: { entry: WorkEntry; onFollowUp?: (entry
 
 // Work started but not yet in the main branch of this project: what each set
 // of changes is for, what state it is in, and how big it is. Follow up asks the chat about it.
-// Rendered inside the sessions panel, under a collapsible section header.
+// Rendered inside the sessions panel, under a collapsible section header; the
+// filter dropdown sits above the list there, so the checked buckets come in
+// from the sessions panel. Without `checked` every entry shows.
 export default function WorkPanel({
   entries,
   onFollowUp,
+  checked,
 }: {
   entries: WorkEntry[];
   onFollowUp?: (entry: WorkEntry) => void;
+  // Which buckets to show (see workList.ts). None checked shows none; all
+  // checked shows every entry. The grouping by kind stays: the filter only
+  // removes rows.
+  checked?: WorkBucket[];
 }) {
+  const visible = checked ? entries.filter((e) => matchesBuckets(e, checked)) : entries;
   return (
     <Box sx={{ width: "100%" }}>
       {entries.length === 0 ? (
         <Typography variant="body2" color="text.secondary" sx={{ px: 2 }}>
           Nothing is in progress.
         </Typography>
+      ) : visible.length === 0 ? (
+        // There is work, the filter just hides all of it.
+        <Typography variant="body2" color="text.secondary" sx={{ px: 2 }}>
+          Nothing matches the filter.
+        </Typography>
       ) : (
         <Box sx={{ overflowY: "auto", flexGrow: 1, px: 1, pb: 1, display: "flex", flexDirection: "column", gap: 2 }}>
           {GROUPS.map((g) => {
             // Array.sort is stable, so equal ranks keep the server's order.
-            const items = entries.filter((e) => e.kind === g.kind).sort((a, b) => attentionRank(a) - attentionRank(b));
+            const items = visible.filter((e) => e.kind === g.kind).sort((a, b) => attentionRank(a) - attentionRank(b));
             if (items.length === 0) return null;
             return (
               <Box key={g.kind} component="section" aria-label={g.title} sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
