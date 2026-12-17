@@ -51,6 +51,11 @@ human to catch a violation is itself a failure of the principle.
   `backend/__tests__/stepContext.test.ts` and
   `shared/harness/__tests__/runnerReply.test.ts`.
   Details: docs/guide.md, "Principles: full wording (from AGENTS.md)".
+- **A model decides a plan step only through an answer tool's fields**
+  (`report_step_check`, `report_step_verdict`, `ask_step_question`), offered
+  only in the reply that needs it; never by words like DONE, MISSING, STEP DONE
+  or QUESTION searched for in its text. Hiding old verdict lines from display
+  is the one exception. Guard: `noTextVerdicts`.
 - **The session environment belongs to the server and never changes by itself.**
   The connection, model, folders, approvals and persona are constant once set;
   only an explicit user choice changes them. A page, a list, a default, a reload,

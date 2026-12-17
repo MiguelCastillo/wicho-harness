@@ -20,6 +20,7 @@ vi.mock("../../api", async (importOriginal) => {
 
 import { runPlan, runTurn } from "../agent";
 import { violationKind } from "../violations";
+import { CHECK_ANSWER_DEFINITIONS, checkCall } from "./support/checkAnswer.ts";
 
 const TOOLS = ["read_file", "edit_file", "write_file", "run_command"];
 
@@ -89,17 +90,14 @@ const finish = (file: string): ToolCall[] => [
 
 // A model working through `scripts` in order, one script per reply: one call
 // a round, then "done" when the script runs out. Answers every check-in with
-// a plain line and every step check with DONE.
+// a plain line and every step check with a done call.
 function scripted(scripts: ToolCall[][]) {
   let s = 0;
   let at = 0;
   const checkIns: number[] = [];
   let made = 0;
   mockStream.mockImplementation(async (req: any, onDelta: (d: { content?: string }) => void) => {
-    if (req.purpose?.kind === "stepCheck") {
-      onDelta({ content: "DONE" });
-      return { toolCalls: [], usage: undefined };
-    }
+    if (req.purpose?.kind === "stepCheck") return { ...checkCall("DONE"), usage: undefined };
     const last: ChatMessage | undefined = req.messages.at(-1);
     if (last?.checkIn && last.content.startsWith("Check-in:")) {
       checkIns.push(made);
@@ -176,6 +174,7 @@ describe("a plan whose steps loop for a while, then finish", () => {
       sessionId: "s",
       modelOptions: {},
       toolDefinitions: [],
+      checkAnswerDefinitions: CHECK_ANSWER_DEFINITIONS,
     };
     await runPlan(cb);
 

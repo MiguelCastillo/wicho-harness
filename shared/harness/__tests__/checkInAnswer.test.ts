@@ -17,6 +17,7 @@ vi.mock("../../api", async (importOriginal) => {
 
 import { runPlan, runTurn } from "../agent";
 import { FEEDBACK_NOTE_HITS, ProgressWatch } from "../progress";
+import { CHECK_ANSWER_DEFINITIONS, checkCall } from "./support/checkAnswer.ts";
 
 // Commands that fail the same way until the same-failure signal makes a
 // check-in due: the first failure, its noted repeats, then one more.
@@ -55,11 +56,12 @@ type Answer = string | { text: string; call: true };
 // The model runs `work` commands, one per round, then says "done". When the
 // last message is a check-in it gives the next answer from `answers`, or
 // `rest` once they run out. `end` is the text after the work, and the step
-// check's answer in a plan ("DONE" passes it).
+// step's last text. A step check (in a plan) answers done.
 function scripted(answers: Answer[], work = 40, rest: Answer = "Going on.", end = "done") {
   let n = 0;
   let k = 0;
   mockStream.mockImplementation(async (req: any, onDelta: (d: { content?: string }) => void) => {
+    if (req.purpose?.kind === "stepCheck") return checkCall("DONE");
     const last: ChatMessage | undefined = req.messages.at(-1);
     if (last?.checkIn && last.content.startsWith("Check-in:")) {
       const a = answers[k++] ?? rest;
@@ -193,6 +195,7 @@ describe("a plan step whose model answers anything at every check-in", () => {
       sessionId: "s",
       modelOptions: {},
       toolDefinitions: [],
+      checkAnswerDefinitions: CHECK_ANSWER_DEFINITIONS,
     };
     await runPlan(cb);
     expect(t.errors.filter((e) => e && /Stopped/.test(e))).toEqual([]);

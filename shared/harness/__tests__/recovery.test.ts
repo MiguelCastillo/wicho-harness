@@ -14,19 +14,21 @@ vi.mock("../../api", async (importOriginal) => {
 });
 
 import { runPlan, MAX_RECOVERY_ROUNDS, REASONING_ENDED_ERROR, REASONING_ENDED_STEP_NOTE, type RunPlanCallbacks } from "../agent";
+import { STEP_QUESTION_TOOL, STEP_VERDICT_TOOL, verdictMissingPrompt } from "../plan";
+import { CHECK_ANSWER_DEFINITIONS, checkCall } from "./support/checkAnswer.ts";
 
 // No real model: the check (checkStep → reviewStep → streamChat) answers from
 // a script, one answer per check, and so does every reply of a step.
 
-// The check's answers in order: "DONE" or "MISSING: ...". An empty script
-// would mean a check nobody expected, so it fails the test.
+// The check's answers in order: "DONE" or "MISSING: ...", each given as a
+// report_step_check call (checkCall). An empty script would mean a check
+// nobody expected, so it fails the test.
 function scriptChecks(answers: string[]) {
   const queue = [...answers];
-  mockStreamChat.mockImplementation(async (_req: unknown, onDelta: (d: { content?: string }) => void) => {
+  mockStreamChat.mockImplementation(async () => {
     const next = queue.shift();
     if (next === undefined) throw new Error("an unexpected check");
-    onDelta({ content: next });
-    return { toolCalls: [] };
+    return checkCall(next);
   });
 }
 
@@ -38,7 +40,18 @@ interface Turn {
   command?: { run: string; printed: string; tool?: "run_command" | "read_file" | "write_file" };
   ok?: boolean;
   error?: string;
+  // The step verdict tool's arguments: the turn's text ends with that call,
+  // alone in its round.
+  verdict?: { check_was_right: boolean; step_done_now: boolean; reason: string };
+  // The step question tool's question: the turn's text ends with that call,
+  // alone in its round.
+  question?: string;
 }
+
+// Verdicts for the reply to a failed check.
+const agrees = { check_was_right: true, step_done_now: false, reason: "The step isn't done yet." };
+const fixed = { check_was_right: true, step_done_now: true, reason: "It wasn't done; I fixed it." };
+const objects = { check_was_right: false, step_done_now: true, reason: "The limit is already 300." };
 
 // A reply that plays the turns in order, appending the way chat does: the
 // prompt, then the model's tool call and result and its text.
@@ -65,7 +78,15 @@ function scriptReplies(turns: Turn[]) {
       });
       added.push({ role: "tool", toolCallId: id, content: turn.command.printed, planStep });
     }
-    added.push({ role: "assistant", content: turn.text, planStep });
+    added.push({
+      role: "assistant",
+      content: turn.text,
+      planStep,
+      ...(turn.verdict && { toolCalls: [{ id: `v${n}`, name: STEP_VERDICT_TOOL, arguments: JSON.stringify(turn.verdict) }] }),
+      ...(turn.question && { toolCalls: [{ id: `q${n}`, name: STEP_QUESTION_TOOL, arguments: JSON.stringify({ question: turn.question }) }] }),
+    });
+    if (turn.verdict) added.push({ role: "tool", toolCallId: `v${n}`, content: "Verdict recorded.", planStep });
+    if (turn.question) added.push({ role: "tool", toolCallId: `q${n}`, content: "Question recorded.", planStep });
     return { ok: turn.ok !== false, messages: [...before, ...added], error: turn.error };
   });
 }
@@ -98,6 +119,7 @@ function setup(steps: PlanStep[], reply: RunPlanCallbacks["reply"], overrides?: 
     sessionId: "test-session",
     modelOptions: {},
     toolDefinitions: [],
+    checkAnswerDefinitions: CHECK_ANSWER_DEFINITIONS,
     ...overrides,
   };
   return { cb, planRef, setStep };
@@ -123,7 +145,7 @@ describe("runPlan recovery rounds", () => {
     // Step 1: its turn, the dispute retry, one recovery round. Then step 2.
     const reply = scriptReplies([
       { text: "Merged.", command: blocked },
-      { text: "I think it is fine." },
+      { text: "I looked again.", verdict: agrees },
       { text: "I stashed your edit and merged.", command: { run: "git stash && git merge --ff-only llama/x", printed: "Fast-forward" } },
       { text: "Deleted." },
     ]);
@@ -148,7 +170,7 @@ describe("runPlan recovery rounds", () => {
     const long = "the branch still isn't merged because main has local edits ".repeat(8).trim();
     const reply = scriptReplies([
       { text: "Merged.", command: blocked },
-      { text: "I think it is fine." },
+      { text: "I looked again.", verdict: agrees },
       { text: "Tried again." },
       { text: "Tried once more." },
     ]);
@@ -161,9 +183,10 @@ describe("runPlan recovery rounds", () => {
     expect(reply).toHaveBeenCalledTimes(2 + MAX_RECOVERY_ROUNDS);
     expect(mockStreamChat).toHaveBeenCalledTimes(2 + MAX_RECOVERY_ROUNDS);
     const note = planRef.current![0].note!;
-    // The note is what the check wrote, whole: no cut, no ellipsis.
+    // The note is the check call's fields, whole: what is missing, then its
+    // reason (checkAnswer's "It isn't there."), no cut, no ellipsis.
     expect(long.length).toBeGreaterThan(300);
-    expect(note).toBe(long);
+    expect(note).toBe(`${long}. The check's reason: It isn't there.`);
     expect(note).not.toContain("…");
     // The second step never started.
     expect(setStep.mock.calls.some(([id]) => id === "s2")).toBe(false);
@@ -174,8 +197,8 @@ describe("runPlan recovery rounds", () => {
     const printed = "OLDEST-LINE\n" + "x".repeat(5000) + "\nNEWEST-LINE";
     const reply = scriptReplies([
       { text: "Done.", command: { run: "make", printed } },
-      { text: "Fine." },
-      { text: "QUESTION: retry?" },
+      { text: "Fine.", verdict: agrees },
+      { text: "", question: "Retry?" },
     ]);
     scriptChecks(["MISSING: build failed", "MISSING: build failed"]);
     const { cb } = setup(twoSteps(), reply);
@@ -186,13 +209,14 @@ describe("runPlan recovery rounds", () => {
     expect(prompt).toContain("(earlier output cut)");
   });
 
-  it("sets the step to waiting on a QUESTION and stops", async () => {
+  it("sets the step to waiting with the question tool's question and stops", async () => {
     const reply = scriptReplies([
       { text: "Merged.", command: blocked },
-      { text: "I think it is fine." },
+      { text: "I looked again.", verdict: agrees },
       {
-        text: "main has your uncommitted edit to Chat.tsx.\nQUESTION: Discard it or stash it?\n",
+        text: "main has your uncommitted edit to Chat.tsx.",
         command: { run: "git status --short", printed: " M src/Chat.tsx" },
+        question: "Discard it or stash it?",
       },
     ]);
     scriptChecks(["MISSING: main wasn't updated", "MISSING: main wasn't updated"]);
@@ -207,12 +231,95 @@ describe("runPlan recovery rounds", () => {
     expect(cb.planRunningRef.current).toBe(false);
   });
 
+  it("checks again after a recovery reply with no question call: a fix reply", async () => {
+    const reply = scriptReplies([
+      { text: "Merged.", command: blocked },
+      { text: "I looked again.", verdict: agrees },
+      { text: "I reran the merge.", command: { run: "git merge --ff-only llama/x", printed: "Fast-forward" } },
+    ]);
+    scriptChecks(["MISSING: main wasn't updated", "MISSING: main wasn't updated", "DONE"]);
+    const one: PlanStep[] = [{ id: "s1", text: "Merge llama/x into main", status: "pending" }];
+    const { cb, planRef } = setup(one, reply);
+    await runPlan(cb);
+    expect(mockStreamChat).toHaveBeenCalledTimes(3);
+    expect(planRef.current![0]).toMatchObject({ status: "done", outcome: "addressed" });
+  });
+
+  it("doesn't stop on a QUESTION line in the text: the check runs again", async () => {
+    const reply = scriptReplies([
+      { text: "Merged.", command: blocked },
+      { text: "I looked again.", verdict: agrees },
+      { text: "main has your uncommitted edit.\nQUESTION: Discard it or stash it?" },
+      { text: "Tried again." },
+    ]);
+    scriptChecks(["MISSING: main wasn't updated", "MISSING: main wasn't updated", "MISSING: main wasn't updated", "MISSING: main wasn't updated"]);
+    const one: PlanStep[] = [{ id: "s1", text: "Merge llama/x into main", status: "pending" }];
+    const { cb, planRef } = setup(one, reply);
+    await runPlan(cb);
+    // Not waiting: each round was checked, and the rounds ran out.
+    expect(mockStreamChat).toHaveBeenCalledTimes(2 + MAX_RECOVERY_ROUNDS);
+    expect(reply).toHaveBeenCalledTimes(2 + MAX_RECOVERY_ROUNDS);
+    expect(planRef.current![0].status).toBe("failed");
+    expect(planRef.current![0].note).toBe("main wasn't updated. The check's reason: It isn't there.");
+  });
+
+  it("doesn't count a question call made beside another call", async () => {
+    // scriptReplies puts a command and the question in separate rounds, so
+    // build the shared round by hand.
+    const reply = vi.fn(async (prompt: string, before: ChatMessage[], opts?: { planStep?: string }) => {
+      const planStep = opts?.planStep;
+      const n = reply.mock.calls.length;
+      const added: ChatMessage[] = [{ role: "user", content: prompt, planStep }];
+      if (n === 2) {
+        added.push({
+          role: "assistant",
+          content: "",
+          planStep,
+          toolCalls: [
+            { id: "r", name: "run_command", arguments: JSON.stringify({ command: "git stash" }) },
+            { id: "q", name: STEP_QUESTION_TOOL, arguments: JSON.stringify({ question: "Discard or stash?" }) },
+          ],
+        });
+        added.push({ role: "tool", toolCallId: "r", content: "Saved", planStep });
+        added.push({ role: "tool", toolCallId: "q", content: "Question recorded.", planStep });
+      }
+      added.push({
+        role: "assistant",
+        content: "ok",
+        planStep,
+        ...(n === 1 && { toolCalls: [{ id: "v", name: STEP_VERDICT_TOOL, arguments: JSON.stringify(agrees) }] }),
+      });
+      if (n === 1) added.push({ role: "tool", toolCallId: "v", content: "Verdict recorded.", planStep });
+      return { ok: true, messages: [...before, ...added] };
+    });
+    scriptChecks(["MISSING: a", "MISSING: a", "DONE"]);
+    const one: PlanStep[] = [{ id: "s1", text: "Merge", status: "pending" }];
+    const { cb, planRef } = setup(one, reply);
+    await runPlan(cb);
+    expect(mockStreamChat).toHaveBeenCalledTimes(3);
+    expect(planRef.current![0].status).toBe("done");
+  });
+
+  it("offers the question tool to recovery replies only", async () => {
+    const reply = scriptReplies([
+      { text: "Merged.", command: blocked },
+      { text: "I looked again.", verdict: agrees },
+      { text: "Tried a rerun." },
+      { text: "", question: "Stash or discard?" },
+    ]);
+    scriptChecks(["MISSING: a", "MISSING: a", "MISSING: a"]);
+    const { cb } = setup(twoSteps(), reply);
+    await runPlan(cb);
+    const answers = reply.mock.calls.map((c) => (c[2] as { answers?: string } | undefined)?.answers);
+    expect(answers).toEqual([undefined, "stepDispute", "stepRecovery", "stepRecovery"]);
+  });
+
   it("asks in round 2 too", async () => {
     const reply = scriptReplies([
       { text: "Merged.", command: blocked },
-      { text: "I think it is fine." },
+      { text: "I looked again.", verdict: agrees },
       { text: "Tried a rerun." },
-      { text: "QUESTION: Stash or discard?" },
+      { text: "", question: "Stash or discard?" },
     ]);
     scriptChecks(["MISSING: a", "MISSING: a", "MISSING: a"]);
     const { cb, planRef } = setup(twoSteps(), reply);
@@ -225,8 +332,8 @@ describe("runPlan recovery rounds", () => {
   it("passes the user's answer on when the waiting step reruns", async () => {
     const first = scriptReplies([
       { text: "Merged.", command: blocked },
-      { text: "I think it is fine." },
-      { text: "QUESTION: Discard it or stash it?" },
+      { text: "I looked again.", verdict: agrees },
+      { text: "", question: "Discard it or stash it?" },
     ]);
     scriptChecks(["MISSING: main wasn't updated", "MISSING: main wasn't updated"]);
     const { cb, planRef } = setup(twoSteps(), first);
@@ -281,14 +388,14 @@ describe("runPlan dispute path (unchanged by recovery)", () => {
   it("holds a dispute that quotes what it read: disputed, no recovery round", async () => {
     const reply = scriptReplies([
       { text: "Set the limit.", command: file },
-      { text: "The check is wrong.\n```\nexport const limit = 300;\n```\nSTEP DONE" },
+      { text: "The check is wrong.\n```\nexport const limit = 300;\n```", verdict: objects },
     ]);
     scriptChecks(["MISSING: the limit isn't 300"]);
     const { cb, planRef } = setup(twoSteps(), reply);
     await runPlan(cb);
 
     expect(statuses(planRef)).toEqual(["disputed", "pending"]);
-    expect(planRef.current![0].note).toContain("Llama says the check is wrong: ");
+    expect(planRef.current![0].note).toContain("Llama says the check was wrong and the step is done now: The limit is already 300.");
     expect(planRef.current![0].note).toMatch(/^Check disputed\. Needs your input\. The check said: /);
     expect(reply).toHaveBeenCalledTimes(2);
     // Only the first check ran: no re-check, no round.
@@ -298,7 +405,7 @@ describe("runPlan dispute path (unchanged by recovery)", () => {
   });
 
   it("fails a dispute that didn't read the files: failed, no recovery round", async () => {
-    const reply = scriptReplies([{ text: "Set the limit." }, { text: "The check is wrong. STEP DONE" }]);
+    const reply = scriptReplies([{ text: "Set the limit." }, { text: "The check is wrong.", verdict: objects }]);
     scriptChecks(["MISSING: the limit isn't 300"]);
     const { cb, planRef } = setup(twoSteps(), reply);
     await runPlan(cb);
@@ -312,7 +419,7 @@ describe("runPlan dispute path (unchanged by recovery)", () => {
   it("re-checks after a dispute that fixed something and goes on when it's done", async () => {
     const reply = scriptReplies([
       { text: "Set the limit." },
-      { text: "The check is right. STEP NOT DONE", command: { run: "sed -i s/30/300/ src/limit.ts", printed: "" } },
+      { text: "The check is right. Fixed it.", verdict: fixed, command: { run: "sed -i s/30/300/ src/limit.ts", printed: "" } },
       { text: "Deleted." },
     ]);
     scriptChecks(["MISSING: the limit isn't 300", "DONE", "DONE"]);
@@ -322,6 +429,126 @@ describe("runPlan dispute path (unchanged by recovery)", () => {
     expect(statuses(planRef)).toEqual(["done", "done"]);
     expect(reply).toHaveBeenCalledTimes(3);
     expect(reply.mock.calls.some(([p]) => p.includes("is blocked"))).toBe(false);
+  });
+
+  it("offers the verdict tool to the reply after a failed check only", async () => {
+    const reply = scriptReplies([
+      { text: "Set the limit." },
+      { text: "Fixed it.", verdict: fixed, command: { run: "src/limit.ts", printed: "export const limit = 300;", tool: "write_file" } },
+      { text: "Deleted." },
+    ]);
+    scriptChecks(["MISSING: the limit isn't 300", "DONE", "DONE"]);
+    const { cb } = setup(twoSteps(), reply);
+    await runPlan(cb);
+    const answers = reply.mock.calls.map((c) => (c[2] as { answers?: string } | undefined)?.answers);
+    expect(answers).toEqual([undefined, "stepDispute", undefined]);
+  });
+
+  // The misread that started this: the model said the check was right, fixed
+  // the step, and its "STEP DONE" (meaning "done now") read as "the check is
+  // wrong". The call keeps the two apart, and a fix is always checked again.
+  it("re-checks when the check was right and the step is done now with files changed, whatever the text says", async () => {
+    const reply = scriptReplies([
+      { text: "Set the limit." },
+      {
+        text: "The check was right; the limit was 30. I changed it.\n\nSTEP DONE",
+        verdict: fixed,
+        command: { run: "src/limit.ts", printed: "export const limit = 300;", tool: "write_file" },
+      },
+    ]);
+    scriptChecks(["MISSING: the limit isn't 300", "DONE"]);
+    const one: PlanStep[] = [{ id: "s1", text: "Set the limit", status: "pending" }];
+    const { cb, planRef } = setup(one, reply);
+    await runPlan(cb);
+    expect(mockStreamChat).toHaveBeenCalledTimes(2);
+    expect(planRef.current![0]).toMatchObject({ status: "done", outcome: "addressed" });
+    expect(planRef.current![0].note ?? "").not.toContain("disputed");
+  });
+
+  it("re-checks a claimed dispute that changed files, rather than taking its word", async () => {
+    const reply = scriptReplies([
+      { text: "Set the limit.", command: file },
+      { text: "The check is wrong.\n```\nexport const limit = 300;\n```", verdict: objects, command: { run: "src/limit.ts", printed: "export const limit = 300;", tool: "write_file" } },
+    ]);
+    scriptChecks(["MISSING: the limit isn't 300", "DONE"]);
+    const one: PlanStep[] = [{ id: "s1", text: "Set the limit", status: "pending" }];
+    const { cb, planRef } = setup(one, reply);
+    await runPlan(cb);
+    expect(mockStreamChat).toHaveBeenCalledTimes(2);
+    expect(planRef.current![0].status).toBe("done");
+  });
+
+  it("asks once more when the reply has no verdict call, then takes the answer", async () => {
+    const reply = scriptReplies([
+      { text: "Set the limit.", command: file },
+      { text: "The check is wrong.\n```\nexport const limit = 300;\n```\nSTEP DONE" },
+      { text: "", verdict: objects },
+    ]);
+    scriptChecks(["MISSING: the limit isn't 300"]);
+    const one: PlanStep[] = [{ id: "s1", text: "Set the limit", status: "pending" }];
+    const { cb, planRef } = setup(one, reply);
+    await runPlan(cb);
+    expect(reply).toHaveBeenCalledTimes(3);
+    expect(reply.mock.calls[2][0]).toBe(verdictMissingPrompt());
+    expect(reply.mock.calls[2][2]).toMatchObject({ planStep: "s1", answers: "stepDispute" });
+    // The quotes came in the first reply; the verdict in the second counts with them.
+    expect(planRef.current![0].status).toBe("disputed");
+    expect(mockStreamChat).toHaveBeenCalledTimes(1);
+  });
+
+  it("with no verdict after the one reminder, claims nothing and checks again", async () => {
+    const reply = scriptReplies([
+      { text: "Set the limit.", command: file },
+      { text: "The check is wrong.\n```\nexport const limit = 300;\n```\nSTEP DONE" },
+      { text: "STEP DONE" },
+      { text: "Tried again." },
+      { text: "Tried once more." },
+    ]);
+    scriptChecks(["MISSING: the limit isn't 300", "MISSING: the limit isn't 300", "MISSING: the limit isn't 300", "MISSING: the limit isn't 300"]);
+    const one: PlanStep[] = [{ id: "s1", text: "Set the limit", status: "pending" }];
+    const { cb, planRef } = setup(one, reply);
+    await runPlan(cb);
+    // One reminder only, then the re-check (not a dispute, never done) and the recovery rounds.
+    expect(reply.mock.calls.filter(([p]) => p === verdictMissingPrompt())).toHaveLength(1);
+    expect(mockStreamChat).toHaveBeenCalledTimes(2 + MAX_RECOVERY_ROUNDS);
+    expect(planRef.current![0].status).toBe("failed");
+  });
+
+  it("doesn't count a verdict call made beside another call", async () => {
+    // scriptReplies puts a command and the verdict in separate rounds, so build
+    // the shared round by hand.
+    const reply = vi.fn(async (prompt: string, before: ChatMessage[], opts?: { planStep?: string }) => {
+      const planStep = opts?.planStep;
+      const n = reply.mock.calls.length;
+      const added: ChatMessage[] = [{ role: "user", content: prompt, planStep }];
+      if (n === 1) {
+        added.push({ role: "assistant", content: "", planStep, toolCalls: [{ id: "r1", name: "read_file", arguments: JSON.stringify({ path: file.run }) }] });
+        added.push({ role: "tool", toolCallId: "r1", content: file.printed, planStep });
+      }
+      if (n === 2) {
+        added.push({
+          role: "assistant",
+          content: "The check is wrong.\n```\nexport const limit = 300;\n```",
+          planStep,
+          toolCalls: [
+            { id: "r2", name: "read_file", arguments: JSON.stringify({ path: file.run }) },
+            { id: "v2", name: STEP_VERDICT_TOOL, arguments: JSON.stringify(objects) },
+          ],
+        });
+        added.push({ role: "tool", toolCallId: "r2", content: file.printed, planStep });
+        added.push({ role: "tool", toolCallId: "v2", content: "Verdict recorded.", planStep });
+      }
+      added.push({ role: "assistant", content: "ok", planStep });
+      return { ok: true, messages: [...before, ...added] };
+    });
+    scriptChecks(["MISSING: the limit isn't 300", "DONE"]);
+    const one: PlanStep[] = [{ id: "s1", text: "Set the limit", status: "pending" }];
+    const { cb, planRef } = setup(one, reply);
+    await runPlan(cb);
+    // The reminder was asked, then (still no call alone) the check looked again.
+    expect(reply.mock.calls[2][0]).toBe(verdictMissingPrompt());
+    expect(mockStreamChat).toHaveBeenCalledTimes(2);
+    expect(planRef.current![0].status).toBe("done");
   });
 });
 
@@ -340,7 +567,7 @@ describe("runPlan sets how a done step passed", () => {
   it("sets \"addressed\" when the check found a problem, the model fixed it and the re-check passed", async () => {
     const reply = scriptReplies([
       { text: "Set the limit." },
-      { text: "The check is right. STEP NOT DONE", command: { run: "sed -i s/30/300/ src/limit.ts", printed: "" } },
+      { text: "The check is right. Fixed it.", verdict: fixed, command: { run: "sed -i s/30/300/ src/limit.ts", printed: "" } },
     ]);
     scriptChecks(["MISSING: the limit isn't 300", "DONE"]);
     const { cb, planRef } = setup(one(), reply);
@@ -351,7 +578,7 @@ describe("runPlan sets how a done step passed", () => {
   it("sets \"addressed\" when a recovery round fixed it", async () => {
     const reply = scriptReplies([
       { text: "Merged.", command: blocked },
-      { text: "I think it is fine." },
+      { text: "I looked again.", verdict: agrees },
       { text: "I stashed your edit and merged.", command: { run: "git stash && git merge --ff-only llama/x", printed: "Fast-forward" } },
     ]);
     scriptChecks(["MISSING: main wasn't updated", "MISSING: main wasn't updated", "DONE"]);
@@ -399,7 +626,7 @@ describe("runPlan sets how a done step passed", () => {
   });
 
   it("gives a failed step no outcome", async () => {
-    const reply = scriptReplies([{ text: "Set the limit." }, { text: "The check is wrong. STEP DONE" }]);
+    const reply = scriptReplies([{ text: "Set the limit." }, { text: "The check is wrong.", verdict: objects }]);
     scriptChecks(["MISSING: the limit isn't 300"]);
     const { cb, planRef } = setup(one(), reply);
     await runPlan(cb);
@@ -410,7 +637,7 @@ describe("runPlan sets how a done step passed", () => {
   it("gives a disputed step no outcome", async () => {
     const reply = scriptReplies([
       { text: "Set the limit.", command: file },
-      { text: "The check is wrong.\n```\nexport const limit = 300;\n```\nSTEP DONE" },
+      { text: "The check is wrong.\n```\nexport const limit = 300;\n```", verdict: objects },
     ]);
     scriptChecks(["MISSING: the limit isn't 300"]);
     const { cb, planRef } = setup(one(), reply);
@@ -510,7 +737,7 @@ describe("runPlan with the step check off", () => {
   it("checks as before when it is on or left out", async () => {
     for (const checkSteps of [true, undefined]) {
       mockStreamChat.mockReset();
-      const reply = scriptReplies([{ text: "Set the limit." }, { text: "The check is wrong. STEP DONE" }]);
+      const reply = scriptReplies([{ text: "Set the limit." }, { text: "The check is wrong.", verdict: objects }]);
       scriptChecks(["MISSING: the limit isn't 300"]);
       const { cb, planRef } = setup(one(), reply, checkSteps === undefined ? {} : { checkSteps });
       await runPlan(cb);
@@ -564,14 +791,13 @@ describe("runPlan never starts a recovery round after a failed reply or an abort
   // the request throws, as fetch does.
   function scriptChecksThenAbort(answers: string[], ctl: { current: AbortController | null }) {
     const queue = [...answers];
-    mockStreamChat.mockImplementation(async (_req: unknown, onDelta: (d: { content?: string }) => void) => {
+    mockStreamChat.mockImplementation(async () => {
       const next = queue.shift();
       if (next === undefined) {
         ctl.current?.abort();
         throw new Error("The operation was aborted");
       }
-      onDelta({ content: next });
-      return { toolCalls: [] };
+      return checkCall(next);
     });
   }
   const aborting = () => {
@@ -608,7 +834,7 @@ describe("runPlan never starts a recovery round after a failed reply or an abort
   it("stops with the step pending when a recovery round's reply failed, with no second round", async () => {
     const reply = scriptReplies([
       { text: "Merged.", command: blocked },
-      { text: "I think it is fine." },
+      { text: "I looked again.", verdict: agrees },
       { text: "", ok: false, error: "The reply was cut off." },
     ]);
     scriptChecks(["MISSING: a", "MISSING: a"]);
@@ -649,7 +875,7 @@ describe("runPlan never starts a recovery round after a failed reply or an abort
 
   it("starts no round when the run is aborted during the re-check after the dispute", async () => {
     const { ctl, setAbort } = aborting();
-    const reply = scriptReplies([{ text: "Merged.", command: blocked }, { text: "I think it is fine." }]);
+    const reply = scriptReplies([{ text: "Merged.", command: blocked }, { text: "I looked again.", verdict: agrees }]);
     scriptChecksThenAbort(["MISSING: a"], ctl);
     const { cb, planRef } = setup(twoSteps(), reply, { setAbort });
     await runPlan(cb);
@@ -664,7 +890,7 @@ describe("runPlan never starts a recovery round after a failed reply or an abort
     const { ctl, setAbort } = aborting();
     const reply = scriptReplies([
       { text: "Merged.", command: blocked },
-      { text: "I think it is fine." },
+      { text: "I looked again.", verdict: agrees },
       { text: "Tried a rerun." },
     ]);
     scriptChecksThenAbort(["MISSING: a", "MISSING: a"], ctl);

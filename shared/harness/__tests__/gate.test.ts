@@ -12,14 +12,12 @@ vi.mock("../../api", async (importOriginal) => {
 });
 
 import { runPlan, type RunPlanCallbacks } from "../agent";
+import { CHECK_ANSWER_DEFINITIONS, checkCall } from "./support/checkAnswer.ts";
 
-// No real model: every check says DONE, and every reply just answers.
+// No real model: every check answers done, and every reply just answers.
 
 function allChecksPass() {
-  mockStreamChat.mockImplementation(async (_req: unknown, onDelta: (d: { content?: string }) => void) => {
-    onDelta({ content: "DONE" });
-    return { toolCalls: [] };
-  });
+  mockStreamChat.mockImplementation(async () => checkCall("DONE"));
 }
 
 function okReply(log?: string[]) {
@@ -60,6 +58,7 @@ function setup(steps: PlanStep[], reply: RunPlanCallbacks["reply"], overrides?: 
     sessionId: "test-session",
     modelOptions: {},
     toolDefinitions: [],
+    checkAnswerDefinitions: CHECK_ANSWER_DEFINITIONS,
     ...overrides,
   };
   return { cb, planRef };

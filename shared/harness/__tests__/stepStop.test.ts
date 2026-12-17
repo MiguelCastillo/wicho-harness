@@ -14,16 +14,17 @@ vi.mock("../../api", async (importOriginal) => {
 });
 
 import { runPlan, runTurn, REASONING_ENDED_ERROR, type RunPlanCallbacks, type RunTurnCallbacks } from "../agent";
-import { cantPickUp, pickUpAt, readStepStop, STEP_STOP_KINDS, stopForError, stepStopMessage, stepStopNote, windowFullError } from "../index";
+import { cantPickUp, pickUpAt, readStepStop, STEP_STOP_KINDS, STEP_QUESTION_TOOL, STEP_VERDICT_TOOL, stopForError, stepStopMessage, stepStopNote, windowFullError } from "../index";
+import { CHECK_ANSWER_DEFINITIONS, checkCall } from "./support/checkAnswer.ts";
 
-// The check's answers in order ("DONE" or "MISSING: ..."); one nobody expected fails the test.
+// The check's answers in order ("DONE" or "MISSING: ...", each given as a
+// report_step_check call); one nobody expected fails the test.
 function scriptChecks(answers: string[]) {
   const queue = [...answers];
-  mockStreamChat.mockImplementation(async (_req: unknown, onDelta: (d: { content?: string }) => void) => {
+  mockStreamChat.mockImplementation(async () => {
     const next = queue.shift();
     if (next === undefined) throw new Error("an unexpected check");
-    onDelta({ content: next });
-    return { toolCalls: [] };
+    return checkCall(next);
   });
 }
 
@@ -32,6 +33,30 @@ interface Turn {
   write?: string;
   ok?: boolean;
   error?: string;
+  // The step verdict tool's arguments: the turn's text ends with that call.
+  verdict?: object;
+  // The step question tool's question (a recovery reply asking the user).
+  question?: string;
+}
+
+// Verdicts for the reply to a failed check (see STEP_VERDICT_TOOL).
+const agrees = { check_was_right: true, step_done_now: false, reason: "Not done yet." };
+const fixed = { check_was_right: true, step_done_now: true, reason: "Fixed it." };
+const objects = { check_was_right: false, step_done_now: true, reason: "It's done already." };
+
+// The text message a turn ends with, with its answer call (verdict or
+// question) and result if any.
+function closing(text: string, planStep: string | undefined, turn: Turn, id: string): ChatMessage[] {
+  const call = turn.verdict
+    ? { name: STEP_VERDICT_TOOL, args: turn.verdict }
+    : turn.question
+      ? { name: STEP_QUESTION_TOOL, args: { question: turn.question } }
+      : null;
+  if (!call) return [{ role: "assistant", content: text, planStep }];
+  return [
+    { role: "assistant", content: text, planStep, toolCalls: [{ id, name: call.name, arguments: JSON.stringify(call.args) }] },
+    { role: "tool", toolCallId: id, content: "Recorded.", planStep },
+  ];
 }
 
 // Replies in order; `write` makes the turn change a file, so the check command runs.
@@ -47,7 +72,7 @@ function scriptReplies(turns: Turn[]) {
       added.push({ role: "assistant", content: "", toolCalls: [{ id, name: "write_file", arguments: JSON.stringify({ path: "src/a.ts", content: turn.write }) }], planStep });
       added.push({ role: "tool", toolCallId: id, content: turn.write, planStep });
     }
-    added.push({ role: "assistant", content: turn.text, planStep });
+    added.push(...closing(turn.text, planStep, turn, `v${id}`));
     return { ok: turn.ok !== false, messages: [...before, ...added], error: turn.error };
   });
 }
@@ -80,6 +105,7 @@ function setup(steps: PlanStep[], reply: RunPlanCallbacks["reply"], overrides?: 
     sessionId: "test-session",
     modelOptions: {},
     toolDefinitions: [],
+    checkAnswerDefinitions: CHECK_ANSWER_DEFINITIONS,
     ...overrides,
   };
   return { cb, planRef, setStep };
@@ -142,7 +168,7 @@ describe("runPlan records how a step stopped", () => {
     const runCheckCommand = vi.fn()
       .mockResolvedValueOnce({ command: "npm test", output: "ok", passed: true })
       .mockResolvedValue({ command: "npm test", output: "$ npm test\nbroke\n[exit code 1]", passed: false });
-    const reply = scriptReplies([{ text: "Wrote it.", write: "30" }, { text: "The check is right. STEP NOT DONE", write: "300" }]);
+    const reply = scriptReplies([{ text: "Wrote it.", write: "30" }, { text: "The check is right. Fixed it.", write: "300", verdict: fixed }]);
     scriptChecks(["MISSING: the limit isn't 300"]);
     const { cb, planRef } = setup(one(), reply, { ...failingCommand(""), host: { ...testHost, runCheckCommand } });
     await runPlan(cb);
@@ -150,7 +176,7 @@ describe("runPlan records how a step stopped", () => {
   });
 
   it("checkMissing: a dispute that didn't read the files fails on what the check found missing", async () => {
-    const reply = scriptReplies([{ text: "Set the limit." }, { text: "The check is wrong. STEP DONE" }]);
+    const reply = scriptReplies([{ text: "Set the limit." }, { text: "The check is wrong.", verdict: objects }]);
     scriptChecks(["MISSING: the limit isn't 300"]);
     const { cb, planRef } = setup(one(), reply);
     await runPlan(cb);
@@ -158,7 +184,7 @@ describe("runPlan records how a step stopped", () => {
   });
 
   it("checkMissing: still not done after the recovery rounds", async () => {
-    const reply = scriptReplies([{ text: "Set it." }, { text: "I think it is fine." }, { text: "Tried." }, { text: "Tried again." }]);
+    const reply = scriptReplies([{ text: "Set it." }, { text: "I looked again.", verdict: agrees }, { text: "Tried." }, { text: "Tried again." }]);
     scriptChecks(["MISSING: a", "MISSING: a", "MISSING: b", "MISSING: c"]);
     const { cb, planRef } = setup(one(), reply);
     await runPlan(cb);
@@ -166,7 +192,7 @@ describe("runPlan records how a step stopped", () => {
   });
 
   it("a waiting step and a done step record no stop", async () => {
-    const reply = scriptReplies([{ text: "Set the limit." }, { text: "I think it is fine." }, { text: "QUESTION: Which file?" }]);
+    const reply = scriptReplies([{ text: "Set the limit." }, { text: "I looked again.", verdict: agrees }, { text: "", question: "Which file?" }]);
     scriptChecks(["MISSING: a", "MISSING: a"]);
     const waiting = setup(one(), reply);
     await runPlan(waiting.cb);
@@ -294,15 +320,15 @@ describe("pickUpAt", () => {
 
 // Replies in order, recording what each was sent; the message sent carries the
 // marks reply was asked for, as the turn loop writes them.
-function markedReplies(texts: string[]) {
+function markedReplies(texts: (string | { text: string; verdict: object })[]) {
   let n = 0;
   return vi.fn(async (prompt: string, before: ChatMessage[], opts?: { planStep?: string; opensStep?: boolean; retryNote?: boolean }) => {
-    const text = texts[n++];
-    if (text === undefined) throw new Error("an unexpected reply");
+    const turn = texts[n++];
+    if (turn === undefined) throw new Error("an unexpected reply");
+    const { text, verdict } = typeof turn === "string" ? { text: turn, verdict: undefined } : turn;
     const planStep = opts?.planStep;
     const sent: ChatMessage = { role: "user", content: prompt, planStep, ...(opts?.opensStep ? { opensStep: true } : {}), ...(opts?.retryNote ? { retryNote: true } : {}) };
-    const answer: ChatMessage = { role: "assistant", content: text, planStep };
-    return { ok: true, messages: [...before, sent, answer] };
+    return { ok: true, messages: [...before, sent, ...closing(text, planStep, { text, verdict }, `v${n}`)] };
   });
 }
 
@@ -352,7 +378,7 @@ describe("runPlan picks a stopped step up where it stopped", () => {
     // dispute that read nothing fails on what the check found, as it would
     // after a step's first reply.
     scriptChecks(["MISSING: the test"]);
-    const reply = markedReplies(["Set it.", "The check is wrong. STEP DONE"]);
+    const reply = markedReplies(["Set it.", { text: "The check is wrong.", verdict: objects }]);
     const { cb, planRef } = setup(one({ status: "failed", stopped: { kind: "userStopped" } }), reply, { messages: stoppedHistory() });
     await runPlan(cb);
     expect(reply).toHaveBeenCalledTimes(2);

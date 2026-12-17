@@ -3048,7 +3048,8 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
       return s.before === start && !!s.cleared === cleared;
     }).map((c) => c.card);
   const stepTurns = (id: string) => {
-    // A reply that was only a verdict line (STEP DONE / STEP NOT DONE) draws no bubble.
+    // A reply that was only a verdict line (STEP DONE / STEP NOT DONE, from chats
+    // before report_step_verdict) draws no bubble. Display only.
     // The message sent to the model at the step's start is not drawn (trial: StepPromptRow draws it as a closed row).
     // A progress check-in in the step is drawn as its one line, like in the chat,
     // and so is the retry note after a round that ended with no text and no tool call.

@@ -37,6 +37,11 @@ import { sessionHash } from "../../shared/state/sessionRoute.ts";
 import { THREAD_TOOLS, stepThreadInstructions, threadInstructions } from "../work/threads.ts";
 import { TODO_TOOLS, stepTodoInstructions, todoInstructions } from "../work/todos.ts";
 import { REPLY_NOTE_TOOLS, replyNoteInstructions, stepReplyNoteInstructions } from "./replyNotes.ts";
+import { STEP_VERDICT_TOOLS } from "./stepVerdict.ts";
+import { STEP_CHECK_TOOLS } from "./stepCheck.ts";
+import { STEP_QUESTION_TOOLS } from "./stepQuestion.ts";
+import { STEP_CHECK_TOOL, STEP_QUESTION_TOOL, STEP_VERDICT_TOOL } from "../../shared/harness/index.ts";
+import type { AnswerReply } from "../../shared/types/tools.ts";
 import { STEP_TIMEOUT_MS, TERMINAL_TOOLS, exec } from "./terminal.ts";
 import { JOB_TOOLS } from "./jobTools.ts";
 import { WEB_TOOLS } from "./web.ts";
@@ -236,6 +241,9 @@ export const isAudited = (t: ToolSpec): boolean => wrapped.has(t);
 // Built-in tools; those of the extra sources are added by loadExtraTools.
 const TOOLS: ToolSpec[] = withAudit([
   ...PLAN_TOOLS,
+  ...STEP_VERDICT_TOOLS,
+  ...STEP_CHECK_TOOLS,
+  ...STEP_QUESTION_TOOLS,
   ...TODO_TOOLS,
   ...REPLY_NOTE_TOOLS,
   ...THREAD_TOOLS,
@@ -290,6 +298,17 @@ export function effectOfCall(name: string, args: string): "none" | "change" {
 export const allToolNames = (): string[] => TOOLS.map((t) => t.name);
 
 const isOffered = (ctx: ToolContext, t: ToolSpec) => ctx.store.toolsEnabled && !ctx.store.disabledTools.includes(t.name);
+
+// The tools every request lists: all but the answer tools (onlyIn), which
+// only the plan-step reply of their kind adds (answerDefinitions).
+const listedTools = (): ToolSpec[] => TOOLS.filter((t) => !t.onlyIn);
+
+// The answer tools' definitions, by the kind of step reply each answers.
+function answerDefinitions(): Partial<Record<AnswerReply, unknown[]>> {
+  const out: Partial<Record<AnswerReply, unknown[]>> = {};
+  for (const t of TOOLS) if (t.onlyIn) (out[t.onlyIn] ??= []).push(t.stepDefinition ?? t.definition);
+  return out;
+}
 
 // The system prompt: what holds for the whole session. It never changes in a
 // session, since it's the start of every request and a change made llama.cpp
@@ -403,7 +422,7 @@ async function chatUpdate(
 ): Promise<string> {
   const dir = ctx.workingDir;
   const others = ctx.attachments;
-  const off = TOOLS.filter((t) => !isOffered(ctx, t)).map((t) => t.name);
+  const off = listedTools().filter((t) => !isOffered(ctx, t)).map((t) => t.name);
   return [
     "Chat update:",
     ...(dir !== promptDir ? [dir ? `The working directory is now ${dir}.` : "There's no working directory now."] : []),
@@ -435,7 +454,7 @@ export async function toolContextAnswer(body: any, host: unknown) {
   // definitions are empty, and the chat's update line says why. Unknown is
   // never sent as true, so only a plain `true` counts here.
   const withoutTools = body.withoutTools === true;
-  const offered = withoutTools ? [] : TOOLS.filter((t) => isOffered(ctx, t)).map((t) => t.name);
+  const offered = withoutTools ? [] : listedTools().filter((t) => isOffered(ctx, t)).map((t) => t.name);
   // The persona: its name is the chat's saved one, or the default when none
   // is saved yet (see personaForChat). Its text is fixed with the prompt at
   // the first reply and again after a compaction (which resets it, like promptDir), so
@@ -484,7 +503,7 @@ export async function toolContextAnswer(body: any, host: unknown) {
     project,
   ] as const;
   return {
-    definitions: withoutTools ? [] : TOOLS.map((t) => t.definition),
+    definitions: withoutTools ? [] : listedTools().map((t) => t.definition),
     systemPrompt: toolsSystemPrompt(...promptPieces),
     // A plan step is not offered create_plan (a running plan never changes),
     // so its request has neither the definition nor the text that explains
@@ -496,8 +515,12 @@ export async function toolContextAnswer(body: any, host: unknown) {
     ...(body.forSteps === true
       ? {
           step: {
-            definitions: withoutTools ? [] : TOOLS.filter((t) => t.name !== PLAN_TOOL).map((t) => t.stepDefinition ?? t.definition),
+            definitions: withoutTools ? [] : listedTools().filter((t) => t.name !== PLAN_TOOL).map((t) => t.stepDefinition ?? t.definition),
             systemPrompt: toolsSystemPrompt(...promptPieces, true, (await stepFraming()).text),
+            // The answer tools, for the one step reply of each kind
+            // (runnerReply.ts adds them there). None when no tool could run:
+            // without tools, or with all of them off in Settings.
+            answerDefinitions: withoutTools || !ctx.store.toolsEnabled ? {} : answerDefinitions(),
           },
         }
       : {}),
@@ -555,7 +578,9 @@ const missingPaths = new Map<string, number>();
 
 // Tools every persona may use, whatever its list says: the base instructions
 // tell every persona to use them.
-export const ALWAYS_ALLOWED_TOOLS = ["add_idea", "add_action_item"];
+// The step verdict, step check and step question too: they are how the plan
+// runner reads a decision, not a persona's choice.
+export const ALWAYS_ALLOWED_TOOLS = ["add_idea", "add_action_item", STEP_VERDICT_TOOL, STEP_CHECK_TOOL, STEP_QUESTION_TOOL];
 
 // The persona a tool call is made under: the one saved with the chat's
 // session, else the default (the same choice the prompt makes). The chat id
@@ -788,7 +813,7 @@ export async function toolRoutes({ req, res, parts, method }: Route): Promise<bo
         id: g.id,
         label: g.label,
         description: g.description,
-        tools: TOOLS.filter((t) => t.group === g.id).map((t) => ({
+        tools: listedTools().filter((t) => t.group === g.id).map((t) => ({
           name: t.name,
           label: t.label,
           summary: t.summary,
@@ -895,7 +920,7 @@ export async function toolRoutes({ req, res, parts, method }: Route): Promise<bo
   }
 
   if (parts.length === 2 && method === "PUT") {
-    if (!TOOLS.some((t) => t.name === parts[1])) throw new HttpError(404, "No such tool");
+    if (!listedTools().some((t) => t.name === parts[1])) throw new HttpError(404, "No such tool");
     const { enabled } = await readJson(req);
     const store = await load();
     store.disabledTools = store.disabledTools.filter((n) => n !== parts[1]);

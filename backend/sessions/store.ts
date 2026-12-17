@@ -65,7 +65,7 @@ export interface Preferences {
   answerVerification: string;
   // How each plan step is checked once its reply ends (Settings → Agent): the
   // id of a step check kind in backend/sessions/stepCheckKinds.ts. "modelCheck"
-  // (a model answers DONE or MISSING:) by default; a file without the key, or
+  // (a model answers with a report_step_check call) by default; a file without the key, or
   // with an id this version doesn't know, reads as that.
   stepCheck: string;
   // The reasoning effort to ask for (Settings → Llama). Absent means the user

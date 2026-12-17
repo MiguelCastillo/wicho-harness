@@ -267,7 +267,8 @@ export type WholeFile = { path: string; text: string; cut?: boolean } | { path: 
 export const checkRoom = (contextSize?: number) => Math.floor((contextSize ?? 32000) / 4) * 4;
 const chars = (f: WholeFile) => ("text" in f ? f.text.length : 0);
 export const CHECK_TOOLS = new Set(["read_file", "grep", "find_files", "list_directory"]);
-// Reads a check makes before it must answer; it answers without tools then.
+// Rounds a check may read in before it must answer; it is offered only its
+// answer tool then (STEP_CHECK_TOOL).
 const MAX_CHECK_ROUNDS = 8;
 
 // The files the check gets whole (own first, then others, while they fit),
@@ -290,17 +291,27 @@ export const REVIEW_PROMPT =
   "during it, the reply that claims it's done, and the files it changed: some as they are now, the rest " +
   "for you to read. Read what you need with the tools (read_file takes start_line and max_lines) before " +
   "you judge. Judge only this step, from the code: code that's there counts, even if an earlier attempt " +
-  "wrote it, and a claim the code doesn't back up doesn't. When you're done reading, answer with exactly " +
-  "one line: DONE, or `MISSING: <one short plain sentence saying what is not done, no more than about " +
-  "20 words>`. Keep it short: the line is shown as you write it. A step that only needed reading or " +
-  "checking is DONE if the reply reports what it found. What the step's commands and reads printed is " +
-  "shown too: command output shown there counts as evidence, for example a test run, a git listing or a " +
-  "page measurement.";
+  "wrote it, and a claim the code doesn't back up doesn't. When you're done reading, answer by calling " +
+  "report_step_check once, on its own with no other tool call beside it: done is true if the step is " +
+  "done and false if not; when done is false, missing is one short plain sentence saying what is not " +
+  "done, no more than about 20 words; reason is one short sentence on why. Keep missing short: it is " +
+  "shown as you write it. Only the call counts: words in your text decide nothing. A step that only " +
+  "needed reading or checking is done if the reply reports what it found. What the step's commands and " +
+  "reads printed is shown too: command output shown there counts as evidence, for example a test run, a " +
+  "git listing or a page measurement.";
 
-// Sent as a user message before the check's last round, which has no tools.
+// Sent as a user message before the check's last round, which offers only
+// the answer tool.
 export const REVIEW_ANSWER_NOW =
-  "You have used all your reads and have no tools now. Do not write tool calls. Answer now with exactly " +
-  "one line: DONE, or `MISSING: <what is not done, in about 20 words or fewer>`.";
+  "You have used all your reads; report_step_check is the only tool now. Call it now, once, on its own: " +
+  "done, missing when done is false (what is not done, in about 20 words or fewer), and reason.";
+
+// Sent once when a check round that had to answer has no report_step_check
+// call that counts (none, refused, or made beside other calls). Only the
+// answer tool is offered after it; a second miss is no answer.
+export const REVIEW_ANSWER_MISSING =
+  "Your answer has no report_step_check call on its own, and only that call counts. Call it now, once, " +
+  "with no other tool call beside it: done, missing when done is false, and reason. It is the only tool now.";
 
 // How much of a step's output the check sees. Every tool call gets one entry:
 // its name, a short form of its main argument, and its result's start and end
@@ -362,6 +373,10 @@ function printedSection(messages: ChatMessage[]): string {
 // its "Do step" message on. `own` are the files it changed, `others` the
 // files other steps changed, read now (see pack). `tools` are those tools'
 // definitions; `read` runs one of their calls and returns its result.
+// `answer` is the answer tool's definition (STEP_CHECK_TOOL, from the
+// server's step.answerDefinitions.stepCheck); the verdict is its call, alone
+// in its round, read with readStepCheck. Words in the text decide nothing:
+// no call that counts, after one reminder, is not done.
 export async function reviewStep(
   host: Pick<Host, "streamChat">,
   {
@@ -372,6 +387,7 @@ export async function reviewStep(
     options,
     room,
     tools,
+    answer,
     read,
   }: {
     connectorId: string;
@@ -381,6 +397,7 @@ export async function reviewStep(
     options?: ModelOptions;
     room: number;
     tools: unknown[];
+    answer: unknown[];
     read: (call: ToolCall) => Promise<string>;
   },
   step: string,
@@ -388,7 +405,10 @@ export async function reviewStep(
   own: WholeFile[],
   others: WholeFile[],
   signal: AbortSignal,
-): Promise<{ done: boolean; missing?: string }> {
+): Promise<CheckResult> {
+  // Without its answer tool the check has no way to say done (an older
+  // server, or no tools): unknown is never done.
+  if (answer.length === 0) return { done: false, missing: `the check gave no answer: it had no ${STEP_CHECK_TOOL} tool to answer with` };
   const { shown, left } = pack(own, others, room);
   const files =
     shown.map((f) => ("text" in f ? `=== ${f.path}\n${f.text}` : "")).join("\n\n") +
@@ -405,50 +425,138 @@ export async function reviewStep(
         `The reply:\n${clip(replyText, MAX_CHANGE_CHARS) || "(empty)"}`,
     },
   ];
-  let answer = "";
+  let text = "";
+  let reminded = false;
   for (let round = 0; ; round++) {
-    answer = "";
-    const last = round >= MAX_CHECK_ROUNDS;
-    // The last round has no tools; say so, or the model writes a tool call as text.
-    if (last) history.push({ role: "user", content: REVIEW_ANSWER_NOW });
+    text = "";
+    // After the reads run out, or after the reminder, only the answer tool
+    // is offered: the round must answer.
+    const answerOnly = reminded || round >= MAX_CHECK_ROUNDS;
+    if (round === MAX_CHECK_ROUNDS && !reminded) history.push({ role: "user", content: REVIEW_ANSWER_NOW });
     const { toolCalls } = await host.streamChat(
       // The connection decides what the settings mean for a check's rounds.
-      { connectorId, kind, api, model, options, purpose: { kind: "stepCheck", round }, messages: history, tools: last ? undefined : tools },
-      (d) => (answer += d.content ?? ""),
+      {
+        connectorId, kind, api, model, options,
+        purpose: { kind: "stepCheck", round },
+        messages: history,
+        tools: answerOnly ? answer : [...tools, ...answer],
+      },
+      (d) => (text += d.content ?? ""),
       signal,
     );
-    if (last || toolCalls.length === 0) break;
-    history.push({ role: "assistant", content: answer, toolCalls });
+    const found = checkAnswerIn(toolCalls);
+    if (found) return found.done ? { done: true, reason: found.reason } : { done: false, missing: found.missing, reason: found.reason };
+    if (toolCalls.length > 0 || text.trim()) history.push({ role: "assistant", content: text, ...(toolCalls.length ? { toolCalls } : {}) });
     for (const call of toolCalls) {
-      const result = CHECK_TOOLS.has(call.name) ? await read(call) : `Error: ${call.name} isn't available to the check`;
-      history.push({ role: "tool", toolCallId: call.id, content: result });
+      history.push({ role: "tool", toolCallId: call.id, content: await checkCallResult(call, toolCalls.length, answerOnly, read) });
     }
+    // A reading round goes on; a round that had to answer (or wrote only
+    // text) and didn't gets the one reminder, then the check ends.
+    if (!answerOnly && toolCalls.length > 0) continue;
+    if (reminded) break;
+    reminded = true;
+    history.push({ role: "user", content: REVIEW_ANSWER_MISSING });
   }
-  // An answer with no verdict is shown as written, so a model that wrote a
-  // tool call as text can be seen doing it.
-  return parseVerdict(answer) ?? { done: false, missing: `the check gave no clear answer: ${clip(answer.trim(), 200) || "(empty)"}` };
+  // No call that counts: not done. What it wrote is shown, so a model that
+  // wrote a tool call as text can be seen doing it.
+  return { done: false, missing: `the check gave no answer: ${clip(text.trim(), 200) || "(empty)"}` };
 }
 
-// The check's answer: `MISSING: <what>` anywhere, or else a line that is DONE
-// (the last such line wins). "NOT DONE", "not done yet" and a DONE inside a
-// sentence are no verdict: an answer that says the step isn't done must not
-// tick it off. Markup a model wraps the word in (`**DONE**`) is ignored.
-export function parseVerdict(answer: string): { done: boolean; missing?: string } | null {
-  const missing = answer.match(/MISSING:\s*(.+)/i);
-  if (missing) return { done: false, missing: missing[1].trim() };
-  const lines = answer.split("\n").map((l) => l.replace(/[*_`>#]/g, "").trim());
-  const done = lines.reverse().find((l) => /^DONE\b/i.test(l) || /\b(NOT|ISN'T|ISNT)\s+(YET\s+)?DONE\b/i.test(l));
-  return done && /^DONE\b/i.test(done) && !/\bnot\b/i.test(done) ? { done: true } : null;
+// The check's answer in one round's calls: a STEP_CHECK_TOOL call alone in
+// its round whose arguments read cleanly, or null. Beside a read it is not
+// taken (the model hadn't seen what it was reading); a refused one was
+// answered with what to fix.
+function checkAnswerIn(calls: ToolCall[]): StepCheckAnswer | null {
+  if (calls.length !== 1 || calls[0].name !== STEP_CHECK_TOOL) return null;
+  const read = readStepCheck(parseArgs(calls[0].arguments));
+  return "check" in read ? read.check : null;
 }
 
-// The retry after a failed check. The check is a model too and can be wrong,
-// and a small model told it failed agrees and "fixes" what isn't broken (it
-// said a parameter was undefined, renamed nothing and claimed a fix). So it
-// must look before it answers: read the files, quote the lines that settle it,
-// and say whether the check is right. weighDispute then tests that answer
-// against what it actually read. The verdict is about the step, not the
-// check: asked for CHECK RIGHT / CHECK WRONG, the model showed the step was
-// done and then wrote "CHECK RIGHT", meaning the step was right.
+const parseArgs = (s: string): unknown => {
+  try {
+    return JSON.parse(s || "{}");
+  } catch {
+    return null;
+  }
+};
+
+// What a check round's call is answered with when the round had no answer
+// that counts: a read runs (while reads are offered), the answer tool says
+// what to fix, anything else is refused.
+async function checkCallResult(call: ToolCall, inRound: number, answerOnly: boolean, read: (call: ToolCall) => Promise<string>) {
+  if (call.name === STEP_CHECK_TOOL) {
+    if (inRound > 1) return `Error: ${STEP_CHECK_TOOL} counts only on its own: call it again with no other tool call beside it`;
+    const r = readStepCheck(parseArgs(call.arguments));
+    return "error" in r ? `Error: ${r.error}` : "Check recorded.";
+  }
+  if (CHECK_TOOLS.has(call.name) && !answerOnly) return await read(call);
+  return `Error: ${call.name} isn't available to the check${answerOnly ? `; call ${STEP_CHECK_TOOL}` : ""}`;
+}
+
+// The tool the step check answers with, offered to the check's own model
+// call only (onlyIn "stepCheck" on the server's spec), never in chat or a
+// step's replies. It replaced DONE / MISSING: words searched for in the
+// check's text: a check once wrote DONE, then quoted "isn't done". `done` is
+// a fixed field matched directly; `missing` says what the step still needs.
+export const STEP_CHECK_TOOL = "report_step_check";
+export const MAX_CHECK_MISSING_CHARS = 600;
+
+export interface StepCheckAnswer {
+  done: boolean;
+  // What the step still needs; only when done is false.
+  missing?: string;
+  reason: string;
+}
+
+// What reviewStep returns: the check call's fields, or not done with why
+// there was no answer (then there is no reason).
+export interface CheckResult {
+  done: boolean;
+  missing?: string;
+  reason?: string;
+}
+
+// The note on a step the check left not done: what is missing, then the
+// check call's reason, both as the call gave them (never cut). A reason that
+// only repeats the missing part is left out.
+export function checkNote(check: Pick<CheckResult, "missing" | "reason">): string {
+  const missing = check.missing?.trim() ?? "";
+  const reason = check.reason?.trim() ?? "";
+  if (!reason || reason === missing) return missing;
+  if (!missing) return `The check's reason: ${reason}`;
+  return `${missing}${/[.!?]$/.test(missing) ? "" : "."} The check's reason: ${reason}`;
+}
+
+const oneLine = (v: unknown) => (typeof v === "string" ? v.trim().replace(/\s+/g, " ") : "");
+
+// A check call's arguments, read here once for the server tool (which answers
+// the model) and the plan runner alike. Unknown fields are ignored. A done
+// answer that still names something missing is refused rather than guessed
+// at: it is the misread this tool exists to end. An error says what to fix,
+// for the model to call again.
+export function readStepCheck(args: unknown): { check: StepCheckAnswer } | { error: string } {
+  const a = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
+  if (typeof a.done !== "boolean") return { error: "done must be true or false" };
+  const reason = oneLine(a.reason);
+  if (!reason) return { error: "reason is required: one short sentence on why" };
+  if (reason.length > MAX_VERDICT_REASON_CHARS) {
+    return { error: `reason is ${reason.length} characters; shorten it to under ${MAX_VERDICT_REASON_CHARS} and call again` };
+  }
+  if (a.missing !== undefined && a.missing !== null && typeof a.missing !== "string") {
+    return { error: "missing must be a string" };
+  }
+  const missing = oneLine(a.missing);
+  if (a.done) {
+    if (missing) return { error: "done is true but missing names something: set done to false if the step still needs it, or leave missing out" };
+    return { check: { done: true, reason } };
+  }
+  if (!missing) return { error: "missing is required when done is false: say what the step still needs" };
+  if (missing.length > MAX_CHECK_MISSING_CHARS) {
+    return { error: `missing is ${missing.length} characters; shorten it to under ${MAX_CHECK_MISSING_CHARS} and call again` };
+  }
+  return { check: { done: false, missing, reason } };
+}
+
 // After a step whose folder's check command failed. Unlike the model check,
 // the command isn't argued with: its output is the fix list.
 export function commandFailedPrompt(i: number, command: string, output: string): string {
@@ -458,13 +566,66 @@ export function commandFailedPrompt(i: number, command: string, output: string):
   );
 }
 
+// The tool the model answers disputePrompt with, offered in that reply only
+// (onlyIn "stepDispute" on the server's spec). It replaced a STEP DONE / STEP
+// NOT DONE line that meant two things: a model wrote "The check was right",
+// fixed the step and ended with STEP DONE meaning "done now", which read as
+// "the check is wrong". Two fixed fields keep the two questions apart, and
+// the runner matches them directly instead of searching the text.
+export const STEP_VERDICT_TOOL = "report_step_verdict";
+export const MAX_VERDICT_REASON_CHARS = 300;
+
+export interface StepVerdict {
+  // The check's finding was right when it ran (the step wasn't done then).
+  checkWasRight: boolean;
+  // The step is done now, after any fix made in this reply.
+  stepDoneNow: boolean;
+  reason: string;
+}
+
+// A verdict call's arguments, read here once for the server tool (which
+// answers the model) and the plan runner alike. Unknown fields are ignored.
+// An error says what to fix, for the model to call again.
+export function readStepVerdict(args: unknown): { verdict: StepVerdict } | { error: string } {
+  const a = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
+  const missing = (["check_was_right", "step_done_now"] as const).filter((k) => typeof a[k] !== "boolean");
+  if (missing.length) return { error: `${missing.join(" and ")} must be true or false` };
+  const reason = typeof a.reason === "string" ? a.reason.trim().replace(/\s+/g, " ") : "";
+  if (!reason) return { error: "reason is required: one short sentence on why" };
+  if (reason.length > MAX_VERDICT_REASON_CHARS) {
+    return { error: `reason is ${reason.length} characters; shorten it to under ${MAX_VERDICT_REASON_CHARS} and call again` };
+  }
+  return { verdict: { checkWasRight: a.check_was_right as boolean, stepDoneNow: a.step_done_now as boolean, reason } };
+}
+
+// The retry after a failed check. The check is a model too and can be wrong,
+// and a small model told it failed agrees and "fixes" what isn't broken (it
+// said a parameter was undefined, renamed nothing and claimed a fix). So it
+// must look before it answers: read the files, quote the lines that settle it,
+// and say whether the check is right. weighDispute then tests that answer
+// against what it actually read. The answer is a call to STEP_VERDICT_TOOL,
+// alone in its round, with its two questions asked apart.
 export function disputePrompt(i: number, missing: string): string {
   return (
     `The check says step ${i + 1} isn't done: ${missing}\n\n` +
     "The check can be wrong: it saw only parts of the changes. Before you change anything, read the files " +
-    "it's about with read_file and quote, in a code block, the lines that show whether it's right. Then " +
-    "end with one line: STEP NOT DONE if the check is right, or STEP DONE if the check is wrong. If the " +
-    "step isn't done, fix it first. If it is, change nothing. Say why in one short sentence before that line."
+    "it's about with read_file and quote, in a code block, the lines that show whether it's right. If the " +
+    "step isn't done, fix it. If it is, change nothing.\n\n" +
+    `Then call ${STEP_VERDICT_TOOL} once, on its own with no other tool call beside it, as the last thing in ` +
+    "your reply. check_was_right: true if the check's finding was right when it ran (the step wasn't done " +
+    "then). step_done_now: true if the step is done now, after any fix you made. They are separate " +
+    "questions: a check that was right, then fixed, is check_was_right true and step_done_now true. " +
+    "reason: one short sentence on why."
+  );
+}
+
+// Asked once when the reply to disputePrompt has no verdict call that counts
+// (none, refused, or made beside other calls). The tool is offered again; a
+// second miss is no verdict, and the check looks again.
+export function verdictMissingPrompt(): string {
+  return (
+    `Your reply has no ${STEP_VERDICT_TOOL} call on its own. Call it now, once, with no other tool call ` +
+    "beside it, with check_was_right, step_done_now and reason as asked above. Don't change anything else."
   );
 }
 
@@ -492,10 +653,35 @@ export function stepOutput(messages: ChatMessage[]): string {
 // command printed last is what blocks the step (clip keeps the start).
 const MAX_RECOVERY_OUTPUT = 3000;
 
+// The tool a recovery reply asks the user with, offered in recovery replies
+// only (onlyIn "stepRecovery" on the server's spec). It replaced a
+// `QUESTION: …` last line searched for in the text, where any line that
+// happened to start that way stopped the step. Most recovery replies just fix
+// things, so no call is the normal case: a fix reply, and the check looks again.
+export const STEP_QUESTION_TOOL = "ask_step_question";
+export const MAX_STEP_QUESTION_CHARS = 400;
+
+// A question call's arguments, read here once for the server tool (which
+// answers the model) and the plan runner alike. Unknown fields are ignored.
+// An error says what to fix, for the model to call again.
+export function readStepQuestion(args: unknown): { question: string } | { error: string } {
+  const a = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
+  if (a.question !== undefined && a.question !== null && typeof a.question !== "string") {
+    return { error: "question must be a string" };
+  }
+  const question = typeof a.question === "string" ? a.question.trim().replace(/\s+/g, " ") : "";
+  if (!question) return { error: "question is required: one short sentence for the user, with the options" };
+  if (question.length > MAX_STEP_QUESTION_CHARS) {
+    return { error: `question is ${question.length} characters; shorten it to under ${MAX_STEP_QUESTION_CHARS} and call again` };
+  }
+  return { question };
+}
+
 // After the dispute retry the check still says the step isn't done: the step
 // is blocked, and the model works out why from what its commands printed.
 // A fix that would discard someone's work, or needs a choice, is a question
-// for the user: parseQuestion finds it.
+// for the user: a STEP_QUESTION_TOOL call, alone in its round
+// (recoveryQuestion reads it). Words in the text decide nothing.
 export function recoveryPrompt(i: number, missing: string, output: string): string {
   const shown =
     output.length > MAX_RECOVERY_OUTPUT ? `(earlier output cut)\n${output.slice(-MAX_RECOVERY_OUTPUT)}` : output;
@@ -504,24 +690,37 @@ export function recoveryPrompt(i: number, missing: string, output: string): stri
     `What the commands of this step printed:\n${shown || "(nothing)"}\n\n` +
     "Work out why it's blocked from what the commands printed. Fix it with safe, reversible actions " +
     "(stash, switch branch, rerun the command). If the fix would discard someone's work or needs a " +
-    "choice, do NOT act: end with one line, `QUESTION: <one short sentence with the options>`. Otherwise, " +
-    "fix it and end with one line saying what you changed."
+    `choice, do NOT act: call ${STEP_QUESTION_TOOL} once, on its own with no other tool call beside it, ` +
+    "with question: one short sentence with the options. The step then waits for the user's answer. " +
+    `Otherwise, don't call ${STEP_QUESTION_TOOL}: fix it and end with one line saying what you changed.`
   );
 }
 
-// The question a recovery reply ends with: its last line starting with
-// "QUESTION:", or null. Parsed like MISSING in reviewStep.
-export function parseQuestion(text: string): string | null {
-  // [ \t], not \s: \s would run over the line break and take the next line (or
-  // nothing, for an empty "QUESTION:") as the question.
-  const found = [...text.matchAll(/^[ \t]*QUESTION:[ \t]*(\S.*)$/gim)];
-  const last = found[found.length - 1];
-  return last ? last[1].trim() : null;
+// The question a recovery reply asks: its last STEP_QUESTION_TOOL call that
+// counts, or null (a fix reply). A call counts when it is alone in its round
+// (beside other calls, the model acted as well as asked) and its arguments
+// read cleanly (one the tool refused was answered with what to fix).
+// `messages` is the recovery reply.
+export function recoveryQuestion(messages: ChatMessage[]): string | null {
+  for (let at = messages.length - 1; at >= 0; at--) {
+    const calls = messages[at].toolCalls ?? [];
+    if (calls.length !== 1 || calls[0].name !== STEP_QUESTION_TOOL) continue;
+    let args: unknown;
+    try {
+      args = JSON.parse(calls[0].arguments || "{}");
+    } catch {
+      continue;
+    }
+    const read = readStepQuestion(args);
+    if ("question" in read) return read.question;
+  }
+  return null;
 }
 
 export interface Dispute {
-  // Whether the check is right: "STEP NOT DONE" agrees with it, "STEP DONE" doesn't.
-  verdict: "right" | "wrong" | null;
+  // The last verdict call that counts (lastVerdict), or null when there is
+  // none: then nothing is claimed and the check looks again.
+  verdict: StepVerdict | null;
   // It called read_file during this run of the step.
   read: boolean;
   // Lines it quoted, and those that aren't in anything it read.
@@ -529,7 +728,7 @@ export interface Dispute {
   unmatched: string[];
   // It changed files or ran a command, so the check should look again.
   changed: boolean;
-  // Its reply, without the verdict line.
+  // The verdict's reason, or "" without one.
   reason: string;
 }
 
@@ -549,43 +748,74 @@ function quotesIn(text: string): string[] {
     .filter((q) => q.length >= 12);
 }
 
-// Tests a retry turn's answer to disputePrompt against the tool calls: a
-// claim the check is wrong counts only with quotes from files it read.
-// `messages` is the retry turn; `step` is this run of the step, retry
-// included, since a read in the step's first turn is as good (the model read
-// the file there, then quoted it correctly in the retry).
+// The last verdict call in `messages` that counts, and the index of the
+// message that made it. A call counts when it is alone in its round (the
+// only tool call of its message: beside other calls, the verdict may not
+// cover what they did) and its arguments read cleanly (one the tool refused
+// was answered with what to fix, and the model was to call again).
+function lastVerdict(messages: ChatMessage[]): { verdict: StepVerdict; at: number } | null {
+  for (let at = messages.length - 1; at >= 0; at--) {
+    const calls = messages[at].toolCalls ?? [];
+    if (calls.length !== 1 || calls[0].name !== STEP_VERDICT_TOOL) continue;
+    let args: unknown;
+    try {
+      args = JSON.parse(calls[0].arguments || "{}");
+    } catch {
+      continue;
+    }
+    const read = readStepVerdict(args);
+    if ("verdict" in read) return { verdict: read.verdict, at };
+  }
+  return null;
+}
+
+// Tests a retry turn's answer to disputePrompt against the tool calls. The
+// verdict is the verdict tool's call (lastVerdict); words in the text decide
+// nothing. A claim the check was wrong counts only with quotes from files it
+// read; the quotes are in the last text written up to the verdict call
+// (usually the call's own message; text after it is a sign-off).
+// `messages` is the retry turn, with verdictMissingPrompt's reply if it was
+// asked; `step` is this run of the step, retry included, since a read in the
+// step's first turn is as good (the model read the file there, then quoted
+// it correctly in the retry).
 export function weighDispute(messages: ChatMessage[], step: ChatMessage[]): Dispute {
   const results = new Map(step.filter((m) => m.role === "tool").map((m) => [m.toolCallId!, m.content]));
   const ok = (id: string) => !(results.get(id) ?? "Error:").startsWith("Error:");
   const calls = messages.flatMap((m) => m.toolCalls ?? []);
   const readCalls = step.flatMap((m) => m.toolCalls ?? []).filter((c) => c.name === "read_file" && ok(c.id));
   const seen = norm(readCalls.map((c) => results.get(c.id)).join("\n"));
-  const replyText = [...messages].reverse().find((m) => m.role === "assistant" && m.content.trim())?.content ?? "";
-  const verdicts = [...replyText.matchAll(/STEP (NOT )?DONE/gi)];
-  const last = verdicts[verdicts.length - 1];
+  const found = lastVerdict(messages);
+  const upTo = found ? messages.slice(0, found.at + 1) : messages;
+  const replyText = [...upTo].reverse().find((m) => m.role === "assistant" && m.content.trim())?.content ?? "";
   const quotes = quotesIn(replyText);
   return {
-    verdict: !last ? null : last[1] ? "right" : "wrong",
+    verdict: found?.verdict ?? null,
     read: readCalls.length > 0,
     quotes: quotes.length,
     unmatched: quotes.filter((q) => !seen.includes(q)),
     changed: calls.some((c) => CHANGING_TOOLS.includes(c.name) && ok(c.id)),
-    reason: norm(replyText.replace(/```[\s\S]*?```/g, " ").replace(/STEP (NOT )?DONE/gi, "")),
+    reason: found?.verdict.reason ?? "",
   };
 }
 
-// Whether a "check is wrong" answer showed it: read, quoted, and every quote
+// Whether a "check was wrong" answer showed it: read, quoted, and every quote
 // is in what it read. Without that it's the model's word against the check's.
 export const disputeHolds = (d: Dispute) => d.read && d.quotes > 0 && d.unmatched.length === 0;
 
-// The note on a step whose check the model disputed.
+// The note on a step whose check the model disputed, in the verdict call's
+// words: the check was wrong, whether the step is done now (the two answers
+// apart, as asked), and its reason.
 export function disputeNote(missing: string, d: Dispute): string {
   const said = `The check said: ${missing}`;
-  if (disputeHolds(d)) return `Check disputed. Needs your input. ${said}. Llama says the check is wrong: ${clip(d.reason, 300)}`;
+  const claim = !d.verdict || d.verdict.stepDoneNow
+    ? "the check was wrong and the step is done now"
+    : "the check was wrong, but the step isn't done now";
+  const reason = d.reason ? clip(d.reason, MAX_VERDICT_REASON_CHARS) : "";
+  if (disputeHolds(d)) return `Check disputed. Needs your input. ${said}. Llama says ${claim}${reason ? `: ${reason}` : "."}`;
   const why = !d.read
     ? "without reading the files"
     : d.quotes === 0
       ? "without quoting the files"
       : `quoting lines that aren't in the files it read (${clip(d.unmatched[0], 80)})`;
-  return `${said}. Llama says the check is wrong, but ${why}.`;
+  return `${said}. Llama says ${claim}, but ${why}.${reason ? ` Its reason: ${reason}` : ""}`;
 }

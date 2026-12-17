@@ -108,8 +108,20 @@ export interface ToolContext {
   // What a plan step's request carries instead of `definitions` and
   // `systemPrompt`: no create_plan, and no text about it. Only when the
   // caller asked for it (forSteps in getToolContext).
-  step?: { definitions: unknown[]; systemPrompt: string | null };
+  // `answerDefinitions` are the answer tools: each is added to `definitions`
+  // for the one kind of reply it answers (AnswerReply), and offered nowhere
+  // else. Missing from an older server, which offers none.
+  step?: { definitions: unknown[]; systemPrompt: string | null; answerDefinitions?: Partial<Record<AnswerReply, unknown[]>> };
 }
+
+// The plan-step replies whose answer decides what the plan runner does next,
+// given as a tool call with fixed fields instead of words read from the text.
+// "stepDispute": the reply to a failed step check (disputePrompt), answered
+// with the step verdict tool. "stepCheck": the step check's own model call
+// (reviewStep), answered with the step check tool. "stepRecovery": a recovery
+// reply (recoveryPrompt), which may ask the user with the step question tool;
+// most just fix things and call nothing.
+export type AnswerReply = "stepDispute" | "stepCheck" | "stepRecovery";
 
 // The definitions and system prompt are the same in every chat; see
 // toolsSystemPrompt in backend/tools/tools.ts.

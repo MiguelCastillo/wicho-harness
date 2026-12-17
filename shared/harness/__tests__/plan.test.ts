@@ -17,17 +17,25 @@ import {
   filesChanged,
   weighDispute,
   disputeNote,
+  checkNote,
+  disputePrompt,
+  verdictMissingPrompt,
+  STEP_VERDICT_TOOL,
   extractContext,
   extractPlanSummary,
   stepLine,
   runningStep,
-  parseQuestion,
+  recoveryQuestion,
+  STEP_QUESTION_TOOL,
   recoveryPrompt,
   stepOutput,
   REVIEW_PROMPT,
-  parseVerdict,
+  REVIEW_ANSWER_NOW,
+  REVIEW_ANSWER_MISSING,
+  STEP_CHECK_TOOL,
 } from "../plan";
 import { runPlan, type RunPlanCallbacks } from "../agent";
+import { CHECK_ANSWER_DEFINITIONS, checkCall } from "./support/checkAnswer.ts";
 
 // ── summaries ───────────────────────────────────────────────────────────────
 
@@ -362,40 +370,49 @@ describe("stepPrompt", () => {
   });
 });
 
-// ── parseQuestion ───────────────────────────────────────────────────────────
+// ── recoveryQuestion ────────────────────────────────────────────────────────
 
-describe("parseQuestion", () => {
-  it("finds a question on the last line", () => {
-    expect(parseQuestion("It is blocked.\nQUESTION: Discard or stash your edit?")).toBe(
+describe("recoveryQuestion", () => {
+  const ask = (args: unknown, id = "q"): ChatMessage => ({
+    role: "assistant",
+    content: "",
+    toolCalls: [{ id, name: STEP_QUESTION_TOOL, arguments: typeof args === "string" ? args : JSON.stringify(args) }],
+  });
+
+  it("is the question of a call alone in its round", () => {
+    expect(recoveryQuestion([{ role: "user", content: "blocked" }, ask({ question: " Discard or\n stash your edit? " })])).toBe(
       "Discard or stash your edit?",
     );
   });
 
-  it("returns null when there is no QUESTION line", () => {
-    expect(parseQuestion("I stashed the edit and reran the merge.")).toBeNull();
-    expect(parseQuestion("")).toBeNull();
+  it("is null for a reply with no call: a fix reply", () => {
+    expect(recoveryQuestion([{ role: "assistant", content: "I stashed the edit and reran the merge." }])).toBeNull();
+    expect(recoveryQuestion([])).toBeNull();
   });
 
-  it("is case-insensitive and allows leading spaces", () => {
-    expect(parseQuestion("  question:   Which branch?  ")).toBe("Which branch?");
+  it("is null for a QUESTION line in the text: words decide nothing", () => {
+    expect(recoveryQuestion([{ role: "assistant", content: "It is blocked.\nQUESTION: Discard or stash your edit?" }])).toBeNull();
   });
 
-  it("uses the last QUESTION line when there are several", () => {
-    expect(parseQuestion("QUESTION: first?\nmore text\nQUESTION: second?")).toBe("second?");
+  it("doesn't count a call made beside another call", () => {
+    const both: ChatMessage = {
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        { id: "r", name: "run_command", arguments: JSON.stringify({ command: "git stash" }) },
+        { id: "q", name: STEP_QUESTION_TOOL, arguments: JSON.stringify({ question: "Discard or stash?" }) },
+      ],
+    };
+    expect(recoveryQuestion([both])).toBeNull();
   });
 
-  it("only takes the question from its own line", () => {
-    expect(parseQuestion("QUESTION: Discard or stash?\nThanks")).toBe("Discard or stash?");
+  it("doesn't count a call the tool refused, and takes a corrected one after it", () => {
+    expect(recoveryQuestion([ask({ question: "  " }), ask("{not json")])).toBeNull();
+    expect(recoveryQuestion([ask({ question: "" }, "q1"), ask({ question: "Stash or discard?" }, "q2")])).toBe("Stash or discard?");
   });
 
-  it("ignores QUESTION in the middle of a line", () => {
-    expect(parseQuestion("The QUESTION: is open")).toBeNull();
-  });
-
-  it("returns null for QUESTION with nothing after it", () => {
-    expect(parseQuestion("QUESTION:   ")).toBeNull();
-    // Not the next line either.
-    expect(parseQuestion("QUESTION:\nDiscard or stash?")).toBeNull();
+  it("takes the last call that counts", () => {
+    expect(recoveryQuestion([ask({ question: "first?" }, "q1"), ask({ question: "second?" }, "q2")])).toBe("second?");
   });
 });
 
@@ -458,9 +475,11 @@ describe("stepOutput", () => {
 // ── REVIEW_PROMPT ───────────────────────────────────────────────────────────
 
 describe("REVIEW_PROMPT", () => {
-  it("asks for one short plain sentence after MISSING, about 20 words", () => {
-    expect(REVIEW_PROMPT).toContain("MISSING: <one short plain sentence");
+  it("asks for the answer tool, alone, with missing as one short plain sentence of about 20 words", () => {
+    expect(REVIEW_PROMPT).toContain(`calling ${STEP_CHECK_TOOL} once, on its own with no other tool call beside it`);
+    expect(REVIEW_PROMPT).toContain("missing is one short plain sentence");
     expect(REVIEW_PROMPT).toContain("no more than about 20 words");
+    expect(REVIEW_PROMPT).not.toMatch(/MISSING:|\bDONE\b/);
   });
 
   it("says command output counts as evidence", () => {
@@ -481,13 +500,10 @@ describe("reviewStep input", () => {
   // Runs the check on a step's turn and returns the user message it was sent.
   async function sentFor(messages: ChatMessage[]): Promise<string> {
     mockStreamChat.mockReset();
-    mockStreamChat.mockImplementation(async (_req: unknown, onDelta: (d: { content?: string }) => void) => {
-      onDelta({ content: "DONE" });
-      return { toolCalls: [] };
-    });
+    mockStreamChat.mockImplementation(async () => checkCall("DONE"));
     await reviewStep(
       testHost,
-      { connectorId: "c", model: "m", room: 10000, tools: [], read: async () => "" },
+      { connectorId: "c", model: "m", room: 10000, tools: [], answer: CHECK_ANSWER_DEFINITIONS, read: async () => "" },
       "Do the thing",
       messages,
       [],
@@ -575,7 +591,9 @@ describe("recoveryPrompt", () => {
     expect(p).toMatch(/safe, reversible/);
     expect(p).toContain("stash");
     expect(p).toContain("do NOT act");
-    expect(p).toContain("QUESTION: <one short sentence with the options>");
+    expect(p).toContain(`call ${STEP_QUESTION_TOOL} once, on its own`);
+    expect(p).toContain("one short sentence with the options");
+    expect(p).not.toContain("QUESTION:");
     expect(p).toContain("one line saying what you changed");
   });
 
@@ -599,8 +617,13 @@ describe("recoveryPrompt", () => {
     expect(p.length).toBeLessThan(3000 + 1000);
   });
 
-  it("round-trips: a QUESTION the prompt asks for is found by parseQuestion", () => {
-    expect(parseQuestion("QUESTION: Discard or stash?")).toBe("Discard or stash?");
+  it("round-trips: the call the prompt asks for is read by recoveryQuestion", () => {
+    const call: ChatMessage = {
+      role: "assistant",
+      content: "",
+      toolCalls: [{ id: "q", name: STEP_QUESTION_TOOL, arguments: JSON.stringify({ question: "Discard or stash?" }) }],
+    };
+    expect(recoveryQuestion([call])).toBe("Discard or stash?");
   });
 });
 
@@ -677,6 +700,35 @@ describe("filesChanged", () => {
   });
 });
 
+// ── disputePrompt ───────────────────────────────────────────────────────────
+
+// The answer to a failed check is a verdict tool call, alone in its round,
+// with its two questions apart, not a STEP DONE / STEP NOT DONE line that
+// meant either one.
+describe("disputePrompt", () => {
+  const prompt = disputePrompt(1, "the limit isn't 300");
+
+  it("asks for the reads and quotes, then the verdict tool alone with both fields explained", () => {
+    expect(prompt).toBe(
+      "The check says step 2 isn't done: the limit isn't 300\n\n" +
+        "The check can be wrong: it saw only parts of the changes. Before you change anything, read the files " +
+        "it's about with read_file and quote, in a code block, the lines that show whether it's right. If the " +
+        "step isn't done, fix it. If it is, change nothing.\n\n" +
+        `Then call ${STEP_VERDICT_TOOL} once, on its own with no other tool call beside it, as the last thing in ` +
+        "your reply. check_was_right: true if the check's finding was right when it ran (the step wasn't done " +
+        "then). step_done_now: true if the step is done now, after any fix you made. They are separate " +
+        "questions: a check that was right, then fixed, is check_was_right true and step_done_now true. " +
+        "reason: one short sentence on why.",
+    );
+  });
+
+  it("no longer asks for a verdict line, nor does the reminder", () => {
+    expect(prompt).not.toMatch(/STEP (NOT )?DONE/);
+    expect(verdictMissingPrompt()).not.toMatch(/STEP (NOT )?DONE/);
+    expect(verdictMissingPrompt()).toContain(STEP_VERDICT_TOOL);
+  });
+});
+
 // ── weighDispute ────────────────────────────────────────────────────────────
 
 describe("weighDispute", () => {
@@ -697,94 +749,107 @@ describe("weighDispute", () => {
     return { role: "assistant", content };
   }
 
-  it("returns null verdict when there is no verdict line", () => {
+  // An assistant message with text and a call to the verdict tool, the way a
+  // model ends its reply to disputePrompt.
+  function makeVerdict(content: string, args: unknown, id = "v-1"): ChatMessage {
+    return {
+      role: "assistant",
+      content,
+      toolCalls: [{ name: STEP_VERDICT_TOOL, id, arguments: typeof args === "string" ? args : JSON.stringify(args) }],
+    };
+  }
+  const wrong = { check_was_right: false, step_done_now: true, reason: "The step was already done." };
+
+  it("returns null verdict when there is no verdict call", () => {
     const messages: ChatMessage[] = [makeAssistant("I read the file and it looks fine.")];
-    const step: ChatMessage[] = [];
-    const result = weighDispute(messages, step);
+    const result = weighDispute(messages, []);
     expect(result.verdict).toBeNull();
     expect(result.read).toBe(false);
+    expect(result.reason).toBe("");
   });
 
-  it("detects 'STEP NOT DONE' verdict", () => {
-    const messages: ChatMessage[] = [makeAssistant("I checked and the step is not done.\n\nSTEP NOT DONE")];
-    const step: ChatMessage[] = [];
-    const result = weighDispute(messages, step);
-    expect(result.verdict).toBe("right");
+  it("reads the two answers and the reason from the call, apart", () => {
+    const args = { check_was_right: true, step_done_now: true, reason: "It was missing; I added it." };
+    const result = weighDispute([makeVerdict("Fixed.", args)], []);
+    expect(result.verdict).toEqual({ checkWasRight: true, stepDoneNow: true, reason: "It was missing; I added it." });
+    expect(result.reason).toBe("It was missing; I added it.");
   });
 
-  it("detects 'STEP DONE' verdict", () => {
-    const messages: ChatMessage[] = [makeAssistant("The step is complete.\n\nSTEP DONE")];
-    const step: ChatMessage[] = [];
-    const result = weighDispute(messages, step);
-    expect(result.verdict).toBe("wrong");
+  it("no longer reads a verdict from the text", () => {
+    for (const text of ["The step is complete.\n\nSTEP DONE", "STEP NOT DONE", "STEP DONE\n\nActually, STEP NOT DONE"]) {
+      expect(weighDispute([makeAssistant(text)], []).verdict).toBeNull();
+    }
   });
 
-  it("uses the last verdict when there are multiple", () => {
-    const messages: ChatMessage[] = [
-      makeAssistant("STEP DONE\n\nActually, STEP NOT DONE"),
+  it("the misread case: 'The check was right' and STEP DONE text with a call saying right and done now", () => {
+    // The text a model wrote, which read as "the check is wrong". Only the call counts now.
+    const messages = [
+      makeVerdict("The check was right. I fixed it.\n\nSTEP DONE", { check_was_right: true, step_done_now: true, reason: "Fixed the missing call." }),
     ];
-    const step: ChatMessage[] = [];
-    const result = weighDispute(messages, step);
-    expect(result.verdict).toBe("right");
+    expect(weighDispute(messages, []).verdict).toEqual({ checkWasRight: true, stepDoneNow: true, reason: "Fixed the missing call." });
+  });
+
+  it("uses the last good call, skipping ones the tool refused", () => {
+    const messages: ChatMessage[] = [
+      makeVerdict("", { check_was_right: true, step_done_now: false, reason: "Not done." }, "v-1"),
+      makeVerdict("", wrong, "v-2"),
+      makeVerdict("", { check_was_right: "no" }, "v-3"),
+      makeVerdict("", "{not json", "v-4"),
+      makeVerdict("", { ...wrong, reason: "  " }, "v-5"),
+    ];
+    expect(weighDispute(messages, []).verdict).toEqual({ checkWasRight: false, stepDoneNow: true, reason: "The step was already done." });
+  });
+
+  it("counts a call only when it is alone in its round", () => {
+    const beside: ChatMessage = {
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        { name: "read_file", id: "r-1", arguments: JSON.stringify({ path: "src/a.ts" }) },
+        { name: STEP_VERDICT_TOOL, id: "v-1", arguments: JSON.stringify(wrong) },
+      ],
+    };
+    expect(weighDispute([beside], []).verdict).toBeNull();
+    // An earlier call that was alone still counts.
+    const alone = makeVerdict("", { check_was_right: true, step_done_now: true, reason: "Fixed it." }, "v-0");
+    expect(weighDispute([alone, beside], []).verdict?.checkWasRight).toBe(true);
   });
 
   it("detects read_file calls in the step", () => {
-    const stepCalls = [makeToolCall("read_file", "call-1", "src/foo.ts")];
-    const stepResults = [makeToolResult("call-1", "file content here")];
-    const step: ChatMessage[] = [...stepCalls, ...stepResults];
-    const messages: ChatMessage[] = [makeAssistant("I read the file.\n\nSTEP DONE")];
-    const result = weighDispute(messages, step);
+    const step: ChatMessage[] = [makeToolCall("read_file", "call-1", "src/foo.ts"), makeToolResult("call-1", "file content here")];
+    const result = weighDispute([makeVerdict("I read the file.", wrong)], step);
     expect(result.read).toBe(true);
   });
 
   it("counts quotes from code blocks", () => {
+    const messages: ChatMessage[] = [makeVerdict("I see this code:\n\n```\nsome_long_line_of_code_here;\n```", wrong)];
+    expect(weighDispute(messages, []).quotes).toBeGreaterThan(0);
+  });
+
+  it("takes the quotes from the text up to the call, not a sign-off after it", () => {
     const messages: ChatMessage[] = [
-      makeAssistant(
-        "I see this code:\n\n```\nsome_long_line_of_code_here;\n```\n\nSTEP DONE",
-      ),
+      makeVerdict("The check is wrong:\n\n```\nsome_long_line_of_code_here;\n```", wrong),
+      makeToolResult("v-1", "Verdict recorded."),
+      makeAssistant("Done."),
     ];
-    const step: ChatMessage[] = [];
-    const result = weighDispute(messages, step);
-    expect(result.quotes).toBeGreaterThan(0);
+    expect(weighDispute(messages, []).quotes).toBe(1);
   });
 
   it("detects changed files", () => {
     const stepCalls = [makeToolCall("write_file", "call-1", "src/foo.ts")];
-    const stepResults = [makeToolResult("call-1", "OK")];
-    const step: ChatMessage[] = [...stepCalls, ...stepResults];
+    const step: ChatMessage[] = [...stepCalls, makeToolResult("call-1", "OK")];
     // The changed flag checks tool calls in `messages` (the retry turn).
-    const messages: ChatMessage[] = [
-      ...stepCalls,
-      makeToolResult("call-1", "OK"),
-      makeAssistant("STEP DONE"),
-    ];
-    const result = weighDispute(messages, step);
-    expect(result.changed).toBe(true);
+    const messages: ChatMessage[] = [...stepCalls, makeToolResult("call-1", "OK"), makeVerdict("", wrong)];
+    expect(weighDispute(messages, step).changed).toBe(true);
   });
 
   it("does not count failed tool calls as changed", () => {
-    const stepCalls = [makeToolCall("write_file", "call-1", "src/foo.ts")];
-    const stepResults = [makeToolResult("call-1", "Error: something went wrong")];
-    const step: ChatMessage[] = [...stepCalls, ...stepResults];
-    const messages: ChatMessage[] = [makeAssistant("STEP DONE")];
-    const result = weighDispute(messages, step);
-    expect(result.changed).toBe(false);
-  });
-
-  it("extracts reason without verdict line", () => {
-    const messages: ChatMessage[] = [
-      makeAssistant("The implementation looks correct.\n\nSTEP DONE"),
-    ];
-    const step: ChatMessage[] = [];
-    const result = weighDispute(messages, step);
-    expect(result.reason).toContain("implementation looks correct");
-    expect(result.reason).not.toContain("STEP DONE");
+    const step: ChatMessage[] = [makeToolCall("write_file", "call-1", "src/foo.ts"), makeToolResult("call-1", "Error: something went wrong")];
+    expect(weighDispute([makeVerdict("", wrong)], step).changed).toBe(false);
   });
 
   it("handles empty messages gracefully", () => {
-    const messages: ChatMessage[] = [];
-    const step: ChatMessage[] = [];
-    const result = weighDispute(messages, step);
+    const result = weighDispute([], []);
     expect(result.verdict).toBeNull();
     expect(result.read).toBe(false);
     expect(result.quotes).toBe(0);
@@ -794,18 +859,29 @@ describe("weighDispute", () => {
 });
 
 describe("disputeNote", () => {
-  const base = { verdict: "wrong" as const, changed: false, reason: "The limit is already 300." };
+  const reason = "The limit is already 300.";
+  const base = { verdict: { checkWasRight: false, stepDoneNow: true, reason }, changed: false, reason };
 
-  it("starts an evidence-backed dispute with the plain label", () => {
+  it("starts an evidence-backed dispute with the plain label, in the call's words", () => {
     const note = disputeNote("the limit isn't 300", { ...base, read: true, quotes: 1, unmatched: [] });
     expect(note).toBe(
-      "Check disputed. Needs your input. The check said: the limit isn't 300. Llama says the check is wrong: The limit is already 300.",
+      "Check disputed. Needs your input. The check said: the limit isn't 300. Llama says the check was wrong and the step is done now: The limit is already 300.",
     );
   });
 
-  it("leaves the no-evidence wording as it was", () => {
+  it("says when the model answered the step isn't done now, apart from the check", () => {
+    const verdict = { checkWasRight: false, stepDoneNow: false, reason: "The check read the wrong file." };
+    const note = disputeNote("the limit isn't 300", { ...base, verdict, reason: verdict.reason, read: true, quotes: 1, unmatched: [] });
+    expect(note).toBe(
+      "Check disputed. Needs your input. The check said: the limit isn't 300. Llama says the check was wrong, but the step isn't done now: The check read the wrong file.",
+    );
+  });
+
+  it("says why a dispute without evidence doesn't hold, and keeps the reason", () => {
     const note = disputeNote("the limit isn't 300", { ...base, read: false, quotes: 0, unmatched: [] });
-    expect(note).toBe("The check said: the limit isn't 300. Llama says the check is wrong, but without reading the files.");
+    expect(note).toBe(
+      "The check said: the limit isn't 300. Llama says the check was wrong and the step is done now, but without reading the files. Its reason: The limit is already 300.",
+    );
     expect(note).not.toContain("Check disputed");
   });
 });
@@ -951,10 +1027,7 @@ describe("stepPrompt with the earlier steps' results", () => {
 describe("runPlan hands step 1's closing reply to step 2", () => {
   it("has it in step 2's prompt, under step 1 ticked", async () => {
     mockStreamChat.mockReset();
-    mockStreamChat.mockImplementation(async (_req: unknown, onDelta: (d: { content?: string }) => void) => {
-      onDelta({ content: "DONE" });
-      return { toolCalls: [] };
-    });
+    mockStreamChat.mockImplementation(async () => checkCall("DONE"));
     const steps: PlanStep[] = [
       { id: "s1", text: "Make the app folder", summary: "Make the folder", status: "pending" },
       { id: "s2", text: "Fill the app folder", summary: "Fill the folder", status: "pending" },
@@ -990,6 +1063,7 @@ describe("runPlan hands step 1's closing reply to step 2", () => {
       sessionId: "test-session",
       modelOptions: {},
       toolDefinitions: [],
+      checkAnswerDefinitions: CHECK_ANSWER_DEFINITIONS,
     } as unknown as RunPlanCallbacks;
     await runPlan(callbacks);
     expect(prompts).toHaveLength(2);
@@ -998,99 +1072,149 @@ describe("runPlan hands step 1's closing reply to step 2", () => {
   });
 });
 
-// ── the check's verdict ─────────────────────────────────────────────────────
 
-describe("parseVerdict", () => {
-  it("takes a DONE line, plain or wrapped in markup", () => {
-    expect(parseVerdict("DONE")).toEqual({ done: true });
-    expect(parseVerdict("I read the file.\n\n**DONE**")).toEqual({ done: true });
-    expect(parseVerdict("DONE: the limit is 300 now")).toEqual({ done: true });
-  });
+// ── the check's answer: a report_step_check call ────────────────────────────
 
-  it("takes MISSING with what is missing, even next to other words", () => {
-    expect(parseVerdict("MISSING: the limit isn't 300")).toEqual({ done: false, missing: "the limit isn't 300" });
-    expect(parseVerdict("DONE\nMISSING: nothing was saved")).toEqual({ done: false, missing: "nothing was saved" });
-  });
-
-  it("does not take NOT DONE, 'not done yet' or 'isn't done' as done", () => {
-    for (const said of ["NOT DONE", "Not done yet.", "**NOT DONE**", "The step isn't done.\nNot done", "STEP NOT DONE"]) {
-      expect(parseVerdict(said)).toBeNull();
-    }
-  });
-
-  it("does not take a sentence that has the word DONE in it", () => {
-    expect(parseVerdict("The work was DONE badly")).toBeNull();
-    expect(parseVerdict("")).toBeNull();
-  });
-
-  it("reviewStep calls a 'NOT DONE' answer unclear, not done", async () => {
+describe("reviewStep's answer", () => {
+  type Round = { text?: string; calls?: { name: string; args: unknown }[] };
+  type Sent = { tools: string[]; messages: ChatMessage[] };
+  const toolNames = (tools?: unknown[]) => (tools ?? []).map((t) => (t as { function: { name: string } }).function.name);
+  // Plays the check's rounds in order and records what each request offered
+  // and carried. A round past the script is a test failure.
+  const script = (rounds: Round[]) => {
+    const sent: Sent[] = [];
+    let n = 0;
     mockStreamChat.mockReset();
-    mockStreamChat.mockImplementation(async (_req: unknown, onDelta: (d: { content?: string }) => void) => {
-      onDelta({ content: "NOT DONE" });
-      return { toolCalls: [] };
+    mockStreamChat.mockImplementation(async (req: { tools?: unknown[]; messages: ChatMessage[] }, onDelta: (d: { content?: string }) => void) => {
+      sent.push({ tools: toolNames(req.tools), messages: req.messages.map((m) => ({ ...m })) });
+      const round = rounds[sent.length - 1];
+      if (!round) throw new Error("an unexpected check round");
+      if (round.text) onDelta({ content: round.text });
+      return { toolCalls: (round.calls ?? []).map((c) => ({ id: `r${++n}`, name: c.name, arguments: JSON.stringify(c.args) })) };
     });
-    const r = await reviewStep(
+    return sent;
+  };
+  const reads: string[] = [];
+  const review = (answer: unknown[] = CHECK_ANSWER_DEFINITIONS) =>
+    reviewStep(
       testHost,
-      { connectorId: "c", model: "m", room: 10000, tools: [], read: async () => "" },
+      {
+        connectorId: "c",
+        model: "m",
+        room: 10000,
+        tools: [{ function: { name: "read_file" } }],
+        answer,
+        read: async (call) => {
+          reads.push(call.name);
+          return "file text";
+        },
+      },
       "Do the thing",
       [],
       [],
       [],
       new AbortController().signal,
     );
+  const check = (args: unknown) => ({ name: STEP_CHECK_TOOL, args });
+  const readFile = { name: "read_file", args: { path: "a.ts" } };
+  const lastUser = (s: Sent) => [...s.messages].reverse().find((m) => m.role === "user")!.content;
+
+  it("is done on a lone done call, offered beside the reads", async () => {
+    const sent = script([{ calls: [check({ done: true, reason: "The limit is 300." })] }]);
+    expect(await review()).toEqual({ done: true, reason: "The limit is 300." });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].tools).toEqual(["read_file", STEP_CHECK_TOOL]);
+  });
+
+  it("is not done with what's missing on a lone not-done call", async () => {
+    script([{ calls: [check({ done: false, missing: "the limit is still 200", reason: "config.ts says 200." })] }]);
+    expect(await review()).toEqual({ done: false, missing: "the limit is still 200", reason: "config.ts says 200." });
+  });
+
+  it("passes a done call whose reason quotes \"isn't done\", whatever the text says", async () => {
+    script([
+      {
+        text: "MISSING: nothing. The old comment said the step isn't done.\nNOT DONE",
+        calls: [check({ done: true, reason: "The comment that said \"isn't done\" is gone; the limit is 300." })],
+      },
+    ]);
+    expect(await review()).toMatchObject({ done: true });
+  });
+
+  it("decides nothing from a DONE in the text: one reminder, then not done", async () => {
+    const sent = script([{ text: "DONE" }, { text: "DONE, really." }]);
+    const r = await review();
     expect(r.done).toBe(false);
-    expect(r.missing).toMatch(/no clear answer/);
+    expect(r.missing).toBe("the check gave no answer: DONE, really.");
+    expect(sent).toHaveLength(2);
+    expect(lastUser(sent[1])).toBe(REVIEW_ANSWER_MISSING);
+    // After the reminder only the answer tool is offered.
+    expect(sent[1].tools).toEqual([STEP_CHECK_TOOL]);
+  });
+
+  it("takes the call made after the reminder", async () => {
+    script([{ text: "Looks fine." }, { calls: [check({ done: true, reason: "It's there." })] }]);
+    expect(await review()).toEqual({ done: true, reason: "It's there." });
+  });
+
+  it("doesn't take a call made beside a read: the read runs and the call is told to come alone", async () => {
+    reads.length = 0;
+    const sent = script([
+      { calls: [readFile, check({ done: true, reason: "Surely fine." })] },
+      { calls: [check({ done: false, missing: "a.ts has no limit", reason: "a.ts never sets it." })] },
+    ]);
+    expect(await review()).toEqual({ done: false, missing: "a.ts has no limit", reason: "a.ts never sets it." });
+    expect(reads).toEqual(["read_file"]);
+    const results = sent[1].messages.filter((m) => m.role === "tool").map((m) => m.content);
+    expect(results).toEqual(["file text", `Error: ${STEP_CHECK_TOOL} counts only on its own: call it again with no other tool call beside it`]);
+    // A reading round, so no reminder yet and the reads are still offered.
+    expect(sent[1].tools).toEqual(["read_file", STEP_CHECK_TOOL]);
+  });
+
+  it("answers a refused call with what to fix, and goes on", async () => {
+    const sent = script([
+      { calls: [check({ done: true, missing: "isn't done", reason: "Mixed." })] },
+      { calls: [check({ done: false, missing: "isn't done", reason: "Not there." })] },
+    ]);
+    expect(await review()).toEqual({ done: false, missing: "isn't done", reason: "Not there." });
+    expect(sent[1].messages.at(-1)!.content).toMatch(/^Error: done is true but missing names something/);
+  });
+
+  it("offers only the answer tool once the reads run out, reminds once, then is not done", async () => {
+    const rounds: Round[] = Array.from({ length: 8 }, () => ({ calls: [readFile] }));
+    // With only the answer tool, a model that has read all along writes a read as text.
+    rounds.push({ text: "<tool_call><function=read_file>" }, { text: "<tool_call><function=read_file>" });
+    const sent = script(rounds);
+    const r = await review();
+    expect(r.done).toBe(false);
+    expect(r.missing).toBe("the check gave no answer: <tool_call><function=read_file>");
+    expect(sent).toHaveLength(10);
+    expect(lastUser(sent[8])).toBe(REVIEW_ANSWER_NOW);
+    expect(lastUser(sent[9])).toBe(REVIEW_ANSWER_MISSING);
+    for (const s of sent.slice(8)) expect(s.tools).toEqual([STEP_CHECK_TOOL]);
+    for (const s of sent.slice(0, 8)) expect(s.tools).toEqual(["read_file", STEP_CHECK_TOOL]);
+  });
+
+  it("is not done without asking the model when it has no answer tool", async () => {
+    const sent = script([]);
+    const r = await review([]);
+    expect(r.done).toBe(false);
+    expect(r.missing).toMatch(/^the check gave no answer: it had no report_step_check tool/);
+    expect(sent).toHaveLength(0);
   });
 });
 
-// ── a check that runs out of reads ──────────────────────────────────────────
-
-describe("reviewStep when the reads run out", () => {
-  const runOut = () => {
-    const requests: { tools?: unknown[]; messages: { role: string; content: string }[] }[] = [];
-    mockStreamChat.mockReset();
-    mockStreamChat.mockImplementation(
-      async (req: { tools?: unknown[]; messages: { role: string; content: string }[] }, onDelta: (d: { content?: string }) => void) => {
-        // Copy the history: the check keeps adding to the same array.
-        requests.push({ tools: req.tools, messages: req.messages.map((m) => ({ role: m.role, content: m.content })) });
-        if (req.tools) return { toolCalls: [{ id: `c${requests.length}`, name: "read_file", arguments: '{"path":"a.ts"}' }] };
-        // With no tools offered, a model that has read all along writes the call as text.
-        onDelta({ content: "<tool_call><function=read_file><parameter=path>a.ts</parameter></function></tool_call>" });
-        return { toolCalls: [] };
-      },
+// A failed step's note is the check call's fields: missing, then reason.
+describe("checkNote", () => {
+  it("says what is missing, then the check's reason, whole", () => {
+    expect(checkNote({ missing: "the limit is still 200", reason: "config.ts says 200." })).toBe(
+      "the limit is still 200. The check's reason: config.ts says 200.",
     );
-    return requests;
-  };
-  const review = () =>
-    reviewStep(
-      testHost,
-      { connectorId: "c", model: "m", room: 10000, tools: [{ function: { name: "read_file" } }], read: async () => "file text" },
-      "Do the thing",
-      [],
-      [],
-      [],
-      new AbortController().signal,
-    );
-
-  it("tells the model to answer now, in the history of the round with no tools", async () => {
-    const requests = runOut();
-    await review();
-    const final = requests.find((r) => !r.tools);
-    expect(final).toBeDefined();
-    const lastMessage = final!.messages[final!.messages.length - 1];
-    expect(lastMessage.role).toBe("user");
-    expect(lastMessage.content).toContain("DONE");
-    expect(lastMessage.content).toContain("MISSING");
+    expect(checkNote({ missing: "No test yet.", reason: "tests/ has none." })).toBe("No test yet. The check's reason: tests/ has none.");
   });
 
-  it("shows the raw tool-call text on the card when the model still writes one, without asking again", async () => {
-    const requests = runOut();
-    const r = await review();
-    expect(r.done).toBe(false);
-    expect(r.missing).toMatch(/^the check gave no clear answer: /);
-    expect(r.missing).toContain("<tool_call><function=read_file>");
-    // 8 reads, then the one round with no tools; no extra request after it.
-    expect(requests.length).toBe(9);
-    expect(requests.at(-1)!.tools).toBeUndefined();
+  it("is just what is missing without a reason, or when the reason repeats it", () => {
+    expect(checkNote({ missing: "the check gave no answer: (empty)" })).toBe("the check gave no answer: (empty)");
+    expect(checkNote({ missing: "no test", reason: "no test" })).toBe("no test");
   });
 });

@@ -52,7 +52,7 @@ export async function modelLoaded(h: RunnerHandle): Promise<boolean> {
 // and whether the model finished (not stopped, failed or cut off by a limit).
 // `planStep`: the turn runs that plan step; its messages carry the step's id.
 export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
-  return async (text, given, { planning = false, planStep, from, images, replyTo, compact = false, opensStep = false, retryNote = false, pickUpFull = false } = {}) => {
+  return async (text, given, { planning = false, planStep, from, images, replyTo, compact = false, opensStep = false, retryNote = false, pickUpFull = false, answers } = {}) => {
     const { connector, model, toolsOn, modelOptions, toolContext } = h.env;
     // A plan step never sees a side question (see shared/harness/asides.ts): `before` is
     // the plan's own messages, and what the turn writes has them put back where
@@ -332,8 +332,13 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
 
     // A plan step's request has no create_plan and no text about it: a running
     // plan never changes. Without `step` (a context built for the page) a step
-    // gets the main chat's.
-    const sent = planStep && toolContext.step ? toolContext.step : toolContext;
+    // gets the main chat's. A step reply that is an answer (`answers`, say the
+    // reply to a failed check) also gets that kind's answer tools, after the
+    // others; no other request has them, the main chat's never.
+    const step = toolContext.step;
+    const sent = planStep && step
+      ? { ...step, definitions: answers ? [...step.definitions, ...(step.answerDefinitions?.[answers] ?? [])] : step.definitions }
+      : toolContext;
 
     const result = await guarded(() => runTurn(
       {

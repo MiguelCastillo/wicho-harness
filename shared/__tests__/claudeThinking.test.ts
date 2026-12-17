@@ -98,11 +98,22 @@ async function turn(
   return bodies;
 }
 
+// The check's answer: a report_step_check call, alone in its round.
+const checkReply = [
+  start("m3"),
+  { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "t2", name: "report_step_check", input: {} } },
+  { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '{"done":true,"reason":"It is there."}' } },
+  { type: "content_block_stop", index: 0 },
+  { type: "message_delta", delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 1 } },
+  { type: "message_stop" },
+];
+const stepCheckTool = { type: "function", function: { name: "report_step_check", description: "Answer the check", parameters: { type: "object" } } };
+
 async function check(kind: Kind, options: ModelOptions, model = "claude-sonnet-5-5") {
-  const bodies = serve([toolReply, endReply('{"done": true}')]);
+  const bodies = serve([toolReply, checkReply]);
   await reviewStep(
     testHost,
-    { connectorId: "c", kind, api: "anthropic", model, options, room: 100000, tools: [readFile], read: async () => "text" },
+    { connectorId: "c", kind, api: "anthropic", model, options, room: 100000, tools: [readFile], answer: [stepCheckTool], read: async () => "text" },
     "Do it",
     [],
     [],

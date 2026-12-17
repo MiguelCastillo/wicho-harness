@@ -1,7 +1,8 @@
 // The step check kinds the server offers (Settings → Agent, next to
 // "Verification loop"): how a plan step is checked once its reply ends. The
-// model check asks a model whether the step did its work (it answers DONE or
-// MISSING:; see reviewStep in shared/harness/plan.ts). With "off" a step
+// model check asks a model whether the step did its work (it answers with a
+// report_step_check call; see reviewStep in shared/harness/plan.ts). With
+// "off" no answer tool is offered and a step
 // counts as done when its reply ends without an error; the folder's check
 // command still runs and still fails a step. The server owns this list and
 // sends it with the preferences answer; the page only draws it. The chosen
@@ -14,8 +15,9 @@
 import type { StepCheckKind } from "../../shared/api.ts";
 
 export const STEP_CHECK_OFF = "off";
-// Today's step check: one model call after each step, answering DONE or
-// MISSING:, with the dispute follow-up and recovery rounds a MISSING: leads to.
+// Today's step check: one model call after each step, answering with a
+// report_step_check call, with the dispute follow-up and recovery rounds a
+// not-done answer leads to.
 export const MODEL_CHECK = "modelCheck";
 // What a new settings file starts with, and what an id this version doesn't
 // know (or a file without the key) reads as.

@@ -821,6 +821,8 @@ async function launch(
     sessionId: id,
     modelOptions: env.modelOptions,
     toolDefinitions: env.toolContext.definitions,
+    // The check's answer tool, offered to the check's own call only.
+    checkAnswerDefinitions: env.toolContext.step?.answerDefinitions?.stepCheck ?? [],
     // The closing message with the notes the steps held back. It goes through
     // change(), so a message answered beside the plan is woven back in.
     addMessages: (messages) => change(e, (s) => ({ ...s, messages: [...s.messages, ...messages] })),

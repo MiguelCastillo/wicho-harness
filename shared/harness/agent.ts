@@ -1,7 +1,7 @@
 // Turn-loop helpers extracted from Chat.tsx.
 
 import type { Host } from "./host.ts";
-import type { VerificationResult, Api, ModelOptions, Purpose, Kind, ChatMessage, ReplyLog, ToolCall, Usage, Todo, AccessRequest, Approval, Attachment, AttachmentTarget, Picked, Connector, Model, PlanStep, PlanProposalNote, StepCompactionFailure, StepContext, ToolCallContext } from "../types/index.ts";
+import type { VerificationResult, Api, ModelOptions, Purpose, Kind, ChatMessage, ReplyLog, ToolCall, Usage, Todo, AccessRequest, Approval, Attachment, AttachmentTarget, Picked, Connector, Model, PlanStep, PlanProposalNote, StepCompactionFailure, StepContext, ToolCallContext, AnswerReply } from "../types/index.ts";
 import type { StepReport } from "./planReports.ts";
 import { closeOpenToolCalls } from "./closeOpenToolCalls.ts";
 import { COMPACT_REFUSAL, MAX_COMPACT_ROUNDS, MAX_COMPACT_TRIES, stepHistory, stepReachesStart, summaryOf } from "./compact.ts";
@@ -1186,11 +1186,13 @@ import {
   reviewStep,
   commandFailedPrompt,
   disputePrompt,
+  verdictMissingPrompt,
   weighDispute,
   disputeHolds,
   disputeNote,
+  checkNote,
   recoveryPrompt,
-  parseQuestion,
+  recoveryQuestion,
   stepOutput,
   type WholeFile,
 } from "./plan.ts";
@@ -1271,7 +1273,9 @@ export interface RunPlanCallbacks {
   setStep: (id: string, patch: Omit<PlanStep, "id" | "text">) => void;
   // `opensStep` and `retryNote` mark the message sent (see RunTurnConfig).
   // `pickUpFull` picks up a step that stopped on a full window (see RunTurnConfig).
-  reply: (text: string, before: ChatMessage[], opts?: { planning?: boolean; planStep?: string; from?: number; images?: { id: string; mediaType: string }[]; replyTo?: string; compact?: boolean; opensStep?: boolean; retryNote?: boolean; pickUpFull?: boolean }) => Promise<{ ok: boolean; messages: ChatMessage[]; error?: string }>;
+  // `answers`: this step reply is that kind of answer (AnswerReply), so its
+  // request also offers that kind's answer tool; no other reply does.
+  reply: (text: string, before: ChatMessage[], opts?: { planning?: boolean; planStep?: string; from?: number; images?: { id: string; mediaType: string }[]; replyTo?: string; compact?: boolean; opensStep?: boolean; retryNote?: boolean; pickUpFull?: boolean; answers?: AnswerReply }) => Promise<{ ok: boolean; messages: ChatMessage[]; error?: string }>;
   // The context for the plan, sent with each step (see stepPrompt).
   context?: string | null;
   // The step check setting (Settings → Agent), read when the run starts. Left
@@ -1295,6 +1299,10 @@ export interface RunPlanCallbacks {
   // (it gets the read-only ones; see CHECK_TOOLS).
   modelOptions: ModelOptions;
   toolDefinitions: unknown[];
+  // The check's answer tool (the server's step.answerDefinitions.stepCheck),
+  // offered to the check's own model call only. Left out: none, and a check
+  // without it can't say done (reviewStep).
+  checkAnswerDefinitions?: unknown[];
   // Awaited before each step, once the previous step and its check are done.
   // It may wait; false ends the plan, leaving later steps pending.
   gate?: () => Promise<boolean>;
@@ -1319,6 +1327,7 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
     messages, planRef, setStep, reply, setError, setAbort,
     modelLoaded, models, workingDir, attachments, checkCommands, attachedPaths, sessionId, modelOptions, toolDefinitions, gate,
   } = callbacks;
+  const checkAnswerDefinitions = callbacks.checkAnswerDefinitions ?? [];
 
   if (!connector || !model || abort || planRunningRef.current) return;
   planRunningRef.current = true;
@@ -1411,16 +1420,26 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
       // it is neither checked nor done: it goes back to pending below.
       let check = !r.ok ? null : callbacks.checkSteps === false ? { done: true } : await checkStep(text, msgs.slice(start), msgs.filter((m) => m.planStep), {
         host, connector, model, setAbort, setError, modelLoaded,
-        models, workingDir, attachments, attachedPaths, sessionId, modelOptions, toolDefinitions,
+        models, workingDir, attachments, attachedPaths, sessionId, modelOptions, toolDefinitions, checkAnswerDefinitions,
       });
       if (check && !check.done) {
         const missing = check.missing ?? "";
         const retryStart = msgs.length;
         retried = true;
-        r = await reply(disputePrompt(i, missing), msgs, { planStep: id, from });
+        r = await reply(disputePrompt(i, missing), msgs, { planStep: id, from, answers: "stepDispute" });
         msgs = r.messages;
-        const d = r.ok ? weighDispute(msgs.slice(retryStart), msgs.slice(start)) : null;
-        if (d?.verdict === "wrong" && !d.changed) {
+        let d = r.ok ? weighDispute(msgs.slice(retryStart), msgs.slice(start)) : null;
+        // No verdict call that counts: asked once more, with the tool still
+        // offered. A second miss leaves no verdict, and the check looks again.
+        if (d && !d.verdict) {
+          r = await reply(verdictMissingPrompt(), msgs, { planStep: id, from, answers: "stepDispute" });
+          msgs = r.messages;
+          d = r.ok ? weighDispute(msgs.slice(retryStart), msgs.slice(start)) : null;
+        }
+        // Only "the check was wrong" with nothing changed is a dispute. The two
+        // answers are apart: a check that was right, then a fix, is checked
+        // again like any change, whatever the step_done_now answer.
+        if (d?.verdict && !d.verdict.checkWasRight && !d.changed) {
           // A disputed step waits for the user and records no stop; a dispute
           // that doesn't hold fails on what the check found missing.
           setStep(id, disputeHolds(d)
@@ -1435,7 +1454,7 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
         }
         check = r.ok ? await checkStep(text, msgs.slice(start), msgs.filter((m) => m.planStep), {
           host, connector, model, setAbort, setError, modelLoaded,
-          models, workingDir, attachments, attachedPaths, sessionId, modelOptions, toolDefinitions,
+          models, workingDir, attachments, attachedPaths, sessionId, modelOptions, toolDefinitions, checkAnswerDefinitions,
         }) : null;
       }
       // Still not done after the dispute retry: the step is blocked. Recovery
@@ -1444,14 +1463,15 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
       for (let round = 0; check && !check.done && round < MAX_RECOVERY_ROUNDS; round++) {
         const roundStart = msgs.length;
         retried = true;
-        r = await reply(recoveryPrompt(i, check.missing ?? "", stepOutput(msgs.slice(start))), msgs, { planStep: id, from });
+        // The question tool is offered in this reply only. Its call, alone in
+        // its round, is the question; no call is a fix, and the check looks again.
+        r = await reply(recoveryPrompt(i, check.missing ?? "", stepOutput(msgs.slice(start))), msgs, { planStep: id, from, answers: "stepRecovery" });
         msgs = r.messages;
         if (!r.ok) {
           check = null;
           break;
         }
-        const said = [...msgs.slice(roundStart)].reverse().find((m) => m.role === "assistant" && m.content.trim())?.content ?? "";
-        const question = parseQuestion(said);
+        const question = recoveryQuestion(msgs.slice(roundStart));
         if (question) {
           setStep(id, { status: "waiting", note: question, ms: took() });
           asking = true;
@@ -1465,7 +1485,7 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
         }
         check = await checkStep(text, msgs.slice(start), msgs.filter((m) => m.planStep), {
           host, connector, model, setAbort, setError, modelLoaded,
-          models, workingDir, attachments, attachedPaths, sessionId, modelOptions, toolDefinitions,
+          models, workingDir, attachments, attachedPaths, sessionId, modelOptions, toolDefinitions, checkAnswerDefinitions,
         });
       }
       // The step waits for an answer, or failed on a command: the plan stops.
@@ -1500,7 +1520,7 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
       }
       setStep(id, check.done
         ? { status: "done", outcome: retried ? "addressed" : "passed", ms: took() }
-        : { status: "failed", note: check.missing ?? "", ms: took(), stopped: { kind: "checkMissing", missing: check.missing ?? "" } });
+        : { status: "failed", note: checkNote(check), ms: took(), stopped: { kind: "checkMissing", missing: check.missing ?? "" } });
       if (!check.done) break;
     }
   } finally {
@@ -1532,6 +1552,8 @@ export interface CheckStepDeps {
   sessionId: string;
   modelOptions: ModelOptions;
   toolDefinitions: unknown[];
+  // The check's answer tool; see RunPlanCallbacks.checkAnswerDefinitions.
+  checkAnswerDefinitions?: unknown[];
 }
 
 export async function checkStep(
@@ -1558,7 +1580,7 @@ export async function checkStep(
     const tools = toolDefinitions.filter((d) => CHECK_TOOLS.has((d as { function: { name: string } }).function.name));
     return await reviewStep(
       host,
-      { connectorId: connector.id, kind: connector.kind, api: connector.api, model, options: modelOptions, room, tools, read },
+      { connectorId: connector.id, kind: connector.kind, api: connector.api, model, options: modelOptions, room, tools, answer: deps.checkAnswerDefinitions ?? [], read },
       step,
       stepMessages,
       own,

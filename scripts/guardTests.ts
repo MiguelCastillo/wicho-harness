@@ -43,6 +43,7 @@ export const guardTests = [
   "frontend/__tests__/worktreeStatusMoments.test.ts",
   "shared/__tests__/harnessBoundary.test.ts",
   "shared/__tests__/layerImports.test.ts",
+  "shared/harness/__tests__/noTextVerdicts.test.ts",
   "shared/harness/__tests__/planReports.test.ts",
   "shared/harness/__tests__/promptText.snapshot.test.ts",
 ];

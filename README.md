@@ -179,34 +179,36 @@ STEP 2, from start to finish
 ┌─ CHECK (a separate conversation with the model, read-only tools) ──────┐
 │  sees: the step, the diffs, the reply, every file the plan wrote,      │
 │        what the step's tool calls printed (shortened)                  │
-│  up to 8 rounds of reads, then answers  DONE  or  MISSING: …           │
+│  up to 8 rounds of reads, then calls report_step_check (alone);        │
+│  no call after one reminder counts as not done                         │
 └──────────────┬─────────────────────────────────┬───────────────────────┘
-               │ DONE                            │ MISSING
+               │ done                            │ not done
                ▼                                 ▼
           STEP 2 ✓              ┌─ RETRY: another TURN ─────────────────┐
           on to step 3          │ message: "The check says step 2…"     │
-                                │ model reads, quotes lines, ends with  │
-                                │ STEP DONE or STEP NOT DONE            │
+                                │ model reads, quotes lines, then calls │
+                                │ report_step_verdict (alone)           │
                                 └──┬───────────────┬───────────────┬────┘
                                    │               │               │
-                    STEP NOT DONE  │  STEP DONE,   │  STEP DONE,   │
-                    (agrees)       │  quotes found │  no evidence  │
+                    check right /  │  check wrong, │  check wrong, │
+                    no verdict     │  quotes found │  no evidence  │
                                    ▼  in its reads ▼               ▼
                    it fixes; check    step  ?          step ✗
                    command + check    plan stops       plan stops
                    run again          for you (mark
                         │             done or rerun)
-                        │ still MISSING
+                        │ still not done
                         ▼
                 ┌─ RECOVERY: up to 2 more TURNS ────────────────────┐
                 │ message gives the check's note + last ~3,000      │
                 │ chars of output; check command + check after each │
                 └──┬───────────────┬──────────────────┬─────────────┘
-                   │ fixed         │ QUESTION: …      │ used up
+                   │ fixed         │ asks (tool call) │ used up
                    ▼               ▼                  ▼
-              step ✓          step waiting        step ✗
-                              (you answer →       plan stops
-                               step reruns)
+              step ✓          ask_step_question   step ✗, its note:
+                              → step waiting      what's missing +
+                              (you answer →       the check's reason;
+                               step reruns)       plan stops
 
 Overrule: on any ✗ or ?, you can press "The check is wrong: mark it done".
 ```

@@ -500,7 +500,7 @@ only what it needs, in tiers that each cost more than the one before:
 1. **Always there, free:** the note's report and the "Chat update" with each
    ended thread's outcome. The report is written from the plan's real result
    (the overview below), not from the last thing said in the thread, which can
-   be a check's "STEP NOT DONE" line.
+   be a reply to the step check rather than the step's work.
 2. **`read_plan_results`, no request to a model:** an overview of the thread, in this
    order: `Thread:` (its summary); `Outcome:` SUCCESS, DONE, NOT COMMITTED (every step done, but the worktree
    has files not committed; the Trouble line says which), FAILED or NOT FINISHED;
@@ -509,8 +509,11 @@ only what it needs, in tiers that each cost more than the one before:
    first step that isn't); `Next:` for a thread that failed, was disputed, is
    waiting for an answer or didn't finish (open the thread, and Continue after
    fixing or answering); `Files changed:` (or "none"); and the worktree lines.
-   A git read that fails leaves the worktree lines out. Verdict lines ("STEP
-   DONE", "STEP NOT DONE") are dropped from the result.
+   A git read that fails leaves the worktree lines out. A step's note comes
+   from the answer tools' fields: the check's missing and reason, the
+   verdict's answers and reason, or the question a waiting step asks. Old
+   chats' verdict lines ("STEP DONE", "STEP NOT DONE") are dropped from the
+   result.
 3. **`read_plan_results` with `step` (the step's number, from 1):** that one step in
    detail instead of the overview: its text and state, its replies, and what
    its commands and reads printed. A number out of range or missing answers
@@ -1867,9 +1870,22 @@ and "Principles: full wording").
     what to read, the way a stronger model would.
   - Its reads go through the same rules as the model's (attachments only,
     never the settings file), under a chat id of its own (`<chat>:check`), so
-    they don't count as read by the model for the read-before-edit rule. It
-    answers
-  `DONE` or `MISSING: …`. On llama.cpp the check uses the chat's **Think**
+    they don't count as read by the model for the read-before-edit rule.
+  - **Its answer is a tool call**, `report_step_check` (`done` boolean,
+    `missing` required when it is false, `reason`; `backend/tools/stepCheck.ts`,
+    read by `readStepCheck` in `shared/harness/plan.ts`). It is offered beside
+    the reads in every check round, and alone in the last round once the 8
+    reading rounds run out (`REVIEW_ANSWER_NOW`). The call counts only when
+    it is alone in its round and its fields read cleanly; one beside a read
+    is answered "counts only on its own", a bad one with what to fix. Words
+    in the check's text decide nothing: it once wrote DONE, then quoted
+    "isn't done". A round that had to answer and didn't (text only, or the
+    last round without a good call) gets one reminder
+    (`REVIEW_ANSWER_MISSING`, the answer tool alone); a second miss is not
+    done, with "the check gave no answer: " and what it wrote. A run whose
+    server sent no answer tool (`step.answerDefinitions.stepCheck`, handed
+    over as the run's `checkAnswerDefinitions`) can't say done either.
+  - On llama.cpp the check uses the chat's **Think**
   setting (first request only), and works much better with it on; Claude
   thinks on each of its requests, with the message's effort when its model
   takes one.
@@ -1907,12 +1923,34 @@ and "Principles: full wording").
   only diff hunks, it once called a function parameter "undefined". A small
   model told it failed tends to agree and "fix" what isn't broken. So the
   retry asks it to read the files with `read_file`, quote the lines that
-  settle it in a code block, and end with `STEP NOT DONE` (the check is
-  right) or `STEP DONE` (the check is wrong) before changing anything
-  (`disputePrompt` in `shared/harness/plan.ts`). The answer is about the step, since
-  asked for "CHECK RIGHT" or "CHECK WRONG", the model showed the step was done
-  and then wrote "CHECK RIGHT".
-  - **Check right** (or no answer): it fixes the step, and the step is
+  settle it in a code block, fix the step if it isn't done, and then answer
+  by calling `report_step_verdict` (`disputePrompt` in
+  `shared/harness/plan.ts`; the tool is `backend/tools/stepVerdict.ts`). The
+  call has two booleans, asked apart, and a reason: `check_was_right` (the
+  step wasn't done when the check ran) and `step_done_now` (done after any
+  fix), plus `reason`, one sentence under 300 characters. The tool refuses
+  a call with a missing or non-boolean field or no reason, saying what to
+  fix. It replaced a `STEP DONE` / `STEP NOT DONE` line that meant two
+  things: a model wrote "The check was right", fixed the step and ended with
+  `STEP DONE` meaning "done now", which read as "the check is wrong". Words
+  in the reply decide nothing now; only the call does (`weighDispute`).
+  - **An answer tool**: it is offered in this reply only (and its one
+    reminder), never in chat or a step's other replies, isn't listed in
+    Settings and can't be turned off there (`onlyIn` on its spec; the server
+    sends it as the step's `answerDefinitions`, and `runnerReply.ts` adds it
+    to the reply with `answers: "stepDispute"`). With the step check off,
+    there is no failed check, so it is never offered. The step check has
+    its own answer tool the same way, `report_step_check` (`done` boolean,
+    `missing` required when it is false, `reason`; read by `readStepCheck`,
+    `onlyIn: "stepCheck"`), offered only in the check's own model calls
+    (above), and so do recovery replies, `ask_step_question`
+    (`onlyIn: "stepRecovery"`, below).
+  - **The call counts** only when it is alone in its round (the only tool
+    call in that model call) and the tool accepted it; the last such call
+    wins. No call that counts: the model is asked once more
+    (`verdictMissingPrompt`). Still none: no verdict, which is never "done":
+    the check looks again, as for "check right".
+  - **Check right** (or no verdict): it fixes the step, and the step is
     checked again. Still not done, and the step gets up to **2 recovery
     rounds** (below) instead of stopping the plan.
   - **Check wrong**, with evidence: it read files during the step (in the
@@ -1921,7 +1959,8 @@ and "Principles: full wording").
     under 12 characters doesn't count, since any name is found somewhere).
     The step gets **?** with both sides under it, and its note starts with
     "Check disputed. Needs your input." (then "The check said: … Llama says
-    the check is wrong: …"). The plan stops for you: the card says "The check
+    the check was wrong and the step is done now: …", or "…, but the step
+    isn't done now: …", then the call's reason). The plan stops for you: the card says "The check
     and the model disagree about step N. Your call." and offers **Mark step N
     done** (filled) and **Rerun step N** at the bottom. **Continue** appears
     once you have pressed one.
@@ -1937,10 +1976,21 @@ and "Principles: full wording").
     passed. The words come from what the re-check returned, never from what
     the model says about itself. A step you marked done yourself, and a plan
     saved before this existed, show no line.
-  - **The verdict line isn't shown**: the model's `STEP DONE` / `STEP NOT DONE`
-    line is hidden in the step's details, and a reply that was only that line
-    shows no empty bubble. It stays in the stored messages, since the plan
-    runner reads the verdict from them.
+  - **Old verdict lines aren't shown**: in chats from before the tool, the
+    model's `STEP DONE` / `STEP NOT DONE` line is hidden in the step's
+    details, and a reply that was only that line shows no empty bubble. This
+    is display only (`withoutVerdictLines`); the stored messages keep it, and
+    nothing reads a verdict from text any more.
+  - **How the answers show**: an answer is a tool call, so it's drawn as its
+    row in the reply's steps line, never as chat text. The row's title says
+    the call's fields in words (`toolCallTitle` in
+    `frontend/lib/toolCallTitle.ts`): "report_step_verdict check was right,
+    step done now", "ask_step_question Stash or discard the edit?". With
+    Show steps off the rows aren't drawn, and the step's note carries the
+    answer: the dispute note (the verdict's two answers and reason), the
+    question, or the check's missing and reason. The check's own
+    `report_step_check` call is in the check's separate conversation, not
+    the chat; only its fields reach the note.
 - **Recovery rounds**: a step that's still not done after the retry may be
   blocked by something outside it (a merge stopped by an uncommitted edit, a
   wrong branch), so the model gets up to 2 more rounds (`MAX_RECOVERY_ROUNDS`;
@@ -1952,14 +2002,24 @@ and "Principles: full wording").
   which still waits for you as above.
   - **Fixed**: the step is done and the plan goes on.
   - **A question**: if the fix would discard someone's work or needs a choice,
-    the model must not act and ends its reply with a line `QUESTION: …`
-    (`parseQuestion`). The step becomes **waiting**, with the question as its
-    note, and the plan stops. Type an answer under the step and press
+    the model must not act and calls `ask_step_question` (one `question`
+    field, under 400 characters; `backend/tools/stepQuestion.ts`, read by
+    `recoveryQuestion` in `shared/harness/plan.ts`). It's an answer tool like
+    the verdict tool: offered only in recovery replies (`answers:
+    "stepRecovery"`), never in chat, a step's other replies or Settings, and
+    it counts only when it's the only call of its round. Words in the text
+    decide nothing: a `QUESTION:` line no longer stops the step. No call is
+    the normal case, a fix, and the check runs again; there's no reminder.
+    The step becomes **waiting**, with the question as its note, and the plan
+    stops. Type an answer under the step and press
     **Answer and continue**: the step reruns, and its prompt says "You asked: …
     The user answered your question: …", since a step doesn't see its earlier
     turns.
-  - **Rounds used up**: the step gets ✗ with the check's own note,
-    in its own words and never cut, and the plan stops.
+  - **Rounds used up**: the step gets ✗, and the plan stops. Its note is
+    the check call's fields in the check's own words, never cut: `missing`,
+    then "The check's reason: " and `reason` (`checkNote` in
+    `shared/harness/plan.ts`; left out when there's no reason or it only
+    repeats `missing`).
   - **You can overrule a ✗ too**: the check is a model, so when the work is
     there, press **Mark step N done** at the bottom of the plan (as for a
     disputed step; the step's hover toolbar has the same tool, **The check is
@@ -2710,9 +2770,9 @@ reset a whole plan: the reworded steps lost their "done" and the running step's
 id moved to the new first step.
 
 A step that can't do its work as written says why in its reply and stops, or
-asks you. It has no ask tool: a step that stops without finishing goes to the
-recovery round (below), which lets it end with a `QUESTION:` line, and the step
-then shows as **waiting** with your answer box.
+asks you. Its own replies have no ask tool: a step that stops without
+finishing goes to the recovery round (below), which offers `ask_step_question`,
+and a call to it shows the step as **waiting** with your answer box.
 
 A plan that's under way (some steps have run, some aren't done) isn't changed
 by the model outside a run, in a planning turn or not. Its `create_plan`
@@ -5648,7 +5708,7 @@ and core sentence; this is the whole text as it was.
   talks to the model in the chat (the model writes a new plan, the user presses
   Run), never mid-run and never by a step. A step that can't do its work says
   why and stops, or asks the user (every step's prompt says so; the recovery
-  round takes the `QUESTION:` line and the step becomes waiting). Reason: one
+  round's `ask_step_question` call makes the step waiting). Reason: one
   reworded step list once made the step matching lose the done steps and reset
   the whole plan, and the user had no idea why the plan changed. Not covered: a
   plan that is not running (a new plan is saved as usual; a change to an

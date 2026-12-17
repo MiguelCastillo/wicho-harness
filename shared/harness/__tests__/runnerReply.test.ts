@@ -1227,4 +1227,32 @@ describe("which tools and prompt a reply sends", () => {
     const plain = { ...withStep, toolContext: { ...withStep.toolContext, step: undefined } } as RunnerEnv;
     expect((await sentBy({ planStep: "s1" }, plain)).prompt).toBe("main prompt");
   });
+
+  // An answer tool (the step verdict) is offered in the one step reply of its
+  // kind only: not in the step's other replies, and never in the main chat.
+  describe("answer tools", () => {
+    const withAnswers = {
+      ...withStep,
+      toolContext: {
+        ...withStep.toolContext,
+        step: { ...withStep.toolContext.step!, answerDefinitions: { stepDispute: [{ function: { name: "report_step_verdict" } }] } },
+      },
+    } as RunnerEnv;
+
+    it("the reply to a failed check gets the verdict tool after the step's tools", async () => {
+      expect((await sentBy({ planStep: "s1", answers: "stepDispute" } as any, withAnswers)).names).toEqual(["read_file", "report_step_verdict"]);
+    });
+
+    it("a step's other replies don't", async () => {
+      expect((await sentBy({ planStep: "s1" }, withAnswers)).names).toEqual(["read_file"]);
+    });
+
+    it("a main-chat reply never does, even if asked", async () => {
+      expect((await sentBy({ answers: "stepDispute" } as any, withAnswers)).names).toEqual(["create_plan", "read_file"]);
+    });
+
+    it("a server that sends no answer tools leaves the list as it is", async () => {
+      expect((await sentBy({ planStep: "s1", answers: "stepDispute" } as any)).names).toEqual(["read_file"]);
+    });
+  });
 });

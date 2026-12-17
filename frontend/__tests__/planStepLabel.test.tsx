@@ -55,7 +55,7 @@ describe("the caption under a finished step", () => {
 describe("a disputed step's note", () => {
   it("shows the new wording", () => {
     const note = disputeNote("the file is missing", {
-      verdict: "wrong",
+      verdict: { checkWasRight: false, stepDoneNow: true, reason: "the file exists at src/a.ts" },
       read: true,
       quotes: 1,
       unmatched: [],
@@ -64,5 +64,6 @@ describe("a disputed step's note", () => {
     });
     const html = row({ ...base, status: "disputed", note });
     expect(html).toContain("Check disputed. Needs your input.");
+    expect(html).toContain("Llama says the check was wrong and the step is done now: the file exists at src/a.ts");
   });
 });

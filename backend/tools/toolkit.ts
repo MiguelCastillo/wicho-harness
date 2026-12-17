@@ -2,6 +2,7 @@
 // can import it without a cycle.
 
 import type { Store } from "../sessions/store.ts";
+import type { AnswerReply } from "../../shared/types/tools.ts";
 
 // What a tool call runs with: the saved settings, the chat it came from, its
 // working directory (a folder, or null) and the extra files and folders
@@ -81,6 +82,12 @@ export interface ToolSpec {
   // does (a restart, say, after which the model must not go on). An error
   // result never ends it. Passed on as ToolOutcome.endsReply.
   endsReply?: boolean;
+  // Optional: marks an answer tool, offered only in the one kind of plan-step
+  // reply it answers (AnswerReply) instead of every chat and step request.
+  // Such a tool is how the plan runner reads a decision, not a user's choice:
+  // it is left out of the request's tool list, Settings' list and the
+  // "turned off" note, and the step's reply of that kind adds it itself.
+  onlyIn?: AnswerReply;
 }
 
 export type ToolEffect = "none" | "change";

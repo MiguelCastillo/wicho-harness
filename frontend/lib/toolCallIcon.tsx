@@ -10,7 +10,9 @@ import BuildOutlinedIcon from "@mui/icons-material/BuildOutlined";
 import ChecklistOutlinedIcon from "@mui/icons-material/ChecklistOutlined";
 import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import FactCheckOutlinedIcon from "@mui/icons-material/FactCheckOutlined";
 import FolderOpenOutlinedIcon from "@mui/icons-material/FolderOpenOutlined";
+import HelpOutlineOutlinedIcon from "@mui/icons-material/HelpOutlineOutlined";
 import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
 import LanguageOutlinedIcon from "@mui/icons-material/LanguageOutlined";
 import LightbulbOutlinedIcon from "@mui/icons-material/LightbulbOutlined";
@@ -44,6 +46,9 @@ const TOOL_ICONS: Record<string, SvgIconComponent> = {
   page_screenshot: PhotoCameraOutlinedIcon,
   read_image: ImageOutlinedIcon,
   create_plan: ChecklistOutlinedIcon,
+  report_step_verdict: FactCheckOutlinedIcon,
+  report_step_check: FactCheckOutlinedIcon,
+  ask_step_question: HelpOutlineOutlinedIcon,
   add_todo: PlaylistAddCheckOutlinedIcon,
   list_todos: PlaylistAddCheckOutlinedIcon,
   complete_todo: PlaylistAddCheckOutlinedIcon,

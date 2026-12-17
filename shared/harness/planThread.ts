@@ -175,9 +175,10 @@ export function threadsUpdate(threads: PlanThread[] | undefined): string {
   ].join("\n");
 }
 
-// A text without the lines that are only a verdict of the step check ("STEP
-// DONE" or "STEP NOT DONE", any case, an ending . or ! allowed): a verdict is
-// a signal for the plan runner, not something the thread said. Trimmed.
+// A text without the lines that are only an old verdict line ("STEP DONE" or
+// "STEP NOT DONE", any case, an ending . or ! allowed), which chats from before
+// the answer tools still hold. Display only: nothing decides a step by these
+// words (guard: noTextVerdicts). Trimmed.
 const VERDICT_LINE = /^\s*step\s+(not\s+)?done\s*[.!]?\s*$/i;
 
 export function withoutVerdictLines(text: string): string {
@@ -188,10 +189,9 @@ export function withoutVerdictLines(text: string): string {
     .trim();
 }
 
-// The text of a message as the chat shows it. A model's reply inside a plan
-// step ends with a verdict line for the plan runner; the runner reads it from
-// the stored message, so the stored text is never changed, and only what is
-// drawn leaves the line out. Any other message shows as stored.
+// The text of a message as the chat shows it. A plan step's reply in an old
+// chat may end with a verdict line; the stored text is never changed, and only
+// what is drawn leaves the line out. Any other message shows as stored.
 export function shownText(m: Pick<ChatMessage, "role" | "content" | "planStep">): string {
   return m.role === "assistant" && m.planStep ? withoutVerdictLines(m.content) : m.content;
 }
