@@ -551,8 +551,9 @@ export default function SessionsPanel({
       )}
       {workOpen && (
         // Its own scroll, so a long list never pushes the panel's resize
-        // handle out of reach.
-        <Box sx={{ overflowY: "auto", flex: "1 1 0", minHeight: WORK_MIN_HEIGHT }}>
+        // handle out of reach. It runs the panel's full width (mx: -1), like
+        // the section bands: the entries inside carry their own side padding.
+        <Box sx={{ overflowY: "auto", flex: "1 1 0", minHeight: WORK_MIN_HEIGHT, mx: -1 }}>
           <WorkPanel entries={workEntries ?? []} onFollowUp={onFollowUp} checked={checkedWork} />
         </Box>
       )}
@@ -575,7 +576,9 @@ export default function SessionsPanel({
         </Box>
       )}
       {jobsOpen && (
-        <Box sx={{ overflowY: "auto", flex: "1 1 0", minHeight: JOBS_MIN_HEIGHT }}>
+        // Full width like the work list: the entries inside carry their own
+        // side padding.
+        <Box sx={{ overflowY: "auto", flex: "1 1 0", minHeight: JOBS_MIN_HEIGHT, mx: -1 }}>
           <JobsPanel jobs={jobs ?? []} onStop={onStopJob} checked={jobBuckets} />
         </Box>
       )}

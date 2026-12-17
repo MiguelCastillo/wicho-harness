@@ -177,7 +177,7 @@ export default function JobsPanel({
   return (
     <Box sx={{ width: "100%" }}>
       {jobs.length === 0 ? (
-        <Typography variant="body2" color="text.secondary" sx={{ px: 2, pb: 1 }}>
+        <Typography variant="body2" color="text.secondary" sx={{ px: 1, pb: 1 }}>
           {checked.length === 0 ? "Nothing is checked; pick which jobs to show with the filter." : "No jobs match."}
         </Typography>
       ) : (

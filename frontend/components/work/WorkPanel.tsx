@@ -147,12 +147,12 @@ export default function WorkPanel({
   return (
     <Box sx={{ width: "100%" }}>
       {entries.length === 0 ? (
-        <Typography variant="body2" color="text.secondary" sx={{ px: 2 }}>
+        <Typography variant="body2" color="text.secondary" sx={{ px: 1 }}>
           Nothing is in progress.
         </Typography>
       ) : visible.length === 0 ? (
         // There is work, the filter just hides all of it.
-        <Typography variant="body2" color="text.secondary" sx={{ px: 2 }}>
+        <Typography variant="body2" color="text.secondary" sx={{ px: 1 }}>
           Nothing matches the filter.
         </Typography>
       ) : (
@@ -163,7 +163,7 @@ export default function WorkPanel({
             if (items.length === 0) return null;
             return (
               <Box key={g.kind} component="section" aria-label={g.title} sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
-                <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500 }}>
+                <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500, px: 1 }}>
                   {g.title} ({items.length})
                 </Typography>
                 {items.map((e) => (

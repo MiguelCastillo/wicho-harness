@@ -88,17 +88,21 @@ export const PANEL_VARIANTS: Record<PanelVariant, SxProps<Theme>> = {
   // A flowing list entry (the sessions panel's "Work in progress" and
   // "Background jobs" rows): no fill, no left bar — the content sits on the
   // panel background, and a faint hairline separates it from its neighbours.
-  // The entry pads itself top and bottom so the hairline has air above and
-  // below it instead of touching the content. The entry's state colour stays
-  // in its chip, not in the entry. The hairline is suppressed on the last
-  // entry, so entries must be the last children of their list (a header or a
-  // toolbar above them is fine). Hover gets the same faint highlight as the
-  // session rows, so an entry reads as a row you can act on, not as text.
+  // The entry runs the panel's full width (its list cancels the column's
+  // horizontal inset) and pads itself on every side, so the hover highlight
+  // reaches edge to edge while the content still lines up with the filter
+  // above, and the hairline has air above and below it. The entry's state
+  // colour stays in its chip, not in the entry. The hairline is suppressed on
+  // the last entry, so entries must be the last children of their list (a
+  // header or a toolbar above them is fine). Hover gets the same faint
+  // highlight as the session rows, so an entry reads as a row you can act on,
+  // not as text.
   flowEntry: {
     display: "flex",
     flexWrap: "wrap",
     gap: 1,
     alignItems: "center",
+    px: 1,
     py: 1.5,
     borderRadius: 1,
     "&:hover": { bgcolor: "action.hover" },
