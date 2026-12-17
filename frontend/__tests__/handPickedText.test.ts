@@ -48,7 +48,6 @@ const TO_MIGRATE: Record<string, number> = {
   "components/settings/Settings.tsx": 3,
   "components/settings/ToolsSection.tsx": 1,
   "components/settings/UnpairedPairing.tsx": 1,
-  "components/shared/ChoiceToggle.tsx": 1,
   "components/shared/Panel.tsx": 1,
   "components/work/JobsPanel.tsx": 1,
   "components/work/SessionsPanel.tsx": 1,

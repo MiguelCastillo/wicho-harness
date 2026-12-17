@@ -19,18 +19,41 @@ export function jobState(j: JobListItem): JobState {
   }
 }
 
-// The panel's filter: which jobs it shows. In progress is the default; a lost
-// job counts as in progress, as it is shown as orphaned.
-export type JobFilter = "inProgress" | "done" | "failed" | "all";
-export const DEFAULT_JOB_FILTER: JobFilter = "inProgress";
+// The panel's filter: which jobs it shows, as a set of checked buckets —
+// several at once. All checked shows everything; none checked shows nothing.
+// In progress is the default; a lost job counts as in progress, as it is shown
+// as orphaned.
+export type JobBucket = "inProgress" | "done" | "failed";
+export const JOB_BUCKETS: JobBucket[] = ["inProgress", "done", "failed"];
+export const DEFAULT_JOB_BUCKETS: JobBucket[] = ["inProgress"];
 
-const FILTER_STATES: Record<Exclude<JobFilter, "all">, JobState[]> = {
+// Which states sit under each bucket.
+const BUCKET_STATES: Record<JobBucket, JobState[]> = {
   inProgress: ["running", "orphaned", "lost"],
   done: ["done"],
   failed: ["failed", "stopped"],
 };
 
-export const inFilter = (j: JobListItem, f: JobFilter) => f === "all" || FILTER_STATES[f].includes(jobState(j));
+// The bucket a state belongs to; every state sits under exactly one.
+export const bucketOf = (state: JobState): JobBucket => JOB_BUCKETS.find((b) => BUCKET_STATES[b].includes(state))!;
+
+// The bucket's word, for the filter's rows and the closed button's label.
+export const BUCKET_LABELS: Record<JobBucket, string> = {
+  inProgress: "In progress",
+  done: "Done",
+  failed: "Failed",
+};
+
+// Whether a job shows under a set of checked buckets: its state is under any
+// one of them.
+export const matchesBuckets = (j: JobListItem, checked: JobBucket[]) => checked.includes(bucketOf(jobState(j)));
+
+// How many jobs sit under each bucket, whatever is checked.
+export function bucketCounts(jobs: JobListItem[]): Record<JobBucket, number> {
+  const counts: Record<JobBucket, number> = { inProgress: 0, done: 0, failed: 0 };
+  for (const j of jobs) counts[bucketOf(jobState(j))] += 1;
+  return counts;
+}
 
 // Whether the panel offers Stop: the job's process may still run. Not on a
 // lost job, though it is shown as orphaned: its process is gone.

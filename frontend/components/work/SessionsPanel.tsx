@@ -33,6 +33,8 @@ import type { SessionSummary } from "../../../shared/types/index";
 import { StatusIcon } from "../plan/StatusMark";
 import WorkPanel from "./WorkPanel";
 import JobsPanel from "./JobsPanel";
+import JobsFilterMenu from "./JobsFilterMenu";
+import { DEFAULT_JOB_BUCKETS, type JobBucket } from "../../state/jobList";
 import { buildSessionTree, deleteLockedIds, groupNames, groupTree, type SessionNode } from "../../../shared/state/sessionTree";
 import { ARROW_SLOT } from "../shared/SectionHeader";
 import SectionHeader from "../shared/SectionHeader";
@@ -378,6 +380,9 @@ export default function SessionsPanel({
   const [workOpen, setWorkOpen] = useState(true);
   // The background jobs section, open by default. Kept here only, not saved.
   const [jobsOpen, setJobsOpen] = useState(true);
+  // Which job buckets the list shows; the filter dropdown sits in the jobs
+  // section's header. Kept here only, not saved; In progress to start.
+  const [jobBuckets, setJobBuckets] = useState<JobBucket[]>(DEFAULT_JOB_BUCKETS);
   // The sessions section (search + list), open by default. Kept here only, not
   // saved: the panel already remembers its width, and the section's state is
   // per-visit, like the groups' and the work section's.
@@ -520,7 +525,8 @@ export default function SessionsPanel({
           <WorkPanel entries={workEntries ?? []} onFollowUp={onFollowUp} />
         </Box>
       )}
-      {/* Every chat's background jobs, under their own header. */}
+      {/* Every chat's background jobs, under their own header. The filter
+          select sits at the top of the section, above the list's own scroll. */}
       <SectionHeader
         title="Background jobs"
         open={jobsOpen}
@@ -529,8 +535,13 @@ export default function SessionsPanel({
         sx={{ mt: 1 }}
       />
       {jobsOpen && (
+        <Box sx={{ px: 1, pt: 0.5, pb: 1 }}>
+          <JobsFilterMenu jobs={jobs ?? []} checked={jobBuckets} onChange={setJobBuckets} />
+        </Box>
+      )}
+      {jobsOpen && (
         <Box sx={{ overflowY: "auto", flex: "1 1 0", minHeight: JOBS_MIN_HEIGHT, px: 1 }}>
-          <JobsPanel jobs={jobs ?? []} onStop={onStopJob} />
+          <JobsPanel jobs={jobs ?? []} onStop={onStopJob} checked={jobBuckets} />
         </Box>
       )}
     </Box>

@@ -3,8 +3,7 @@ import { Box, Button, Chip, Collapse, Typography } from "@mui/material";
 import type { JobListItem } from "../../../shared/api";
 import { PANEL_VARIANTS } from "../shared/Panel";
 import { sessionHash } from "../../../shared/state/sessionRoute";
-import ChoiceToggle, { type Choice } from "../shared/ChoiceToggle";
-import { DEFAULT_JOB_FILTER, type JobFilter, type JobState, canStop, inFilter, jobDuration, jobEnd, jobState } from "../../state/jobList";
+import { type JobBucket, type JobState, canStop, jobDuration, jobEnd, jobState, matchesBuckets } from "../../state/jobList";
 
 // The chip's wording and look for each state. A lost job looks orphaned: no
 // server watches it and how it ended is unknown; only its tooltip, its details
@@ -142,30 +141,24 @@ function JobRow({ job: j, now, onStop }: { job: JobListItem; now: number; onStop
   );
 }
 
-// The filter's choices, and what the panel says when a choice has no jobs.
-const FILTER_CHOICES: (Choice<JobFilter> & { none: string })[] = [
-  { value: "inProgress", label: "In progress", title: "Running or orphaned, lost ones included", none: "No background jobs in progress." },
-  { value: "done", label: "Done", title: "Ended by itself with exit code 0", none: "No finished background jobs." },
-  { value: "failed", label: "Failed", title: "Ended with an error or a signal, or stopped", none: "No failed or stopped background jobs." },
-  { value: "all", label: "All", none: "No background jobs." },
-];
-
-// Every chat's background jobs, newest first, filtered (in progress unless
-// another filter is picked): the command, its state, how long it ran, the chat
-// it belongs to, and on request where it came from (process, server, port,
-// host, version, folder). Running ones can be stopped. Rendered inside the
-// sessions panel, under a collapsible section header.
+// Every chat's background jobs, newest first, filtered to the checked
+// buckets: the command, its state, how long it ran, the chat it belongs to,
+// and on request where it came from (process, server, port, host, version,
+// folder). Running ones can be stopped. Rendered inside the sessions panel,
+// under a collapsible section header; the filter dropdown sits in that
+// header, so the checked buckets come in from the sessions panel.
 export default function JobsPanel({
   jobs: allJobs,
   onStop,
-  initialFilter = DEFAULT_JOB_FILTER,
+  checked,
 }: {
   jobs: JobListItem[];
   onStop?: (j: JobListItem) => Promise<void>;
-  initialFilter?: JobFilter;
+  // Which buckets to show (see jobList.ts). None checked shows none; all
+  // checked shows every job.
+  checked: JobBucket[];
 }) {
-  const [filter, setFilter] = useState<JobFilter>(initialFilter);
-  const jobs = allJobs.filter((j) => inFilter(j, filter));
+  const jobs = allJobs.filter((j) => matchesBuckets(j, checked));
   const running = jobs.some((j) => j.status === "running");
   // The run time of running jobs counts up while one is shown.
   const [now, setNow] = useState(Date.now());
@@ -177,12 +170,9 @@ export default function JobsPanel({
   }, [running]);
   return (
     <Box sx={{ width: "100%" }}>
-      <Box sx={{ px: 1, pb: 1, display: "flex" }}>
-        <ChoiceToggle choices={FILTER_CHOICES} value={filter} onChange={setFilter} label="Which background jobs to show" />
-      </Box>
       {jobs.length === 0 ? (
-        <Typography variant="body2" color="text.secondary" sx={{ px: 2 }}>
-          {FILTER_CHOICES.find((c) => c.value === filter)!.none}
+        <Typography variant="body2" color="text.secondary" sx={{ px: 2, pb: 1 }}>
+          {checked.length === 0 ? "Nothing is checked; pick which jobs to show with the filter." : "No jobs match."}
         </Typography>
       ) : (
         <Box sx={{ px: 1, pb: 1, display: "flex", flexDirection: "column", gap: 1 }}>

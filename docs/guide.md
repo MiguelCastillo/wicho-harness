@@ -1027,15 +1027,20 @@ time "Found gone". Running jobs, orphaned ones included, have Stop, which
 shows the server's refusal under the job; a lost job has none, as its process
 is gone.
 
-A filter at the top of the section picks which jobs show (`inFilter` in
-`frontend/state/jobList.ts`), drawn with the shared small choice toggle
-(`frontend/components/shared/ChoiceToggle.tsx`): **In progress**, the default (running and orphaned, lost ones
-included), **Done** (exit code 0; only those that ended within `keepDoneMs`,
-as older ones have left `jobs.json`), **Failed** (a nonzero exit, a signal, or
-stopped) and **All**. The choice lasts while the section is open; it starts
-on In progress again each time the panel is drawn. When the chosen filter has
-no jobs the section says so ("No background jobs in progress.", and so on).
-The section header's count is every listed job, whatever the filter.
+A filter at the top of the section body picks which jobs show
+(`matchesBuckets` in `frontend/state/jobList.ts`), drawn as a full-width select
+(`frontend/components/work/JobsFilterMenu.tsx`) like the connection picker. Its
+menu has a checkbox row for each of three buckets, so they can be combined,
+each with a colour dot and how many jobs are in it in the full list:
+**In progress**, the default (running and orphaned, lost ones included),
+**Done** (exit code 0; only those that ended within `keepDoneMs`, as older ones
+have left `jobs.json`) and **Failed** (a nonzero exit, a signal, or stopped).
+The closed field names the checked buckets ("In progress, Done"), or "All" when
+all three are checked and "None" when none is; the menu stays open while rows
+are toggled. The choice lasts while the section is open; it starts on In
+progress again each time the panel is drawn. With nothing checked the section
+says to pick a bucket; with a selection that matches no job it says "No jobs
+match." The section header's count is every listed job, whatever the filter.
 
 **From a terminal**, with or without a server running: `npm run jobs -- list`
 (or `node backend/work/jobsCli.ts list` from any folder) prints the jobs

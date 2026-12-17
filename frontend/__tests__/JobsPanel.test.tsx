@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { JobListItem } from "../../shared/api";
 import JobsPanel from "../components/work/JobsPanel";
-import { type JobFilter, formatDuration, inFilter, jobState } from "../state/jobList";
+import JobsFilterMenu from "../components/work/JobsFilterMenu";
+import { type JobBucket, DEFAULT_JOB_BUCKETS, JOB_BUCKETS, bucketCounts, formatDuration, jobState, matchesBuckets } from "../state/jobList";
 import { JOB_LIST_REFRESH_MS, watchJobList } from "../hooks/useJobList";
 import { resetAppEvents } from "../state/appEvents";
 
@@ -31,9 +32,10 @@ const job = (over: Partial<JobListItem>): JobListItem => ({
   ...over,
 });
 
-// Rendered on All unless a test asks for a filter, so every job shows.
-const render = (jobs: JobListItem[], onStop?: (j: JobListItem) => Promise<void>, filter: JobFilter = "all") =>
-  renderToStaticMarkup(<JobsPanel jobs={jobs} onStop={onStop} initialFilter={filter} />);
+// Rendered with every bucket checked unless a test asks for another set, so
+// every job shows.
+const render = (jobs: JobListItem[], onStop?: (j: JobListItem) => Promise<void>, checked: JobBucket[] = JOB_BUCKETS) =>
+  renderToStaticMarkup(<JobsPanel jobs={jobs} onStop={onStop} checked={checked} />);
 const stop = async () => {};
 
 describe("jobState", () => {
@@ -47,9 +49,8 @@ describe("jobState", () => {
     expect(jobState(job({ status: "lost" }))).toBe("lost");
   });
 
-  it("puts each state under one filter besides All", () => {
-    const filters: JobFilter[] = ["inProgress", "done", "failed"];
-    const under = (j: JobListItem) => filters.filter((f) => inFilter(j, f));
+  it("puts each state under exactly one bucket", () => {
+    const under = (j: JobListItem) => JOB_BUCKETS.filter((b) => matchesBuckets(j, [b]));
     expect(under(job({}))).toEqual(["inProgress"]);
     expect(under(job({ orphaned: true }))).toEqual(["inProgress"]);
     expect(under(job({ status: "lost" }))).toEqual(["inProgress"]);
@@ -57,7 +58,36 @@ describe("jobState", () => {
     expect(under(job({ status: "done", exitCode: 1 }))).toEqual(["failed"]);
     expect(under(job({ status: "done", signal: "SIGKILL" }))).toEqual(["failed"]);
     expect(under(job({ status: "stopped", signal: "SIGTERM" }))).toEqual(["failed"]);
-    expect(inFilter(job({ status: "stopped" }), "all")).toBe(true);
+  });
+
+  it("matches a job against a set of checked buckets", () => {
+    const done = job({ status: "done", exitCode: 0, endedAt: T0 + 1000 });
+    const lost = job({ status: "lost", endedAt: T0 + 1000 });
+    // Nothing checked shows nothing; every bucket checked shows everything.
+    expect(matchesBuckets(done, [])).toBe(false);
+    expect(matchesBuckets(lost, [])).toBe(false);
+    expect(matchesBuckets(done, JOB_BUCKETS)).toBe(true);
+    expect(matchesBuckets(lost, JOB_BUCKETS)).toBe(true);
+    // A job shows when any one checked bucket holds its state.
+    expect(matchesBuckets(done, ["done"])).toBe(true);
+    expect(matchesBuckets(done, ["inProgress", "failed"])).toBe(false);
+    expect(matchesBuckets(lost, ["failed", "inProgress"])).toBe(true);
+    // The default is in progress only: lost jobs show, finished ones don't.
+    expect(DEFAULT_JOB_BUCKETS).toEqual(["inProgress"]);
+    expect(matchesBuckets(lost, DEFAULT_JOB_BUCKETS)).toBe(true);
+    expect(matchesBuckets(done, DEFAULT_JOB_BUCKETS)).toBe(false);
+  });
+
+  it("counts jobs per bucket, whatever is checked", () => {
+    const counts = bucketCounts([
+      job({}),
+      job({ id: "j2", orphaned: true }),
+      job({ id: "j3", status: "lost", endedAt: T0 + 1000 }),
+      job({ id: "j4", status: "done", exitCode: 0, endedAt: T0 + 1000 }),
+      job({ id: "j5", status: "done", exitCode: 3, endedAt: T0 + 1000 }),
+      job({ id: "j6", status: "stopped", signal: "SIGTERM", endedAt: T0 + 1000 }),
+    ]);
+    expect(counts).toEqual({ inProgress: 3, done: 1, failed: 2 });
   });
 
   it("formats run times", () => {
@@ -69,8 +99,14 @@ describe("jobState", () => {
 });
 
 describe("JobsPanel", () => {
-  it("says there are none when empty", () => {
-    expect(render([], stop)).toContain("No background jobs.");
+  it("says there are none when nothing matches, and hints when nothing is checked", () => {
+    expect(render([], stop)).toContain("No jobs match.");
+    // With no bucket checked the list shows nothing plus one plain hint.
+    const none = render([], stop, []);
+    expect(none).toContain("Nothing is checked");
+    expect(none).not.toContain("No jobs match.");
+    // A checked set that simply matches no job says so plainly.
+    expect(render([job({ id: "ok", status: "done", exitCode: 0, endedAt: T0 })], stop, ["inProgress"])).toContain("No jobs match.");
   });
 
   it("shows each state's label, and how long an ended job ran", () => {
@@ -132,10 +168,34 @@ describe("JobsPanel (in the page)", () => {
 
   const mount = async (jobs: JobListItem[], onStop?: (j: JobListItem) => Promise<void>) => {
     const root = createRoot(host);
-    await act(async () => root.render(<JobsPanel jobs={jobs} onStop={onStop} initialFilter="all" />));
+    await act(async () => root.render(<JobsPanel jobs={jobs} onStop={onStop} checked={JOB_BUCKETS} />));
     return root;
   };
   const button = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === text);
+
+  // The panel as the sessions panel wires it: the selection lives here, and
+  // the filter select above the list drives it (In progress to start).
+  function FilterHarness({ jobs }: { jobs: JobListItem[] }) {
+    const [checked, setChecked] = useState<JobBucket[]>(DEFAULT_JOB_BUCKETS);
+    return (
+      <>
+        <JobsFilterMenu jobs={jobs} checked={checked} onChange={setChecked} />
+        <JobsPanel jobs={jobs} onStop={stop} checked={checked} />
+      </>
+    );
+  }
+  // The filter field: a select, so its closed text names the selection.
+  const filterField = () => host.querySelector<HTMLElement>('[role="combobox"]')!;
+  // The menu draws in a portal on the body, not inside the host.
+  const menu = () => document.body.querySelector('[role="listbox"]');
+  const row = (label: string) =>
+    [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].find((r) => r.textContent!.includes(label))!;
+  // A select opens on a mouse press, not a click.
+  const openFilter = async () => {
+    await act(async () => {
+      filterField().dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+    });
+  };
 
   it("shows where the job came from under Details", async () => {
     const root = await mount([job({ takenOver: { from: "srv-a", at: T0 + 5000 } })], stop);
@@ -179,45 +239,52 @@ describe("JobsPanel (in the page)", () => {
     job({ id: "stop", status: "stopped", signal: "SIGTERM", endedAt: T0 + 1000 }),
   ];
   const shown = () => [...host.querySelectorAll("[data-job]")].map((e) => e.getAttribute("data-job")!.split("/")[1]);
-  const picked = () => host.querySelector('[aria-label="Which background jobs to show"] [aria-pressed="true"]')?.textContent;
 
   it("shows only jobs in progress by default, lost ones included", async () => {
     const root = createRoot(host);
-    await act(async () => root.render(<JobsPanel jobs={mixed} onStop={stop} />));
-    expect(picked()).toBe("In progress");
+    await act(async () => root.render(<FilterHarness jobs={mixed} />));
+    // The closed field names the selection; the list follows it.
+    expect(filterField().textContent).toBe("In progress");
     expect(shown()).toEqual(["run", "orph", "lost"]);
     act(() => root.unmount());
   });
 
-  it("shows each filter's jobs when picked", async () => {
+  it("combines what the checked buckets show, toggling them in the dropdown", async () => {
     const root = createRoot(host);
-    await act(async () => root.render(<JobsPanel jobs={mixed} onStop={stop} />));
-    const want: Record<string, string[]> = {
-      Done: ["ok"],
-      Failed: ["exit", "sig", "stop"],
-      All: ["run", "orph", "lost", "ok", "exit", "sig", "stop"],
-      "In progress": ["run", "orph", "lost"],
-    };
-    for (const [label, ids] of Object.entries(want)) {
-      await act(async () => button(label)!.click());
-      expect(picked()).toBe(label);
-      expect(shown()).toEqual(ids);
-    }
-    // Clicking the picked filter again keeps it.
-    await act(async () => button("In progress")!.click());
-    expect(picked()).toBe("In progress");
+    await act(async () => root.render(<FilterHarness jobs={mixed} />));
+    await openFilter();
+    expect(menu()).toBeTruthy();
+    // Adding Done adds its jobs to the ones in progress already shown.
+    await act(async () => row("Done").click());
+    expect(shown()).toEqual(["run", "orph", "lost", "ok"]);
+    expect(filterField().textContent).toBe("In progress, Done");
+    // The menu stays open, so Failed joins in the same visit.
+    expect(menu()).toBeTruthy();
+    await act(async () => row("Failed").click());
+    expect(shown()).toEqual(["run", "orph", "lost", "ok", "exit", "sig", "stop"]);
+    // Every bucket checked reads All; the old All tab is gone with them.
+    expect(filterField().textContent).toBe("All");
     act(() => root.unmount());
   });
 
-  it("says plainly when the picked filter has no jobs", async () => {
+  it("unchecking the last bucket shows nothing, with a hint", async () => {
     const root = createRoot(host);
-    await act(async () => root.render(<JobsPanel jobs={[job({ id: "ok", status: "done", exitCode: 0, endedAt: T0 })]} onStop={stop} />));
+    await act(async () => root.render(<FilterHarness jobs={mixed} />));
+    await openFilter();
+    await act(async () => row("In progress").click());
     expect(shown()).toEqual([]);
-    expect(host.textContent).toContain("No background jobs in progress.");
-    await act(async () => button("Failed")!.click());
-    expect(host.textContent).toContain("No failed or stopped background jobs.");
-    await act(async () => button("Done")!.click());
-    expect(shown()).toEqual(["ok"]);
+    expect(filterField().textContent).toBe("None");
+    expect(host.textContent).toContain("Nothing is checked");
+    act(() => root.unmount());
+  });
+
+  it("says plainly when the checked buckets match no jobs", async () => {
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(<JobsPanel jobs={[job({ id: "ok", status: "done", exitCode: 0, endedAt: T0 })]} onStop={stop} checked={DEFAULT_JOB_BUCKETS} />),
+    );
+    expect(shown()).toEqual([]);
+    expect(host.textContent).toContain("No jobs match.");
     act(() => root.unmount());
   });
 
