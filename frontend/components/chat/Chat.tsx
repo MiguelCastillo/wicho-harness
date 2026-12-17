@@ -106,7 +106,6 @@ import { toolCallIcon } from "../../lib/toolCallIcon";
 import { groupRounds } from "../../state/stepGroups";
 import { approvalWhy, canMakePlan, readOnlyLabel } from "../../state/approvalWhy";
 import CutOffNote from "./CutOffNote";
-import ChoiceToggle from "../shared/ChoiceToggle";
 import EndedEmptyNote from "./EndedEmptyNote";
 import JobWakeLine from "./JobWakeLine";
 import VerificationLine from "./VerificationLine";
@@ -192,7 +191,6 @@ import { PlanView } from "../plan/Plan";
 import { applyThreadEvent, isJobWakeEntry, noteAskKind, noteView, onlyVerdict, planResult, runningStep, shownText, threadStatus, worktreeLines, type RunningStep, type ThreadStatus } from "../../../shared/harness/index";
 import {
   allViews,
-  askAside,
   dismiss,
   getView,
   isLive,
@@ -201,7 +199,6 @@ import {
   queueRemove,
   queueSend,
   sendChat,
-  sendMessage as sendToRun,
   setAutoApprove as sendAutoApprove,
   startRun as startRemoteRun,
   stop as stopRunner,
@@ -555,10 +552,9 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     if (wasRunActive.current && !runActive) setUsageKey((k) => k + 1);
     wasRunActive.current = runActive;
   }, [runActive]);
-  // While a plan runs, the message box either asks a side question (the
-  // default: answered beside the plan, which never sees it) or tells the plan
-  // (a note the next step sees). `asideRunning`: one is being answered.
-  const [tellPlan, setTellPlan] = useState(false);
+  // A message sent while a plan runs is an ordinary chat message, answered
+  // beside the plan (which never sees it); `asideRunning`: one is being
+  // answered now.
   const asideRunning = planRunning && !!runnerView?.aside;
   // What the run of the open session is waiting on the user for, if
   // anything: a path the model asked for that isn't attached, or a change to
@@ -2332,7 +2328,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // server is told; if the send then fails, it returns false and the box
   // gets its text back.
   // The response being replied to in this chat. Not while a plan runs: a
-  // message then is a side question or goes to the plan, and carries no quote.
+  // message then is answered beside the plan, and carries no quote.
   const pendingReply = !planRunning && replyTarget?.id === sessionId ? replyTarget : null;
   // `base`: the messages to build the turn on instead of the ones shown (Do it
   // has marked its box done there, and that must be saved with the message).
@@ -2346,38 +2342,35 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     if (missingModel || problem) return false;
     // A folder of the chat is gone: nothing is sent either (the note says which).
     if (folderProblems.length) return false;
-    // While a plan runs, a message is a side question (Ask) or goes to the run
-    // (Tell the plan): the server folds that in before the next step and says
-    // which one (see the notes under the chat). Either way a refusal shows as
-    // the error, and the text is back in the box.
+    // While a plan runs, the box is an ordinary one: the message goes to the
+    // server as a normal chat message, which answers it beside the plan and
+    // records it in the chat (no plan step sees it; see backend/sessions/aside.ts).
+    // The session is not saved first, as with a message sent while a reply
+    // streams: the run owns the session and a save would be refused. A refusal
+    // (one message being answered already, no plan any more) shows as the
+    // error, and the text is back in the box.
     if (planRunning) {
-      // A message to a running plan is text only (the server refuses images too):
-      // say so and keep the images where they are.
+      // A message answered beside a plan is text only (the server refuses images
+      // too): say so and keep the images where they are.
       if (images?.length) {
         showSessionError(sessionId, "Images can't be attached while a plan is running. Remove them to send the text, or wait for the plan to finish.");
         return false;
       }
+      const options = runOptions();
+      if (!options) {
+        showSessionError(sessionId, "Choose a server and a model to send the message.");
+        return false;
+      }
+      const id = sessionId;
+      accepted();
       try {
-        if (!tellPlan) {
-          // A side question: answered beside the plan, which never sees it. The
-          // box empties once it is certain to go, and gets the text back if the
-          // server refuses (no plan any more, one being answered already).
-          const options = runOptions();
-          if (!options) {
-            showSessionError(sessionId, "Choose a server and a model to ask a side question, or switch to Tell the plan.");
-            return false;
-          }
-          accepted();
-          await askAside(sessionId, text, options);
-        } else {
-          await sendToRun(sessionId, text);
-        }
+        await sendChat(id, text, { ...options, planning: false });
         // A refusal shown earlier is out of date now; the run's own error stays.
-        setErrors((s) => clearSendRefusal(s, sessionId));
+        setErrors((s) => clearSendRefusal(s, id));
         toBottom();
         return true;
       } catch (e) {
-        showSessionError(sessionId, e instanceof Error ? e.message : String(e));
+        showSessionError(id, e instanceof Error ? e.message : String(e));
         return false;
       }
     }
@@ -2718,8 +2711,6 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
-  // Each chat starts with Ask again.
-  useEffect(() => setTellPlan(false), [sessionId]);
   // Each chat starts with no picker marked (see fieldMarks).
   useEffect(() => setFieldMarks(noFieldMarks), [sessionId]);
   // What the connection and model pickers show for the open chat.
@@ -3718,7 +3709,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
             box={box}
             sessionId={sessionId}
             enterSends={!narrow}
-            placeholder={planRunning ? (tellPlan ? "Message the plan" : "Ask a side question") : "Message"}
+            placeholder="Message"
             onSend={send}
             onEditLast={editLast}
             editing={stillEditing}
@@ -3735,9 +3726,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
             stopping={turnRunning && !!runnerView?.stopping}
             disabled={!allowed.has("send")}
             planRunning={planRunning}
-            tellPlan={tellPlan}
-            onTellPlan={setTellPlan}
-            // Stops only the side question being answered; the plan goes on.
+            // Stops only the reply answered beside the plan; the plan goes on.
             onStopAside={asideRunning ? () => showFailure(stopAside(sessionId)) : undefined}
             folder={
               <FolderChip
@@ -3803,8 +3792,8 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
 }
 
 // The message box: one rounded container with, above the text (only when
-// present), the reply card, image previews and the Ask / Tell the plan switch;
-// then the text; then a bottom row with the image button and the folder chip on
+// present), the reply card and image previews; then the text; then a bottom row
+// with the image button and the folder chip on
 // the left, and the approvals marker, the context ring and a round Send (Stop
 // while a reply runs) on the right. The same on every screen size. What's typed
 // lives in the chat's message box store (messageBox.ts), which only this and the
@@ -3828,8 +3817,6 @@ function Composer({
   context,
   enterSends,
   planRunning,
-  tellPlan,
-  onTellPlan,
   onStopAside,
   reply,
   onCancelReply,
@@ -3875,12 +3862,9 @@ function Composer({
   disabled: boolean;
   // Whether a plan is running (attach button disabled with explanation).
   planRunning: boolean;
-  // While a plan runs: whether a message goes to the plan (Tell the plan) or is
-  // a side question (Ask, the default), and the switch between them.
-  tellPlan: boolean;
-  onTellPlan: (tell: boolean) => void;
-  // While a side question is being answered: ends it, and only it. The box
-  // stays usable meanwhile (Enter still sends).
+  // While a message sent during a plan run is being answered: ends that reply,
+  // and only it (the plan goes on). The box stays usable meanwhile (Enter still
+  // sends).
   onStopAside?: () => void;
   // The folder chip, the approvals marker and the context ring, drawn in the bottom row.
   folder: ReactNode;
@@ -4254,18 +4238,6 @@ function Composer({
           e.target.value = "";
         }}
       />
-      {/* While a plan runs: where the message goes. */}
-      {planRunning && (
-        <ChoiceToggle
-          value={tellPlan ? "tell" : "ask"}
-          onChange={(v) => onTellPlan(v === "tell")}
-          label="Where the message goes"
-          choices={[
-            { value: "ask", label: "Ask", title: "A side question: answered now, beside the plan, which never sees it. It can only read." },
-            { value: "tell", label: "Tell the plan", title: "A message to the plan: the next step sees it." },
-          ]}
-        />
-      )}
       <TextField
         fullWidth
         multiline
@@ -4344,8 +4316,8 @@ function Composer({
             on a phone there is no Enter key, so the send button is the only way to queue a message. */}
         {(onStop || onStopAside) && (
           <StopButton
-            title={onStop ? "Stop the reply (Esc)" : "Stop the side question (the plan goes on)"}
-            label={onStop ? "Stop" : "Stop the side question"}
+            title={onStop ? "Stop the reply (Esc)" : "Stop the reply (the plan goes on)"}
+            label={onStop ? "Stop" : "Stop the reply"}
             onStop={(onStop ?? onStopAside)!}
             onStopAll={onStop ? onStopAll : undefined}
             stopping={!!onStop && stopping}
@@ -5035,26 +5007,21 @@ export const MessageBubble = memo(function MessageBubble({
     <Box
       // The turn's first message index, so the chat can find this message to pin it under the top bar after sending.
       data-turn-start={start}
-      sx={{ display: "flex", flexDirection: "column", alignItems: isUser && !isWake ? "flex-end" : "flex-start", gap: 1, opacity: isAside ? 0.85 : 1 }}
+      sx={{ display: "flex", flexDirection: "column", alignItems: isUser && !isWake ? "flex-end" : "flex-start", gap: 1 }}
     >
-      {isAside && (
-        <Typography variant="caption" color="text.secondary" sx={{ mb: -0.5 }}>
-          Side question
-        </Typography>
-      )}
       {isCompaction ? null : isWake ? (
         // The wake entry: one small line where the reply begins (JobWakeLine).
         <JobWakeLine entry={parts[0].content} />
       ) : isUser ? (
         // What you typed: drawn by the Panel, which owns its look and its
         // hover toolbar (Panel.tsx).
-        <Panel variant={isAside ? "messageAside" : "message"} error={hasError} tools={userActions}>
+        <Panel variant="message" error={hasError} tools={userActions}>
           {content}
         </Panel>
       ) : (
         // The model's reply: drawn by the Panel too, with its own look from the
         // table and a hover toolbar (Copy for now; more tools will join it).
-        <Panel variant={isAside ? "replyAside" : "reply"} error={hasError} tools={replyTools}>
+        <Panel variant="reply" error={hasError} tools={replyTools}>
           {content}
         </Panel>
       )}

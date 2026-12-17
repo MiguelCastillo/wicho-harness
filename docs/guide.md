@@ -234,8 +234,9 @@ what else it offers:
   **Models** page and picked in chat; there's nothing to download or load. The
   key goes as `x-api-key`. Claude has no Think switch: every request asks it
   to think (`thinking: {type: "adaptive", display: "summarized"}`), the first
-  one and every tool round, in chat, plan steps, step checks, side questions
-  and the background calls (naming a chat, a thread's report), and its summary
+  one and every tool round, in chat, plan steps, step checks, messages
+  answered while a plan runs and the background calls (naming a chat, a
+  thread's report), and its summary
   shows in the Reasoning bar. Without thinking, Claude tends to write its
   reasoning into the reply, and once that is quoted back in a chat Anthropic
   refuses later requests (`reasoning_extraction`). How much it thinks is the
@@ -389,7 +390,7 @@ again once like any such round ("When a round ends on reasoning alone"
 below). Other calls in the same round still run and their
 results are saved, but the model only sees them on your next message, so it is
 told to call a note tool only once it has what it needs from other tools. The
-repeat guard doesn't count notes as repeats of other calls. Side questions don't get these tools (they only have read-only ones).
+repeat guard doesn't count notes as repeats of other calls.
 
 Under a finished reply, chat draws each note from its row in the table: an
 idea in a quiet outlined box with a lightbulb and the label "Idea", an action
@@ -420,10 +421,9 @@ never sent to the model. Ideas have no done state. The note calls are hidden fro
 a plain-text "Your action:" line instead (older chats, or a model that doesn't
 use the tool) are shown as ordinary text, with no box, and read fine.
 
-Ideas, action items, your own messages and the model's replies (including side
-questions and their answers) are all drawn by one shared panel. It has a table
-of styles, one per look (idea, action, message, side question, reply, side
-answer), and two slots for buttons. So a change of look
+Ideas, action items, your own messages and the model's replies are all drawn
+by one shared panel. It has a table of styles, one per look (idea, action,
+message, reply), and two slots for buttons. So a change of look
 is made once, in that table, and no box is styled on its own.
 
 - **Tools** act on the content itself (Copy, formatted/raw, show hidden notes).
@@ -535,7 +535,7 @@ own, then states the outcome and what to do next (a plan, if files must
 change). It calls `read_plan_results` with `step` only to see why one step went
 wrong, and `summarize_plan_results` only when it needs a digest. It never says it
 doesn't know what a thread did without reading it. Both tools are read-only,
-so side questions can use them too.
+so using them needs no approval.
 
 `summarize_plan_results`: the thread's own model is given the whole record of the thread (what was said,
 every tool call and its result) in one request with no tools, and asked to
@@ -574,12 +574,14 @@ call in the audit log, never the pattern.
 
 **The message box** is one rounded container, the same on every screen size.
 Above the text, only when present: the card of the response you are replying
-to, image previews, and the Ask / Tell the plan switch (while a plan runs).
+to, and image previews.
 The text starts one line tall and grows to about eight. The bottom row has,
 on the left, the paperclip and the **folder chip**, and on the right the
 approvals marker (only while an auto-approve switch is on), the context ring
 (the meter, with Compact session) and a round **Send**, which turns into **Stop** while a
-reply runs and into the side question's Stop while that runs. On a wide screen
+reply runs, or into **Stop the reply** while a message is being answered
+beside a plan (the plan goes on; see
+[Chatting while a plan runs](#chatting-while-a-plan-runs)). On a wide screen
 Enter sends (Shift+Enter makes a new line); on a phone Enter makes a new line
 and the button sends. Esc stops a reply or cancels an edit, and the up arrow in
 an empty box edits your last message. Images can be dropped or pasted, when
@@ -930,8 +932,7 @@ jobs section (below) still lists every chat's.
 
 The tab sits in the chat layout's strip above the box, so the chat area
 shrinks by its height instead of the tab covering text. The reply-to quote
-card and the Ask / Tell the plan toggle are drawn inside the box, so the tab
-is above them, one group with the box.
+card is drawn inside the box, so the tab is above it, one group with the box.
 
 The limits are named settings, `JobSettings` in `backend/work/jobs.ts`
 (changed with `setJobSettings`): `maxRunning` (3 running jobs per chat),
@@ -1025,8 +1026,7 @@ is gone.
 
 A filter at the top of the section picks which jobs show (`inFilter` in
 `frontend/state/jobList.ts`), drawn with the shared small choice toggle
-(`frontend/components/shared/ChoiceToggle.tsx`, also the Ask / Tell the plan
-choice): **In progress**, the default (running and orphaned, lost ones
+(`frontend/components/shared/ChoiceToggle.tsx`): **In progress**, the default (running and orphaned, lost ones
 included), **Done** (exit code 0; only those that ended within `keepDoneMs`,
 as older ones have left `jobs.json`), **Failed** (a nonzero exit, a signal, or
 stopped) and **All**. The choice lasts while the section is open; it starts
@@ -1295,7 +1295,7 @@ reprocess everything after it (measured: about a minute for a 40k-token chat).
   characters, a gentle line "Project instructions are long (N characters);
   keeping <file> under 20,000 is recommended"). The lines are drawn once, under
   the first message of the chat's current context (so they are drawn again
-  after compaction moves the history start; plan steps and side questions don't), from the instructions the
+  after compaction moves the history start; plan steps and messages answered beside a plan don't), from the instructions the
   session saved. They are never part of the chat update, so nothing in the
   update (thread outcomes, attachments) can make them repeat, and the model
   never receives them; with no file nothing is shown. They are loaded without asking, even from a project you only just
@@ -1645,10 +1645,10 @@ and "Principles: full wording").
   rule text after that line, but nothing supplies any yet.
 - The model is offered every tool in the main chat, and none is refused for
   being a write. Commands and file changes reach the normal approval prompt,
-  so nothing runs or changes without you. A **side question** asked while a plan runs
-  is different: it can't ask for approval, so it only gets the read-only
-  tools (`ASIDE_TOOLS` in `shared/harness/plan.ts`: the read tools, the web tools
-  and the thread tools) and never `run_command`.
+  so nothing runs or changes without you. A message answered while a plan runs
+  (`backend/sessions/aside.ts`) gets the same normal tools, but it never stops
+  to ask: an approval it would need is turned down, so it never competes with
+  the plan's own prompts.
 - **Command prompts in the main chat** are labelled. `run_command` has an
   optional `read_only` argument the model sets to true only when the command
   just looks and changes nothing (`git log`, `git status`, `git diff`, `ls`,
@@ -1970,9 +1970,9 @@ and "Principles: full wording").
   goes back to pending (with "The reply failed: …" if it did) and the plan
   stops. **Continue** picks the step up where it stopped (see
   [Continue or Rerun step](#continue-or-rerun-step)). A step's answer is kept.
-- While a plan runs you can still send messages in its session: the message
-  goes to the run, and a step sees it (see
-  [Messages to a running plan](#messages-to-a-running-plan)). You can also
+- While a plan runs you can still send messages in its session: they are
+  answered beside the plan, and no step sees them (see
+  [Chatting while a plan runs](#chatting-while-a-plan-runs)). You can also
   switch to any other session and chat there. Switching is blocked only
   while a model turn you started in the open session is streaming.
 - What a step asks you while it runs (approve a change or a command, allow a
@@ -2114,18 +2114,20 @@ last state before it goes down (see
   same time: nothing in chat holds a lock or a limit across sessions, only a
   second run of the same session is refused. Whether the requests then run
   side by side is up to the model server. A local one often handles one
-  request at a time, so a second session's reply, or a side question, can wait
-  in its queue until the request before it is done; it starts as soon as the
-  server is free.
+  request at a time, so a second session's reply, or a message answered while
+  a plan runs, can wait in its queue until the request before it is done; it
+  starts as soon as the server is free.
 - **Pause** on the plan card is an outlined button in the row under the steps.
   It shows only while the plan runs, in place of **Run** or **Continue**. It ends the run at once: it aborts the request, the
   step goes back to pending with the note "Paused", and the plan stays. The run
   is over, so a paused plan survives a server restart, and **Continue** picks
   that step up where it stopped (see
   [Continue or Rerun step](#continue-or-rerun-step); earlier steps' answers
-  are kept). While a plan runs, the message box keeps **Send** (a message to the
-  run) and has no Stop; it shows **Stop** instead of Send only while a chat
-  reply streams (**Esc** does the same).
+  are kept). While a plan runs the message box stays an ordinary one: a
+  message sent is answered beside the plan (see
+  [Chatting while a plan runs](#chatting-while-a-plan-runs)). While a chat
+  reply, or a message answered beside the plan, streams, **Send** turns into
+  **Stop** (**Esc** does the same).
 - When the run ends (every step done, stopped, or failed), the page reads the
   session once more from the server. That is the session it shows and the one
   its next save is based on.
@@ -2141,29 +2143,38 @@ last state before it goes down (see
   the question was asked, it is stopped first and the page waits until it is over.
 - Deleting a session that is running stops the run first, and so does a run in any session nested under it: the delete takes the whole family or none of it.
 
-### Messages to a running plan
+### Chatting while a plan runs
 
-Type in the message box while a plan runs and the message goes to the run
-(a `message` command), not to the model at once. A step starts with a fresh
-context, so the run folds your message in at the next step boundary: after
-the step in flight and its check are done and before the next step starts, it
-joins the chat and is put in that step's prompt, and in every step after it.
+The message box stays an ordinary box while a plan runs. Type and press
+**Send** and the message goes as an ordinary chat message (a `message`
+command), answered straight away **beside the plan**: a reply of its own runs
+on a request of its own, and the plan's request is not touched. The message
+and its answer are recorded in the chat as ordinary messages — no marking, no
+label — and once the plan has ended they are part of the conversation like
+any other.
 
-- The answer comes straight away and says which step will see it. The box
-  clears, and the chat shows the message with "Seen by step 3" under it once
-  that step starts. Several messages before the same step all go in together.
-- Nothing is queued silently. If no step is left to see it (the last step is
-  already running, or **Pause** was pressed) the message is refused with a plain
-  reason, and your text stays in the box: send it when the plan has finished,
-  as an ordinary message.
-- A message that was accepted but whose plan ended (stopped, failed) before
-  another step started goes into the chat anyway, marked "No step saw this:
-  the plan ended first", so the text is never lost.
-- Your messages are part of the run's record (`notes`) while they wait, so a
-  window opened meanwhile shows them. They hold only what you typed.
-- A message to a thread is the same: open the thread and type there. Only the
-  thread's run sees it; the chat that started the thread gets just the outcome
-  and the report when the run ends.
+- **The plan never sees them.** Every step starts with a fresh context and
+  only sees what the plan itself brought, and the plan's work happens in its
+  own worktrees, so chatting while it runs can't change what the plan does,
+  and a reply here doesn't collide with the plan's folders.
+- **The reply has the normal tools**, with no read-only restriction — but it
+  never stops to ask: a question it would need you for (an approval, a folder
+  to allow) is turned down, so it never competes with the plan's own
+  questions. It sees the conversation so far (not the steps' own messages,
+  which would fill its context), plus a note that a plan is running and where
+  it stands now, so "what is it doing?" has an answer.
+- **One at a time per session.** While one is being answered, a second
+  message is refused with a plain reason and your text is back in the box.
+  While the answer streams, **Send** turns into **Stop the reply**: **Stop**
+  or **Esc** ends only that reply, keeping what it had written; the plan goes
+  on. The end of the plan's run ends the answer too.
+- **Text only.** Images are refused while a plan runs ("Images can't be
+  attached…"); remove them and send the text, or wait for the plan to finish.
+- A local model server that handles one request at a time may make the answer
+  wait behind the plan's own request; it starts as soon as the server is free.
+- A thread running a plan works the same way: open the thread and type there;
+  no step sees it. The chat that started the thread gets just the outcome and
+  the report when the run ends.
 
 ### Sending while a reply is being written
 
@@ -2197,41 +2208,14 @@ first version of the rules; they are meant to be tuned after trying them.
   [A restart waits](#a-restart-waits). After a server restart a queue that
   was waiting is kept and **paused**: nothing is sent by itself until you
   press **Send next** or **Clear queue**.
-- **Not changed.** While a *plan* runs, a message to the plan still joins the
-  run at the next step (above) and a side question is still answered
-  separately: the queue is for ordinary replies only.
+- **Not changed.** While a *plan* runs, a message is not queued: it is
+  answered beside the plan right away (see
+  [Chatting while a plan runs](#chatting-while-a-plan-runs)): the queue is
+  for ordinary replies only.
 
 The commands behind it are `message` (answers `queued: true` when it was
 queued), `queue-remove`, `queue-clear` and `queue-send`, listed at the top of
 `backend/sessions/commands.ts`.
-
-### Side questions while a plan runs
-
-A running plan doesn't block the chat. While a plan runs, the message box has
-a small switch, **Ask** (the default) and **Tell the plan**.
-
-- **Ask** sends a *side question* (an `ask` command): one reply, in the same
-  session, answered while the plan keeps going. It sees the conversation so
-  far, the plan and where it is, and is told that a plan is running. The
-  question and the answer show in the chat under a "Side question" label, in a
-  muted style.
-- **Tell the plan** is the message to the run described above: it joins the
-  chat at the next step boundary and the steps see it.
-- The plan never sees a side question or its answer: they are left out of
-  every step's prompt and history, so asking something can't change what the
-  plan does. Once the plan has ended, later chat turns do see them, as part
-  of the conversation.
-- A side question can only read: it may list and read files, search, use the
-  web and read threads, but it can't change files, run commands or edit the
-  plan. If you want something done, say so in a message to the plan, or wait
-  and ask in an ordinary message.
-- One at a time per session. While one is being answered, a second is refused
-  with a plain reason and your text stays in the box. The box stays usable
-  while the answer streams; **Esc** or **Stop** ends only the side question and
-  keeps what it had said. The plan carries on.
-- With no plan running, **Ask** doesn't apply: the box sends an ordinary
-  message. A local model server that handles one request at a time may make
-  the answer wait behind the run's request (see above).
 
 ### When a round ends on reasoning alone
 
@@ -2488,14 +2472,13 @@ in it or it is running a plan.
   What you have typed and not sent is kept in this browser, per chat (the
   newest 30), so a refresh brings it back; it goes when the message does.
   **Editing a message:** with an empty box, no plan running and no reply
-  streaming, the up arrow puts your last message (not a side question) back in
+  streaming, the up arrow puts your last message back in
   the box, under a small "Editing your last message" label. Sending it replaces
   that message and everything after it, and keeps its pictures. The ✕ on the
   label, or **Esc**, cancels and empties the box (when not editing, Esc still
   stops a running reply). On any earlier message you sent, the hover row has an
   **Edit** button that copies its text into the box, only while the box is
-  empty; sending then is a normal new message and cuts nothing. Side questions
-  have no Edit button. The reply
+  empty; sending then is a normal new message and cuts nothing. The reply
   streams back as events and shows the way a plan's steps do: the messages as
   they grow, the usage, the session's name when the model has written it, any
   question for you (a command to approve, a folder to allow) in the chat, and
@@ -2722,8 +2705,7 @@ elsewhere), the call is a safety net: it does nothing and the model gets an
 "Error:" result (`PLAN_RUNNING_REFUSED`) saying a running plan can't be
 changed, to say why and stop or ask the user, and that you change the plan in
 the chat. The plan, its step ids and statuses stay exactly as they were, and no
-proposal is saved. The same goes for a message or side question during the run
-and for a call with bad arguments. Letting a running step be reworded once
+proposal is saved. The same goes for a call with bad arguments. Letting a running step be reworded once
 reset a whole plan: the reworded steps lost their "done" and the running step's
 id moved to the new first step.
 
@@ -2773,8 +2755,8 @@ question, or states something it never looked at, costs a whole extra round
 with the user.
 
 - **When it runs.** After a main-chat reply ends (a round with no tool calls),
-  with tools and planning on. Not for plan steps, side questions or
-  compaction, and not when the reply was stopped.
+  with tools and planning on. Not for plan steps, messages answered beside a
+  running plan or compaction, and not when the reply was stopped.
 - **The setting.** Settings → Agent → **Verification loop**: verify the reply,
   feed what's wrong back to the model, let it correct. A verification kind is
   dynamic (a model reviews the reply) or, later, static (checks such as tests
@@ -2803,7 +2785,7 @@ with the user.
   check's `:check`), with the read-only tools of the step check, limited to
   the chat's working folder and attachments, for at most 8 rounds of reads.
   It gets the question, a short summary of the chat before it (the last few
-  user and assistant texts, without tool calls, side questions, plan steps or
+  user and assistant texts, without tool calls, plan steps or
   compaction), one entry per tool call of the reply (the same entries the
   step check gets), and the reply's text. A reply counts as answered when,
   checked first, every part of the question (each question and request in
@@ -3746,7 +3728,8 @@ llama connector (`qwen4Fields`) and goes once Qwen fixes the model.
   vs 12/12, mostly empty replies).
 - **Thinking on every request** (always on; no setting). When the model's own Think switch (Settings → Models)
   is on, a llama model thinks on every request of a reply: the first one, every
-  tool round, plan steps, side questions and the step check. Background
+  tool round, plan steps, messages answered while a plan runs and the step
+  check. Background
   requests (naming a chat, a thread's report) never think. Since thinking no
   longer switches inside a reply, the template's effort line never changes
   the start of the prompt, so the server keeps its cache at any effort level.
@@ -3910,16 +3893,17 @@ the kind; they ask:
   replies keep theirs. Details in "Llama options".
 - **Validation**: checks a settings object for that model. The settings route
   (`PATCH /api/model-settings`, with the `connectorId`) uses it for saved
-  settings, and the commands (`run`, `message`, `ask`) for the settings a
+  settings, and the commands (`run`, `message`) for the settings a
   message carries. A connection the server doesn't know is checked by shape only.
 - **Request fields**: the settings plus the request's **purpose** (a reply's
-  first request or a later tool round, a plan step, a step check, a side
-  question, a background call) become fields of the request. A chat reply is
+  first request or a later tool round, a plan step, a step check, a message
+  answered while a plan runs, a background call) become fields of the request. A chat reply is
   an ordinary reply whether or not planning is offered.
   `shared/api.ts` asks for them; `runTurn` and `reviewStep` only say why they
   ask. llama.cpp: `chat_template_kwargs.enable_thinking` is true on every
-  request of a chat reply, plan step, side question or step check, tool rounds
-  included, when Think is on; it is never true in the background. Claude:
+  request of a chat reply, plan step, message answered while a plan runs or
+  step check, tool rounds included, when Think is on; it is never true in the
+  background. Claude:
   adaptive thinking on every purpose if the model supports it (background
   calls too: one-shot and short, and a name with reasoning in it would be
   worse than the few tokens), and `output_config.effort` when a supported
@@ -3991,8 +3975,8 @@ Anthropic per token, on your key. Prices change, so check
 before quoting one; the numbers below are as of November 2026.
 
 **What's billed.** Every request, not only your messages: each tool round, plan
-steps, step checks, side questions, and the small background calls (naming a
-chat, a thread's report). Each request is billed for:
+steps, step checks, messages answered while a plan runs, and the small
+background calls (naming a chat, a thread's report). Each request is billed for:
 
 - **Input**: everything sent, which is the whole conversation so far, the
   system prompt, the tool descriptions and the tool results (old ones are
@@ -4153,13 +4137,13 @@ on Claude the app works out how many results go (`requestCount`) and tells
 Anthropic to keep that many, and Anthropic carries it out. The reply runner
 hands the size to the request (`contextSize`) on every connection, and saves
 where the cut ended with the marks the turn's last request used (see below).
-Plan steps and side questions start with short histories of their own and decide
-from their history alone. They have no turn count, so the reply boundaries above
+Plan steps and messages answered while a plan runs start with histories of
+their own and decide from their history alone. They have no turn count, so the reply boundaries above
 don't settle them: a step's history starts at its own "Do step" message, and
 after a retry (the check said not done, a dispute, a recovery) its first reply
 sits behind the retry note, where neither the before-the-last-reply rule nor the
-one-heavy-turn cut reaches it. So for these requests (plan steps, side
-questions, page requests) the whole history is also trimmed as one pile
+one-heavy-turn cut reaches it. So for these requests (plan steps, messages
+answered beside a plan, page requests) the whole history is also trimmed as one pile
 (`wholeCount`, inside `requestCount`): once the whole request reaches the start line, the
 oldest items across all of it go, by weight, until those kept are under the low
 mark, with the floor kept, and the request leaves out the most of this count
@@ -4340,8 +4324,8 @@ Each step's report is its number, its line, how it ended (its status), its
 note if it has one, and its last words (what the step's model said last). Each unbroken run of step messages becomes
 one message, worded "These plan steps ran earlier; their full history is not
 shown here:" followed by the reports of the steps in that run. Anything
-between the steps (a side question, "Notes from the plan", your own messages)
-stays where it was. The code is `shared/harness/planReports.ts`; the swap
+between the steps (a message answered while the plan runs, "Notes from the
+plan", your own messages) stays where it was. The code is `shared/harness/planReports.ts`; the swap
 happens in the one place that sends chat requests (`streamChat`), before
 results are cut and the context is counted, so the counts are of what is
 really sent, and the result cut is moved to point at the same results it did
@@ -4389,7 +4373,8 @@ the four estimates.
   and old tool results replaced by the removed note
   (a skill replaced by the note counts as the note's size), and before the
   vendor's wire reshapes anything. Only the main reply loop's requests reach
-  the chat; plan-step checks, naming, thread reports and side questions don't.
+  the chat; plan-step checks, naming, thread reports and messages answered
+  while a plan runs don't.
 - **Each reply scales the estimates to the real count.** The estimate is about
   1 token per 4 characters, which is far off on code-heavy chats (Claude often
   counts nearly twice as many). After every reply the pieces in the request are
@@ -5651,7 +5636,7 @@ Every principle after the plan-card one stays in `AGENTS.md` with its headline
 and core sentence; this is the whole text as it was.
 
 - **A plan never changes while it runs.** While a plan runs (a plan step, or
-  a message or side question during the run), the model's `create_plan` call
+  messages answered while it runs), the model's `create_plan` call
   changes nothing in the plan. **A plan step is not given the plan tool**: its
   request has neither the `create_plan` definition nor the plan instructions
   text (the server builds a step variant of the tool context, `forSteps`).

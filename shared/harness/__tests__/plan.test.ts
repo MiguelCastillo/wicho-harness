@@ -885,14 +885,14 @@ describe("stepPrompt with the earlier steps' results", () => {
   ]);
 
   it("shows step 1 as its own unticked line, with no result", () => {
-    const text = stepPrompt(six(), 0, [], undefined, [], new Map());
+    const text = stepPrompt(six(), 0, [], undefined, new Map());
     expect(text).toContain("The plan so far:\n[ ] 1. Title 1\n\n");
     expect(text).not.toContain("[x]");
     expect(text).not.toContain("Result:");
   });
 
   it("ticks earlier steps with their results and leaves the current step unticked", () => {
-    const text = stepPrompt(six(), 2, [], undefined, [], results);
+    const text = stepPrompt(six(), 2, [], undefined, results);
     expect(text).toContain(
       "The plan so far:\n" +
         "[x] 1. Title 1\n   Result: Made ~/cube-app.\n   Tests pass.\n" +
@@ -902,7 +902,7 @@ describe("stepPrompt with the earlier steps' results", () => {
   });
 
   it("does not show the steps still to run", () => {
-    const text = stepPrompt(six(), 2, [], undefined, [], results);
+    const text = stepPrompt(six(), 2, [], undefined, results);
     for (const n of [4, 5, 6]) {
       expect(text).not.toContain(`Title ${n}`);
       expect(text).not.toContain(`part ${n}`);
@@ -910,7 +910,7 @@ describe("stepPrompt with the earlier steps' results", () => {
   });
 
   it("drops the full instructions of earlier steps and keeps the current step's once, in the last line", () => {
-    const text = stepPrompt(six(), 2, [], undefined, [], results);
+    const text = stepPrompt(six(), 2, [], undefined, results);
     expect(text).not.toContain("part 1");
     expect(text).not.toContain("part 2");
     expect(text.split("part 3").length - 1).toBe(2); // both lines of the full text, only in the last line
@@ -923,19 +923,19 @@ describe("stepPrompt with the earlier steps' results", () => {
       { id: "a", text: "Make the folder\nthen more", status: "done" },
       { id: "b", text: "Fill it", status: "pending" },
     ];
-    const text = stepPrompt(steps, 1, [], undefined, [], new Map([[1, "ok"]]));
+    const text = stepPrompt(steps, 1, [], undefined, new Map([[1, "ok"]]));
     expect(text).toContain("[x] 1. Make the folder\n   Result: ok\n[ ] 2. Fill it");
   });
 
   it("says so when a done step has no reply", () => {
-    const text = stepPrompt(six(), 2, [], undefined, [], new Map());
+    const text = stepPrompt(six(), 2, [], undefined, new Map());
     expect(text).toContain("[x] 2. Title 2\n   Result: (no reply)\n");
   });
 
   it("gives a result whole, however long", () => {
     const long = "word ".repeat(600).trim();
     expect(long.length).toBeGreaterThan(2900);
-    const text = stepPrompt(six(), 2, [], undefined, [], new Map([[1, long], [2, "x"]]));
+    const text = stepPrompt(six(), 2, [], undefined, new Map([[1, long], [2, "x"]]));
     expect(text).toContain(`Result: ${long}\n`);
   });
 

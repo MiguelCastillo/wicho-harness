@@ -324,76 +324,57 @@ describe("approve and answer", () => {
   });
 });
 
-describe("message", () => {
-  it("answers with the step that will see it, and the run keeps it until that step starts", async () => {
+describe("message while a plan runs", () => {
+  it("hands the starter the text and exactly what the page chose, and answers once it has begun", async () => {
     saved("a", 3);
     await command("a", "run", options);
     await settle(); // step 1 is in flight
-    const r = await command("a", "message", { text: "  Use tabs, not spaces  " });
+    const aside = vi.fn(async () => {});
+    const r = await command("a", "message", { ...options, text: "  Use tabs, not spaces  ", extra: "ignored" }, "POST", { ...deps, aside });
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ ok: true, step: 2, stepId: "s2" });
-    expect(typeof r.body.messageId).toBe("string");
-    expect(hub.liveRun("a")!.notes).toEqual([{ id: r.body.messageId, text: "Use tabs, not spaces", step: 2, stepId: "s2" }]);
+    expect(r.body).toEqual({ ok: true, revision: fileOf("a").revision });
+    expect(aside).toHaveBeenCalledWith("a", "  Use tabs, not spaces  ", { connectorId: "c", model: "m", toolsOn: true, modelOptions: { think: false } });
+    // The plan is not told: nothing is folded into a step.
+    expect(hub.liveRun("a")).toMatchObject({ status: "running" });
   });
 
-  it("is refused when no step is left to see it, and says so plainly", async () => {
-    saved("a", 1);
+  it("passes the starter's refusal on when a reply is being answered already", async () => {
+    saved("a", 3);
     await command("a", "run", options);
-    await settle(); // the only step is in flight
-    const r = await command("a", "message", { text: "Also add a README" });
-    expect(r).toMatchObject({ status: 409, body: { reason: "no step left" } });
-    expect(r.body.error).toMatch(/last one is already running/);
-    expect(r.body.error).toMatch(/still in the box/);
-    expect(hub.liveRun("a")!.notes).toBeUndefined();
+    await settle();
+    const aside = async () => {
+      throw new HttpError(409, "A reply is still being written beside the plan.", { reason: "aside running" });
+    };
+    expect(await command("a", "message", { ...options, text: "again" }, "POST", { ...deps, aside })).toMatchObject({
+      status: 409,
+      body: { reason: "aside running", error: "A reply is still being written beside the plan." },
+    });
+  });
+
+  it("refuses images, and says so plainly", async () => {
+    saved("a", 3);
+    await command("a", "run", options);
+    await settle();
+    const aside = vi.fn(async () => {});
+    const r = await command("a", "message", { ...options, text: "look", images: [{ id: "x", mediaType: "image/png" }] }, "POST", { ...deps, aside });
+    expect(r).toMatchObject({ status: 409, body: { reason: "reply running" } });
+    expect(r.body.error).toMatch(/Images can't be attached while a plan is running/);
+    expect(aside).not.toHaveBeenCalled();
   });
 
   it("checks the text", async () => {
     saved("a");
     await command("a", "run", options);
     await settle();
-    expect((await command("a", "message", {})).status).toBe(400);
-    expect((await command("a", "message", { text: "   " })).status).toBe(400);
-    expect((await command("a", "message", { text: 5 })).status).toBe(400);
-  });
-});
-
-describe("ask: a side question beside a running plan", () => {
-  it("hands the starter the text and exactly what the page chose, and answers once it has begun", async () => {
-    saved("a", 3);
-    await command("a", "run", options);
-    await settle();
     const aside = vi.fn(async () => {});
-    const r = await command("a", "ask", { ...options, text: "  What is it doing?  ", extra: "ignored" }, "POST", { ...deps, aside });
-    expect(r.status).toBe(200);
-    expect(r.body).toEqual({ ok: true, revision: fileOf("a").revision });
-    expect(aside).toHaveBeenCalledWith("a", "  What is it doing?  ", { connectorId: "c", model: "m", toolsOn: true, modelOptions: { think: false } });
-    // The plan is not told: no note is kept for a step.
-    expect(hub.liveRun("a")!.notes).toBeUndefined();
-  });
-
-  it("is refused with a plain reason when no plan runs, so the page sends a normal message", async () => {
-    saved("a");
-    const aside = vi.fn(async () => {});
-    const r = await command("a", "ask", { ...options, text: "hello" }, "POST", { ...deps, aside });
-    expect(r).toMatchObject({ status: 409, body: { reason: "not running" } });
-    expect(r.body.error).toMatch(/normal message/);
+    const sent = (body: unknown) => command("a", "message", body, "POST", { ...deps, aside });
+    expect((await sent({ ...options })).status).toBe(400);
+    expect((await sent({ ...options, text: "   " })).status).toBe(400);
+    expect((await sent({ ...options, text: 5 })).status).toBe(400);
     expect(aside).not.toHaveBeenCalled();
   });
 
-  it("passes the starter's refusal on when a side question is being answered already", async () => {
-    saved("a", 3);
-    await command("a", "run", options);
-    await settle();
-    const aside = async () => {
-      throw new HttpError(409, "A side question is still being answered.", { reason: "aside running" });
-    };
-    expect(await command("a", "ask", { ...options, text: "again" }, "POST", { ...deps, aside })).toMatchObject({
-      status: 409,
-      body: { reason: "aside running", error: "A side question is still being answered." },
-    });
-  });
-
-  it("stop with aside ends only the side question; the plan goes on", async () => {
+  it("stop with aside ends only the reply beside the plan; the plan goes on", async () => {
     saved("a", 3);
     await command("a", "run", options);
     await settle();
@@ -408,19 +389,6 @@ describe("ask: a side question beside a running plan", () => {
     slot.release();
     await vi.waitFor(() => expect(hub.liveRun("a")?.aside).toBeUndefined());
     expect(hub.liveRun("a")).toMatchObject({ status: "running" });
-  });
-
-  it("says plainly what is wrong with the request", async () => {
-    saved("a", 3);
-    await command("a", "run", options);
-    await settle();
-    const aside = vi.fn(async () => {});
-    const sent = (body: unknown) => command("a", "ask", body, "POST", { ...deps, aside });
-    expect((await sent({ ...options })).body.error).toMatch(/text must be given/);
-    expect((await sent({ ...options, text: "   " })).status).toBe(400);
-    expect((await sent({ ...options, text: 5 })).status).toBe(400);
-    expect((await sent({ text: "hi" })).body.error).toMatch(/toolsOn must be true or false/);
-    expect(aside).not.toHaveBeenCalled();
   });
 });
 
@@ -548,16 +516,6 @@ describe("message with no run: one chat reply, run here", () => {
       status: 409,
       body: { reason: "already running", error: "This session is busy." },
     });
-  });
-
-  it("goes to the plan, not to a new reply, while a plan runs", async () => {
-    saved("a", 3);
-    await command("a", "run", options);
-    await settle();
-    const chat = vi.fn(async () => {});
-    const r = await command("a", "message", { ...chatOptions, text: "Use tabs" }, "POST", { ...deps, chat });
-    expect(r.body).toMatchObject({ ok: true, step: 2 });
-    expect(chat).not.toHaveBeenCalled();
   });
 
   it("refuses images while a plan runs", async () => {

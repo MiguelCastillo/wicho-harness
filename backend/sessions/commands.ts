@@ -3,7 +3,7 @@
 //
 //   POST /api/sessions/<id>/commands/<name>     body: JSON
 //
-//   Every run (run, message, ask, and queued messages) uses the chat's stored
+//   Every run (run, message, and queued messages) uses the chat's stored
 //   connection and model from its session.json. A connectorId or model in the
 //   body is ignored; a chat with neither stored is refused (409, "no model")
 //   and nothing is sent.
@@ -18,8 +18,8 @@
 //   stop     end the run now; answers once it is over. The plan stays, the
 //            step in flight goes back to pending, and `run` picks it up. A plan
 //            card calls it Pause, a chat reply Stop. With { aside: true } it
-//            stops only the side question being answered (the plan goes on),
-//            or is refused ("not running") if none is.
+//            stops only the reply being answered beside the plan (the plan goes
+//            on), or is refused ("not running") if none is.
 //   approve  { askId, allow, always? }   yes or no to an access or approval question;
 //            always (changes, git or commands) also approves that kind for the
 //            rest of the session (see autoApprove.ts)
@@ -34,11 +34,11 @@
 //            (a folder, in a chat with no working directory) sets it as the
 //            working directory instead of attaching it
 //   message  { text }   a message to the session.
-//            While a plan runs, it is folded in before the next step (after
-//            Pause's hold), which gets it in its prompt; the answer says
-//            which step: { ok, revision, messageId, step, stepId }, and an
-//            `ack` event says it too. Never queued silently: with no step
-//            left to start it is refused ("no step left").
+//            While a plan runs, it is answered beside the plan as an ordinary
+//            chat message and reply (see aside.ts): recorded in the chat with
+//            no marking, with the normal tools, and no step sees it. One at a
+//            time per session: a second is refused ("aside running"). Stop
+//            with { aside: true } ends only that reply; the plan goes on.
 //            With no run, it is a chat turn, run here: the body also carries
 //            the run's choices ({ connectorId, model, toolsOn, modelOptions }, as
 //            for `run`) and `planning` (true when the reply should only write
@@ -68,20 +68,13 @@
 //            runners.ts): nothing is sent from it until queue-send or
 //            queue-clear.
 //
-//   ask      { text, connectorId, model, toolsOn, modelOptions? }   a side question
-//            while a plan runs: answered beside the plan, written into the
-//            session as messages marked `aside`, and never shown to a step (see
-//            aside.ts). It can only read. The answer is { ok, revision } once
-//            the question has begun; the reply streams as events. With no plan
-//            running it is refused ("not running": the page sends a normal
-//            message); while another side question is answered, "aside running".
-//
 // An answer is { ok: true, revision }: the session's revision once the command
 // is done (for `run`, also { sessionId }, and the revision is that session's). A command that can't be done is a 409 with a plain `error` and a
 // `reason`: "already running" (a second window starting the same plan),
 // "not running", "stale ask" (that question was answered already: the first
-// answer wins), "nothing to run", "wrong answer", "no step left", "stale revision",
-// "reply running" (images sent to a plan), "queue full", "not queued", "aside running", "not a plan" (Pause for a single reply),
+// answer wins), "nothing to run", "wrong answer", "stale revision",
+// "reply running" (images sent to a plan), "queue full", "not queued", "aside running" (a message
+// sent while one answered beside the plan is still going), "not a plan" (Pause for a single reply),
 // "no connector" (the chat's stored server isn't in the list any more), "no
 // model" (the chat has no stored connection or model). A run
 // that can't reach the model server or its tools is a 502, reason "unreachable".
@@ -121,8 +114,8 @@ export interface CommandDeps {
   // Starts one chat reply for the saved session (a message to a session with
   // no run). Tests pass a fake.
   chat?: (id: string, text: string, options: RunOptions & { planning: boolean; replyTo?: string; compact?: boolean }) => Promise<void>;
-  // Starts a side question in a session whose plan runs (see aside.ts); answers
-  // once it has begun. Tests pass a fake.
+  // Starts the reply that answers a message sent while a plan runs (see
+  // aside.ts); answers once it has begun. Tests pass a fake.
   aside?: (id: string, text: string, options: RunOptions) => Promise<void>;
 }
 
@@ -356,9 +349,9 @@ export async function commandRoutes({ req, res, parts, method }: Route, given: C
     }
     case "stop":
       if (body.aside === true) {
-        // Only the side question; the plan goes on.
+        // Only the reply answered beside the plan; the plan goes on.
         if (!runners.abortAside(id)) {
-          throw new HttpError(409, "No side question is being answered.", { reason: "not running" });
+          throw new HttpError(409, "No reply is being answered beside the plan.", { reason: "not running" });
         }
         break;
       }
@@ -389,13 +382,16 @@ export async function commandRoutes({ req, res, parts, method }: Route, given: C
       const running = runners.isRunning(id);
       const replyRunning = running && hub.liveRun(id)?.kind === "turn";
       if (running && !replyRunning) {
-        // A plan: folded in before the next step; the answer says which one.
-        // Images are refused (a plan message has no images field).
+        // A plan runs: the message is answered beside it, as an ordinary chat
+        // message and reply (see aside.ts), and no step sees it. One at a
+        // time: a second is refused by the starter ("aside running").
+        // Images are refused (a message here has no images field).
         if (images) throw new HttpError(409, "Images can't be attached while a plan is running. Send the text without the image and try again.", {
           reason: "reply running",
         });
         if (!text.trim()) throw new HttpError(400, "text must be given");
-        extra = await runners.sendNote(id, text);
+        const options = await parseRunOptions(id, body);
+        await deps.aside(id, text, options);
       } else {
         // No run: one chat reply, run here. While a reply streams: the message
         // waits in the session's queue (see queueMessage).
@@ -433,21 +429,6 @@ export async function commandRoutes({ req, res, parts, method }: Route, given: C
     case "queue-send":
       await sendNext(id, deps.chat);
       break;
-    case "ask": {
-      // A side question: answered beside the running plan, which never sees it.
-      const text = body.text;
-      if (typeof text !== "string" || !text.trim()) throw new HttpError(400, "text must be given");
-      const options = await parseRunOptions(id, body);
-      // Only a plan has something to ask beside; with none, the page sends the
-      // question as an ordinary message.
-      if (!runners.isRunning(id) || hub.liveRun(id)?.kind === "turn") {
-        throw new HttpError(409, "No plan is running in this session, so there is nothing to ask beside. Send it as a normal message.", {
-          reason: "not running",
-        });
-      }
-      await deps.aside(id, text, options);
-      break;
-    }
     case "approve":
       if (typeof body.allow !== "boolean") throw new HttpError(400, "allow must be true or false");
       // `always`: also approve this kind of thing for the rest of the session.

@@ -4,7 +4,6 @@ import type { Session } from "../../shared/types/index";
 import {
   START_WAIT_MS,
   allViews,
-  askAside,
   dismiss,
   getView,
   needsYou,
@@ -13,7 +12,6 @@ import {
   queueSend,
   resetRunClient,
   sendChat,
-  sendMessage,
   startRun,
   stop,
   stopAside,
@@ -452,20 +450,6 @@ describe("commands", () => {
 });
 
 describe("messages to the run", () => {
-  it("sends the message as a command and answers with the step that will see it", async () => {
-    serve(() => ({ body: { ok: true, revision: 9, messageId: "m1", step: 2, stepId: "s2" } }));
-    await expect(sendMessage("a", "Use tabs")).resolves.toEqual({ step: 2, messageId: "m1" });
-    expect(commands()).toEqual([{ method: "POST", path: "/api/sessions/a/commands/message", body: { text: "Use tabs" } }]);
-  });
-
-  it("throws the server's plain refusal, so the text stays in the box", async () => {
-    serve(() => ({ status: 409, body: { error: "No step is left to see this message.", reason: "no step left" } }));
-    const refused = await sendMessage("a", "More").catch((e) => e);
-    expect(refused).toBeInstanceOf(ApiError);
-    expect(refused.message).toBe("No step is left to see this message.");
-    expect(refused.data.reason).toBe("no step left");
-  });
-
   it("sendChat sends the text with the page's choices and answers once the reply's run shows", async () => {
     const options = { connectorId: "c1", model: "m", toolsOn: true, modelOptions: {}, planning: true };
     const p = sendChat("a", "Hello", options);
@@ -553,34 +537,15 @@ describe("messages to the run", () => {
     expect(busy.data.reason).toBe("reply running");
   });
 
-  it("askAside sends the question as an ask command with the page's choices, and starts no run of its own", async () => {
-    serve(() => ({ body: { ok: true, revision: 9 } }));
-    const options = { connectorId: "c1", model: "m", toolsOn: true, modelOptions: {} };
-    await expect(askAside("a", "What is it doing?", options)).resolves.toBeUndefined();
-    expect(commands()).toEqual([{ method: "POST", path: "/api/sessions/a/commands/ask", body: { text: "What is it doing?", ...options } }]);
-  });
-
-  it("askAside throws the server's plain refusal, so the text stays in the box", async () => {
-    const options = { connectorId: "c1", model: "m", toolsOn: false, modelOptions: {} };
-    serve(() => ({ status: 409, body: { error: "A side question is still being answered.", reason: "aside running" } }));
-    const busy = await askAside("a", "More", options).catch((e) => e);
-    expect(busy).toBeInstanceOf(ApiError);
-    expect(busy.data.reason).toBe("aside running");
-    serve(() => ({ status: 409, body: { error: "No plan is running in this session.", reason: "not running" } }));
-    const none = await askAside("a", "More", options).catch((e) => e);
-    expect(none).toBeInstanceOf(ApiError);
-    expect(none.data.reason).toBe("not running");
-  });
-
-  it("stopAside sends stop with aside, so only the side question ends, and is quiet if none is left", async () => {
+  it("stopAside sends stop with aside, so only the reply answered beside the plan ends, and is quiet if none is left", async () => {
     serve(() => ({ body: { ok: true, revision: 9 } }));
     await expect(stopAside("a")).resolves.toBeUndefined();
     expect(commands()).toEqual([{ method: "POST", path: "/api/sessions/a/commands/stop", body: { aside: true } }]);
-    serve(() => ({ status: 409, body: { error: "No side question is being answered.", reason: "not running" } }));
+    serve(() => ({ status: 409, body: { error: "No reply is being answered beside the plan.", reason: "not running" } }));
     await expect(stopAside("a")).resolves.toBeUndefined();
   });
 
-  it("the view says when a side question is being answered", () => {
+  it("the view says when a reply is being answered beside a plan", () => {
     global().emit("snapshot", { runs: [{ id: "a", run: run() }] });
     expect(getView("a")!.aside).toBe(false);
     global().emit("status", { id: "a", run: run({ aside: true }) });

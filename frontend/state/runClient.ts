@@ -426,15 +426,6 @@ export async function stop(id: string, opts: { force?: boolean } = {}): Promise<
   await waitUntil(() => !lives.has(id) && !ending.has(id), STOP_WAIT_MS);
 }
 
-// A message for the running plan. The server folds it in before the next step
-// and answers with which step that is (the run's view lists it as a note until
-// then); with no step left it refuses, an ApiError with the reason in plain
-// words, and the caller keeps the text where the user typed it.
-export async function sendMessage(id: string, text: string): Promise<{ step: number; messageId: string }> {
-  const r = await sendCommand(id, "message", { text });
-  return { step: r.step!, messageId: r.messageId! };
-}
-
 // A message to a session with no run: the server runs one chat reply (a turn)
 // and streams it as events, so the view shows kind "turn" until it ends. The
 // session must be saved first, as for a plan: the history is what is saved
@@ -480,18 +471,8 @@ export async function queueSend(id: string): Promise<void> {
   await waitUntil(() => (generation.get(id) ?? 0) !== before, START_WAIT_MS);
 }
 
-// A side question while a plan runs: the server answers it beside the plan
-// (which never sees it) and writes both into the session, so they show in the
-// run's view as the session patches arrive. Answers once the question has
-// begun. Throws an ApiError, a plain refusal: reason "not running" (no plan
-// runs any more: send it as a normal message), "aside running" (one is being
-// answered), "no connector". The caller keeps the text where the user typed it.
-export async function askAside(id: string, text: string, options: RunOptions): Promise<void> {
-  await sendCommand(id, "ask", { text, ...options });
-}
-
-// Stops only the side question being answered; the plan goes on. Quiet if there
-// is none (it may have just ended).
+// Stops only the reply answered beside a running plan; the plan goes on. Quiet
+// if there is none (it may have just ended).
 export const stopAside = (id: string): Promise<void> => quiet(sendCommand(id, "stop", { aside: true }));
 
 // Yes or no to an access or approval question (a no also turns down a

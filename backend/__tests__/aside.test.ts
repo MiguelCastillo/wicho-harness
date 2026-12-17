@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { testHost } from "../../shared/__tests__/testHost.ts";
 import type { RunTurnCallbacks, RunTurnConfig } from "../../shared/harness/index.ts";
-import { ASIDE_TOOLS } from "../../shared/harness/index.ts";
 import type { ChatMessage } from "../../shared/types/index.ts";
 import type { RunnerEnv, RunnerHandle } from "../../shared/harness/index.ts";
 import { fakeRun, finish, handles, makeSession, resetFakes } from "../../shared/__tests__/fakeRun.ts";
@@ -23,9 +22,10 @@ const hub = await import("../sessions/runHub.ts");
 const runners = await import("../sessions/runners.ts");
 const { startAside, stopAside } = await import("../sessions/aside.ts");
 
-// A side question while a plan runs: answered beside the plan, written into
-// the session through the run, never seen by the plan's steps. The plan is the
-// fake run of fakeRun.ts, and the reply a fake turn, so no model is needed.
+// A message sent while a plan runs: answered beside the plan as an ordinary
+// chat message and reply, written into the session through the run, never seen
+// by the plan's steps, and saved with no marking. The plan is the fake run of
+// fakeRun.ts, and the reply a fake turn, so no model is needed.
 
 const env = {
   connector: { id: "c", name: "C", url: "http://x", hasKey: true, kind: "llama", api: "openai" } as any,
@@ -51,7 +51,8 @@ let configs: RunTurnConfig[] = [];
 let finishReply: () => void = () => {};
 
 // What runTurn does for the parts these tests look at: it writes the history,
-// the question and its answer through setMessages, then waits for the test.
+// the message and its answer through setMessages — each marked, the way runTurn
+// marks them — then waits for the test.
 async function fakeTurn(config: RunTurnConfig, cb: RunTurnCallbacks) {
   configs.push(config);
   const question: ChatMessage = { role: "user", content: config.text, note: config.note, aside: true };
@@ -82,6 +83,11 @@ const planWrites = (id: string, messages: ChatMessage[]) => handles.get(id)!.edi
 
 const reasonOf = async (p: Promise<unknown>) => p.then(() => null, (e) => ({ status: e.status, reason: e.extra?.reason }));
 
+const contents = (messages: ChatMessage[]) => messages.map((m) => m.content);
+// The messages of the reply answered beside the plan, by what they say.
+const beside = (messages: ChatMessage[], first: string, second: string) =>
+  messages.filter((m) => m.content === first || m.content === second);
+
 beforeEach(() => {
   resetFakes();
   configs = [];
@@ -93,29 +99,31 @@ afterEach(async () => {
   files.clear();
 });
 
-describe("a side question during a plan", () => {
-  it("is answered while the plan runs, and both go into the session marked as aside", async () => {
+describe("a message answered beside a running plan", () => {
+  it("is answered while the plan runs, and both go into the session as ordinary messages", async () => {
     const run = await runPlan();
     await vi.waitFor(() => expect(handles.has("a")).toBe(true));
     const { done } = await startAside("a", env, "  What is it doing?  ", { turn: fakeTurn });
-    // The question is in the session as soon as startAside answers.
+    // The message is in the session as soon as startAside answers, with no marking.
     const messages = () => handles.get("a")!.getSession().messages as ChatMessage[];
-    expect(messages().map((m) => [m.role, m.aside ?? false])).toEqual([
-      ["user", false],
-      ["assistant", false],
-      ["user", true],
-      ["assistant", true],
+    expect(messages().map((m) => [m.role, m.aside])).toEqual([
+      ["user", undefined],
+      ["assistant", undefined],
+      ["user", undefined],
+      ["assistant", undefined],
     ]);
     expect(messages()[2].content).toBe("What is it doing?");
     // The plan keeps running meanwhile: still running, not waiting for it.
     expect(hub.liveRun("a")).toMatchObject({ status: "running" });
     finishReply();
     await done;
-    expect(messages().at(-1)).toMatchObject({ content: "It is on step 1.", aside: true });
+    expect(messages().at(-1)).toMatchObject({ content: "It is on step 1." });
+    expect(messages().at(-1)!.aside).toBeUndefined();
     finish("a", "s1");
     finish("a", "s2");
     await run.done;
-    expect(fileOf("a").messages.filter((m: ChatMessage) => m.aside).map((m: ChatMessage) => m.content)).toEqual([
+    expect(contents(fileOf("a").messages.filter((m: ChatMessage) => m.aside === undefined))).toContain("What is it doing?");
+    expect(beside(fileOf("a").messages as ChatMessage[], "What is it doing?", "It is on step 1.").map((m) => m.content)).toEqual([
       "What is it doing?",
       "It is on step 1.",
     ]);
@@ -148,7 +156,7 @@ describe("a side question during a plan", () => {
     const step: ChatMessage[] = [...earlier, { role: "user", content: "Do step 1", planStep: "s1" }, { role: "assistant", content: "Done", planStep: "s1" }];
     planWrites("a", step);
     const now = handles.get("a")!.getSession().messages as ChatMessage[];
-    expect(now.map((m) => m.content)).toEqual([
+    expect(contents(now)).toEqual([
       "Make the thing",
       "Planned.",
       "Why?",
@@ -156,19 +164,19 @@ describe("a side question during a plan", () => {
       "Do step 1",
       "Done",
     ]);
-    // And once more, longer, as the next reply would.
+    // And once more, longer, as the next reply would: nothing is woven twice.
     planWrites("a", [...step, { role: "user", content: "Do step 2", planStep: "s2" }]);
-    expect((handles.get("a")!.getSession().messages as ChatMessage[]).filter((m) => m.aside)).toHaveLength(2);
+    expect(beside(handles.get("a")!.getSession().messages as ChatMessage[], "Why?", "It is on step 1.")).toHaveLength(2);
     finish("a", "s1");
     finish("a", "s2");
     await run.done;
     const saved = fileOf("a").messages as ChatMessage[];
-    expect(saved.filter((m) => m.aside)).toHaveLength(2);
+    expect(beside(saved, "Why?", "It is on step 1.")).toHaveLength(2);
     expect(saved.at(-1)?.content).toBe("Do step 2");
     expect(fileOf("a").run).toBeUndefined();
   });
 
-  it("asks the model with the read-only tools, a note about the plan, and the chat without the steps' messages", async () => {
+  it("asks the model with the normal tools, a note about the plan, and the chat without the steps' messages", async () => {
     const stepMessages: ChatMessage[] = [
       { role: "user", content: "Do step 1", planStep: "s1" },
       { role: "assistant", content: "Reading the file now", planStep: "s1" },
@@ -180,12 +188,14 @@ describe("a side question during a plan", () => {
     await vi.waitFor(() => expect(handles.get("a")!.getSession().plan?.[0].status).toBe("running"));
     const { done } = await startAside("a", env, "Status?", { turn: fakeTurn });
     const c = configs[0];
-    expect(c.allowedTools).toBe(ASIDE_TOOLS);
-    expect(c.aside).toBe(true);
+    // The normal tools, with no read-only restriction: plans work in their own
+    // worktrees, so there is no folder to collide over.
+    expect(c.allowedTools).toBeUndefined();
+    expect((c.toolDefinitions as any[]).map((d) => d.function.name)).toEqual(["read_file", "write_file", "create_plan", "run_command", "grep"]);
     expect(c.planning).toBe(false);
     expect(c.history.map((m) => m.content)).toEqual(["Make the thing", "Planned."]);
-    expect((c.toolDefinitions as any[]).map((d) => d.function.name)).toEqual(["read_file", "grep"]);
-    expect(c.note).toContain("side question");
+    expect(c.note).toContain("message in the chat");
+    expect(c.note).not.toContain("side question");
     expect(c.note).toContain("1. [running] Step 1");
     expect(c.note).toContain("2. [pending] Step 2");
     expect(c.note).toContain("Reading the file now");
@@ -196,7 +206,7 @@ describe("a side question during a plan", () => {
     await run.done;
   });
 
-  it("never saves a side question between a tool call and its result", async () => {
+  it("never saves it between a tool call and its result", async () => {
     const run = await runPlan();
     await vi.waitFor(() => expect(handles.has("a")).toBe(true));
     // The step has made a tool call whose result has not come yet.
@@ -214,11 +224,10 @@ describe("a side question during a plan", () => {
     const saved = fileOf("a").messages as ChatMessage[];
     const at = saved.findIndex((m) => m.role === "tool");
     expect(saved[at - 1].role).toBe("assistant");
-    expect(saved[at - 1].aside).toBeUndefined();
-    expect(saved.slice(at + 1).map((m) => !!m.aside)).toEqual([true, true]);
+    expect(saved.slice(at + 1).map((m) => m.content)).toEqual(["Status?", "It is on step 1."]);
   });
 
-  it("keeps a side question when the run's closing message (the held notes) is added", async () => {
+  it("keeps it when the run's closing message (the held notes) is added", async () => {
     putFile("a", { ...makeSession("a", 1), messages: earlier, revision: 1 });
     let release: () => void = () => {};
     const gate = new Promise<void>((r) => (release = r));
@@ -237,8 +246,8 @@ describe("a side question during a plan", () => {
     release();
     await run.done;
     const saved = fileOf("a").messages as ChatMessage[];
-    expect(saved.filter((m) => m.aside).map((m) => m.content)).toEqual(["Status?", "It is on step 1."]);
-    const closing = saved.filter((m) => !m.aside).at(-1)!;
+    expect(beside(saved, "Status?", "It is on step 1.")).toHaveLength(2);
+    const closing = saved.at(-1)!;
     expect(closing).toMatchObject({ content: "Notes from the plan", notes: [{ kind: "idea", context: "From step 1 of 1: Step 1." }] });
     expect(closing.planStep).toBeUndefined();
   });
@@ -254,15 +263,16 @@ describe("a side question during a plan", () => {
     await first.done;
     const second = await startAside("a", env, "Two", { turn: fakeTurn });
     expect(configs).toHaveLength(2);
-    // The second question's history has the first exchange in it.
+    // The second message's history has the first exchange in it.
     expect(configs[1].history.map((m) => m.content)).toEqual(["Make the thing", "Planned.", "One", "It is on step 1."]);
-    expect(configs[1].history.some((m) => m.aside)).toBe(false);
     finishReply();
     await second.done;
     finish("a", "s1");
     finish("a", "s2");
     await run.done;
-    expect((fileOf("a").messages as ChatMessage[]).filter((m) => m.aside).map((m) => m.content)).toEqual([
+    expect(contents(fileOf("a").messages as ChatMessage[])).toEqual([
+      "Make the thing",
+      "Planned.",
       "One",
       "It is on step 1.",
       "Two",
@@ -290,7 +300,7 @@ describe("a side question during a plan", () => {
     await done;
     expect(stopAside("a")).toBe(false);
     const messages = handles.get("a")!.getSession().messages as ChatMessage[];
-    expect(messages.filter((m) => m.aside).map((m) => m.content)).toEqual(["Slow one", "Working on it"]);
+    expect(contents(messages)).toEqual(["Make the thing", "Planned.", "Slow one", "Working on it"]);
     expect(runners.isRunning("a")).toBe(true);
     expect(hub.liveRun("a")).toMatchObject({ status: "running" });
     // A new one can start now.
@@ -311,7 +321,7 @@ describe("a side question during a plan", () => {
     await run.done;
     expect(runners.isRunning("a")).toBe(false);
     const saved = fileOf("a");
-    expect(saved.messages.filter((m: ChatMessage) => m.aside).map((m: ChatMessage) => m.content)).toEqual(["Still there?", "Working on it"]);
+    expect(contents(saved.messages as ChatMessage[])).toEqual(["Make the thing", "Planned.", "Still there?", "Working on it"]);
     expect(saved.run).toBeUndefined();
     // Nothing starts once the run is over.
     expect(await reasonOf(startAside("a", env, "Late", { turn: fakeTurn }))).toEqual({ status: 409, reason: "not running" });
@@ -327,15 +337,17 @@ describe("a side question during a plan", () => {
     const { done } = await startAside("a", env, "Hello?", { turn: failing as any });
     await done;
     const messages = handles.get("a")!.getSession().messages as ChatMessage[];
-    expect(messages.at(-1)).toMatchObject({ role: "assistant", aside: true });
-    expect(messages.at(-1)!.content).toMatch(/side question failed/i);
+    expect(messages.at(-1)).toMatchObject({ role: "assistant" });
+    expect(messages.at(-1)!.content).toMatch(/reply failed/i);
     expect(hub.liveRun("a")?.error).toBeUndefined();
     finish("a", "s1");
     finish("a", "s2");
     await run.done;
   });
 
-  it("keeps earlier side questions out of the plan's messages when a new run starts", async () => {
+  it("keeps earlier marked messages out of the plan's messages when a new run starts", async () => {
+    // Chats from before this change still hold marked messages; a new run keeps
+    // them apart from the plan's own list, as it always did.
     const old: ChatMessage[] = [
       ...earlier,
       { role: "user", content: "Aside?", aside: true },
@@ -352,10 +364,10 @@ describe("a side question during a plan", () => {
       save: (s) => hub.save(s.id, s),
     });
     await vi.waitFor(() => expect(handles.has("a")).toBe(true));
-    expect(seen[0].map((m) => m.content)).toEqual(["Make the thing", "Planned."]);
-    // The plan writes back its own list; the old side question is still in the session.
+    expect(contents(seen[0])).toEqual(["Make the thing", "Planned."]);
+    // The plan writes back its own list; the old marked messages are still in the session.
     planWrites("a", [...earlier, { role: "user", content: "Do step 1", planStep: "s1" }]);
-    expect((handles.get("a")!.getSession().messages as ChatMessage[]).map((m) => m.content)).toEqual([
+    expect(contents(handles.get("a")!.getSession().messages as ChatMessage[])).toEqual([
       "Make the thing",
       "Planned.",
       "Aside?",

@@ -11,7 +11,6 @@ import {
   turnPurpose,
   type RunPlanCallbacks,
 } from "../agent";
-import { ASIDE_TOOLS } from "../plan";
 
 // ── turnPurpose ─────────────────────────────────────────────────────────────
 
@@ -160,31 +159,6 @@ describe("resetOnDiskChange", () => {
     recordCall(ran, call);
     resetOnDiskChange(ran, call, "file contents");
     expect(ran.get("read_file {\"path\":\"a.txt\"}")).toBe(2);
-  });
-});
-
-// ── ASIDE_TOOLS (side questions) ────────────────────────────────────────────
-
-describe("ASIDE_TOOLS", () => {
-  it("is the explicit read-only list", () => {
-    expect([...ASIDE_TOOLS].sort()).toEqual(
-      [
-        "fetch_url", "find_files", "grep", "list_directory", "load_skill", "locate_path",
-        "read_file", "read_plan_results", "summarize_plan_results", "web_search",
-      ].sort(),
-    );
-  });
-
-  it("has no run_command and no write tools", () => {
-    for (const n of ["run_command", "write_file", "edit_file", "create_worktree", "remove_worktree"]) {
-      expect(ASIDE_TOOLS.has(n)).toBe(false);
-    }
-  });
-
-  it("has nothing that changes the plan or the todo list", () => {
-    for (const n of ["create_plan", "add_todo", "list_todos", "complete_todo"]) {
-      expect(ASIDE_TOOLS.has(n)).toBe(false);
-    }
   });
 });
 

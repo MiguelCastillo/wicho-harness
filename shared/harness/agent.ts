@@ -251,7 +251,7 @@ export interface RunTurnConfig {
   // turn with pickUpSummaryFailed's error and sends nothing else.
   pickUpFull?: boolean;
   // When set, only these tools may run; a call to another gets an error
-  // result (a side question uses ASIDE_TOOLS, see plan.ts).
+  // result.
   allowedTools?: ReadonlySet<string>;
   // This turn asks for a compaction summary (see shared/harness/compact.ts): the messages
   // it makes carry `compaction`, and no tool may run, though the tools stay in
@@ -1298,12 +1298,6 @@ export interface RunPlanCallbacks {
   // Awaited before each step, once the previous step and its check are done.
   // It may wait; false ends the plan, leaving later steps pending.
   gate?: () => Promise<boolean>;
-  // Called before each step, right after the gate. Returns the messages the
-  // user sent while the plan ran and no step has seen yet (user messages, in
-  // order). They join the chat before the step, and because a step starts with
-  // a fresh context they also go in its prompt, and in every later step's (see
-  // stepPrompt). `number` is the step's place in the plan, counting from 1.
-  userNotes?: (step: { id: string; number: number }) => ChatMessage[];
   // Appends messages to the end of the chat. runPlan calls it once, when the
   // run ends, with the closing message that reports the notes the steps held
   // back (see planNotesMessage). Without it the notes stay on the steps'
@@ -1336,8 +1330,6 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
   // Only this run's messages are reported at its end: a plan that is run again
   // after a pause must not report the earlier run's notes a second time.
   const runStart = msgs.length;
-  // What the user said to the run so far, for the prompts of the steps after.
-  const noted: string[] = [];
   try {
     for (;;) {
       let steps = planRef.current;
@@ -1364,13 +1356,6 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
       if (isStoppedStep(steps[i]) && pickUp < 0) {
         setError(cantPickUp(i + 1));
         break;
-      }
-      // Messages the user sent during the previous step (or while Pause held)
-      // come in here, before this step's own messages begin.
-      const added = callbacks.userNotes?.({ id, number: i + 1 }) ?? [];
-      if (added.length) {
-        msgs = [...msgs, ...added];
-        noted.push(...added.map((m) => m.content));
       }
       // The user's answer to this step's question (see stepPrompt). setStep
       // patches replace the rest, so a patch that leaves the step to run again
@@ -1404,7 +1389,7 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
       // doesn't fit (pickUpFull, see RunTurnConfig).
       let r = stop && pickUp >= 0
         ? await reply(stepStopNote(stop), msgs, { planStep: id, from, retryNote: true, ...(stop.kind === "windowFull" ? { pickUpFull: true } : {}) })
-        : await reply(stepPrompt(steps, i, changed, callbacks.context, noted, results), msgs, { planStep: id, from, opensStep: true });
+        : await reply(stepPrompt(steps, i, changed, callbacks.context, results), msgs, { planStep: id, from, opensStep: true });
       msgs = r.messages;
       // Whether the step needed any retry before it passed (a failed command
       // fixed, the dispute retry, a recovery round). Only labels the result.

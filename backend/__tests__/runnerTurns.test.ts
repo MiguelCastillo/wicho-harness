@@ -169,21 +169,16 @@ describe("a chat reply run on the server", () => {
     expect(mine.some((e) => e.type === "step")).toBe(false);
   });
 
-  it("folds no note into a streaming reply, and starts no second reply (the message command queues instead)", async () => {
+  it("starts no second reply while one streams (the message command queues instead)", async () => {
     save("a");
     const started = await turn("a");
     await vi.waitFor(() => expect(calls).toHaveLength(1));
-    const refused = runners.sendNote("a", "Wait, one more thing");
-    expect(await reasonOf(refused)).toEqual({ status: 409, reason: "reply running" });
-    await expect(runners.sendNote("a", "Wait, one more thing")).rejects.toThrow(/still in the box/);
     // Nor does a second reply start.
     expect(await reasonOf(turn("a", "second"))).toEqual({ status: 409, reason: "already running" });
     await expect(turn("a", "second")).rejects.toThrow(/busy/);
-    expect(hub.liveRun("a")!.notes).toBeUndefined();
     release(true);
     await started.done;
     expect(calls).toHaveLength(1);
-    expect(fileOf("a").messages.map((m: ChatMessage) => m.content)).not.toContain("Wait, one more thing");
     // Once it is over, the next message is a new reply.
     const next = await turn("a", "Now it's fine");
     await vi.waitFor(() => expect(calls).toHaveLength(2));

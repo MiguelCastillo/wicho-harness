@@ -24,13 +24,12 @@
 // Status is derived, in this order:
 //   waiting  an ask is pending (approval, access, location)
 //   running
-// A message from the user to the run (sendNote) is folded in before the next
-// step, never queued silently: it is acknowledged with the step that will see
-// it, or refused.
-// A side question (backend/sessions/aside.ts, through openAside) is answered beside the
-// plan, on its own request, and its messages are kept apart from the plan's own
-// list (shared/harness/asides.ts) so a step's reply, which writes back the list it has,
-// can't drop them. The plan never sees them.
+// A message from the user while the plan runs (backend/sessions/aside.ts,
+// through openAside) is answered beside the plan as an ordinary chat message
+// and reply, on its own request, with the normal tools. Its messages are kept
+// apart from the plan's own list (shared/harness/asides.ts) so a step's reply,
+// which writes back the list it has, can't drop them. No step sees them: steps
+// start fresh, and nothing is folded into a step's prompt.
 // A message sent while a reply streams waits in the session's queue (the
 // `message` command puts it there). When the reply ends normally the first
 // queued message starts as a normal reply (see end); Stop or a failure pauses
@@ -47,7 +46,7 @@
 import { randomUUID } from "node:crypto";
 import { type RunPlanCallbacks, runPlan } from "../../shared/harness/index.ts";
 import type { ChatMessage, PlanStep, QueuedMessage, Session, EndKind } from "../../shared/types/index.ts";
-import { type AsideGroup, plainCount, splitAsides, weaveAsides, withoutAsides } from "../../shared/harness/index.ts";
+import { type AsideGroup, splitAsides, weaveAsides, withoutAsides } from "../../shared/harness/index.ts";
 import { COMPACT_FAILED, MAX_COMPACT_TRIES, mustCompactFirst, needsCompaction, summaryOf } from "../../shared/harness/index.ts";
 import { repairPlanAnchors } from "../../shared/harness/index.ts";
 import { attachedPaths, makeReply, modelLoaded } from "../../shared/harness/index.ts";
@@ -120,16 +119,13 @@ interface Entry {
   // compaction that didn't work, while the reply they waited for went through.
   // Unlike `error` it doesn't pause the queue.
   notice: string | null;
-  // Messages from the user that no step has seen yet (see sendNote). They are
-  // part of the run record, so a page that connects later shows them.
-  notes: hub.RunNote[];
-  // The side questions asked during a plan run, apart from the plan's own
-  // messages (see shared/harness/asides.ts, and change below). Those already in the
-  // session when the run began are here too.
+  // The messages of the reply answered beside the plan while it runs, apart
+  // from the plan's own messages (see shared/harness/asides.ts, and change
+  // below). Those already in the session when the run began are here too.
   asides: AsideGroup[];
-  // The side question being answered, if any (see openAside); one at a time.
+  // The reply being answered beside the plan, if any (see openAside); one at a time.
   aside: { controller: AbortController; done: Promise<void> } | null;
-  // The run is over and being wrapped up: no side question starts now.
+  // The run is over and being wrapped up: no message beside it starts now.
   closing: boolean;
   controller: AbortController | null;
   // What the request in flight is, while there is one.
@@ -246,7 +242,6 @@ function sync(e: Entry): Promise<void> {
       stopping: e.stopRequested,
       aside: e.aside !== null,
       error: e.error,
-      notes: e.notes,
       // Why the run is being cut short, once it is: the record carries it too.
       endedBy: e.endKind ?? undefined,
     };
@@ -342,14 +337,22 @@ function scheduleSave(e: Entry) {
 
 // ── changing the session ─────────────────────────────────────────────────────
 
+// The message objects the run holds apart (the groups in e.asides): they are
+// woven back into the session after every change, so a plan reply's write-back
+// of the list it has can't drop them. They are ordinary messages, saved as
+// such; membership of a group is what tells them apart from the plan's own.
+const heldIn = (groups: AsideGroup[]): Set<ChatMessage> => new Set(groups.flatMap((g) => g.messages));
+
 // Whoever calls it (the plan's replies write back the whole message list they
-// have) can't lose a side question: when the messages changed, the side
-// questions are woven back in.
+// have) can't lose a message answered beside the plan: when the messages
+// changed, the held ones are woven back in. Out go both the marked ones of
+// older chats and the current group objects, so nothing is woven twice.
 function change(e: Entry, fn: (s: Session) => Session) {
   let next = fn(e.session);
   if (next === e.session) return;
   if (e.asides.length && next.messages !== e.session.messages) {
-    next = { ...next, messages: weaveAsides(withoutAsides(next.messages), e.asides) };
+    const held = heldIn(e.asides);
+    next = { ...next, messages: weaveAsides(withoutAsides(next.messages).filter((m) => !held.has(m)), e.asides) };
   }
   e.session = next;
   scheduleSave(e);
@@ -481,122 +484,34 @@ function dropAsk(e: Entry) {
   e.ask.decide(false);
 }
 
-// ── messages to the run ──────────────────────────────────────────────────────
+// ── a message answered beside the plan ───────────────────────────────────────
 
-// The step that starts next: after the one in flight, or the first open one if
-// none is (a step just ended). The way runPlan picks: the first
-// step that isn't done, and none at all if that one is disputed.
-function nextStep(e: Entry): { id: string; number: number } | null {
-  const plan = e.session.plan ?? [];
-  const from = e.runningStep ? plan.findIndex((st) => st.id === e.runningStep) + 1 : 0;
-  const i = plan.findIndex((st, j) => j >= from && st.status !== "done");
-  if (i < 0 || plan[i].status === "disputed") return null;
-  return { id: plan[i].id, number: i + 1 };
-}
-
-// Tells pages which step will see a note, or (step null) that none did.
-function ack(e: Entry, note: hub.RunNote, seen: { step: number; stepId: string } | { step: null; reason: string }) {
-  hub.publish({ type: "ack", id: e.id, data: { messageId: note.id, text: note.text, ...seen } });
-}
-
-// A message from the user to the running plan. It is folded in at the next step
-// boundary, after the gate: the step that starts next gets it in its
-// prompt (a step starts with a fresh context, so it would not see it
-// otherwise), and so does every step after it. The answer, and an `ack` event,
-// say which step that is, at once. Nothing is queued silently: with no step
-// left to start (the last one is running, the plan is stopping) the message is
-// refused (409, reason "no step left") and the page keeps the text. A message
-// that was accepted but whose run ended before another step started is put in
-// the chat marked as not seen (see end).
-export async function sendNote(id: string, text: string): Promise<{ messageId: string; step: number; stepId: string }> {
-  const e = liveEntry(id);
-  const clean = text.trim();
-  if (!clean) throw new HttpError(400, "text must be given");
-  // A reply that is streaming takes no note: only a plan folds messages in.
-  // (The `message` command puts a message sent during a reply in the session's
-  // queue and doesn't come here; this stays as a guard.)
-  if (e.kind === "turn") {
-    throw new HttpError(
-      409,
-      "A reply is still streaming in this session. Wait for it to finish, or stop it, then send your message. Your text is still in the box.",
-      { reason: "reply running" },
-    );
-  }
-  const next = e.stopRequested ? null : nextStep(e);
-  if (!next) {
-    throw new HttpError(
-      409,
-      e.stopRequested
-        ? "The plan is stopping, so no step is left to see this message. Your text is still in the box."
-        : "No step is left to see this message: the last one is already running. Your text is still in the box; send it when the plan has finished.",
-      { reason: "no step left" },
-    );
-  }
-  const note: hub.RunNote = { id: randomUUID(), text: clean, step: next.number, stepId: next.id };
-  e.notes = [...e.notes, note];
-  ack(e, note, { step: next.number, stepId: next.id });
-  await sync(e);
-  return { messageId: note.id, step: next.number, stepId: next.id };
-}
-
-// What runPlan calls before each step (RunPlanCallbacks.userNotes): the waiting
-// messages become user messages in the session, marked with the step that saw
-// them, and runPlan puts them in its history and prompts. A note that meant to
-// reach a different step than the one that starts (the plan changed) is
-// acknowledged again with the right one.
-function takeNotes(e: Entry, step: { id: string; number: number }): ChatMessage[] {
-  if (!e.notes.length) return [];
-  const taken = e.notes;
-  e.notes = [];
-  const messages: ChatMessage[] = taken.map((n) => ({ role: "user", content: n.text, seenByStep: step.number }));
-  change(e, (s) => ({ ...s, messages: [...s.messages, ...messages] }));
-  for (const n of taken) if (n.stepId !== step.id) ack(e, n, { step: step.number, stepId: step.id });
-  sync(e);
-  return messages;
-}
-
-// The run is over with messages no step saw: they go into the chat, marked as
-// not seen, so the text is never lost, and pages are told.
-function dropNotes(e: Entry) {
-  if (!e.notes.length) return;
-  const left = e.notes;
-  e.notes = [];
-  const reason = e.stopRequested
-    ? "The plan was stopped before another step started, so no step saw this message."
-    : "The plan ended before another step started, so no step saw this message.";
-  const messages: ChatMessage[] = left.map((n) => ({ role: "user", content: n.text, notSeen: true }));
-  change(e, (s) => ({ ...s, messages: [...s.messages, ...messages] }));
-  for (const n of left) ack(e, n, { step: null, reason });
-}
-
-// ── side questions ───────────────────────────────────────────────────────────
-
-// What aside.ts gets of a running plan to answer a side question on its own
-// request, without touching the plan: the session as it is now, a way to write
-// the question and answer into it, and the signal that Stop (and the end of the
-// run) raise.
+// What aside.ts gets of a running plan to answer a message beside it on its
+// own request, without touching the plan: the session as it is now, a way to
+// write the message and its reply into it, and the signal that Stop (and the
+// end of the run) raise.
 export interface AsideSlot {
   session: () => Session;
-  // Replaces all the messages of this side question (each marked `aside`).
-  // They go into the run's own session, through its change(), so the run's
-  // saves carry them and its page events show them.
+  // Replaces all the messages of this reply (ordinary messages, saved with no
+  // marking). They go into the run's own session, through its change(), so the
+  // run's saves carry them and its page events show them.
   setMessages: (messages: ChatMessage[]) => void;
   // Aborted by Stop, by abortAside, and when the run ends.
   controller: AbortController;
-  // Tells the run when the answer is over (or has failed). The run does not end
-  // before it: it aborts the question and waits for this.
+  // Tells the run when the reply is over (or has failed). The run does not end
+  // before it: it aborts the reply and waits for this.
   track: (done: Promise<void>) => void;
   release: () => void;
 }
 
-// Takes the one place for a side question in a session whose plan is running.
-// Refused (409) if no plan runs here (a reply is not a plan), if the plan is
-// stopping, or if a side question is being answered already.
+// Takes the one place for a message answered beside the plan in a session whose
+// plan is running. Refused (409) if no plan runs here (a reply is not a plan),
+// if the plan is stopping, or if one is being answered already.
 export function openAside(id: string): AsideSlot {
   const e = liveEntry(id);
   if (e.kind !== "plan" || e.stopRequested || e.closing) throw notRunning();
   if (e.aside) {
-    throw new HttpError(409, "A side question is still being answered. Wait for it, or stop it, then ask again. Your text is still in the box.", {
+    throw new HttpError(409, "A reply is still being written beside the plan. Wait for it, or stop it, then send your message. Your text is still in the box.", {
       reason: "aside running",
     });
   }
@@ -604,15 +519,20 @@ export function openAside(id: string): AsideSlot {
   const mine = { controller, done: Promise.resolve() };
   e.aside = mine;
   // Placed after the messages the plan has now; the plan's later ones follow it.
-  const group: AsideGroup = { at: withoutAsides(e.session.messages).length, messages: [] };
+  const group: AsideGroup = { at: e.session.messages.filter((m) => !heldIn(e.asides).has(m)).length, messages: [] };
   e.asides = [...e.asides, group];
+  // The group's objects as they were woven into the session last: the next
+  // update brings new ones, and the old ones come out of the list through this.
+  let woven: Set<ChatMessage> = new Set();
   // Pages learn that one is being answered (the Stop that ends only it).
   void sync(e);
   return {
     session: () => e.session,
     setMessages: (messages) => {
+      const old = woven;
       group.messages = messages;
-      change(e, (s) => ({ ...s, messages: [...s.messages] }));
+      woven = new Set(messages);
+      change(e, (s) => ({ ...s, messages: s.messages.filter((m) => !old.has(m)) }));
     },
     controller,
     track: (done) => void (mine.done = done),
@@ -624,7 +544,7 @@ export function openAside(id: string): AsideSlot {
   };
 }
 
-// Stops the side question being answered, and nothing else. False if none is.
+// Stops the reply being answered beside the plan, and nothing else. False if none is.
 export function abortAside(id: string): boolean {
   const e = store.get(id);
   if (!e || e.ended || !e.aside) return false;
@@ -662,7 +582,7 @@ export function startRunner(
 // new message, and `planning` is the page's planning switch (the turn only
 // writes a plan, see PLANNING_NOTE). It is a run like a plan's, with the same
 // owner, status, asks, Stop and events, but one reply long: no steps, so no
-// Pause (it only has Stop) and no messages to it (see sendNote), and nothing is reported to a
+// Pause (it only has Stop) and no messages answered beside it, and nothing is reported to a
 // parent. Refused (409) if the session has a run already.
 export function startTurn(
   id: string,
@@ -709,8 +629,9 @@ async function launch(
     throw new HttpError(409, "There's no step left to run in this plan.", { reason: "nothing to run" });
   }
 
-  // A plan works with its own messages only: side questions already in the
-  // session (from an earlier run) are kept apart, and woven back in as it writes.
+  // A plan works with its own messages only: messages of replies answered
+  // beside it that are already in the session (from an earlier run, still
+  // marked) are kept apart, and woven back in as it writes.
   const split = turn || !Array.isArray(session.messages) ? null : splitAsides(session.messages);
   const groups = split?.groups ?? [];
   const plain = groups.length ? split!.plain : session.messages;
@@ -735,7 +656,6 @@ async function launch(
     ask: null,
     error: null,
     notice: null,
-    notes: [],
     asides: groups,
     aside: null,
     closing: false,
@@ -754,7 +674,7 @@ async function launch(
     saveAgain: false,
     debounce: null,
     maxWait: null,
-    pushed: JSON.stringify({ status: "running", ask: null, streaming: false, stopping: false, aside: false, error: null, notes: [] }),
+    pushed: JSON.stringify({ status: "running", ask: null, streaming: false, stopping: false, aside: false, error: null }),
     chain: Promise.resolve(),
   } as unknown as Entry;
 
@@ -774,11 +694,15 @@ async function launch(
   e.handle = {
     sessionId: id,
     env,
-    // The plan counts messages without the side questions, so does its start.
-    getSession: () =>
-      e.asides.length
-        ? { ...e.session, contextStart: plainCount(e.session.messages, e.session.contextStart ?? 0) }
-        : e.session,
+    // The plan counts messages without the ones answered beside it, so does its start.
+    getSession: () => {
+      if (!e.asides.length) return e.session;
+      const held = heldIn(e.asides);
+      return {
+        ...e.session,
+        contextStart: e.session.messages.slice(0, e.session.contextStart ?? 0).filter((m) => !held.has(m)).length,
+      };
+    },
     edit: (fn) => change(e, fn),
     flush: () => flush(e),
     callEffect: effectOfCall,
@@ -897,10 +821,8 @@ async function launch(
     sessionId: id,
     modelOptions: env.modelOptions,
     toolDefinitions: env.toolContext.definitions,
-    // Messages the user sent join the chat, and the next step's prompt.
-    userNotes: (step) => takeNotes(e, step),
     // The closing message with the notes the steps held back. It goes through
-    // change(), so a side question's messages are woven back in.
+    // change(), so a message answered beside the plan is woven back in.
     addMessages: (messages) => change(e, (s) => ({ ...s, messages: [...s.messages, ...messages] })),
     // No step starts once the run was stopped (Pause on the card).
     gate: () => Promise.resolve(!e.stopRequested),
@@ -941,8 +863,7 @@ async function end(e: Entry) {
   // device shows the same line. A run taken over writes nothing (the new holder
   // owns the file), so that kind never gets here.
   if (e.endKind && !e.discarded) change(e, (s) => (s.endedBy === e.endKind ? s : { ...s, endedBy: e.endKind }));
-  dropNotes(e);
-  // A side question still being answered is cut off here, keeping what it had
+  // A message answered beside the plan is cut off here, keeping what it has
   // written: it goes into the session through this run, which is over next.
   if (e.aside) {
     e.aside.controller.abort();

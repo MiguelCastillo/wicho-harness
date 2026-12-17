@@ -13,21 +13,6 @@ import { workPolicy } from "./workPolicy.ts";
 // The note goes with the message, as its `note`: a different tool list or
 // system prompt made llama.cpp reprocess the whole chat.
 
-// What a side question may use while a plan runs (backend/sessions/aside.ts). A side
-// question can't ask the user for approval, so this is an explicit read-only
-// list: no writes, no run_command, and nothing that changes the plan or todos.
-export const ASIDE_TOOLS: ReadonlySet<string> = new Set([
-  "list_directory",
-  "read_file",
-  "find_files",
-  "grep",
-  "locate_path",
-  "web_search",
-  "fetch_url",
-  "read_plan_results",
-  "summarize_plan_results",
-  "load_skill",
-]);
 // A note: an instruction for one turn, sent after the message's text (see
 // docs/guide.md, "What the model is told"). A question comes first: led by "only
 // plan", the model opened its answers to questions with "This is a question,
@@ -173,7 +158,6 @@ export function stepPrompt(
   i: number,
   changed: string[] = [],
   context?: string | null,
-  userNotes: string[] = [],
   results?: Map<number, string>,
 ): string {
   const title = (s: PlanStep) => s.summary?.trim() || s.text.trim().split("\n")[0];
@@ -197,11 +181,6 @@ export function stepPrompt(
   if (answer) {
     if (asked) parts.push(`You asked: ${asked}`);
     parts.push(`The user answered your question: ${answer}`);
-  }
-  // What the user said to the run after it began. A fresh context has not
-  // seen those messages, and they may change how this step is done.
-  if (userNotes.length) {
-    parts.push(`The user sent these messages while the plan was running:\n${userNotes.map((n) => `- ${n}`).join("\n")}`);
   }
   parts.push(STEP_NOTES_NOTE);
   parts.push(STEP_STUCK_NOTE);

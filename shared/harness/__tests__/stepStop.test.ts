@@ -380,12 +380,10 @@ describe("Continue never starts a step over; only Rerun step does", () => {
     scriptChecks([]);
     const reply = markedReplies([]);
     const before = structuredClone(steps);
-    const userNotes = vi.fn(() => []);
-    const { cb, planRef, setStep } = setup(steps, reply, { messages, userNotes });
+    const { cb, planRef, setStep } = setup(steps, reply, { messages });
     await runPlan(cb);
     expect(reply).not.toHaveBeenCalled();
     expect(setStep).not.toHaveBeenCalled();
-    expect(userNotes).not.toHaveBeenCalled();
     expect(planRef.current).toEqual(before);
     expect(cb.setError).toHaveBeenCalledWith(cantPickUp(1));
     expect(cantPickUp(1)).toMatch(/^Error: .*Use Rerun step 1/);

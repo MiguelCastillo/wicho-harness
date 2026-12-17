@@ -244,11 +244,11 @@ export async function startTurnFromOptions(
   await startTurn(id, env, { text, planning: options.planning, images: options.images, replyTo: options.replyTo, compact: options.compact }, { ...deps, next });
 }
 
-// Starts a side question in a session whose plan is running: the `ask`
-// command. Built from the same choices as the run. Answers once the question
-// is in the session; the answer streams after that. Refused (409) if no plan
-// runs here or a side question is being answered already; 404 for a session
-// with no file.
+// Starts the reply that answers a message sent while a plan runs (the
+// `message` command's plan-run branch; see aside.ts). Built from the same
+// choices as the run. Answers once the message is in the session; the answer
+// streams after that. Refused (409) if no plan runs here or a reply is being
+// answered beside the plan already; 404 for a session with no file.
 export async function startAsideFromOptions(id: string, text: string, options: RunOptions, deps: AsideDeps = {}): Promise<void> {
   const disk = await readSession(id);
   if (!disk) throw new HttpError(404, "No such session");

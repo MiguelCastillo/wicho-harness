@@ -112,11 +112,10 @@ export function markInterrupted(session: any, run: hub.RunState, changed: string
       })
     : null;
 
-  const unseen: ChatMessage[] = (run.notes ?? []).map((n) => ({ role: "user", content: n.text, notSeen: true }));
   const before: ChatMessage[] = markCutOffReply(Array.isArray(session.messages) ? session.messages : [], run);
   // A run that stopped with a question pending never started that call.
   const waitingCalls = run.ask ? callsWaitingForAnswer(before) : [];
-  const messages = [...closeOpenToolCalls(before, waitingCalls, (c) => effectOfCall(c.name, c.arguments), run.marksCalls === true), ...unseen];
+  const messages = closeOpenToolCalls(before, waitingCalls, (c) => effectOfCall(c.name, c.arguments), run.marksCalls === true);
 
   const cutOff = run.kind === "turn" || run.streaming === true || wasRunning;
   // Messages waiting in the queue are kept, and paused: nothing is sent by itself after a restart.

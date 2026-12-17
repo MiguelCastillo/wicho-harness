@@ -98,13 +98,13 @@ export const plainCount = (messages: ChatMessage[], n: number): number => messag
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
-// The note that goes with a side question: what it is, that it can only read,
-// and where the plan stands, as of now. A step starts with a fresh context, so
-// the model has not seen the steps' own messages; this is what it knows of them.
+// The note that goes with a message sent while a plan runs: that it is
+// answered beside the plan, and where the plan stands, as of now. A step
+// starts with a fresh context, so the model has not seen the steps' own
+// messages; this is what it knows of them.
 export const ASIDE_NOTE =
-  "This is a side question, asked while a plan is running in this chat. The plan goes on by itself and never sees this exchange. " +
-  "Answer from what you know and what you can read with the tools. You can only read: you can't change files, run commands or " +
-  "change the plan. If the user wants something changed, say they can tell the plan, or ask again when it has finished.";
+  "This is a message in the chat, sent while a plan is running in it. The plan goes on by itself and never sees this exchange. " +
+  "Answer the user as you normally would, with the tools you have.";
 
 export function asideNote(steps: PlanStep[] | null | undefined, latest?: string): string {
   const list = (steps ?? []).map((s, i) => {

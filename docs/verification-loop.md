@@ -37,8 +37,8 @@ you ask ─▶ model replies (rounds, tool calls) ─▶ reply ends
 ```
 
 - **What gets verified.** Main-chat replies only, with tools and planning on. Not plan
-  steps (they have their own step check), side questions, compaction, or a
-  reply that was stopped.
+  steps (they have their own step check), messages answered while a plan runs,
+  compaction, or a reply that was stopped.
 - **What a verification is.** The same connection and model as the chat, in a
   conversation of its own, with only the read-only tools (read a file,
   search, find files, list a folder) inside the chat's folders, for at most

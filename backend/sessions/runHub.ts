@@ -53,15 +53,6 @@ export interface RunAsk {
   answer?: { value: unknown; at: number; by: number };
 }
 
-// A message the user sent to the running plan that no step has seen yet: what
-// they typed (their own words, nothing secret), and the step that will see it.
-export interface RunNote {
-  id: string;
-  text: string;
-  step: number; // counting from 1
-  stepId: string;
-}
-
 export interface RunState {
   status: RunStatus;
   startedAt: number;
@@ -75,8 +66,6 @@ export interface RunState {
   // runs it. Missing in records written by an older build, which doesn't.
   marksCalls?: boolean;
   ask?: RunAsk;
-  // Messages waiting for the next step (see runners.ts, sendNote).
-  notes?: RunNote[];
   // A request is in flight (a step's reply or its check).
   streaming?: boolean;
   // What that request is: a reply being written, or the check after a step.
@@ -84,7 +73,8 @@ export interface RunState {
   request?: "reply" | "check";
   // Stop was pressed and the run is finishing what is in flight.
   stopping?: boolean;
-  // A side question is being answered beside the plan (see aside.ts).
+  // A message sent while the plan runs is being answered beside it (see
+  // aside.ts).
   aside?: boolean;
   // What went wrong, in the run's plain words (never a key: the run doesn't have one).
   error?: string;
@@ -123,7 +113,7 @@ export function noteChanged(id: string, path: string): Promise<void> {
 
 setChangedFileSink((session, path) => void noteChanged(session, path).catch(() => {}));
 
-export type HubEventType = "status" | "step" | "ask" | "session" | "saved" | "removed" | "thread" | "jobs" | "jobList" | "ack" | "work" | "restart" | "update";
+export type HubEventType = "status" | "step" | "ask" | "session" | "saved" | "removed" | "thread" | "jobs" | "jobList" | "work" | "restart" | "update";
 
 export interface HubEvent {
   type: HubEventType;
@@ -439,17 +429,13 @@ export function beginRun(
 // whether a request is in flight and the error shown (`error: null` clears it).
 export function updateRun(
   id: string,
-  patch: { status?: RunStatus; ask?: RunAsk | null; streaming?: boolean; request?: "reply" | "check" | null; stopping?: boolean; aside?: boolean; error?: string | null; notes?: RunNote[]; endedBy?: EndKind },
+  patch: { status?: RunStatus; ask?: RunAsk | null; streaming?: boolean; request?: "reply" | "check" | null; stopping?: boolean; aside?: boolean; error?: string | null; endedBy?: EndKind },
 ): Promise<RunState> {
   return locked(id, async () => {
     const live = runs.get(id);
     if (!live) throw new Error(`No run is live for session ${id}`);
     if (patch.status) live.state.status = patch.status;
     if (patch.endedBy) live.state.endedBy = patch.endedBy;
-    if (patch.notes) {
-      if (patch.notes.length) live.state.notes = JSON.parse(JSON.stringify(patch.notes));
-      else delete live.state.notes;
-    }
     if (patch.streaming !== undefined) {
       if (patch.streaming) live.state.streaming = true;
       else delete live.state.streaming;
