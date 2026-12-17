@@ -649,6 +649,9 @@ export async function runTurn(
         (d) => {
           streamRate.first ||= performance.now();
           streamRate.pieces++;
+          // Live only: the time runs from the first piece to this one, so the
+          // page's speed never drifts between pieces. Removed below.
+          reply.rate = { pieces: streamRate.pieces, ms: performance.now() - streamRate.first };
           if (d.reasoning) {
             thinkStart ||= performance.now();
             thinkPieces++;
@@ -661,6 +664,7 @@ export async function runTurn(
         controller.signal,
       );
       } catch (e) {
+        delete reply.rate;
         // The wire's "the model sent nothing": the same as a round that ended
         // on its reasoning alone (below), with nothing to keep.
         if (!stopReason && !controller.signal.aborted && isEmptyReply(e)) {
@@ -669,6 +673,7 @@ export async function runTurn(
         }
         throw e;
       }
+      delete reply.rate;
       const { toolCalls: asked, usage: replyUsage, blocks, fromNote, requestId, stopReason: replyStop, thinking, effort, thinkingBack, thinkingReads } = streamed;
 
       const toolCalls: ToolCall[] = asked;

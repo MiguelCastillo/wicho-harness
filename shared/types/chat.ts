@@ -75,6 +75,11 @@ export interface ChatMessage {
   // Messages API returned it, which is sent back instead of rebuilding the
   // turn. Claude only takes back thinking unchanged, block by block.
   blocks?: Anthropic.ContentBlockParam[];
+  // On the assistant message a round is streaming: pieces streamed so far and
+  // the ms from the first piece to the latest one, for the live speed. Live
+  // only: set while the round streams, removed when its stream ends, so it is
+  // never saved or sent to the model.
+  rate?: { pieces: number; ms: number };
   // Set on assistant messages that asked to run tools.
   toolCalls?: ToolCall[];
   // On an assistant message: what the model's note tools put under the reply

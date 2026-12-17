@@ -58,13 +58,53 @@ describe("live status line, opened", () => {
     expect(s.maxHeight === "" || s.maxHeight === "none").toBe(true);
   });
 
-  it("caps a very long text at the fold height and scrolls inside itself once tapped", () => {
+  it("caps a very long text at the fold height and scrolls the whole line once tapped", () => {
     act(() => line().click());
     expect(line().getAttribute("aria-expanded")).toBe("true");
+    const box = getComputedStyle(line());
+    expect([FOLD_AT, `${remPx}px`]).toContain(box.maxHeight);
+    expect(box.overflowY).toBe("auto");
     const s = getComputedStyle(words());
-    expect([FOLD_AT, `${remPx}px`]).toContain(s.maxHeight);
-    expect(s.overflowY).toBe("auto");
     expect(s.whiteSpace).not.toBe("nowrap");
     expect(words().textContent).toBe(long);
+  });
+
+  // Opened, the arrow and time float at the top right, before the text in the
+  // page, so the text flows around them and runs the full width under them. The
+  // text is not its own scroll box: that would box it beside the floats.
+  it("floats the arrow and time right, before the text, so the text flows around them", () => {
+    act(() => line().click());
+    const tail = host.querySelector<HTMLElement>('[data-testid="live-line-footer"]')!;
+    expect(tail.compareDocumentPosition(words()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(words().contains(tail)).toBe(false);
+    expect(getComputedStyle(tail).float).toBe("right");
+    expect(tail.textContent).toMatch(/\d+s/);
+    expect(words().textContent).not.toMatch(/\d+s$/);
+    const s = getComputedStyle(words());
+    expect(["", "visible"]).toContain(s.overflowY);
+    expect(s.maxHeight === "" || s.maxHeight === "none").toBe(true);
+  });
+
+  it("keeps the time at the end of the one-line row while closed", () => {
+    const footer = host.querySelector<HTMLElement>('[data-testid="live-line-footer"]')!;
+    expect(getComputedStyle(line()).display).toBe("flex");
+    expect(getComputedStyle(footer).justifyContent).not.toBe("flex-end");
+    expect(words().compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+// The speed follows the time once the round has streamed for a
+// second, and not before.
+describe("live status line, speed", () => {
+  const html = (rate?: { pieces: number; ms: number }) =>
+    renderToStaticMarkup(<LiveLineRow text="Thinking" since={Date.now()} rate={rate} />);
+
+  it("shows tokens per second when the round has streamed for a second", () => {
+    expect(html({ pieces: 50, ms: 2000 })).toContain("· 25 tps");
+  });
+
+  it("shows no speed before a second of streaming, or without a rate", () => {
+    expect(html({ pieces: 5, ms: 500 })).not.toContain("tps");
+    expect(html()).not.toContain("tps");
   });
 });

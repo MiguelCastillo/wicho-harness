@@ -378,6 +378,13 @@ type BubbleActions = {
   verify: (start: number) => void;
 };
 const sameItems = <T,>(a: T[], b: T[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+// The streaming speed of the newest assistant round, if it is streaming now
+// (the harness puts it on the round's message and removes it when the
+// round's stream ends).
+const newestRate = (msgs: ChatMessage[]): StreamRate | undefined => {
+  for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === "assistant") return msgs[i].rate;
+  return undefined;
+};
 const sameEntries = <K, V>(a: Map<K, V>, b: Map<K, V>) => a.size === b.size && [...b].every(([k, v]) => a.get(k) === v);
 
 // What happened to a failed reply, in the user's terms. Our server answers 502
@@ -570,10 +577,6 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // (and on the plan card while a plan runs): the run's own start while one
   // runs, so a plan's steps and checks count as one task.
   const [busySince, setBusySince] = useState<number | null>(null);
-  // Pieces streamed in the current round and when the first one came, for
-  // the live tokens per second beside the counter. llama.cpp streams about
-  // one token per piece. A ref, since it changes on every piece.
-  const streamRate = useRef<StreamRate>({ pieces: 0, first: 0 });
   // contextStart is where what the model sees begins: only compaction moves
   // it (earlier messages stay on screen but aren't sent any more).
   const [prefs, setPrefs] = useState<Preferences | null>(null);
@@ -2999,7 +3002,6 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
         projectInstructions={t.start === projectLineStart ? projectInstructions : undefined}
         streaming={streaming}
         since={streaming && !t.parts[0].aside ? taskSince : null}
-        rate={streamRate}
         toolResults={t.results}
         renderMarkdown={prefs?.renderMarkdown ?? true}
         showModelName={prefs?.showModelName ?? false}
@@ -3134,7 +3136,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
                   allowed={allowed}
                   onPause={planRunning ? () => showFailure(stopRunner(sessionId)) : undefined}
                   footer={<HeldElsewhereLine port={heldPort} sessionId={sessionId} inPlan canTakeOver={allowed.has("takeOver")} />}
-                  counter={(since) => <Elapsed since={since} rate={streamRate} variant="caption" color="text.secondary" />}
+                  counter={(since) => <Elapsed since={since} rate={newestRate(messages)} variant="caption" color="text.secondary" />}
                   onRun={allowed.has("run") || allowed.has("continue") ? runFromCard : undefined}
                   onChange={allowed.has("edit") ? (steps) => updateSession({ plan: steps }) : undefined}
                   proposal={planProposal}
@@ -4448,7 +4450,6 @@ export const MessageBubble = memo(function MessageBubble({
   onEdit,
   box,
   since,
-  rate,
   sessionId,
   replyRunning,
   onDoIt,
@@ -4504,7 +4505,6 @@ export const MessageBubble = memo(function MessageBubble({
   // While this reply streams: when the task started, for the counter beside
   // the waiting dots, and how fast the current round is streaming.
   since?: number | null;
-  rate?: { current: StreamRate };
   // Session id, for building image URLs.
   sessionId?: string;
   // Whether any reply is streaming (the Do it button waits), and what the
@@ -4945,13 +4945,12 @@ export const MessageBubble = memo(function MessageBubble({
         </Panel>
       ))}
       {live && since != null ? (
-        // While the answer is being written the status line also shows the
-        // streaming speed.
+        // The status line also shows the streaming speed of the newest round.
         // The status line is always the last thing in its reply, with a little
         // more room above it than the other pieces (the `mt`); right under a
         // step row the row's own gap and divider already give that room.
         <Box sx={{ mt: 1, ".MuiAccordion-root + &": { mt: 0 } }}>
-          <LiveLine text={live.text} since={since} rate={live.writingAnswer ? rate : undefined} />
+          <LiveLine text={live.text} since={since} rate={newestRate(parts)} />
         </Box>
       ) : (
         waiting && <TypingDots />
