@@ -193,7 +193,11 @@ describe("the list of actions in the session's event stream", () => {
     expect(started.data.actions).not.toContain("discard");
 
     await hub.endRun("e-run");
-    await vi.waitFor(() => expect(stream.events.filter((e) => e.type === "status" && e.data.run === null)).toHaveLength(1));
+    // One or two: endRun takes the run out of memory, then saves, then announces. The stream's
+    // poll (every 50 ms here) can read the saved file in between, see the list changed and tell
+    // the page first; the hub's own announcement then follows with the same list. Both are
+    // right, and the last one is checked below.
+    await vi.waitFor(() => expect(stream.events.filter((e) => e.type === "status" && e.data.run === null).length).toBeGreaterThanOrEqual(1));
     const ended = stream.events.filter((e) => e.type === "status").pop()!;
     expect(ended.data.actions).toEqual(expect.arrayContaining(["run", "discard", "edit"]));
     expect(ended.data.actions).not.toContain("pause");

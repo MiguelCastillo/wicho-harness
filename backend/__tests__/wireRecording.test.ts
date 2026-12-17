@@ -134,11 +134,49 @@ describe("wire recordings", () => {
     expect(readFileSync(path.join(wireDir(), NO_CHAT, "nochat1", "request.bin")).length).toBe(0);
   });
 
+  it("never shows the end marker in meta.json before the body is on disk", async () => {
+    const rec = startRecording({ id: "end1", chat: "c1", connector: "c", method: "POST", path: "/v1/messages" });
+    rec.response(200, undefined);
+    const pieces = [new Uint8Array(40).fill(1), new Uint8Array(70).fill(2), new Uint8Array(90).fill(3)];
+    for (const p of pieces) rec.chunk(p);
+    const total = pieces.reduce((n, p) => n + p.byteLength, 0);
+    const dir = recordingDir("c1", "end1");
+    let done = false;
+    const ending = rec.end("done").then(() => {
+      done = true;
+    });
+    // Look at the folder between every write, until the recorder says it's done.
+    const early: string[] = [];
+    let sawEnd = false;
+    while (!done) {
+      try {
+        const meta = JSON.parse(readFileSync(path.join(dir, "meta.json"), "utf8"));
+        if (meta.endedAt) {
+          sawEnd = true;
+          const bin = statSync(path.join(dir, "response.bin")).size;
+          const lines = readFileSync(path.join(dir, "chunks.jsonl"), "utf8").split("\n").filter(Boolean).length;
+          if (bin !== total || lines !== pieces.length) early.push(`endedAt shown with response.bin ${bin}/${total} and ${lines}/${pieces.length} chunk lines`);
+        }
+      } catch {
+        // A file the recorder hasn't made yet.
+      }
+      await new Promise((r) => setImmediate(r));
+    }
+    await ending;
+    expect(early).toEqual([]);
+    expect(sawEnd || JSON.parse(readFileSync(path.join(dir, "meta.json"), "utf8")).endedAt).toBeTruthy();
+    expect(statSync(path.join(dir, "response.bin")).size).toBe(total);
+  });
+
   it("does not write over a keep mark set while the request runs", async () => {
     const rec = startRecording({ id: "keep1", chat: "c1", connector: "c", method: "POST", path: "/v1/messages" });
     rec.response(200, undefined);
     const file = path.join(recordingDir("c1", "keep1"), "meta.json");
-    await vi.waitFor(() => expect(JSON.parse(readFileSync(file, "utf8")).response).not.toBeNull());
+    // The recorder is idle once the last thing response() queued (the empty
+    // response.bin) exists. meta.json having a response is not enough: a
+    // snapshot that already read the keep mark can still be waiting to rename
+    // over a mark written now.
+    await vi.waitFor(() => expect(existsSync(path.join(recordingDir("c1", "keep1"), "response.bin"))).toBe(true));
     const { write } = await import("../io/fs.ts");
     const meta = JSON.parse(readFileSync(file, "utf8"));
     await write(file, JSON.stringify({ ...meta, keep: true }), undefined, { why: "test.keep" });

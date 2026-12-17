@@ -262,19 +262,27 @@ export function startRecording(start: RecordingStart, now: () => number = Date.n
     end(outcome) {
       if (!ended) {
         ended = true;
-        meta.endedAt = new Date(now()).toISOString();
-        if (outcome) meta.outcome = outcome;
+        const endedAt = new Date(now()).toISOString();
         let facts: ReturnType<NonNullable<typeof tap>["result"]>;
         try {
           facts = tap?.result();
         } catch {
           facts = undefined;
         }
-        if (facts && (facts.input !== undefined || facts.output !== undefined)) {
-          meta.tokens = { input: facts.input ?? 0, cacheRead: facts.cacheRead ?? 0, cacheWrite: facts.cacheWrite ?? 0, output: facts.output ?? 0 };
-        }
-        if (facts?.stopReason) meta.stopReason = facts.stopReason;
-        saveMeta();
+        // The end marker is applied when its turn comes in the queue, not now:
+        // a snapshot queued earlier (by response()) runs ahead of the chunk
+        // appends, and must not say "ended" while they are still to be written.
+        // So meta.json's endedAt is the last thing written.
+        then(async () => {
+          meta.endedAt = endedAt;
+          if (outcome) meta.outcome = outcome;
+          if (facts && (facts.input !== undefined || facts.output !== undefined)) {
+            meta.tokens = { input: facts.input ?? 0, cacheRead: facts.cacheRead ?? 0, cacheWrite: facts.cacheWrite ?? 0, output: facts.output ?? 0 };
+          }
+          if (facts?.stopReason) meta.stopReason = facts.stopReason;
+          meta.keep = await keptOnDisk(file("meta.json"));
+          await writeMeta();
+        });
         queue = queue.then(() => {
           live.delete(dir);
         });
