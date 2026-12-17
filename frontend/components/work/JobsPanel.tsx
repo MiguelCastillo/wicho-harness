@@ -100,14 +100,16 @@ function JobRow({ job: j, now, onStop }: { job: JobListItem; now: number; onStop
         <Typography variant="caption" color="text.secondary" component="div" sx={{ overflowWrap: "anywhere" }}>
           {j.title === null ? "Its chat was deleted" : `In ${j.title || "an untitled chat"}`}
         </Typography>
-        <Box sx={{ mt: 0.5, display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 1 }}>
+        {/* Every block after the title pair carries the same 12px top margin,
+            so the gaps inside a card match its own padding and read evenly. */}
+        <Box sx={{ mt: 1.5, display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 1 }}>
           <Chip size="small" label={chip.label} color={chip.color} variant={chip.variant} title={STATE_MEANING[state]} />
           <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: "anywhere" }}>
             {[jobDuration(j, now), state === "failed" ? end : ""].filter(Boolean).join(" · ")}
           </Typography>
         </Box>
         <Collapse in={open} unmountOnExit>
-          <Box component="dl" sx={{ m: 0, mt: 0.5, display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 1 }}>
+          <Box component="dl" sx={{ m: 0, mt: 1.5, display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 1 }}>
             {detailLines(j).map(([label, value]) => (
               <Box key={label} sx={{ display: "contents" }}>
                 <Typography component="dt" variant="caption" color="text.secondary">
@@ -121,11 +123,11 @@ function JobRow({ job: j, now, onStop }: { job: JobListItem; now: number; onStop
           </Box>
         </Collapse>
         {error && (
-          <Typography variant="caption" color="error" component="div" role="alert" sx={{ mt: 0.5 }}>
+          <Typography variant="caption" color="error" component="div" role="alert" sx={{ mt: 1.5 }}>
             {error}
           </Typography>
         )}
-        <Box sx={{ mt: 0.5, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1 }}>
+        <Box sx={{ mt: 1.5, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1 }}>
           {j.title !== null && (
             <Button size="small" variant="outlined" component="a" href={sessionHash(j.sessionId)}>
               Open chat

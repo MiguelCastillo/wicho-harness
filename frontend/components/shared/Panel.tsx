@@ -99,7 +99,7 @@ export const PANEL_VARIANTS: Record<PanelVariant, SxProps<Theme>> = {
     flexWrap: "wrap",
     gap: 1,
     alignItems: "center",
-    py: 2,
+    py: 1.5,
     borderRadius: 1,
     "&:hover": { bgcolor: "action.hover" },
     "&:not(:last-child)": {

@@ -85,7 +85,9 @@ function Entry({ entry: e, onFollowUp }: { entry: WorkEntry; onFollowUp?: (entry
         <Typography variant="caption" color="text.secondary" component="div" sx={{ overflowWrap: "anywhere" }}>
           {e.kind === "loose" ? "In the main folder" : (e.branch ?? e.name)}
         </Typography>
-        <Box sx={{ mt: 0.5, display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 1 }}>
+        {/* Every block after the title pair carries the same 12px top margin,
+            so the gaps inside a card match its own padding and read evenly. */}
+        <Box sx={{ mt: 1.5, display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 1 }}>
           <Chip size="small" label={workState(e)} {...stateChip(workState(e))} />
           <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: "anywhere" }}>
             {[
@@ -100,13 +102,13 @@ function Entry({ entry: e, onFollowUp }: { entry: WorkEntry; onFollowUp?: (entry
           </Typography>
         </Box>
         {shown.length > 0 && (
-          <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.5, overflowWrap: "anywhere" }}>
+          <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 1.5, overflowWrap: "anywhere" }}>
             {shown.join(", ")}
             {more > 0 ? ` and ${more} more` : ""}
           </Typography>
         )}
         {(e.source || (onFollowUp && !isMerged(e))) && (
-          <Box sx={{ mt: 0.5, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1 }}>
+          <Box sx={{ mt: 1.5, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1 }}>
             {e.source && (
               <Button size="small" variant="outlined" component="a" href={sessionHash(e.source)}>
                 Open chat
