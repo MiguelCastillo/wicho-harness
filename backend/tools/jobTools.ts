@@ -74,7 +74,9 @@ const startJobTool: ToolSpec = {
       "approves it like run_command; it then returns the job's id at once while the command keeps running. " +
       "While it runs, go on with steps that don't need its result, or end your reply and say what is running " +
       "(a plan step gets no next message, so read its result before you finish the step); " +
-      "don't poll it with read_job or sleep commands. Call read_job once you need its result, and stop_job when " +
+      "don't poll it with read_job or sleep commands. A job that keeps running (a server, a dev process) is " +
+      "never waited on with read_job's wait — it only ends when stopped, so the wait just runs out; read its " +
+      "output once to see it came up. Call read_job once you need its result, and stop_job when " +
       "you no longer need it. If you want something done once the job ends (a rebuild, a worktree cleanup), " +
       "pass when_done: when the job ends the server then starts a short reply in this chat by itself, and that " +
       "reply does the work. A job a plan step started never wakes the chat; a step reads its job before it " +
@@ -145,7 +147,8 @@ const readJobParameters = {
       description:
         "Optional. If the job is running, wait up to this many seconds for it to end before answering " +
         `(at most ${jobSettings().maxWaitSeconds}; more counts as ${jobSettings().maxWaitSeconds}). ` +
-        "Leave it out to answer at once.",
+        "Leave it out to answer at once. Only for a job that will end on its own: never wait on a job that " +
+        "keeps running (a server, a dev process), because it only ends when stopped, so the wait just runs out.",
     },
   },
   required: ["id"],
@@ -164,9 +167,11 @@ const readJobTool: ToolSpec = {
       `printed since the last read_job, at most ${jobSettings().readBytes} bytes; the rest comes with the next ` +
       "call. Only this chat's jobs. Call it when you need the result; don't call it repeatedly to wait for a " +
       "job: do other work in between, or end your reply and let the chat update on the user's next message " +
-      "report the end. When you have nothing else to do until it ends, pass wait instead: one call that " +
-      "returns as soon as the job ends, with its status and output, or says it is still running once the " +
-      `wait is over (at most ${jobSettings().maxWaitSeconds} seconds).`,
+      "report the end. When you have nothing else to do until a job that ENDS ON ITS OWN finishes, pass wait " +
+      "instead: one call that returns as soon as the job ends, with its status and output, or says it is still " +
+      `running once the wait is over (at most ${jobSettings().maxWaitSeconds} seconds). A job that never ends ` +
+      "on its own — a server, a dev process — must never be waited on: its wait can only run out. Read its " +
+      "output once without wait, check it came up another way if you must, and stop_job when you're done.",
     readJobParameters,
   ),
   // A plan step gets no next message and no chat update, so the chat's advice
@@ -177,7 +182,9 @@ const readJobTool: ToolSpec = {
       `printed since the last read_job, at most ${jobSettings().readBytes} bytes; the rest comes with the next ` +
       "call. Only this chat's jobs. To wait for a job to end, pass wait instead of calling it over and over: " +
       "one call that returns as soon as the job ends, with its status and output, or says it is still running " +
-      `once the wait is over (at most ${jobSettings().maxWaitSeconds} seconds).`,
+      `once the wait is over (at most ${jobSettings().maxWaitSeconds} seconds). Only for a job that ends on ` +
+      "its own: never wait on a job that keeps running (a server, a dev process), its wait can only run out; " +
+      "read its output once without wait instead.",
     readJobParameters,
   ),
   async run(ctx, args) {
