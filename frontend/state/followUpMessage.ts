@@ -29,6 +29,7 @@ export function followUpMessage(entry: WorkEntry): string {
     lines.push("");
     lines.push("The branch has no commits that are not in main, so the work itself is already in main. Only leftover uncommitted files remain. Even if they are harmless, they still need cleaning up: once I agree, commit or drop them, then remove the worktree.");
   }
+  lines.push("4. Explain in plain words what this work was for: its goal or purpose, what was done and decided along the way, and how it ended. Base it on the chat history and the commits, since older cards are easy to forget.");
   lines.push("");
   lines.push("Only look and report for now. Don't delete, remove or discard anything until I agree.");
   return lines.join("\n");

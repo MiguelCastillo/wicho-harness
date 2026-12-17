@@ -40,6 +40,19 @@ describe("followUpMessage", () => {
     expect(followUpMessage(entry())).toMatch(/Don't delete, remove or discard anything until I agree/);
   });
 
+  it("asks what the work was for, from the chat history and commits", () => {
+    for (const e of [
+      entry({ kind: "worktree" }),
+      entry({ kind: "branch" }),
+      entry({ kind: "loose", branch: null, name: "files", unmerged: null }),
+    ]) {
+      const m = followUpMessage(e);
+      expect(m).toMatch(/Explain in plain words what this work was for/);
+      expect(m).toMatch(/goal or purpose/);
+      expect(m).toMatch(/chat history and the commits/);
+    }
+  });
+
   it("leaves out what is unknown", () => {
     const m = followUpMessage(entry({ unmerged: null, lastCommitSubject: null }));
     expect(m).not.toContain("Commits not in main");
