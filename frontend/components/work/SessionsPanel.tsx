@@ -250,7 +250,32 @@ function SessionRow({ node, depth, ctx }: { node: SessionNode; depth: number; ct
           >
             <MoreHorizIcon fontSize="small" />
           </IconButton>
-          <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={closeMenu}>
+          <Menu
+            anchorEl={menuAnchor}
+            open={Boolean(menuAnchor)}
+            onClose={closeMenu}
+            // Every Modal (and so every Menu) ends with a FocusTrap that,
+            // when it closes, puts focus back on whatever was focused before
+            // it opened (FocusTrap's cleanup, keyed on `open`). That runs
+            // after this commit's autoFocus on the rename field below, so
+            // the field blurs, the blur handler saves, and the field is
+            // gone — the Rename tap looks like it did nothing. This prop is
+            // the trap's own switch for that return (Modal's
+            // `disableRestoreFocus`, forwarded through Popover to Modal);
+            // nothing else suppresses it, and no later re-focus can beat it
+            // without racing the cleanup.
+            disableRestoreFocus
+            // The trap's enforce listener is a second steal: it watches every
+            // document focus event while the menu is open, and its removal
+            // happens in the same late effect cleanup as the restore above.
+            // The rename field's autoFocus fires before that cleanup, so the
+            // still-attached listener sees focus "leave" the menu and drags
+            // it back. This prop is the trap's own switch for that pull-back
+            // (FocusTrap's `disableEnforceFocus`, forwarded like the one
+            // above). Trade-off: Tab can now leave an open menu; Escape and
+            // backdrop close still work.
+            disableEnforceFocus
+          >
             <MenuItem
               disabled={busy}
               onClick={() => {
