@@ -1,10 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Alert, Box, CircularProgress, Paper, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from "@mui/material";
 import { type UsageReport, type UsageTotals, getUsage } from "../../../shared/api";
 import { limitLevel, limitMessage } from "../../state/usageLimit";
 import { openChatHash, sessionFromHash } from "../../../shared/state/sessionRoute";
 
 const n = (v: number) => v.toLocaleString();
+
+// A table wider than the screen scrolls inside its own box; without it the
+// table stretches the whole page wider than the screen (phones zoom the page
+// out to fit). Same pattern the chat's markdown tables use.
+function ScrollBox({ children }: { children: ReactNode }) {
+  return <Box sx={{ overflowX: "auto" }}>{children}</Box>;
+}
 
 function Headline({ label, totals }: { label: string; totals: UsageTotals | undefined }) {
   return (
@@ -91,26 +98,28 @@ export default function UsageSection() {
             {providers.length === 0 ? (
               <Typography color="text.secondary">No turns recorded yet.</Typography>
             ) : (
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Provider</TableCell>
-                    <TableCell align="right">Input</TableCell>
-                    <TableCell align="right">Output</TableCell>
-                    <TableCell align="right">Total</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {providers.map(([name, t]) => (
-                    <TableRow key={name}>
-                      <TableCell>{name}</TableCell>
-                      <TableCell align="right">{n(t.input)}</TableCell>
-                      <TableCell align="right">{n(t.output)}</TableCell>
-                      <TableCell align="right">{n(t.total)}</TableCell>
+              <ScrollBox>
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Provider</TableCell>
+                      <TableCell align="right">Input</TableCell>
+                      <TableCell align="right">Output</TableCell>
+                      <TableCell align="right">Total</TableCell>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHead>
+                  <TableBody>
+                    {providers.map(([name, t]) => (
+                      <TableRow key={name}>
+                        <TableCell>{name}</TableCell>
+                        <TableCell align="right">{n(t.input)}</TableCell>
+                        <TableCell align="right">{n(t.output)}</TableCell>
+                        <TableCell align="right">{n(t.total)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </ScrollBox>
             )}
           </Box>
 
@@ -122,30 +131,32 @@ export default function UsageSection() {
             {sizes.length === 0 ? (
               <Typography color="text.secondary">No turns recorded with a size yet.</Typography>
             ) : (
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Conversation size</TableCell>
-                    <TableCell align="right">Turns</TableCell>
-                    <TableCell align="right">Fresh input</TableCell>
-                    <TableCell align="right">Output</TableCell>
-                    <TableCell align="right">Read from cache</TableCell>
-                    <TableCell align="right">Written to cache</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {sizes.map(({ label, totals: t }) => (
-                    <TableRow key={label}>
-                      <TableCell>{label}</TableCell>
-                      <TableCell align="right">{n(t.turns)}</TableCell>
-                      <TableCell align="right">{n(t.input)}</TableCell>
-                      <TableCell align="right">{n(t.output)}</TableCell>
-                      <TableCell align="right">{n(t.cacheRead)}</TableCell>
-                      <TableCell align="right">{n(t.cacheWrite)}</TableCell>
+              <ScrollBox>
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Conversation size</TableCell>
+                      <TableCell align="right">Turns</TableCell>
+                      <TableCell align="right">Fresh input</TableCell>
+                      <TableCell align="right">Output</TableCell>
+                      <TableCell align="right">Read from cache</TableCell>
+                      <TableCell align="right">Written to cache</TableCell>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHead>
+                  <TableBody>
+                    {sizes.map(({ label, totals: t }) => (
+                      <TableRow key={label}>
+                        <TableCell>{label}</TableCell>
+                        <TableCell align="right">{n(t.turns)}</TableCell>
+                        <TableCell align="right">{n(t.input)}</TableCell>
+                        <TableCell align="right">{n(t.output)}</TableCell>
+                        <TableCell align="right">{n(t.cacheRead)}</TableCell>
+                        <TableCell align="right">{n(t.cacheWrite)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </ScrollBox>
             )}
           </Box>
 
@@ -164,30 +175,32 @@ export default function UsageSection() {
                     : `${Math.round(report.compactions.cacheReuse * 100)}% of the summary requests was read from the cache (a healthy one reads nearly all of it)${report.compactions.lowReuse > 0 ? `; ${n(report.compactions.lowReuse)} read less than half, so the summary request stopped starting like the one before it` : ""}.`}{" "}
                   "Repeated calls" are tool calls made after a compaction that repeat one from before it: work the summary didn't carry forward. Often above 0 means compacting loses work; near 0 means a chat could be compacted earlier. "Compacted again soon" means the chat filled up again within 5 replies.
                 </Typography>
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>Chat size when compacted</TableCell>
-                      <TableCell align="right">Compactions</TableCell>
-                      <TableCell align="right">Replies after</TableCell>
-                      <TableCell align="right">Repeated calls</TableCell>
-                      <TableCell align="right">Compacted again soon</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {report.compactions.byBand
-                      .filter((b) => b.count > 0)
-                      .map((b) => (
-                        <TableRow key={b.label}>
-                          <TableCell>{b.label}</TableCell>
-                          <TableCell align="right">{n(b.count)}</TableCell>
-                          <TableCell align="right">{n(b.repliesAfter)}</TableCell>
-                          <TableCell align="right">{n(b.forgottenRereads)}</TableCell>
-                          <TableCell align="right">{n(b.soonAgain)}</TableCell>
-                        </TableRow>
-                      ))}
-                  </TableBody>
-                </Table>
+                <ScrollBox>
+                  <Table size="small">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Chat size when compacted</TableCell>
+                        <TableCell align="right">Compactions</TableCell>
+                        <TableCell align="right">Replies after</TableCell>
+                        <TableCell align="right">Repeated calls</TableCell>
+                        <TableCell align="right">Compacted again soon</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {report.compactions.byBand
+                        .filter((b) => b.count > 0)
+                        .map((b) => (
+                          <TableRow key={b.label}>
+                            <TableCell>{b.label}</TableCell>
+                            <TableCell align="right">{n(b.count)}</TableCell>
+                            <TableCell align="right">{n(b.repliesAfter)}</TableCell>
+                            <TableCell align="right">{n(b.forgottenRereads)}</TableCell>
+                            <TableCell align="right">{n(b.soonAgain)}</TableCell>
+                          </TableRow>
+                        ))}
+                    </TableBody>
+                  </Table>
+                </ScrollBox>
               </>
             )}
           </Box>
@@ -199,26 +212,28 @@ export default function UsageSection() {
             {days.length === 0 ? (
               <Typography color="text.secondary">Nothing in the last 30 days.</Typography>
             ) : (
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Day</TableCell>
-                    <TableCell align="right">Input</TableCell>
-                    <TableCell align="right">Output</TableCell>
-                    <TableCell align="right">Total</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {days.map(({ day, totals: t }) => (
-                    <TableRow key={day}>
-                      <TableCell>{day}</TableCell>
-                      <TableCell align="right">{n(t.input)}</TableCell>
-                      <TableCell align="right">{n(t.output)}</TableCell>
-                      <TableCell align="right">{n(t.total)}</TableCell>
+              <ScrollBox>
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Day</TableCell>
+                      <TableCell align="right">Input</TableCell>
+                      <TableCell align="right">Output</TableCell>
+                      <TableCell align="right">Total</TableCell>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHead>
+                  <TableBody>
+                    {days.map(({ day, totals: t }) => (
+                      <TableRow key={day}>
+                        <TableCell>{day}</TableCell>
+                        <TableCell align="right">{n(t.input)}</TableCell>
+                        <TableCell align="right">{n(t.output)}</TableCell>
+                        <TableCell align="right">{n(t.total)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </ScrollBox>
             )}
           </Box>
         </>
