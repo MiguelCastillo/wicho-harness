@@ -191,7 +191,6 @@ describe("sessionState", () => {
       persona: "Reviewer",
       personaText: "Look, don't touch.",
       projectInstructions: { file: "AGENTS.md", text: "Be kind." },
-      toolResultCut: { from: 0, count: 10, lastRequestAt: 1 },
       usage: { total: 1 },
       failed: "boom",
       endedBy: "restart",
@@ -253,7 +252,7 @@ describe("sessionState", () => {
     const all: Record<keyof Session, true> = {
       id: true, title: true, model: true, connectorId: true, messages: true, contextStart: true, attachments: true,
       workingDir: true, usage: true, failed: true, endedBy: true, plan: true, planProposal: true, planProposalNote: true, planContext: true,
-      planSummary: true, planAnchor: true, planId: true, pastPlans: true, promptDir: true, persona: true, personaText: true, projectInstructions: true, toolResultCut: true, modelName: true,
+      planSummary: true, planAnchor: true, planId: true, pastPlans: true, promptDir: true, persona: true, personaText: true, projectInstructions: true, modelName: true,
       userName: true, group: true, todos: true, parentId: true, threads: true, jobs: true, autoApprove: true,
       titleHint: true, planMovedIn: true, revision: true, run: true, holder: true, actions: true, folderProblems: true, queue: true, queuePaused: true, draft: true,
     };

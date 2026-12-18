@@ -6,11 +6,11 @@ import { STEP_CONTINUE_NOTE } from "../compact";
 import { isPickUpSummaryFailed, PICK_UP_SUMMARY_FAILED, pickUpSummaryFailed, stepStopNote } from "../stepStop";
 import { estimateIsFull, WINDOW_FULL_SHARE } from "../toolResults";
 import type { Host } from "../host";
-import type { ChatMessage, ChatRequest, PlanStep, StepContext } from "../../types/index";
+import type { ChatMessage, ChatRequest, PlanStep } from "../../types/index";
 
 // Continue on a plan step that stopped because its window was full
 // (a windowFull stop): when what it would send still doesn't fit the current
-// window, the step is summarized first, whatever the stepContext setting, and
+// window, the step is summarized first, whatever the smartTrimming setting, and
 // the note follows the summary; when it fits (a bigger window now), it goes on
 // as it is. A failed summary leaves the step stopped and sends nothing else.
 
@@ -35,12 +35,12 @@ const stopped = (): ChatMessage[] => [
 
 interface Run {
   contextSize: number;
-  stepContext?: StepContext;
+  smartTrimming?: boolean;
   summary?: "text" | "fail" | "empty";
   pickUpFull?: boolean;
 }
 
-async function pickUp({ contextSize, stepContext, summary = "text", pickUpFull = true }: Run) {
+async function pickUp({ contextSize, smartTrimming, summary = "text", pickUpFull = true }: Run) {
   const requests: ChatRequest[] = [];
   let work = 0;
   const host: Host = {
@@ -73,7 +73,7 @@ async function pickUp({ contextSize, stepContext, summary = "text", pickUpFull =
     history: stopped(), forgotten: [], workingDir: "/w", attached: [], chatId: "a",
     controller: new AbortController(), started: 0, text: NOTE, retryNote: true,
     contextSize,
-    ...(stepContext ? { stepContext } : {}),
+    ...(typeof smartTrimming === "boolean" ? { smartTrimming } : {}),
     ...(pickUpFull ? { pickUpFull: true } : {}),
   };
   const result = await runTurn(config, cb as RunTurnCallbacks);
@@ -83,8 +83,8 @@ async function pickUp({ contextSize, stepContext, summary = "text", pickUpFull =
 }
 
 describe("picking up a step whose window was full", () => {
-  it.each<StepContext | undefined>([undefined, "trim", "compact"])("doesn't fit: summarized first, then the note after the summary (stepContext %s)", async (stepContext) => {
-    const { order, requests, said, result } = await pickUp({ contextSize: SMALL_WINDOW, stepContext });
+  it.each<boolean | undefined>([undefined, true, false])("doesn't fit: summarized first, then the note after the summary (smartTrimming %s)", async (smartTrimming) => {
+    const { order, requests, said, result } = await pickUp({ contextSize: SMALL_WINDOW, smartTrimming });
     expect(result.ok).toBe(true);
     expect(order).toBe("cww");
     // The summary request is the step's history and the instruction, cut as in

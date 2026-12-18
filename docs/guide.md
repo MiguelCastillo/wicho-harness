@@ -2083,7 +2083,7 @@ note (`stepStopNote`):
 |---|---|---|
 | `reasoningEnded` | The reply ended on reasoning alone twice (see [When a round ends on reasoning alone](#when-a-round-ends-on-reasoning-alone)) | "Your last attempt ended in a reasoning block, with no tool call and no reply." |
 | `modelError` | The reply failed with an error | "Your last attempt was cut off by an error between the app and the model server: <the error message>." |
-| `windowFull` | What the step would send filled the model's window (the window-full guard) | "Your last attempt stopped because it filled the model's context window." |
+| `windowFull` | The step's next request would reach 92% of the window and every compaction try failed (see [Compaction inside a reply](#compaction-inside-a-reply)) | "Your last attempt stopped because it filled the model's context window." |
 | `appRestarted` | wicho restarted mid-reply (a clean shutdown, or a server that died, found at the next start) | "Your last attempt was cut off because the app restarted." |
 | `userStopped` | You pressed **Pause** (the run's Stop) | "The user stopped your last attempt." |
 | `checkCommand` | The folder's check command still failed | "`<command>` still fails: <first lines of output>." |
@@ -2099,13 +2099,14 @@ Continue after a `windowFull` stop, what the step would send now (from its
 latest summary, with the note) is measured against the current model's window
 with the same test that ended it, the real count replaced by an estimate
 (`estimateIsFull`, `shared/harness/toolResults.ts`; the turn loop's
-`pickUpFull`). Still full: the step writes a summary first, whatever
-`stepContext` says (see [Step compaction](#step-compaction)), its request cut
-as in trim mode since sending everything is what no longer fits, and the note
-follows the summary. It fits (a bigger window on the server, or another model,
-since the stop): the kept history and the note go as they are, with no
-summary. From then on the step is sent from its latest summary in either
-setting. If the summary fails, nothing else is sent: the step stays stopped
+`pickUpFull`). Still full: the step writes a summary first (see
+[Compaction inside a reply](#compaction-inside-a-reply)), its requests cut as
+with smart trimming on whatever the setting says, since sending everything is
+what no longer fits, and the note follows the summary. It fits (a bigger
+window on the server, or another model, since the stop): the kept history and
+the note go as they are, with no summary. From then on the step is sent from
+its latest summary, and compacts again at 92% like any reply. If the summary
+fails, nothing else is sent: the step stays stopped
 with its `windowFull` stop, its note says the summary failed and why
 (`PICK_UP_SUMMARY_FAILED`), and Continue tries again. Continue never starts a
 step over; only Rerun step does.
@@ -2347,8 +2348,10 @@ stronger one if the loop goes on, and never a stop.
 and this work left them as they were:
 
 - `MAX_TOOL_ROUNDS` (2000) rounds in one reply (`shared/harness/agent.ts`);
-- the window-full guard: a request past `WINDOW_FULL_SHARE` (92%) of the
-  model's context window (`shared/harness/toolResults.ts`).
+- the window-full stop: a next request at 92% of the model's context window
+  (`WINDOW_FULL_SHARE`, `shared/harness/toolResults.ts`) is compacted first,
+  and the reply stops only when every compaction try fails (see
+  [Compaction inside a reply](#compaction-inside-a-reply)).
 
 A step that hits neither runs until the model ends it, so a loop sign never
 sends a step back to pending or halts the plan. Clarifying questions to the
@@ -4177,18 +4180,45 @@ Anthropic refuses later requests (`reasoning_extraction`).
 ### Tool result trimming
 
 Tool result trimming is what the code calls clearing, and the point it has
-reached is the cut.
+reached is the cut. It is **smart trimming**, a setting that sits on top of
+compaction: compaction always happens when a request would reach 92% of the
+window ([Compaction](#compaction)), and smart trimming, when on, keeps most
+requests well below that line.
+
+**The setting.** Settings → Agent → **Context** → **Smart trimming**, a
+switch just below **Plan step replies**, saved as `smartTrimming` (a boolean)
+in `~/.wicho/settings.json`, **on by default**. One setting for chat replies
+and plan steps alike, with the same rules in both:
+
+- **On**: requests trim old tool results and thinking as described in this
+  section.
+- **Off**: every request sends everything (`keepAll` on the request), chat
+  replies and plan steps alike; compaction at 92% does all the work.
+
+The server reads it (`backend/sessions/store.ts`: anything but a saved
+`false` reads as on; `backend/api/preferences.ts` accepts only a boolean) and
+copies it into every run when the run starts (`backend/sessions/runStart.ts`),
+so a change applies from the next reply or plan run; a run already going keeps
+what it started with. The page's row
+(`frontend/components/settings/AgentSmartTrimming.tsx`, a shared
+`SettingsOption`) draws nothing until the server's answer holds a true/false
+value. There is no separate choice for plan steps any more: the old **Plan
+step context** row and its `stepContext` preference ("trim" or "compact") are
+gone. Loading settings keeps only the preference keys this version knows, so
+an old `stepContext` in `settings.json` is dropped from the file at the next
+save of any setting, with no code that names it.
 
 Every request carries the whole chat, and in a working
 chat most of that is tool results: whole files and command output. Replayed
 over the saved chats (November 2026), tool results were 50–90% of a long
 chat's history. The model needs a result while it acts on it; after that,
-its reply already says what mattered. So once a chat is long, old tool
+its reply already says what mattered. So once a request is long, old tool
 results are left out of what the model is sent, and a one-line note takes
-the place of each:
+the place of each (`toolResultStub`):
 
-> [Removed to save space: the result of read_file (84,312 characters). Call
-> the tool again if you need it.]
+> [Removed to save space: the result of read_file (84,312 characters). It is
+> not recoverable here; a new call returns current content, not what was here
+> before.]
 
 The note says which tool and how long the result was, so the model reads it
 again instead of guessing. The chat you see and the saved chat keep
@@ -4200,10 +4230,13 @@ the **start line** (below: 80% of the window, at most 160,000 tokens), counted
 as the system text, tools, messages and items together, in real tokens or the
 calibrated estimate (`reachesStart`); when thinking is sent back as plain text
 it counts toward that same line, since it is part of the budget (see "Sending
-thinking back" under Llama options). Then the results of the
-replies *before the last one* may become notes. The last reply's results
-stay whole, for a follow-up like "fix that error", and so do the current
-reply's while it works. Only results are replaced with such notes: tool calls
+thinking back" under Llama options). Then the whole history's items are one
+pile, whatever reply they belong to, and the oldest go, by weight, until what
+is kept is under the **cut-back line** (`wholeCount`), with the newest kept
+down to the floor (below). No reply is kept whole for being the last one: a
+follow-up like "fix that error" right after a long reply still has the newest
+results, since the floor and the cut-back line keep the newest ones. Only
+results are replaced with such notes: tool calls
 (what the model sent, such as a file it wrote), your messages, the replies
 and the thinking are never touched. When thinking is sent back as plain text,
 though, the oldest thinking may be dropped whole: each dropped block leaves
@@ -4219,30 +4252,34 @@ blocks went in one request below the cut, 456 over the step; counting every
 item, none do, the cut moves about as often (13 times against 14), and the
 largest request is the same.
 
-**When the cut moves: only when it's free.** A cache is reused only up to
-the first thing that differs from the last request; everything after that is
-written again (Anthropic, at 25 times the price of reading it) or processed
-again (llama.cpp, which costs time). Moving the cut changes the history
-partway in, so each move rewrites everything after it. The cut is therefore
-decided once per turn, saved with the chat (`toolResultCut` in
-`session.json`: how many old items are left out, and when the chat's last
-request went out), and moves only. The saved state also says what the count
-counts — results, or results and thinking together when thinking is sent
-back — so a state saved under one meaning is read as no saved count under
-the other, never converted:
+**When the cut moves: decided by each request alone.** A cache is reused only
+up to the first thing that differs from the last request; everything after
+that is written again (Anthropic, at 25 times the price of reading it) or
+processed again (llama.cpp, which costs time). Moving the cut changes the
+history partway in, so each move rewrites everything after it. What keeps
+moves rare is the gap between the two lines (below), not saved state: each
+request decides its cut from the history it sends alone (`requestCount`), the
+same for a chat reply, a plan step, a side question and a page's own request,
+so the same history always gives the same cut, and the cut moves only when
+the kept items pass the high mark again. Nothing about the cut is saved with
+the chat. A chat saved before this may still hold a `toolResultCut` field;
+nothing reads it.
 
-- when the chat has been idle 5 minutes or more (`IDLE_MS`): Anthropic's
-  cache has expired, so the history is written again anyway, and a shorter
-  one is cheaper; or
-- when about 50,000 tokens of old results have piled up behind it
-  (`WARM_MOVE_TOKENS`), so a chat you answer quickly still gets room.
+`requestCount` is the larger of two counts: the whole history as one pile
+(`wholeCount`, above), and the newest reply on its own when its own items are
+heavy (`heavyCount`: when that reply's items kept pass the high mark, the
+oldest go until those kept are under the low mark, `replyWindow`). A step's
+history starts at its own "Do step" message, and after a retry (the check
+said not done, a dispute, a recovery) its first reply sits behind the retry
+note, so the whole-pile count is what reaches it.
 
-Otherwise each request leaves out the same results as the last one and
-starts exactly as it did. A new history start (a compaction) starts the cut afresh. One turn
-whose own results are heavy also has its oldest results replaced: when the
-results kept pass the high mark, the oldest go until those kept are under the
-low mark (`replyWindow`). The gap between the two marks keeps that cut from
-moving often.
+Until this rule, chats trimmed differently from plan steps: a chat kept the
+last reply's results whole (`crossReplyCount`), and its cut was decided once
+per turn, saved as `toolResultCut`, and moved only when the chat had been idle
+5 minutes (`IDLE_MS`) or about 50,000 tokens of old results had piled up
+(`WARM_MOVE_TOKENS`). All of that is gone; chats and steps use the one rule.
+Taking out the last-reply rule also lowered some steps' cuts (one test's count
+went from 16 results to 14).
 
 **Two lines for the whole request (`requestLines`).** One measure decides all
 of it: the whole request against the model's window. The **start line** is the
@@ -4282,24 +4319,15 @@ The limit is
 the app's on both connections: on llama.cpp the app removes the results itself;
 on Claude the app works out how many results go (`requestCount`) and tells
 Anthropic to keep that many, and Anthropic carries it out. The reply runner
-hands the size to the request (`contextSize`) on every connection, and saves
-where the cut ended with the marks the turn's last request used (see below).
-Plan steps and messages answered while a plan runs start with histories of
-their own and decide from their history alone. They have no turn count, so the reply boundaries above
-don't settle them: a step's history starts at its own "Do step" message, and
-after a retry (the check said not done, a dispute, a recovery) its first reply
-sits behind the retry note, where neither the before-the-last-reply rule nor the
-one-heavy-turn cut reaches it. So for these requests (plan steps, messages
-answered beside a plan, page requests) the whole history is also trimmed as one pile
-(`wholeCount`, inside `requestCount`): once the whole request reaches the start line, the
-oldest items across all of it go, by weight, until those kept are under the low
-mark, with the floor kept, and the request leaves out the most of this count
-and the two above. A retried step's first-reply results are cut too. A replay
-of a real step 3 on a 196,608 window went from 13 requests over the window (up
-to about 249,000 tokens) to none. Chats, which have a turn count, are
-unchanged. Check-ins are not new replies here either. All of this is for
-plan steps under the default `stepContext` "trim"; with "compact" a step cuts
-nothing and summarizes itself instead (Compaction, "Step compaction").
+hands the size to the request (`contextSize`) on every connection, and the
+chat's last scale (`fixedScale`); nothing about the cut is saved afterwards.
+Trimming the whole history as one pile (`wholeCount`) was first made for plan
+steps: a replay of a real step 3 on a 196,608 window went from 13 requests
+over the window (up to about 249,000 tokens) to none, and a retried step's
+first-reply results are cut too. Chats now use it as well. Check-ins and the
+note after a round that ended on reasoning alone are not new replies here.
+All of this applies only with smart trimming on; off, a request cuts nothing
+and compaction at 92% shortens it instead ([Compaction](#compaction)).
 
 **Later requests use the real count (`nextResultsWindow`, `replyBudget`).**
 The estimate is low for code-heavy content: in a plan step of 287 tool calls on
@@ -4343,25 +4371,16 @@ at 60%, 13 at 80%), all in a step's second reply, which carries the first
 reply's results whole because a step's first reply is never cut; that is a
 separate gap, and the higher line leans on it more.
 
-**When the window is full (`windowIsFull`).** If, even with this reply's results
-hidden down to the floor, the next request is projected above 92% of the window
-(`WINDOW_FULL_SHARE`, real tokens, the estimate times the scale), the reply does
-not send it. It ends at the end of the round with a failure, `windowFullError`,
-shown by `failureLine`. For a plan step:
-
-> This step has used the model's whole window after N tool calls, so no more
-> requests were sent. Continue picks the step up where it stopped, summarizing
-> it first if it still doesn't fit; work saved in files stays.
-
-A step that ends this way goes back to pending with a `windowFull` stop;
-Continue picks it up, summarizing it first when it still doesn't fit the
-window, and Rerun step starts it again with an empty history (see
-[Continue or Rerun step](#continue-or-rerun-step)). For a reply in the main chat the same
-line ends "Nothing was cut from the chat." and does not mention Continue. The
-model's own text is not changed and the saved history is never cut. The guard
-counts only this reply's own results, so it can miss a case where older kept
-results fill the window, but it never fires on a guess: with no window or no real
-count it does nothing.
+**When trimming isn't enough (`windowIsFull`).** If, even with this reply's
+results hidden down to the floor, the next request is projected at or above
+92% of the window (`WINDOW_FULL_SHARE`, real tokens, the estimate times the
+scale), the reply compacts before sending it ([Compaction inside a
+reply](#compaction-inside-a-reply)) and goes on from the summary. This test is
+how a trimming-on reply decides "full"; it counts only this reply's own
+results, so it can miss a case where older kept results fill the window, and
+it never fires on a guess: with no window or no real count it does nothing.
+Only when every compaction try fails does the reply stop with the window-full
+failure (`windowFullError`), described there.
 
 On llama.cpp the note that replaces a left-out result also carries a short
 outline the tool made when it produced the result (`outline` on the tool
@@ -4404,15 +4423,17 @@ wicho sends the history unchanged and Anthropic swaps in the notes. On
 llama.cpp, whose thinking isn't signed, wicho builds the shorter request
 itself.
 
-**Replayed over the saved chats** (31 Claude chats, 12 llama.cpp chats,
-about 1,900 requests; Sonnet 5.5 list prices; an estimate, since the
-messages have no timestamps, so two cases):
+**Replayed over the saved chats**, for the chat rule used before chats and
+steps shared one (31 Claude chats, 12 llama.cpp chats, about 1,900 requests;
+Sonnet 5.5 list prices; an estimate, since the messages have no timestamps,
+so two cases). The current rule, cut by weight with a gap between the lines,
+has not been replayed this way:
 
 | Rule | You reply within 5 min | You reply after 5 min |
 |---|---|---|
 | Nothing left out | $12.41 | $48.48 |
 | Cut moves at every message | $18.58 (worse) | $28.29 |
-| **Cut moves only when idle (now)** | **$11.39** | **$28.15** |
+| Cut moves only when idle (the old chat rule) | $11.39 | $28.15 |
 
 Tokens sent on Claude went from 59.2M to 44.8M (quick replies) or 37.3M
 (slow ones). llama.cpp barely changed: its chats rarely get long enough
@@ -4442,8 +4463,9 @@ dropping it is safe. `npm run why` shows the same per chat and per plan step
 **What it doesn't do yet.** Tool *inputs* stay in, which can be 10–19% of a
 heavy chat. When the model's own text and calls alone pass the start line, the
 items sit at the floor and the cut moves about every second reply; the gap
-between the lines only helps when items fill the request. Compaction (below) is what
-shortens a chat for good.
+between the lines only helps when items fill the request. Compaction (below),
+always on at 92% whatever this setting says, is what shortens a chat or a
+step for good.
 
 ### After a finished plan: one report per step
 
@@ -4659,10 +4681,11 @@ usage: null
   and gets their results.
 - **History start** (`contextStart` in `session.json`): the 0-based position in
   the message list of the first message the model is sent. It always points at
-  the first message of a turn, but it is stored as a plain number.
-- **Run**: the server's hold on the chat while it is busy. A compaction is a
-  second turn inside the run of the reply before it, not part of that reply's
-  turn.
+  the first message of a turn or at a compaction request, but it is stored as
+  a plain number.
+- **Run**: the server's hold on the chat while it is busy. A compaction before
+  a message is a turn of its own inside that message's run, before the reply;
+  a compaction inside a reply is part of that reply.
 - **Estimated tokens**: the app's own count of a text, its characters divided by
   4 (`tokensOf`). It is what the app has before a request goes out.
 - **Real tokens**: the count the model server reports for a request it has read
@@ -4673,56 +4696,73 @@ usage: null
 
 ### The flow, in the file
 
-A chat is compacted once it reaches 60% of the model's window. "sent" is the part
-of the list the model is sent: from `contextStart` on.
+Compaction is always on, for chat replies and plan steps, whatever smart
+trimming says: a chat is compacted when its next request would reach 92% of
+the model's window (`COMPACT_SHARE`, the same line as `WINDOW_FULL_SHARE`).
+There is no compaction after a reply any more (it used to start at 60%,
+`COMPACT_AT`, now removed). "sent" is the part of the list the model is sent:
+from `contextStart` on.
 
-1. A reply ends and the chat is at 65%. Nothing has been added yet.
+1. A reply is working. After a round's tool results the next request would
+   reach 93% of the window. Nothing has been added yet.
    ```
    0 user       "fix the login bug"
    1 assistant  (tool calls)
    2 tool       (result)
-   3 assistant  "Fixed it."
-   contextStart: 0     usage: 65%      sent: 0, 1, 2, 3
+   contextStart: 0     usage: 88%      sent: 0, 1, 2
    ```
-2. The server, still in the same run, adds the compaction request, and the model
-   streams its summary into the next message. `contextStart` has not moved.
+2. Before sending that request, the reply adds the compaction request, and the
+   model streams its summary into the next message. `contextStart` has not
+   moved.
    ```
-   4 user       "please summarize..."   compaction: true
-   5 assistant  "Summary: ..."          compaction: true   (streaming)
-   contextStart: 0     sent: 0 to 5
+   3 user       "please summarize..."   compaction: true
+   4 assistant  "Summary: ..."          compaction: true   (streaming)
+   contextStart: 0     sent: 0 to 4
    ```
-3. The summary is complete. `contextStart` moves to the request, and `usage` is
-   cleared. The run ends.
+3. The summary is complete and the reply goes on from it. Its next requests
+   send the reply's opening message, the request, the summary, a short app note
+   (`CHAT_CONTINUE_NOTE`, never saved) and what comes after (`chatHistory`).
    ```
-   contextStart: 4     usage: null     sent: 4, 5
+   5 assistant  (tool calls)
+   6 tool       (result)
+   7 assistant  "Fixed it."
+   contextStart: 0     sent: 0, 3, 4, (note), 5, 6, 7
    ```
-4. You send a message. The model is sent the summary and your message.
+4. The reply ends. `contextStart` moves to the request; `usage` stays, since
+   it is the count of the reply's last request, made from the summary on.
    ```
-   6 user       "now add logout"
-   7 assistant  "Done."
-   contextStart: 4     sent: 4, 5, 6, 7
+   contextStart: 3     sent: 3 to 7
    ```
-5. Much later the chat fills again and is compacted again. Messages 0 to 5 stay
-   in the file and on screen above the divider. The second summary is written
-   from what was sent (4 onward), so the first summary is part of it.
+5. You send a message. The model is sent the summary and everything after it.
    ```
-   8 user       "please summarize..."   compaction: true
-   9 assistant  "Summary 2: ..."        compaction: true
-   contextStart: 8     sent: 8, 9
+   8 user       "now add logout"
+   9 assistant  "Done."
+   contextStart: 3     sent: 3 to 9
    ```
-6. If the summary can't be had (the request fails, or the model writes no text),
-   messages 4 and 5 of step 2 are removed again, `contextStart` stays 0, and
-   `usage` goes back to what it was.
+6. Much later the chat fills again and is compacted again. Messages 0 to 7
+   stay in the file and on screen above the divider. The second summary is
+   written from what was sent (3 onward), so the first summary is part of it.
+7. If the summary can't be had (the request fails, the model writes no text,
+   or its reply is cut off at its output limit), messages 3 and 4 of step 2
+   are removed again and it is tried again, `MAX_COMPACT_TRIES` (2) times in
+   all. When every try fails the reply stops with the window-full failure
+   (below); `contextStart` stays 0 and nothing is cut.
    ```
-   0 to 3 as in step 1
-   contextStart: 0     usage: 65%      sent: 0, 1, 2, 3
+   0 to 2 as in step 1
+   contextStart: 0     sent: 0, 1, 2
    ```
+
+A reply that ends with its last request at or above the line (it reached 92%
+on its final answer, with no round after it to compact in) leaves the chat
+full; the next message then compacts first, as a turn of its own (see "When",
+below), and `usage` is cleared when that summary is had.
 
 ### How it works
 
 - **How the summary is asked for.** As an ordinary message in the chat, through
-  the same request as any reply: same system prompt, same tools, same old tool
-  results left out. That way the start of the request is exactly the last one's,
+  the same request as any reply: same system prompt, same tools, and the same
+  old tool results left out as the reply's own requests (none with smart
+  trimming off). That way the start of the request is exactly the last one's,
   and the server (llama.cpp, or Anthropic's prompt cache) reuses its work on it
   instead of reading the whole conversation again. The tools stay in the request
   but may not run: a call gets "Tools aren't available while you write the
@@ -4738,39 +4778,72 @@ of the list the model is sent: from `contextStart` on.
   without a restart; if the file can't be read, no request is made and it counts
   as a failed try. The request itself isn't shown in the chat: the divider says
   "Session compacted", and the model's summary is the reply under it.
-- **When.** After a reply ends and the chat is at 60% of the model's window or
-  more (`COMPACT_AT`, in `shared/harness/contextShare.ts`; the meter turns orange later, at
-  80%), the server asks for the
-  summary right then, while it still has the conversation in memory, which is
-  when it costs least. A chat that was left (a computer asleep, a lost
-  connection) is caught by the next reply that ends. Before a message, if the
-  chat has no room left (100%), the summary is asked for first and the message
-  answered from it. The model's window comes from the server's model list; a
-  model that doesn't report one is never compacted by itself. Only chat replies
-  compact this way; a plan step compacts only inside itself, and only when
-  `stepContext` is "compact" (Step compaction, below).
+- **The summary has to fit (`compactReplyLimit`).** At 92% only 8% of the
+  window is left for the summary reply, thinking included (15,728 tokens of a
+  196,608 window). So every compaction request (inside a reply, before a
+  message, and the button) carries an output limit (`maxOutput` on the
+  request): the 8% left, less 1,024 tokens of room for the instruction message
+  (`COMPACT_PROMPT_ROOM`), at most 16,384 (`COMPACT_REPLY_CAP`) and never under
+  1,024 (`COMPACT_REPLY_FLOOR`); with no known window, 16,384. For a 196,608
+  window that is 14,704, which with the prompt at 92% and the instruction room
+  fills the window exactly. A limit, rather than less thinking, because both
+  wires count thinking against it (Anthropic's `max_tokens` includes it;
+  llama.cpp counts every token it writes), so it bounds the whole reply, and
+  the request otherwise stays the same as the reply's own, so the server's
+  cache is still reused. The completions wire sends it as `max_tokens` only
+  when set; the messages wire only ever lowers its usual cap of 32,768. Each
+  wire reports a reply stopped by the limit (`cutAtLimit`, from its own stop
+  reason, "length" or "max_tokens"): inside a reply that is a failed try ("cut
+  at limit"); in the chat's own compaction turn it fails with "The summary was
+  cut off at its length limit, so it wasn't used." (`COMPACT_CUT_AT_LIMIT`)
+  and the history start doesn't move. Known gap: when the last round's results
+  push the prompt well past 92%, a limit worked out from a fixed share may not
+  fit, and the try fails.
+- **When.** Always, for chat replies and plan steps, whatever smart trimming
+  says; there is no setting to turn it off. The line is 92% of the window
+  (`COMPACT_SHARE` in `shared/harness/compact.ts`, equal to
+  `WINDOW_FULL_SHARE`; the meter turns orange earlier, at 80%).
+  - **Inside a reply**, between two tool rounds, when the next request would
+    reach the line: the reply asks for the summary and goes on from it
+    ([Compaction inside a reply](#compaction-inside-a-reply), below). This is
+    where nearly all compaction happens, while the server still has the
+    conversation in memory, which is when it costs least.
+  - **Before a message**, when the chat's last request already reached the
+    line (`mustCompactFirst`, in the server's runner
+    `backend/sessions/runners.ts`), the summary is asked for first, as a turn
+    of its own, and the message answered from it.
+  - **Not after a reply.** The chat's old compaction once a reply ended at 60%
+    of the window (`COMPACT_AT`) is gone, and the before-a-message check that
+    used to wait for 100% now uses the same 92% line.
+  The model's window comes from the server's model list; a model that doesn't
+  report one is never compacted by itself.
 - **The Compact session button** is for emergencies. It is in the context
   meter's popup and asks for the summary now, whatever the chat's size. It is
   disabled while a reply runs, with no model chosen, and when there is nothing
   new to summarize. A message sent while a compaction runs waits in the queue
   like any other and starts after it, from the new history start.
 - **Also on success:** the system prompt is made again for the next reply
-  (working directory, persona text), the saved cut of old tool results (see Tool result
-  trimming above) starts afresh, and the model's record of which files it
-  has read is cleared, so it reads a file again before changing it: it no longer
-  remembers their contents.
+  (working directory, persona text), and the model's record of which files it
+  has read is cleared (`forgetReads`; inside a reply through
+  `Host.forgetReads`), so it reads a file again before changing it: it no
+  longer remembers their contents. Nothing about the trimming cut needs
+  resetting: each request works its cut out from what it sends.
   On Claude the compaction turn's replies also lose their signed thinking: it was
   signed against the conversation before the request, which is no longer sent,
   and Claude would refuse it. They are sent as their text and calls instead.
-- **Retries.** A failed try shows only "Session compaction failed." when the run
-  ends; it doesn't pause queued messages, since the reply you waited for went
-  through. It is tried again after the next reply, up to 2 times in a row
-  (`MAX_COMPACT_TRIES`, kept in memory, so a restart forgets it); a reply that
-  leaves the chat under 60% starts the count again. The button works regardless.
+- **Retries.** Inside a reply: up to `MAX_COMPACT_TRIES` (2) tries at once
+  (one only when the server has no instruction text); when all fail, the reply
+  stops with the window-full failure (below). Before a message: a failed try
+  shows only "Session compaction failed." when the run ends, and the message
+  is sent anyway; it is tried again before the next message, up to 2 times in
+  a row (`MAX_COMPACT_TRIES`, kept in memory, so a restart forgets it); a
+  reply that leaves the chat under 92% starts the count again. The button
+  works regardless.
 - **Cost.** A summary asked for after the chat sat idle (Anthropic's cache is
   five minutes; a llama.cpp slot may have been reused) reads the whole
   conversation again: slow on a local server, and billed on Claude. That is why
-  it is asked for right after a reply.
+  nearly all compaction happens inside a reply, between rounds, while the
+  cache is warm.
 - **Measuring whether it compacts too much.** Each turn's line in
   `~/.wicho/usage.jsonl` also has `contextTokens` (how big the conversation
   was at the turn's last request), `compaction: true` on a compaction turn, and
@@ -4792,71 +4865,88 @@ of the list the model is sent: from `contextStart` on.
   checks that the summary request has the same system prompt, tools, settings and
   messages as the request before it, and then only the reply and the request for
   the summary.
-  This is what the 60% in `COMPACT_AT` should be judged by.
+  This is what the 92% in `COMPACT_SHARE` should be judged by.
 - **Not configurable.** When it runs is fixed in the code, and the wording of the
-  request is that file; `rules.md` is for rules you choose.
+  request is that file; `rules.md` is for rules you choose. Smart trimming
+  (Settings → Agent) changes only how full requests get before the line, never
+  whether compaction happens.
 
-### Step compaction
+### Compaction inside a reply
 
-A plan step is often one long reply, so the chat's compaction (after a reply
-ends) never reaches it; by default a long step trims old tool results and
-thinking instead (Tool result trimming). A step can summarize itself instead.
+A chat reply or a plan step is often one long reply of many tool rounds, so
+it compacts inside itself, between rounds; this used to be "step compaction",
+a plan-step choice (`stepContext` "compact", Settings → Agent → Plan step
+context). That choice, its server list (`stepContextKinds.ts`) and its row are
+gone: every chat reply and every plan step compacts this way, whatever smart
+trimming says. The turn loop does it (`compactInReply` in
+`shared/harness/agent.ts`). A side question asked while a plan runs and a
+compaction's own turn don't compact inside themselves; a side question that
+reaches the line stops with the window-full failure.
 
-- **The setting.** Settings → Agent → **Plan step context**, just below
-  **Plan step replies**, saved as `stepContext` in `~/.wicho/settings.json`.
-  Two choices: **Trim old tool results and thinking (default)** (`"trim"`,
-  the trimming above) and **Summarize the step when it gets long**
-  (`"compact"`, a summary as described below). The choices and their labels
-  come from the server's list (`backend/sessions/stepContextKinds.ts`), sent
-  with the preferences answer as `stepContextKinds` (id, label, description);
-  the page (`frontend/components/settings/AgentStepContext.tsx`) only draws
-  that list, the saved one selected, and draws no row until the server has
-  answered. Saving any id not in the list is refused, and a saved value that
-  is neither reads as `"trim"` (`backend/sessions/store.ts`,
-  `backend/api/preferences.ts`). It is read once when a run starts
-  (`backend/sessions/runStart.ts`) and travels in the run's environment, so a
-  change applies from the next plan run; a run already going keeps what it
-  started with, as the row says. Chats are unaffected: they still compact at
-  60% as above. To add a choice, see the comment at the top of
-  `stepContextKinds.ts`.
-- **No trimming.** In "compact" mode every request of a step goes out whole
-  (`keepAll` on the request), with no results or thinking cut.
-- **When.** Between two tool rounds: after a round's results, before the next
-  request, if that request would reach the **start line** (the smaller of 80%
-  of the window and 160,000 tokens, Tool result trimming). It is counted from
-  the last request's real tokens plus that round's results, or the estimate
-  when there is no real count (`stepReachesStart`, `shared/harness/compact.ts`).
-- **The request.** As in a chat: the instruction from
-  `content/prompts/compaction-instructions.md`, the step's usual system prompt
-  and tools, tool calls refused with "Tools aren't available while you write the
-  summary" (at most `MAX_COMPACT_ROUNDS`, 3 requests). The request and the
-  summary are saved as compaction messages carrying the step's id
-  (`planStep`). Usage gets its own line with round `compaction` and the step.
-- **What the step is sent afterwards** (`stepHistory`): the step's opening
-  message, the latest of its compaction requests that got a summary, that
-  summary (without any refused tool calls), a short app note telling the model
-  to continue the step from the summary and not repeat work it says is done
-  (`STEP_CONTINUE_NOTE`, never saved, counted as conversation), then every
-  message after the compaction. A second compaction starts from that shorter
-  history, so the first summary is part of it. This holds in "trim" mode too:
-  a step picked up after its window filled is summarized once whatever the
-  setting (see [Continue or Rerun step](#continue-or-rerun-step)), and is
-  sent from that summary afterwards, trimmed as usual.
+- **When (`nextRequestFull`, `shared/harness/compact.ts`).** After a round's
+  results, before the next request, if that request would reach 92% of the
+  window (`COMPACT_SHARE`):
+  - **Smart trimming on:** the request will be cut, so it reaches the line
+    only when, even with this reply's items cut down to the floor, it is still
+    at or above it: the window-full test (`windowIsFull`, Tool result
+    trimming). It needs the last request's real count; without one, a
+    trimming-on reply never compacts or stops on an estimate.
+  - **Smart trimming off:** the request cuts nothing, so it is the last
+    request's real count (`contextTokens`) plus what the round added, scaled
+    by that request's `scale`; with no real count, the whole next request
+    estimated and scaled by the chat's last scale.
+  No known window: never. Each later round that reaches the line compacts
+  afresh, from the shorter history, so the first summary is part of the next.
+- **The request.** As in the chat's own compaction: the instruction from
+  `content/prompts/compaction-instructions.md`, the reply's usual system
+  prompt, tools and step reports, tool calls refused with "Tools aren't
+  available while you write the summary" (at most `MAX_COMPACT_ROUNDS`, 3
+  requests), and the output limit (`compactReplyLimit`, above). With smart
+  trimming on its requests are cut like the reply's own (the same marks);
+  off, they send everything (`keepAll`). The request and the summary are saved
+  as compaction messages (a step's carry its id, `planStep`). Usage gets its
+  own line with round `compaction`.
+- **What the reply is sent afterwards.** A plan step (`stepHistory`): the
+  step's opening message, the latest of its compaction requests that got a
+  summary, that summary (without any refused tool calls), a short app note
+  telling the model to continue the step from the summary and not repeat work
+  it says is done (`STEP_CONTINUE_NOTE`), then every message after the
+  compaction. A chat reply (`chatHistory`): the same shape from the reply's
+  opening message, with `CHAT_CONTINUE_NOTE`. Neither note is saved; both
+  count as conversation. After a summary the next request's trimming marks are
+  estimated afresh, since the last real count no longer describes it.
 - **When it fails.** Each time the line is reached it is tried up to
-  `MAX_COMPACT_TRIES` (2) times in a row, once only when the server has no
-  instruction text. With no summary, the failed messages are taken out again,
-  only the next request is trimmed the old way, and the step carries on; the
-  next round that reaches the line tries again. The reply to the trimmed
-  request saves `compactionFallback` in its reply log (tries, and the last
-  failure: "no instruction", "instruction unreadable", "request failed" or "no
-  summary"), and `npm run why` shows per step how many summaries it kept and
-  how many requests fell back, by reason.
-- **What doesn't change.** The saved chat keeps every message, and the chat's
-  history start (`contextStart`) never moves for a step's compaction; only
-  what the step is sent changes. On the page the step's details show the same
-  divider a chat compaction gets ("Compaction in progress", then "Session
-  compacted" once a later message of the step arrives), in place of the request
-  and the summary.
+  `MAX_COMPACT_TRIES` (2) times in a row (once only when the server has no
+  instruction text). A try fails on no instruction, an instruction that can't
+  be read, a failed request, a reply cut off at its output limit ("cut at
+  limit") or no summary text; its messages are taken out again. When every
+  try fails the next request is not sent (the server would refuse it), and the
+  reply ends with the window-full failure, `windowFullError`, shown by
+  `failureLine`. For a plan step:
+
+  > This step has used the model's whole window after N tool calls, so no more
+  > requests were sent. Continue picks the step up where it stopped,
+  > summarizing it first if it still doesn't fit; work saved in files stays.
+
+  The step goes back to pending with a `windowFull` stop (see
+  [Continue or Rerun step](#continue-or-rerun-step)). For a chat reply the
+  same line ends "Nothing was cut from the chat." and does not mention
+  Continue. The saved history is never cut. There is no fallback to trimming
+  one request any more: the old `compactionFallback` reply-log field is no
+  longer written, and stays in the types only so `npm run why` can still read
+  old saved chats; `npm run why` shows per step how many summaries it kept.
+- **The history start.** The saved chat keeps every message. A plan step's
+  compactions never move the chat's history start (`contextStart`); only what
+  the step is sent changes. A chat reply that compacted moves the history start
+  to its latest summary's request when the reply ends, even if the reply then
+  failed: the summary stands, and the next reply starts from it
+  (`shared/harness/runnerReply.ts`). Its usage is kept, since it is the count
+  of the reply's last request, made from the summary on.
+- **On the page.** The request and the summary are drawn as the one line the
+  chat's own compaction gets. In a step's details it reads "Compaction in
+  progress", then "Session compacted" once a later message of the step
+  arrives. In a chat it reads "Compaction in progress" until the history start
+  reaches it, which is when the reply ends, then "Session compacted".
 
 ## The restart manager
 

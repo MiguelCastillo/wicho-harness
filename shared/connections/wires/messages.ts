@@ -47,7 +47,7 @@ export function messagesCountPlan(model: string, system: string, tools: readonly
 }
 
 export async function streamMessages(
-  { connectorId, kind, model, messages, options, purpose, tools, images, reasoningEffort }: ChatRequest,
+  { connectorId, kind, model, messages, options, purpose, tools, images, reasoningEffort, maxOutput }: ChatRequest,
   onDelta: (d: StreamDelta) => void,
   signal: AbortSignal,
   // How many of the newest tool results go whole, for a server that clears the rest.
@@ -71,7 +71,10 @@ export async function streamMessages(
   const extra = await requestParts(connectorId, kind, model, options, purpose, keepToolResults, vendorPreferences(reasoningEffort));
   const params = {
     model,
-    max_tokens: MAX_TOKENS,
+    // A request's own limit (a compaction's) only ever lowers the cap. It
+    // covers thinking too: Anthropic counts thinking in max_tokens, and
+    // llama.cpp counts every token it writes.
+    max_tokens: maxOutput && maxOutput > 0 ? Math.min(MAX_TOKENS, maxOutput) : MAX_TOKENS,
     messages: wire,
     ...(system ? { system } : {}),
     ...(tools?.length ? { tools: tools.map(toTool) } : {}),
@@ -194,6 +197,8 @@ export async function streamMessages(
     ...(fromNote ? { fromNote: true } : {}),
     ...(requestId ? { requestId } : {}),
     ...(final.stop_reason ? { stopReason: final.stop_reason } : {}),
+    // This wire's word for a reply stopped at max_tokens.
+    ...(final.stop_reason === "max_tokens" ? { cutAtLimit: true } : {}),
     thinking: conn.thinkingAsked(extra.fields),
     // What the request carried, for the reply's log: the effort (left out
     // when none) and how many earlier turns went with their thinking.

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { testHost } from "../../__tests__/testHost.ts";
 import type { RunTurnCallbacks, RunTurnConfig } from "../agent";
-import { COMPACT_REFUSAL } from "../compact";
+import { COMPACT_CUT_AT_LIMIT, COMPACT_REFUSAL, compactReplyLimit } from "../compact";
 
 const { mockStream, mockRunTool } = vi.hoisted(() => ({ mockStream: vi.fn(), mockRunTool: vi.fn() }));
 
@@ -89,6 +89,29 @@ describe("a turn that asks for a compaction summary", () => {
     const result = r.messages.find((m) => m.role === "tool");
     expect(result?.content).toContain(COMPACT_REFUSAL);
     expect(r.messages.at(-1)).toMatchObject({ role: "assistant", content: "Written from what I know.", compaction: true });
+  });
+
+  it("limits its output so the summary fits what the window has left; an ordinary turn gets no limit", async () => {
+    mockStream.mockResolvedValue({ toolCalls: [], usage: undefined });
+    const on = setup(true);
+    await runTurn({ ...on.config, contextSize: 196_608 }, on.cb);
+    expect(mockStream.mock.calls[0][0].maxOutput).toBe(compactReplyLimit(196_608));
+    mockStream.mockClear();
+    const off = setup(false);
+    await runTurn({ ...off.config, contextSize: 196_608 }, off.cb);
+    expect(mockStream.mock.calls[0][0].maxOutput).toBeUndefined();
+  });
+
+  it("fails when the summary stopped at the limit: a summary cut short is none", async () => {
+    mockStream.mockImplementation(async (_req: any, onDelta: any) => {
+      onDelta({ content: "Half a summ" });
+      return { toolCalls: [], usage: undefined, stopReason: "length", cutAtLimit: true };
+    });
+    const t = setup(true);
+    const r = await runTurn(t.config, t.cb);
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain(COMPACT_CUT_AT_LIMIT);
+    expect(r.messages.some((m) => m.role === "assistant" && m.compaction)).toBe(false);
   });
 
   it("is an ordinary turn without the flag: nothing marked, tools run", async () => {

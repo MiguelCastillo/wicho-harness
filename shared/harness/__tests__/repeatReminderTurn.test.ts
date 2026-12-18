@@ -79,13 +79,20 @@ describe("repeat-loop reminders in a turn", () => {
   });
 
   it("doesn't remind about a read the request left out", async () => {
-    model([read(1), read(2), read(3)]);
-    // The turn's requests leave out its oldest result: the first read.
-    const t = setup({ clearCount: 1 });
-    const r = await runTurn(t.config, t.cb);
+    // The first read is heavy (30k tokens) in a 32k window: once three small
+    // reads of other files are newer (the floor), the requests leave it out.
+    const other = (i: number): ToolCall => ({ id: `o${i}`, name: "read_file", arguments: JSON.stringify({ path: `/w/other${i}.ts` }) });
+    mockRunTool.mockImplementation(async (call: ToolCall) => ({ result: call.id === "r1" ? "x".repeat(120_000) : `contents of ${call.arguments}` }));
+    const calls = [read(1), other(1), other(2), other(3), read(2), read(3)];
+    model(calls);
+    const r = await runTurn(setup({ contextSize: 32_000 }).config, setup().cb);
     expect(resultOf(r.messages, "r2")).not.toContain("Note:");
     // The second read is still seen, so the third is a reread.
     expect(resultOf(r.messages, "r3")).toContain("Note: you read /w/a.ts 1 call ago");
+    // In a window big enough to keep the first read, the second is a reread.
+    model(calls);
+    const kept = await runTurn(setup().config, setup().cb);
+    expect(resultOf(kept.messages, "r2")).toContain("Note: you read /w/a.ts");
   });
 
   it("notes a repeated call that isn't a read", async () => {

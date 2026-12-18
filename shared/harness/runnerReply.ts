@@ -14,7 +14,7 @@ import { summaryOf } from "./compact.ts";
 import { repeatedCalls } from "./forgottenCalls.ts";
 import { threadsUpdate } from "./planThread.ts";
 import { jobsUpdate, withoutJobsUpdate } from "./jobNotes.ts";
-import { cutItemsFor, cutState, replyWindow, requestCount, turnCount } from "./toolResults.ts";
+import { cutItemsFor } from "./toolResults.ts";
 import { stepReports } from "./planReports.ts";
 import type { RunnerHandle, TurnUsage } from "./runnerTypes.ts";
 
@@ -94,23 +94,12 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
     // since the environment is fixed. No member or no answer: results alone.
     const purpose = turnPurpose(0, { planning, planStep: !!planStep, aside: false });
     const items = cutItemsFor(await h.env.host.thinkingBack?.(connector.id, model, connector.kind, purpose).catch(() => undefined));
-    // Old tool results this turn leaves out (shared/harness/toolResults.ts): decided once
-    // here, from where the cut stood after the chat's last turn, so every
-    // request of the turn starts as the one before it did. A plan step has a
-    // history of its own, and its requests decide for themselves.
-    // The model's context size, on every connection: it sets how heavy one
-    // reply's results may get before the oldest go, and the end of the turn must
-    // use the same window the requests did. Unknown keeps the fixed window.
+    // Old tool results each request leaves out (shared/harness/toolResults.ts)
+    // are decided by the request from its own history, the same for a chat
+    // reply and a plan step; nothing about the cut is saved with the chat.
+    // The model's context size, on every connection: it sets how heavy the
+    // items may get before the oldest go. Unknown keeps the fixed window.
     const contextSize = h.env.models.find((m) => m.id === model)?.contextSize;
-    // Nothing is left out until the whole request reaches the start line: the
-    // turn's first request's marks, its fixed part estimated from what it will
-    // send and calibrated by the chat's last real count (replyWindow).
-    const turnHistory = [...history, { role: "user", content: text }];
-    const turnFixed = { messages: [...(toolContext.systemPrompt ? [{ role: "system", content: toolContext.systemPrompt }] : []), ...turnHistory], items, tools: toolsOn ? toolContext.definitions : undefined, scale: first.usage?.scale };
-    const clearCount = planStep ? undefined : turnCount(turnHistory, first.toolResultCut, start, Date.now(), items, replyWindow(contextSize, turnFixed));
-    if (clearCount !== undefined) {
-      h.edit((s) => ({ ...s, toolResultCut: cutState(start, clearCount, s.toolResultCut?.lastRequestAt ?? 0, items) }));
-    }
     // A chat message sends one report per step in place of the steps'
     // messages (shared/harness/planReports.ts): always for older plans (moved
     // aside when a new plan was written), and for the current plan once it
@@ -251,12 +240,7 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
           return;
         }
         if (u.contextTokens > 0) contextTokens = u.contextTokens;
-        // A request has just finished: the cache lives five minutes from now.
-        h.edit((s) => ({
-          ...s,
-          usage: u,
-          ...(clearCount !== undefined && s.toolResultCut ? { toolResultCut: { ...s.toolResultCut, lastRequestAt: Date.now() } } : {}),
-        }));
+        h.edit((s) => ({ ...s, usage: u }));
         // A turn with tool calls makes several requests; add them up.
         if (u.inputTokens !== undefined || u.outputTokens !== undefined || u.cacheReadTokens !== undefined || u.cacheWriteTokens !== undefined) {
           consumed.input += u.inputTokens ?? 0;
@@ -376,14 +360,13 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
         ...(opensStep ? { opensStep: true } : {}),
         ...(retryNote ? { retryNote: true } : {}),
         ...(pickUpFull ? { pickUpFull: true } : {}),
-        // A plan step compacts instead of cutting when the user chose it.
-        ...(planStep && h.env.stepContext ? { stepContext: h.env.stepContext } : {}),
+        // Smart trimming, fixed for the run; handed to chat replies and plan steps alike.
+        ...(typeof h.env.smartTrimming === "boolean" ? { smartTrimming: h.env.smartTrimming } : {}),
         ...(verifyAnswers ? { verifyAnswers: true } : {}),
         imagesBase64: Object.keys(imageMap).length > 0 ? imageMap : undefined,
         // So a tool that saves an image mid-turn can add its bytes to imageMap
         // (see the tool-result push in agent.ts).
         readImage: h.readImage,
-        ...(clearCount !== undefined ? { clearCount } : {}),
         ...(contextSize ? { contextSize } : {}),
         // The chat's last real tokens per estimated one (its saved usage), so
         // the first request's estimate of its fixed part is calibrated.
@@ -392,18 +375,6 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
       },
       callbacks,
     ));
-
-    // Where the cut ended: further on if the turn was heavy on its own, so the
-    // next turn goes on from there instead of sending those results again.
-    // Without marks from a real count, the first request's marks, from the same
-    // estimate of the fixed part its request made (system prompt, tools, text).
-    if (clearCount !== undefined) {
-      const turnMessages = result.messages.slice(start);
-      const scale = h.getSession().usage?.scale ?? first.usage?.scale;
-      const fixed = { messages: [...(sent.systemPrompt ? [{ role: "system", content: sent.systemPrompt }] : []), ...turnMessages], items, tools: toolsOn ? sent.definitions : undefined, scale };
-      const ended = requestCount(turnMessages, clearCount, result.resultsWindow ?? replyWindow(contextSize, fixed), items);
-      h.edit((s) => (s.toolResultCut && ended > s.toolResultCut.count ? { ...s, toolResultCut: { ...s.toolResultCut, count: ended } } : s));
-    }
 
     // A compaction that got its summary moves the history start to the request
     // (shared/harness/compact.ts): the model is sent the request and the summary from here
@@ -414,23 +385,32 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
     // from here on that conversation is not sent: the compaction turn's replies
     // lose their signed blocks and are sent as their text and calls (as any
     // reply without signed thinking is), or Claude would refuse them.
+    // A chat reply that compacted inside itself (agent.ts, at 92% of the
+    // window) moves the history start the same way, to its latest summary's
+    // request, whether or not the reply then finished: the summary stands,
+    // and the next reply starts from it. Its usage stays: it is the count of
+    // the reply's last request, made from the summary on. A plan step's own
+    // compactions never move it (stepHistory).
+    const moveStart = (at: number, usage: boolean) =>
+      h.edit((s) => ({
+        ...s,
+        messages: s.messages.map((m, i) => {
+          if (i <= at || !m.blocks) return m;
+          const { blocks: _signed, ...rest } = m;
+          return rest;
+        }),
+        contextStart: at,
+        ...(usage ? {} : { usage: null }),
+        promptDir: undefined,
+        personaText: undefined,
+        projectInstructions: undefined,
+      }));
     if (compact && result.ok) {
       const done = summaryOf(result.messages);
-      if (done) {
-        h.edit((s) => ({
-          ...s,
-          messages: s.messages.map((m, i) => {
-            if (i <= done.at || !m.blocks) return m;
-            const { blocks: _signed, ...rest } = m;
-            return rest;
-          }),
-          contextStart: done.at,
-          usage: null,
-          promptDir: undefined,
-          personaText: undefined,
-          projectInstructions: undefined,
-        }));
-      }
+      if (done) moveStart(done.at, false);
+    } else if (!compact && !planStep) {
+      const made = summaryOf(result.messages.slice(before.length));
+      if (made) moveStart(before.length + made.at, true);
     }
 
     // The step's place in the plan, so a line can be matched to the step's

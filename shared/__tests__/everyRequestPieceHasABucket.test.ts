@@ -3,7 +3,7 @@
 // If a new kind of text is added to the request (a new message role, a new
 // bucket) without being assigned, this fails.
 import { describe, expect, it } from "vitest";
-import { VERIFICATION_PROMPT, verificationCorrectionPrompt, checkInPrompt, CHECKIN_RESUME, breakdownRows, verifyAnswer, countBuckets, scaleBuckets, SKILL_TOOL, STEP_REPORTS_INTRO, withStepReports, withoutOldThinking, keptItemTokens, STEP_CONTINUE_NOTE, stepHistory, REASONING_RETRY_NOTE, stepStopMessage, jobsUpdate, jobWakeEntry } from "../harness/index";
+import { VERIFICATION_PROMPT, verificationCorrectionPrompt, checkInPrompt, CHECKIN_RESUME, breakdownRows, verifyAnswer, countBuckets, scaleBuckets, SKILL_TOOL, STEP_REPORTS_INTRO, withStepReports, withoutOldThinking, keptItemTokens, STEP_CONTINUE_NOTE, stepHistory, CHAT_CONTINUE_NOTE, chatHistory, REASONING_RETRY_NOTE, stepStopMessage, jobsUpdate, jobWakeEntry } from "../harness/index";
 import type { Buckets, ChatMessage } from "../types/index";
 import { countRequest } from "../api";
 import { connection } from "../connections/index";
@@ -184,6 +184,23 @@ describe("every request piece has a bucket", () => {
     ];
     const sent = stepHistory(step, "s1");
     expect(sent.at(-1)!.content).toBe(STEP_CONTINUE_NOTE);
+    for (const conn of [connection("llama"), connection("anthropic")]) {
+      const before = countRequest([], undefined, undefined, conn);
+      const after = countRequest(sent, undefined, undefined, conn);
+      expect(BUCKETS.filter((k) => after[k] > before[k])).toEqual(["conversation"]);
+      const note = countRequest(sent.slice(-1), undefined, undefined, conn);
+      expect(BUCKETS.filter((k) => note[k] > before[k])).toEqual(["conversation"]);
+    }
+  });
+
+  it("a chat reply sent from its own summary: the summary and the note to continue are conversation, and nothing else", () => {
+    const chat: ChatMessage[] = [
+      { role: "user", content: "Fix it" },
+      { role: "user", content: "q".repeat(400), compaction: true },
+      { role: "assistant", content: "s".repeat(400), compaction: true },
+    ];
+    const sent = chatHistory(chat, 0);
+    expect(sent.at(-1)!.content).toBe(CHAT_CONTINUE_NOTE);
     for (const conn of [connection("llama"), connection("anthropic")]) {
       const before = countRequest([], undefined, undefined, conn);
       const after = countRequest(sent, undefined, undefined, conn);

@@ -36,7 +36,7 @@ beforeEach(() => {
 // `all` only, so `requests` are the ROUNDS rounds of work and their answer,
 // and its reply adds only the short status line (a new approach, so the
 // reply goes on).
-async function run({ scale, contextSize = WINDOW, fixed = () => FIXED, cut = false, planStep, failed, resultChars = 4_000, rounds = ROUNDS, argChars = 0, text = "go" }: { scale?: number; contextSize?: number; fixed?: (round: number) => number; cut?: boolean; planStep?: string; failed?: (e: string | null) => void; resultChars?: number; rounds?: number; argChars?: number; text?: string }) {
+async function run({ scale, contextSize = WINDOW, fixed = () => FIXED, cut = false, planStep, failed, resultChars = 4_000, rounds = ROUNDS, argChars = 0, text = "go", smartTrimming }: { scale?: number; contextSize?: number; fixed?: (round: number) => number; cut?: boolean; planStep?: string; failed?: (e: string | null) => void; resultChars?: number; rounds?: number; argChars?: number; text?: string; smartTrimming?: boolean }) {
   const requests: ChatRequest[] = [];
   const all: ChatRequest[] = [];
   mockStream.mockImplementation(async (req: ChatRequest, onDelta: (d: { content?: string }) => void) => {
@@ -46,9 +46,10 @@ async function run({ scale, contextSize = WINDOW, fixed = () => FIXED, cut = fal
     const n = requests.length - 1;
     // The count is the request's prompt, fixed(n) and its results, plus the reply it
     // got (the model's text grows by fixed(n + 1) - fixed(n)), as a server reports it.
-    // With `cut`, the request leaves out what its marks say, as the real one does.
+    // With `cut`, the request leaves out what its marks say, as the real one
+    // does, and nothing when it keeps everything.
     const results = req.messages.filter((m) => m.role === "tool");
-    const kept = results.slice(cut ? requestCount(req.messages as ChatMessage[], undefined, req.resultsWindow) : 0).reduce((t, m) => t + tokensOf(m.content.length), 0);
+    const kept = results.slice(cut && !req.keepAll ? requestCount(req.messages as ChatMessage[], req.resultsWindow) : 0).reduce((t, m) => t + tokensOf(m.content.length), 0);
     const usage =
       scale === undefined ? undefined : { contextTokens: Math.round(fixed(n + 1) + kept * scale), scale, keptResultTokens: kept };
     if (answering) onDelta({ content: "STATUS: changing approach" });
@@ -75,13 +76,14 @@ async function run({ scale, contextSize = WINDOW, fixed = () => FIXED, cut = fal
     controller: new AbortController(), started: 0, text,
     ...(contextSize ? { contextSize } : {}),
     ...(planStep ? { planStep } : {}),
+    ...(smartTrimming !== undefined ? { smartTrimming } : {}),
   };
   const result = await runTurn(config, cb as RunTurnCallbacks);
   return { requests, all, result };
 }
 
 // How many results the last request of a reply leaves out, as the request decides it.
-const leftOut = (req: ChatRequest) => requestCount(req.messages as ChatMessage[], undefined, req.resultsWindow);
+const leftOut = (req: ChatRequest) => requestCount(req.messages as ChatMessage[], req.resultsWindow);
 
 describe("the marks of a reply's requests", () => {
   it("none on the first request; every later one carries marks worked out from the round before", async () => {
@@ -115,7 +117,7 @@ describe("the marks of a reply's requests", () => {
     expect(w.high * 1.4).toBeLessThanOrEqual(requestLines(WINDOW).start - FIXED);
   });
 
-  it("the turn reports its last marks, so the saved cut ends where the requests did", async () => {
+  it("the turn reports its last marks", async () => {
     const { requests, result } = await run({ scale: 1.4 });
     expect(result.resultsWindow).toEqual(requests[requests.length - 1].resultsWindow);
   });
@@ -130,6 +132,41 @@ describe("the marks of a reply's requests", () => {
   it("with no known context size, none either", async () => {
     const { requests } = await run({ scale: 1.4, contextSize: 0 });
     expect(requests.some((r) => r.resultsWindow)).toBe(false);
+  });
+});
+
+// Smart trimming (the `smartTrimming` preference): on or left out, a chat
+// reply's requests and a plan step's cut the same way, by the whole history's
+// weight; off, none of them cuts anything.
+describe("smart trimming, the same for a chat reply and a plan step", () => {
+  // Heavy results: 12,000 characters (3k estimated) a round at 1.4 real each,
+  // so the requests pass the start line and the cut has work to do.
+  const heavy = { scale: 1.4, cut: true, resultChars: 12_000, rounds: 30 };
+
+  for (const planStep of [undefined, "s1"]) {
+    const who = planStep ? "a plan step" : "a chat reply";
+
+    it(`on (or left out), ${who}'s requests cut old results, and none keeps everything`, async () => {
+      for (const smartTrimming of [undefined, true]) {
+        const { all } = await run({ ...heavy, planStep, smartTrimming });
+        expect(all.some((r) => r.keepAll)).toBe(false);
+        expect(all.some((r) => leftOut(r) > 0)).toBe(true);
+      }
+    });
+
+    it(`off, every request of ${who} keeps everything`, async () => {
+      const { all } = await run({ scale: 1.4, resultChars: 12_000, rounds: 5, planStep, smartTrimming: false });
+      expect(all.length).toBeGreaterThan(1);
+      expect(all.every((r) => r.keepAll === true)).toBe(true);
+    });
+  }
+
+  it("on, a chat reply and a plan step leave out the same results of the same history", async () => {
+    const chat = (await run(heavy)).all;
+    const step = (await run({ ...heavy, planStep: "s1" })).all;
+    const n = Math.min(chat.length, step.length);
+    expect(n).toBeGreaterThan(1);
+    for (let i = 0; i < n; i++) expect(leftOut(step[i])).toBe(leftOut(chat[i]));
   });
 });
 
@@ -235,7 +272,7 @@ describe("the run that was refused, replayed", () => {
   it("under the fixed marks the projected real request passes the window", async () => {
     const { requests } = await replay();
     expect(requests.length).toBe(CALLS + 1);
-    const old = requests.map(withoutCheckIns).map((req, n) => real(req, n, requestCount(req.messages as ChatMessage[], undefined, OLD_MARKS)));
+    const old = requests.map(withoutCheckIns).map((req, n) => real(req, n, requestCount(req.messages as ChatMessage[], OLD_MARKS)));
     const last = old[old.length - 1];
     expect(last).toBeGreaterThan(WINDOW);
     expect(Math.abs(last - 196_772)).toBeLessThan(0.03 * 196_772);

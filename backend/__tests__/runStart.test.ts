@@ -155,16 +155,17 @@ describe("the run command's starter", () => {
       await save({ ...settings });
     }
   });
-  it("hands the saved step context to the run, trim by default", async () => {
-    saved("sc1");
-    await start("sc1");
-    expect(envs[0]!.stepContext).toBe("trim");
+  it("hands the saved smart trimming to the plan run, on by default, and no step context", async () => {
+    saved("st1");
+    await start("st1");
+    expect(envs[0]!.smartTrimming).toBe(true);
+    expect(envs[0]).not.toHaveProperty("stepContext");
     const settings = await load();
-    await save({ ...settings, preferences: { ...settings.preferences, stepContext: "compact" } });
+    await save({ ...settings, preferences: { ...settings.preferences, smartTrimming: false } });
     try {
-      saved("sc2");
-      await start("sc2");
-      expect(envs[1]!.stepContext).toBe("compact");
+      saved("st2");
+      await start("st2");
+      expect(envs[1]!.smartTrimming).toBe(false);
     } finally {
       await save({ ...settings });
     }
@@ -396,6 +397,26 @@ describe("the message command's starter for a chat reply", () => {
     finishReply(true);
     await vi.waitFor(() => expect(hub.liveRun("a")).toBeNull());
     expect(fileOf("a").messages.map((m: any) => m.content)).toEqual(["Hi", "Hello!", "And now?", "Fine."]);
+  });
+
+  it("hands the saved smart trimming to the chat reply, read when it starts", async () => {
+    saved("a", { plan: null, messages: history });
+    await chat("a", "Trim?");
+    await vi.waitFor(() => expect(said).toHaveLength(1));
+    expect(envs[0]!.smartTrimming).toBe(true);
+    finishReply(true);
+    await vi.waitFor(() => expect(hub.liveRun("a")).toBeNull());
+    const settings = await load();
+    await save({ ...settings, preferences: { ...settings.preferences, smartTrimming: false } });
+    try {
+      await chat("a", "And now?");
+      await vi.waitFor(() => expect(said).toHaveLength(2));
+      expect(envs[1]!.smartTrimming).toBe(false);
+      finishReply(true);
+      await vi.waitFor(() => expect(hub.liveRun("a")).toBeNull());
+    } finally {
+      await save({ ...settings });
+    }
   });
 
   it("passes the planning switch on", async () => {

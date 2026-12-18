@@ -6,7 +6,7 @@ export { checkInPrompt, CHECKIN_RESUME } from "./checkIn.ts";
 export { asideNote, isAside, plainCount, splitAsides, weaveAsides, withoutAsides } from "./asides.ts";
 export type { AsideGroup } from "./asides.ts";
 export { NOT_STARTED_CALL, MAY_HAVE_RUN_CALL, SAFE_TO_REPEAT_CALL, UNFINISHED_CALL, callsWaitingForAnswer, closeOpenToolCalls } from "./closeOpenToolCalls.ts";
-export { COMPACT_FAILED, MAX_COMPACT_TRIES, mustCompactFirst, needsCompaction, STEP_CONTINUE_NOTE, stepHistory, summaryOf } from "./compact.ts";
+export { CHAT_CONTINUE_NOTE, chatHistory, COMPACT_FAILED, COMPACT_SHARE, MAX_COMPACT_TRIES, mustCompactFirst, STEP_CONTINUE_NOTE, stepHistory, summaryOf } from "./compact.ts";
 export { exactBuckets, breakdownRows, toolResultSizes, countBuckets, scaleBuckets, calibrationScale, SKILL_TOOL } from "./contextBuckets.ts";
 export { CONTEXT_FULL_AT, CONTEXT_WARN_AT, contextShare } from "./contextShare.ts";
 export { INTERRUPTED, failureLine, commandSummary, shownFailure, windowFullError } from "./helpers.ts";
@@ -32,4 +32,4 @@ export { askForReport, fallbackReport, heldNotesText, withHeldNotes } from "./th
 export type { ReportInput } from "./threadReport.ts";
 export { STEP_STOP_KINDS, readStepStop, stopForError, stepStopNote, stepStopMessage, pickUpAt, isStoppedStep, cantPickUp } from "./stepStop.ts";
 export { readTodos } from "./todos.ts";
-export { toolResultStub, clearOldToolResults, clearedBy, cutItemsFor, cutState, fixedEstimate, type FixedPart, itemSizes, justFinishedPlan, keptItemTokens, oldResults, nextResultsWindow, replyBudget, replyWindow, requestCount, requestLines, type RequestLines, rereads, resultCount, thinkingId, thinkingNote, thinkingReadBacks, THINKING_TOOL, windowIsFull, withoutOldThinking, type CutItems } from "./toolResults.ts";
+export { toolResultStub, clearOldToolResults, clearedBy, cutItemsFor, fixedEstimate, type FixedPart, itemSizes, justFinishedPlan, keptItemTokens, oldResults, nextResultsWindow, replyBudget, replyWindow, requestCount, requestLines, type RequestLines, rereads, resultCount, thinkingId, thinkingNote, thinkingReadBacks, THINKING_TOOL, windowIsFull, withoutOldThinking, type CutItems } from "./toolResults.ts";

@@ -18,12 +18,13 @@ vi.mock("../agent", async (importOriginal) => {
 vi.mock("../sessionNaming", () => ({ askForSessionName: vi.fn().mockResolvedValue(null) }));
 
 import { makeReply } from "../runnerReply";
+import { requestCount } from "../toolResults";
 
 // Whether a reply's thinking shares the tool results' budget is the
 // connection's answer, reached through the host (Host.thinkingBack): "plain"
 // counts it, "none" and "signed" (Claude) don't, and no answer counts results
-// alone. The runner passes it to the turn, to the turn's count and to the count
-// it saves. No model and no server: runTurn is a mock.
+// alone. The runner passes it to the turn, whose requests count items with it.
+// No model and no server: runTurn is a mock.
 
 const env = {
   connector: { id: "c", kind: "llama", api: "openai" } as any,
@@ -75,6 +76,10 @@ beforeEach(() => {
   });
 });
 
+// What a request of the turn would leave out of the reply under those marks,
+// counting what the turn was told to count.
+const cut = () => requestCount([user("go"), ...heavy], { high: 12_000, low: 6_000 }, passed!.cutItems);
+
 const answering = (back: Host["thinkingBack"]) => {
   const asked: unknown[][] = [];
   const host: Host = { ...testHost, thinkingBack: back && (async (...a) => (asked.push(a), back(...a))) };
@@ -82,7 +87,7 @@ const answering = (back: Host["thinkingBack"]) => {
 };
 
 describe("thinking in the cut, decided from the connection's answer", () => {
-  it("plain: thinking counts, and the saved count says it is in items", async () => {
+  it("plain: thinking counts, so the requests cut the thinking too", async () => {
     const { host, asked } = answering(async () => ({ form: "plain" }));
     const h = makeHandle(host);
     await makeReply(h.handle)("go", []);
@@ -91,23 +96,22 @@ describe("thinking in the cut, decided from the connection's answer", () => {
     // Fourteen items (seven thinking of 5k, seven tiny results) under marks of
     // 12k / 6k: the cut goes down to the floor, the newest three (result 5,
     // thinking 6, result 6), so eleven are left out. Results alone it is 0.
-    expect(h.session().toolResultCut).toMatchObject({ count: 11, unit: "items" });
+    expect(cut()).toBe(11);
+    expect("toolResultCut" in h.session()).toBe(false);
   });
 
-  it("none: results alone, and the saved count has no unit", async () => {
+  it("none: results alone, so the tiny results are not cut", async () => {
     const h = makeHandle(answering(async () => ({ form: "none" })).host);
     await makeReply(h.handle)("go", []);
     expect(passed!.cutItems?.thinking).toBeFalsy();
-    expect(h.session().toolResultCut).toMatchObject({ count: 0 });
-    expect(h.session().toolResultCut!.unit).toBeUndefined();
+    expect(cut()).toBe(0);
   });
 
   it("signed (Claude): unchanged, results alone", async () => {
     const h = makeHandle(answering(async () => ({ form: "signed" })).host);
     await makeReply(h.handle)("go", []);
     expect(passed!.cutItems?.thinking).toBeFalsy();
-    expect(h.session().toolResultCut!.unit).toBeUndefined();
-    expect(h.session().toolResultCut!.count).toBe(0);
+    expect(cut()).toBe(0);
   });
 
   it("no switch decides it: the connection is asked with the reply's purpose", async () => {
@@ -121,10 +125,10 @@ describe("thinking in the cut, decided from the connection's answer", () => {
     const without = makeHandle({ ...testHost, thinkingBack: undefined });
     await makeReply(without.handle)("go", []);
     expect(passed!.cutItems?.thinking).toBeFalsy();
-    expect(without.session().toolResultCut!.unit).toBeUndefined();
+    expect(cut()).toBe(0);
     const failing = makeHandle(answering(async () => Promise.reject(new Error("down"))).host);
     await makeReply(failing.handle)("go", []);
     expect(passed!.cutItems?.thinking).toBeFalsy();
-    expect(failing.session().toolResultCut!.unit).toBeUndefined();
+    expect(cut()).toBe(0);
   });
 });

@@ -38,10 +38,15 @@ export interface Host {
   // Missing, or no answer, counts as results alone.
   thinkingBack?(connectorId: string, model: string, kind: Kind | undefined, purpose: Purpose): Promise<{ form: "none" | "plain" | "signed" } | undefined>;
   // The text that asks for a compaction summary (the server reads it from
-  // prompts/compaction-instructions.md each time). Used by a plan step that
-  // compacts inside itself (`stepContext` "compact"); missing, or one that
-  // throws, makes that compaction fail, and the request is cut instead.
+  // prompts/compaction-instructions.md each time). Used by a reply that
+  // compacts inside itself (compact.ts); missing, or one that throws, makes
+  // that compaction fail, and the reply stops with the window-full failure.
   compactInstruction?(): Promise<string>;
+  // After a compaction inside a reply the model no longer sees the files it
+  // read before it: the app forgets those reads for the session, so a change
+  // to one needs a fresh read (the chat's own compaction does the same).
+  // Missing: nothing is forgotten.
+  forgetReads?(sessionId: string): void;
   // Marks the session's background jobs whose server is gone as lost, in the
   // session, so the reply's chat update can say they ended (jobNotes.ts).
   // Missing, or one that throws: the update reports the jobs as they stand.

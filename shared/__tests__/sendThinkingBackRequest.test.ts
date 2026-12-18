@@ -170,10 +170,10 @@ describe("a llama.cpp request on both API styles and earlier thinking", () => {
   });
 
   // A long chat (one big result, 180k tokens, past the start line with no
-  // window known, 160,000): the cut leaves out the
-  // items before the second-to-last user message. Reply A's thinking and reply
-  // B's (short, but an item all the same) are among them and go, together with
-  // the result between them; the newer replies' thinking is kept.
+  // window known, 160,000): the cut leaves out the oldest items of the whole
+  // history by weight until what is kept is under the low mark. Reply A's
+  // thinking and the big result go; reply B's thinking (short, after the big
+  // result) and the newer replies' are kept, whatever reply they are in.
   const pad = (label: string) => `${label} ${"x".repeat(1_200)}`;
   const long: ChatMessage[] = [
     { role: "user", content: "first" },
@@ -190,9 +190,8 @@ describe("a llama.cpp request on both API styles and earlier thinking", () => {
   it("sends a reply's thinking only when the cut keeps it, short or long, on both styles", async () => {
     props = withTemplate({ supports_preserve_reasoning: true });
     for (const [style, sent] of Object.entries(await bothPromises("keeps", long))) {
-      expect(thinkingIn(sent).map((t) => t.slice(0, 9)), style).toEqual(["thought C", "thought D"]);
-      expect(JSON.stringify(sent), style).not.toContain("thought B");
-      expect(JSON.stringify(sent), style).toContain(thinkingId("thought B"));
+      expect(thinkingIn(sent).map((t) => t.slice(0, 9)), style).toEqual(["thought B", "thought C", "thought D"]);
+      expect(JSON.stringify(sent), style).toContain(thinkingId(pad("thought A")));
       // The reply that lost its thinking still goes with its text and call.
       const text = JSON.stringify(sent);
       expect(text, style).toContain("earlier answer");

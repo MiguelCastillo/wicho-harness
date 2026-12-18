@@ -47,7 +47,7 @@ import { randomUUID } from "node:crypto";
 import { type RunPlanCallbacks, runPlan } from "../../shared/harness/index.ts";
 import type { ChatMessage, PlanStep, QueuedMessage, Session, EndKind } from "../../shared/types/index.ts";
 import { type AsideGroup, splitAsides, weaveAsides, withoutAsides } from "../../shared/harness/index.ts";
-import { COMPACT_FAILED, MAX_COMPACT_TRIES, mustCompactFirst, needsCompaction, summaryOf } from "../../shared/harness/index.ts";
+import { COMPACT_FAILED, MAX_COMPACT_TRIES, mustCompactFirst, summaryOf } from "../../shared/harness/index.ts";
 import { repairPlanAnchors } from "../../shared/harness/index.ts";
 import { attachedPaths, makeReply, modelLoaded } from "../../shared/harness/index.ts";
 import type { Answer, Ask, RunnerEnv, RunnerHandle } from "../../shared/harness/index.ts";
@@ -733,9 +733,9 @@ async function launch(
   if (turn) {
     // One more reply in this run, asking the model for a compaction summary (see
     // shared/harness/compact.ts). Without a usable summary the chat is put back as it was,
-    // so a failed try leaves nothing behind; it is tried again after the next
-    // reply, MAX_COMPACT_TRIES times in a row. The run itself doesn't fail over
-    // it: the reply the user waited for went through.
+    // so a failed try leaves nothing behind; it is tried again before the next
+    // message, MAX_COMPACT_TRIES times in a row. The run itself doesn't fail
+    // over it: the message is sent anyway.
     const compactReply = async () => {
       const before = e.session.messages;
       const usageBefore = e.session.usage;
@@ -770,17 +770,17 @@ async function launch(
       if (e.stopRequested) return;
       // The button: compact now, whatever came before.
       if (turn.compact) return compactReply();
-      // No room left for another message: summarize before sending it.
+      // The chat's last request reached the compaction line (92% of the
+      // window, the line a reply compacts at between its rounds): summarize
+      // before sending the message. Nothing is compacted after a reply: a
+      // reply that reaches the line compacts inside itself (agent.ts).
       if (mustCompactFirst(e.session.usage, env.models, env.model) && triesLeft()) await compactReply();
       if (e.stopRequested) return;
       // The reply streams into the session as it goes (makeReply's callbacks),
       // and says how it ended through the error and `failed`.
-      const sent = await reply(turn.text, e.session.messages, { planning: turn.planning, images: turn.images, replyTo: turn.replyTo });
-      // The chat is past the threshold now, with the server's memory of this
-      // conversation fresh: summarize it while that is cheap. A chat that is
-      // under the threshold again starts counting tries from zero.
-      if (!needsCompaction(e.session.usage, env.models, env.model)) compactTries.delete(id);
-      else if (sent.ok && !e.stopRequested && !e.error && triesLeft()) await compactReply();
+      await reply(turn.text, e.session.messages, { planning: turn.planning, images: turn.images, replyTo: turn.replyTo });
+      // A chat under the line again starts counting tries from zero.
+      if (!mustCompactFirst(e.session.usage, env.models, env.model)) compactTries.delete(id);
     })()
       .catch((err) => {
         if (!e.stopRequested) e.handle.setError(String(err?.message ?? err));

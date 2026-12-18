@@ -44,18 +44,20 @@ export interface ReplyLog {
   // out (read_thinking with one of the dropped ids). Saved even when 0; a
   // missing value means "not recorded", never zero.
   thinkingReads?: number;
-  // A plan step that compacts (`stepContext` "compact") reached the start
-  // line before this request, its compaction got no summary in `tries` tries
-  // (MAX_COMPACT_TRIES at most, in shared/harness/compact.ts), and so this
-  // request was cut as in trim mode. `reason` is the last try's failure.
-  // Left out on every other reply.
+  // Written only by earlier versions, and still read by `npm run why` for
+  // chats saved then: a plan step's compaction got no summary in `tries`
+  // tries and this request was cut instead. A compaction that fails now ends
+  // the reply with the window-full failure (shared/harness/agent.ts), so
+  // nothing writes it any more. `reason` is the last try's failure.
   compactionFallback?: { tries: number; reason: StepCompactionFailure };
 }
 
-// Why a plan step's own compaction got no summary: the server has no
-// instruction text for it, reading it failed, the request failed, or the
-// replies held no summary text (MAX_COMPACT_ROUNDS of them calling tools counts here).
-export type StepCompactionFailure = "no instruction" | "instruction unreadable" | "request failed" | "no summary";
+// Why a compaction inside a reply got no summary: the server has no
+// instruction text for it, reading it failed, the request failed, the reply
+// stopped at its output limit (compactReplyLimit in shared/harness/compact.ts;
+// a summary cut short is no summary), or the replies held no summary text
+// (MAX_COMPACT_ROUNDS of them calling tools counts here).
+export type StepCompactionFailure = "no instruction" | "instruction unreadable" | "request failed" | "cut at limit" | "no summary";
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant" | "tool";
@@ -292,10 +294,6 @@ export interface ChatRequest {
   // Image id → base64 data. Read per request from the server; never saved
   // into the session. Only meaningful on user messages.
   images?: Record<string, string>;
-  // How many of the oldest tool results this turn leaves out, decided once
-  // per turn from what the chat saved (turnCount in shared/harness/toolResults.ts). Left
-  // out, the request decides from its history alone.
-  clearCount?: number;
   // The model's context size in tokens, for a connection that leaves old tool
   // results out itself (llama.cpp): one reply's results are left out by a share
   // of it (replyWindow in shared/harness/toolResults.ts). Left out when the size
@@ -315,14 +313,13 @@ export interface ChatRequest {
   fixedScale?: number;
   // One report per step of a plan that just finished (stepReports in
   // shared/harness/planReports.ts): the request sends these in place of the
-  // steps' messages; the saved chat keeps them. clearCount above is counted on
-  // the full history and is moved to match. A list, so other plans' steps can
-  // be added later. Left out or empty, the messages are sent as they are.
+  // steps' messages; the saved chat keeps them. A list, so other plans' steps
+  // can be added later. Left out or empty, the messages are sent as they are.
   stepReports?: { stepId: string; text: string }[];
   // Leave nothing out: no old tool result or thinking is cut, whatever the
-  // request's size. Set for a plan step when the `stepContext` preference is
-  // "compact": the step compacts its history instead (shared/harness/compact.ts).
-  // Left out, the request cuts as usual.
+  // request's size. Set for every chat reply and plan step request when the
+  // `smartTrimming` preference is off (compaction does the work then), and
+  // for a step's own compaction request. Left out, the request cuts as usual.
   keepAll?: boolean;
   // The level the user saved (Settings → Llama). Left out means the user chose
   // nothing, and the llama connector then applies its own default (medium
@@ -333,6 +330,11 @@ export interface ChatRequest {
   // The tools figure (tokens) of the last request that carried tool
   // definitions, kept when this one carries none.
   toolsTokens?: number;
+  // The most tokens the reply may write, thinking included. Set only on a
+  // compaction request (compactReplyLimit in shared/harness/compact.ts), so its
+  // reply fits in what is left of the window; the wire sends it in its own
+  // field. Left out, the wire's usual cap (or none) applies.
+  maxOutput?: number;
 }
 
 export interface ChatReply {
@@ -351,6 +353,10 @@ export interface ChatReply {
   requestId?: string;
   // Why the reply ended, as the wire said it (see ReplyLog.stopReason).
   stopReason?: string;
+  // The reply stopped because it reached its output limit (or the window's
+  // end), decided by the wire from its own stop word, so shared code never
+  // reads a vendor's stop reason. Left out otherwise.
+  cutAtLimit?: boolean;
   // Whether the request asked the model to think (Connection.thinkingAsked).
   thinking?: boolean;
   // The reasoning effort the request carried (Connection.effortSent). Left

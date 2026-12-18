@@ -17,7 +17,7 @@ vi.mock("../../api", async (importOriginal) => {
 import { runTurn, CHECK_INS } from "../agent";
 import { FEEDBACK_NOTE_HITS } from "../progress";
 import { CHECKIN_REFUSAL } from "../checkIn";
-import { crossReplyCount, requestCount } from "../toolResults";
+import { heavyCount } from "../toolResults";
 
 // Commands that fail the same way until the same-failure signal makes a
 // check-in due: the first failure, its noted repeats, then one more.
@@ -160,17 +160,19 @@ describe("a check-in in a turn", () => {
     const big = "x".repeat(800_000);
     const call = (id: string) => ({ role: "assistant" as const, content: "", toolCalls: [{ id, name: "read_file", arguments: "{}" }] });
     const chat: ChatMessage[] = [
-      { role: "user", content: "first question" }, call("a"), { role: "tool", content: big, toolCallId: "a" },
-      { role: "user", content: "second question" }, call("b"), { role: "tool", content: "y", toolCallId: "b" },
+      { role: "user", content: "first question" }, call("a"), { role: "tool", content: "y", toolCallId: "a" },
+      { role: "user", content: "second question" }, call("b"), { role: "tool", content: big, toolCallId: "b" },
+      // Three small results after it, so the heavy one is past the floor (the newest three).
+      ...["b1", "b2", "b3"].flatMap((id): ChatMessage[] => [call(id), { role: "tool", content: "w", toolCallId: id }]),
     ];
     const withCheckIn: ChatMessage[] = [...chat, { role: "user", content: "Check-in: …", checkIn: true }, call("c"), { role: "tool", content: "z", toolCallId: "c" }];
     const asUser = withCheckIn.map((m) => ({ ...m, checkIn: undefined }));
-    // A real user message moves the cut past the first reply's results; a check-in doesn't.
-    // Asked of where replies start: without a turn's count the whole request
-    // past the start line already cuts the heavy result (requestCount).
-    expect(crossReplyCount(asUser)).toBeGreaterThan(crossReplyCount(chat));
-    expect(crossReplyCount(withCheckIn)).toBe(crossReplyCount(chat));
-    expect(requestCount(withCheckIn)).toBe(requestCount(chat));
+    // Asked of where the newest reply starts (heavyCount): after a check-in the
+    // reply with the heavy result goes on, so it is still heavy and cut; were
+    // the check-in a user message, the newest reply would be the light one.
+    expect(heavyCount(chat)).toBeGreaterThan(0);
+    expect(heavyCount(withCheckIn)).toBeGreaterThan(0);
+    expect(heavyCount(asUser)).toBe(0);
   });
 
   it("is added when the same failure keeps coming back, naming it with its request, and the reply is not stopped", async () => {

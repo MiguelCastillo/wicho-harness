@@ -5,6 +5,7 @@ import { MAY_HAVE_RUN_CALL } from "../harness/index";
 import { forgetCapabilities, readUsage, streamChat, toMessages } from "../api";
 import { connection } from "../connections/index";
 import { toWire } from "../connections/wires/completions";
+import { MAX_TOKENS } from "../connections/wires/messages";
 import type { Effort, ChatMessage, ImageRef, StreamDelta, ToolCall } from "../types/index";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -1024,6 +1025,48 @@ describe("streamChat with the Chat Completions API", () => {
   it("reports llama.cpp's error message with the status", async () => {
     serve([{ error: { code: 400, message: "model 'qwen' not found", type: "invalid_request_error" } }], 400);
     await expect(collect("openai")).rejects.toThrow("POST /v1/chat/completions: 400 model 'qwen' not found");
+  });
+});
+
+// A compaction request carries an output limit (ChatRequest.maxOutput); each
+// wire sends it in its own field and says, from its own stop word, when the
+// reply stopped at it (cutAtLimit).
+describe("an output limit on the request", () => {
+  const limited = (api: "anthropic" | "openai", maxOutput?: number) =>
+    streamChat({ ...request, api, kind: "llama", options: { think: true }, ...(maxOutput ? { maxOutput } : {}) }, () => {}, new AbortController().signal);
+  const textChunks = (finish: string) => [
+    { choices: [{ delta: { content: "Half a summ" } }] },
+    { choices: [{ delta: {}, finish_reason: finish }], timings: { cache_n: 0, prompt_n: 10, predicted_n: 5 } },
+  ];
+
+  it("Completions: sends max_tokens only when the request has a limit", async () => {
+    const requests = serve(textChunks("stop"));
+    await limited("openai", 14_704);
+    await limited("openai");
+    expect(requests[0].body.max_tokens).toBe(14_704);
+    expect(requests[1].body).not.toHaveProperty("max_tokens");
+  });
+
+  it("Completions: a reply that ended on length is cut at the limit; one that stopped is not", async () => {
+    serve(textChunks("length"));
+    expect((await limited("openai", 100)).cutAtLimit).toBe(true);
+    serve(textChunks("stop"));
+    expect((await limited("openai", 100)).cutAtLimit).toBeUndefined();
+  });
+
+  it("Messages: the limit lowers max_tokens, never raises it", async () => {
+    const requests = serve(reply("", "end_turn"));
+    await limited("anthropic", 14_704);
+    await limited("anthropic", 10_000_000);
+    await limited("anthropic");
+    expect(requests.map((r) => r.body.max_tokens)).toEqual([14_704, MAX_TOKENS, MAX_TOKENS]);
+  });
+
+  it("Messages: a reply that stopped on max_tokens is cut at the limit; one that ended is not", async () => {
+    serve(reply("", "max_tokens"));
+    expect((await limited("anthropic", 100)).cutAtLimit).toBe(true);
+    serve(reply("", "end_turn"));
+    expect((await limited("anthropic", 100)).cutAtLimit).toBeUndefined();
   });
 });
 

@@ -1,13 +1,13 @@
 // Turn-loop helpers extracted from Chat.tsx.
 
 import type { Host } from "./host.ts";
-import type { VerificationResult, Api, ModelOptions, Purpose, Kind, ChatMessage, ReplyLog, ToolCall, Usage, Todo, AccessRequest, Approval, Attachment, AttachmentTarget, Picked, Connector, Model, PlanStep, PlanProposalNote, StepCompactionFailure, StepContext, ToolCallContext, AnswerReply } from "../types/index.ts";
+import type { VerificationResult, Api, ModelOptions, Purpose, Kind, ChatMessage, ReplyLog, ToolCall, Usage, Todo, AccessRequest, Approval, Attachment, AttachmentTarget, Picked, Connector, Model, PlanStep, PlanProposalNote, StepCompactionFailure, ToolCallContext, AnswerReply } from "../types/index.ts";
 import type { StepReport } from "./planReports.ts";
 import { closeOpenToolCalls } from "./closeOpenToolCalls.ts";
-import { COMPACT_REFUSAL, MAX_COMPACT_ROUNDS, MAX_COMPACT_TRIES, stepHistory, stepReachesStart, summaryOf } from "./compact.ts";
+import { chatHistory, COMPACT_CUT_AT_LIMIT, COMPACT_REFUSAL, compactReplyLimit, MAX_COMPACT_ROUNDS, MAX_COMPACT_TRIES, nextRequestFull, stepHistory, summaryOf } from "./compact.ts";
 import { callKey, CHANGES_DISK, shareTokens, isEmptyReply, windowFullError } from "./helpers.ts";
 import { ProgressWatch, resultUnusable } from "./progress.ts";
-import { estimateIsFull, fixedEstimate, itemSizes, nextResultsWindow, oldResults, replyWindow, requestCount, thinkingItemChars, tokensOf, windowIsFull, type CutItems, type ReplyWindow } from "./toolResults.ts";
+import { estimateIsFull, itemSizes, nextResultsWindow, oldResults, replyWindow, requestCount, thinkingItemChars, type CutItems, type ReplyWindow } from "./toolResults.ts";
 import { applyTodoCall, openTodos } from "./todos.ts";
 import { addNote, isNoteTool, noteFromCall, planNotesMessage } from "./replyNotes.ts";
 import { NOTE_KEPT_FOR_PLAN_ANSWER } from "./replyNoteKinds.ts";
@@ -198,9 +198,6 @@ export interface RunTurnCallbacks {
 // Configuration needed for a single reply turn.
 export interface RunTurnConfig {
   connectorId: string;
-  // How many of the oldest tool results each request of this turn leaves
-  // out (turnCount in shared/harness/toolResults.ts); left out, each request decides.
-  clearCount?: number;
   // The model's context size, passed on to every request (ChatRequest.contextSize);
   // set only where the connection clears old results here.
   contextSize?: number;
@@ -246,8 +243,8 @@ export interface RunTurnConfig {
   // (runPlan, a windowFull stop). Before the note goes, the step's history is
   // measured against the current window (estimateIsFull, the window-full
   // test with an estimate in place of a real count); when it still doesn't
-  // fit, the step is summarized first (compactInStep, whatever `stepContext`
-  // says), and the note follows the summary. A summary that fails ends the
+  // fit, the step is summarized first (compactInReply, with its requests
+  // cut), and the note follows the summary. A summary that fails ends the
   // turn with pickUpSummaryFailed's error and sends nothing else.
   pickUpFull?: boolean;
   // When set, only these tools may run; a call to another gets an error
@@ -257,12 +254,13 @@ export interface RunTurnConfig {
   // it makes carry `compaction`, and no tool may run, though the tools stay in
   // the request so it starts exactly as the last one did.
   compact?: boolean;
-  // How a plan step keeps its requests under the window (the `stepContext`
-  // preference). "compact": the step's requests cut nothing (ChatRequest.keepAll),
-  // and when the next one would reach the start line the step asks for a
-  // summary first (compact.ts). Left out, or "trim", or not a plan step: the
-  // requests cut old results as usual.
-  stepContext?: StepContext;
+  // Smart trimming (the `smartTrimming` preference, Settings → Agent), given
+  // to chat replies and plan steps alike. False: every request of the turn
+  // cuts nothing (ChatRequest.keepAll). Left out, or true: the requests cut
+  // old items by the whole history's weight (requestCount in toolResults.ts).
+  // Either way, a chat reply or a plan step whose next request would reach
+  // 92% of the window compacts first, between two rounds (compact.ts).
+  smartTrimming?: boolean;
   // Check a main-chat reply once it ends (Settings → Chat; the app decides).
   // Only a main-chat reply is checked: never a plan step, a side question or
   // a compaction. Off when left out.
@@ -311,7 +309,8 @@ export interface RunTurnResult {
   attached: string[];
   error?: string;
   // The marks the turn's last request used, when they were worked out from a
-  // real count (nextResultsWindow): where the cut ended is saved with these.
+  // real count (nextResultsWindow). Nothing is saved from them: each request
+  // decides its cut from its own history.
   resultsWindow?: ReplyWindow;
 }
 
@@ -339,9 +338,9 @@ const sendable = (m: ChatMessage) => !m.cutOff && !m.endedEmpty;
 // even a short one a connection keeps, so a doubt removes a reminder and
 // never adds one. `items` as the request counts them; a thinking item among
 // the oldest is not a read and is passed over.
-export function forgetDropped(watch: ProgressWatch, sent: ChatMessage[], clearCount: number | undefined, window: ReplyWindow, items?: CutItems): void {
+export function forgetDropped(watch: ProgressWatch, sent: ChatMessage[], window: ReplyWindow, items?: CutItems): void {
   const messages = sent.filter(sendable);
-  const count = requestCount(messages, clearCount, window, items);
+  const count = requestCount(messages, window, items);
   if (!count) return;
   const calls = new Map<string, ToolCall>();
   for (const m of messages) for (const c of m.toolCalls ?? []) calls.set(c.id, c);
@@ -375,7 +374,7 @@ export async function runTurn(
     connectorId, kind, api, model, toolsOn, modelOptions, planning, planStep,
     systemPrompt, toolDefinitions, toolContextUpdate, seenUpdate,
     history: baseHistory, forgotten, attached: attachedBase,
-    chatId, controller, started, text, images, imagesBase64, readImage, replyTo, clearCount, contextSize, stepReports, cutItems, reasoningEffort,
+    chatId, controller, started, text, images, imagesBase64, readImage, replyTo, contextSize, stepReports, cutItems, reasoningEffort,
   } = config;
   // The calibration for an estimated fixed part: the chat's last one, then each
   // real count this turn reports.
@@ -389,21 +388,23 @@ export async function runTurn(
   };
   const noteText = config.note ?? (planning ? PLANNING_NOTE : undefined);
   const { allowedTools, compact } = config;
-  // A plan step that compacts inside itself instead of cutting (compact.ts).
-  const compactsStep = !!planStep && config.stepContext === "compact" && !compact;
-  // What a plan step's requests send of the history: from its latest summary
-  // on (stepHistory), in either setting, since a step picked up on a full
-  // window is summarized whatever the setting (pickUpFull); with no summary
-  // that is the history as it is. Any other turn sends the history as it is.
+  // Smart trimming: on (or left out) the requests cut old items; off, they
+  // keep everything (keepAll).
+  const trims = config.smartTrimming !== false;
+  // A chat reply or a plan step compacts inside itself when its next request
+  // would reach 92% of the window (compact.ts), whatever `smartTrimming`
+  // says. Not a compaction's own turn, nor a side question.
+  const autoCompacts = !compact && !config.aside;
+  // What the requests send of the history: a plan step's from its latest
+  // summary on (stepHistory), a chat reply's from the summary it made
+  // itself, if any (chatHistory, after the reply's opening message at
+  // questionAt); with no summary that is the history as it is. A compaction's
+  // own turn and a side question send the history as it is.
   // A round that ended with no text and no tool call is left out here, so the
   // request asked again never holds it, whatever the host does (a reply the
   // app stopped is left out by the host's streamChat, which is told of it).
-  const fromSummary = !!planStep && !compact;
-  const toSend = (h: ChatMessage[]) => (fromSummary ? stepHistory(h, planStep!) : h).filter((m) => !m.endedEmpty);
-  // Its compaction just failed, every try of it: the next request is cut as
-  // in trim mode, so the step goes on, and its reply's log says so
-  // (ReplyLog.compactionFallback).
-  let trimNext: ReplyLog["compactionFallback"] | null = null;
+  const toSend = (h: ChatMessage[]) =>
+    (!autoCompacts ? h : planStep ? stepHistory(h, planStep) : chatHistory(h, questionAt)).filter((m) => !m.endedEmpty);
   let error: string | undefined;
   let ok = false;
   // What the reply returns, on every way out. A reply whose controller was
@@ -506,18 +507,20 @@ export async function runTurn(
       return false;
     };
 
-    // A compaction inside the plan step (compact.ts), before the request that
-    // would reach the start line: the instruction as a message, then the
-    // model's summary, both marked `compaction` with the step's id, through
-    // the same request as the step's (system prompt, tools, nothing cut) so
-    // it starts as the last one did. A tool call is refused (COMPACT_REFUSAL)
-    // and the model asked again, MAX_COMPACT_ROUNDS requests at most. null
-    // when it got a summary; without one (no instruction, a failed request,
-    // no text, a stop) its messages are taken back out and it says why.
-    // `cut`: its requests leave old results out as in trim mode instead of
-    // sending everything, for a step whose history no longer fits whole
-    // (pickUpFull).
-    const compactInStep = async (round: number, cut = false): Promise<StepCompactionFailure | null> => {
+    // A compaction inside the reply (compact.ts), a chat's or a plan step's,
+    // before the request that would reach 92% of the window: the instruction
+    // as a message, then the model's summary, both marked `compaction` (with
+    // the step's id on a step), through the same request as the reply's
+    // (system prompt, tools, step reports) so it starts as the last one did.
+    // A tool call is refused (COMPACT_REFUSAL) and the model asked again,
+    // MAX_COMPACT_ROUNDS requests at most. null when it got a summary; without
+    // one (no instruction, a failed request, a reply stopped at its output
+    // limit, no text, a stop) its messages are
+    // taken back out and it says why. `cut`: its requests leave old items out
+    // as the reply's own do with smart trimming on; otherwise they send
+    // everything (keepAll). A summary forgets the session's reads
+    // (Host.forgetReads): the model no longer sees them.
+    const compactInReply = async (round: number, cut: boolean): Promise<StepCompactionFailure | null> => {
       const mark = history.length;
       const failed = (why: StepCompactionFailure) => {
         history = history.slice(0, mark);
@@ -537,7 +540,7 @@ export async function runTurn(
       try {
         for (let r = 0; r < MAX_COMPACT_ROUNDS; r++) {
           const reply: ChatMessage = { role: "assistant", content: "", reasoning: "", model, ...marked };
-          // From the step's last summary on, then this compaction's own
+          // From the reply's last summary on, then this compaction's own
           // messages (kept apart so a reply of it is never taken for a summary).
           const asked = [...toSend(history.slice(0, mark)), ...history.slice(mark)];
           const out = await host.streamChat(
@@ -548,14 +551,19 @@ export async function runTurn(
               model,
               messages: systemPrompt ? [{ role: "system" as const, content: systemPrompt }, ...asked] : asked,
               options: modelOptions,
-              purpose: turnPurpose(round, { planning, planStep: true, aside: false }),
-              ...(cut ? {} : { keepAll: true }),
+              purpose: turnPurpose(round, { planning, planStep: !!planStep, aside: false }),
+              // Cut, it uses the marks the reply's next request would.
+              ...(cut ? (resultsWindow ? { resultsWindow } : {}) : { keepAll: true }),
               ...(contextSize ? { contextSize } : {}),
               ...(fixedScale ? { fixedScale } : {}),
+              ...(stepReports?.length ? { stepReports } : {}),
               ...(reasoningEffort ? { reasoningEffort } : {}),
               tools: toolsOn ? toolDefinitions : undefined,
               ...(toolsTokens !== undefined ? { toolsTokens } : {}),
               images: imagesBase64,
+              // So the reply, thinking included, fits in what the window has
+              // left (compactReplyLimit says why a limit).
+              maxOutput: compactReplyLimit(contextSize),
             },
             (d) => {
               reply.content += d.content ?? "";
@@ -565,6 +573,8 @@ export async function runTurn(
             controller.signal,
           );
           if (out.usage) setUsage(out.usage, "compaction");
+          // Stopped by the limit: a summary cut short, so a failed try.
+          if (out.cutAtLimit) return failed("cut at limit");
           if (out.blocks) reply.blocks = out.blocks;
           if (out.toolCalls.length) reply.toolCalls = out.toolCalls;
           const refused: ChatMessage[] = out.toolCalls.map((c) => ({ role: "tool", content: `Error: ${COMPACT_REFUSAL}`, toolCallId: c.id, ...marked }));
@@ -576,6 +586,7 @@ export async function runTurn(
         return failed("request failed");
       }
       if (controller.signal.aborted || !summaryOf(history.slice(mark))) return failed("no summary");
+      host.forgetReads?.(chatId);
       return null;
     };
 
@@ -592,7 +603,7 @@ export async function runTurn(
       if (estimateIsFull({ contextSize, fixed, resultSizes: itemSizes(whole, cutItems) })) {
         history = history.slice(0, questionAt);
         setMessages([...forgotten, ...history]);
-        const failure = await compactInStep(0, true);
+        const failure = await compactInReply(0, true);
         if (failure) throw new Error(pickUpSummaryFailed(failure));
         history = [...history, opening];
         questionAt = history.length - 1;
@@ -612,16 +623,14 @@ export async function runTurn(
       // the working directory and the way to answer are in it. The tools
       // go with it too, on every round: when a call repeats, the model
       // gets the error result and decides what to do next.
-      // A step that compacts sends from its latest summary on (stepHistory).
+      // After a summary, from the latest one on (toSend).
       const sent: ChatMessage[] = systemPrompt ? [{ role: "system" as const, content: systemPrompt }, ...toSend(history)] : toSend(history);
-      // A step that compacts sends everything (nothing is dropped), unless its
-      // compaction just failed and this one request is cut as in trim mode.
-      const keepAll = compactsStep && !trimNext;
-      const fellBack = trimNext;
-      trimNext = null;
+      // With smart trimming off every request sends everything (nothing is
+      // dropped), chat replies and plan steps alike.
+      const keepAll = !trims;
       // The first request's marks estimate its fixed part from what it sends,
       // as streamChat does, so both count the same items.
-      if (!keepAll) forgetDropped(watch, sent, clearCount, resultsWindow ?? replyWindow(contextSize, { messages: sent, items: cutItems, tools: toolsOn ? toolDefinitions : undefined, toolsTokens, scale: fixedScale }), cutItems);
+      if (!keepAll) forgetDropped(watch, sent, resultsWindow ?? replyWindow(contextSize, { messages: sent, items: cutItems, tools: toolsOn ? toolDefinitions : undefined, toolsTokens, scale: fixedScale }), cutItems);
       let streamed: Awaited<ReturnType<Host["streamChat"]>>;
       try {
       streamed = await host.streamChat(
@@ -635,7 +644,6 @@ export async function runTurn(
           // shared/connections): it is told why the request is made.
           options: modelOptions,
           purpose: turnPurpose(round, { planning, planStep: !!planStep, aside: !!config.aside }),
-          ...(clearCount !== undefined ? { clearCount } : {}),
           ...(contextSize ? { contextSize } : {}),
           ...(resultsWindow ? { resultsWindow } : {}),
           ...(fixedScale ? { fixedScale } : {}),
@@ -645,6 +653,10 @@ export async function runTurn(
           tools: toolsOn ? toolDefinitions : undefined,
           ...(toolsTokens !== undefined ? { toolsTokens } : {}),
           images: imagesBase64,
+          // The chat's own compaction (before a message at 92%, or the
+          // Compact session button) is limited like one inside a reply
+          // (compactReplyLimit). Other replies get the wire's usual cap.
+          ...(compact ? { maxOutput: compactReplyLimit(contextSize) } : {}),
         },
         (d) => {
           streamRate.first ||= performance.now();
@@ -675,6 +687,12 @@ export async function runTurn(
       }
       delete reply.rate;
       const { toolCalls: asked, usage: replyUsage, blocks, fromNote, requestId, stopReason: replyStop, thinking, effort, thinkingBack, thinkingReads } = streamed;
+      // A compaction turn's reply stopped by its limit is a summary cut short:
+      // the turn fails, so no history start moves to it (runnerReply.ts).
+      if (compact && streamed.cutAtLimit) {
+        if (replyUsage) setUsage(replyUsage);
+        throw new Error(COMPACT_CUT_AT_LIMIT);
+      }
 
       const toolCalls: ToolCall[] = asked;
       if (replyUsage) setUsage(replyUsage);
@@ -723,7 +741,6 @@ export async function runTurn(
         ...(effort !== undefined ? { effort } : {}),
         ...(thinkingBack !== undefined ? { thinkingBack } : {}),
         ...(thinkingReads !== undefined ? { thinkingReads } : {}),
-        ...(fellBack ? { compactionFallback: fellBack } : {}),
       };
       if (Object.keys(replyLog).length) reply.replyLog = replyLog;
       // The round ended its reasoning with no tool call and no text: it is
@@ -1110,36 +1127,44 @@ export async function runTurn(
         ok = false;
         break;
       }
-      // A step that compacts: when its next request would reach the start line,
-      // the summary is asked for first (compactInStep). Measured from this
-      // round's real count plus the results it added, or, with no real count,
+      // When the next request would reach 92% of the window (nextRequestFull:
+      // with smart trimming on, even with its items cut to their floor; off,
+      // as it is, since it cuts nothing), a chat reply or a plan step asks for
+      // the summary first (compactInReply) and goes on from it. Measured from
+      // this round's real count plus what it added, or, with no real count,
       // the whole next request estimated. A compaction with no summary is
       // tried again, MAX_COMPACT_TRIES tries in all (none again when the
-      // server has no instruction: another try can't change that); after the
-      // last, the next request is cut as in trim mode and its reply's log
-      // records it. Each later round that reaches the line tries afresh.
+      // server has no instruction: another try can't change that). After a
+      // summary the last count no longer says what the next request holds, so
+      // the next request's marks are estimated afresh (no resultsWindow).
+      // Each later round that reaches the line compacts afresh.
+      const next: ChatMessage[] = toSend(history).filter(sendable);
+      const nextFixed = { messages: systemPrompt ? [{ role: "system", content: systemPrompt }, ...next] : next, items: cutItems, tools: toolsOn ? toolDefinitions : undefined, toolsTokens, scale: fixedScale };
+      const full = nextRequestFull({
+        contextSize,
+        trims,
+        usage: replyUsage,
+        addedChars: history.slice(replyAt + 1).reduce((n, m) => n + m.content.length, 0),
+        resultSizes: itemSizes(next, cutItems),
+        newestThinkingChars: thinkingItemChars(reply, cutItems),
+        fixed: nextFixed,
+      });
       let compacted = false;
-      if (compactsStep && !stopReason && !controller.signal.aborted) {
-        const next: ChatMessage[] = systemPrompt ? [{ role: "system", content: systemPrompt }, ...toSend(history)] : toSend(history);
-        const estimate = fixedEstimate({ messages: next, items: cutItems, tools: toolsOn ? toolDefinitions : undefined, toolsTokens }) + itemSizes(next, cutItems).reduce((n, chars) => n + tokensOf(chars), 0);
-        const addedChars = history.slice(replyAt + 1).reduce((n, m) => n + m.content.length, 0);
-        if (stepReachesStart({ contextSize, usage: replyUsage, addedChars, estimate, scale: fixedScale })) {
-          let tries = 0;
-          let failure: StepCompactionFailure | null = null;
-          do {
-            tries++;
-            failure = await compactInStep(round);
-          } while (failure && failure !== "no instruction" && tries < MAX_COMPACT_TRIES && !controller.signal.aborted);
-          compacted = !failure;
-          if (failure && !controller.signal.aborted) trimNext = { tries, reason: failure };
-        }
+      if (full && autoCompacts && !stopReason && !controller.signal.aborted) {
+        let tries = 0;
+        let failure: StepCompactionFailure | null = null;
+        do {
+          tries++;
+          failure = await compactInReply(round, trims);
+        } while (failure && failure !== "no instruction" && tries < MAX_COMPACT_TRIES && !controller.signal.aborted);
+        compacted = !failure;
+        if (compacted) resultsWindow = undefined;
       }
-      // The next request cannot fit even with this reply's results left out to
-      // their floor: it is not sent (the server would refuse it). The reply ends
-      // as a failure that says so; the history is kept whole, nothing is cut.
-      // Not after a step's compaction: the last count no longer says what the
-      // next request holds.
-      if (!compacted && windowIsFull({ contextSize, usage: replyUsage, resultSizes: itemSizes(history.slice(questionAt + 1).filter(sendable), cutItems), newestThinkingChars: thinkingItemChars(reply, cutItems) })) {
+      // The next request would reach the line and no summary was had (every
+      // try failed, or this turn doesn't compact): it is not sent (the server
+      // would refuse it). The reply ends as a failure that says so; the
+      // history is kept whole, nothing is cut. A stop ends the reply as a stop.
+      if (full && !compacted && !controller.signal.aborted) {
         const made = (planStep ? history.filter((m) => m.planStep === planStep) : history.slice(questionAt + 1)).reduce((n, m) => n + (m.toolCalls?.length ?? 0), 0);
         throw new Error(windowFullError(made, !!planStep));
       }

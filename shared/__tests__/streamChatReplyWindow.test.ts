@@ -20,7 +20,7 @@ for (let i = 0; i < 7; i++) {
   history.push({ role: "tool", toolCallId: `c${i}`, content: `${i}:`.padEnd(20_000, "x") });
 }
 
-const base = { connectorId: "c1", messages: history, clearCount: 0, purpose: { kind: "reply" as const, round: 7 } };
+const base = { connectorId: "c1", messages: history, purpose: { kind: "reply" as const, round: 7 } };
 
 // The same reply, each result with an outline the tool supplied (or, for a chat
 // saved before outlines existed, none).

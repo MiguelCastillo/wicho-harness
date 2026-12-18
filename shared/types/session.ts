@@ -4,12 +4,6 @@ import type { ChatMessage, ImageRef, Usage, EndKind } from "./chat.ts";
 import type { ModelOptions } from "./model.ts";
 import type { ProjectInstructionsFixed, Attachment } from "./tools.ts";
 
-// How a plan step keeps its own requests under the model's window (the
-// `stepContext` preference, read when a run starts). "trim": old tool results
-// and thinking are cut back to notes, as chats do. "compact": the step's
-// history is summarised in place instead, and the saved chat keeps every message.
-export type StepContext = "trim" | "compact";
-
 export interface Session {
   id: string;
   title: string;
@@ -73,11 +67,6 @@ export interface Session {
   // fixed once the first message is sent (see shared/state/persona.ts). Missing until
   // then, and in older chats, which use the default.
   persona?: string;
-  // Where the cut of old tool results stood after the last turn, and when the
-  // chat's last request went out (shared/harness/toolResults.ts). Missing until a chat
-  // is long; a compaction moves contextStart, so the saved `from` no longer
-  // matches and the cut starts afresh.
-  toolResultCut?: CutState;
   // The persona's text as the system prompt has it: fixed at the first reply
   // and again after a compaction (which resets it, like promptDir), so editing
   // the file never changes a running chat's prompt. Missing until then.
@@ -412,13 +401,3 @@ export interface WorktreeStatus {
   lastCommit?: string | null;
   merged?: boolean;
 }
-
-// Where the cut stood after a chat's last turn, saved with the chat: how many
-// of the oldest tool results were left out, counted from `from` (the chat's
-// contextStart then; a compaction moves contextStart, so a saved state with the
-// old `from` is not used and the cut starts afresh), and when its last request
-// went out. `unit` says what `count` counts: left out (as in every state saved
-// before it existed), tool results; "items", results and the reasoning sent
-// back with them (CutItems in shared/harness/toolResults.ts). A state in the
-// other unit is read as no saved count, never converted.
-export type CutState = { from: number; count: number; lastRequestAt: number; unit?: "items" };

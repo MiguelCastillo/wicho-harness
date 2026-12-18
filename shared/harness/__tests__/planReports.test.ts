@@ -158,7 +158,7 @@ describe("withStepReports", () => {
     expect(removedItems).toEqual([1, 2, 3]);
   });
 
-  // With thinking sent back as plain text the turn's count is in items (tool
+  // With thinking sent back as plain text a cut count is in items (tool
   // results and each reply's reasoning, whatever its size), so the removed
   // positions are items too; with results only they stay results.
   describe("with thinking items", () => {

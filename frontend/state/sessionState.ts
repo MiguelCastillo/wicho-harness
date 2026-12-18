@@ -1,4 +1,4 @@
-import type { Attachment, AutoApprove, BackgroundJob, ChatMessage, PastPlan, PlanProposalNote, PlanStep, PlanThread, ProjectInstructionsFixed, QueuedMessage, Todo, Usage, Session, EndKind, CutState } from "../../shared/types/index.ts";
+import type { Attachment, AutoApprove, BackgroundJob, ChatMessage, PastPlan, PlanProposalNote, PlanStep, PlanThread, ProjectInstructionsFixed, QueuedMessage, Todo, Usage, Session, EndKind } from "../../shared/types/index.ts";
 import { shownFailure } from "../../shared/harness/index.ts";
 import { cleanPersona } from "../../shared/state/persona.ts";
 import { withSessionDefaults } from "../../shared/state/sessionDefaults.ts";
@@ -29,9 +29,6 @@ export interface SessionState {
   personaText: string | undefined;
   // The project's instructions as the prompt has it (see Session.projectInstructions).
   projectInstructions: ProjectInstructionsFixed | null | undefined;
-  // Where the cut of old tool results stood, kept through the page's saves
-  // (see Session.toolResultCut).
-  toolResultCut: CutState | undefined;
   // Token count after the latest reply.
   usage: Usage | null;
   // Failure of the last reply only.
@@ -84,7 +81,6 @@ export function emptySessionState(): SessionState {
     persona: undefined,
     personaText: undefined,
   projectInstructions: undefined,
-    toolResultCut: undefined,
     usage: null,
     failed: null,
     endedBy: null,
@@ -171,7 +167,6 @@ export function fromSession(
         ? // Only file and text are kept: a chat saved earlier may carry an old `cut` field, which is ignored.
           { file: s.projectInstructions.file, text: s.projectInstructions.text }
         : undefined,
-    toolResultCut: s.toolResultCut,
     usage: s.usage,
     failed: shownFailure(s.failed, running),
     // A run that is still going has not ended.

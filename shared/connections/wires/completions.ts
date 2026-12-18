@@ -94,7 +94,7 @@ export function readUsage(chunk: any): Usage | undefined {
 // as parsed JSON, so llama.cpp's own fields (reasoning_content, timings) are
 // there, just not in its types.
 export async function streamCompletions(
-  { connectorId, kind, model, messages, options, purpose, tools, images, reasoningEffort }: ChatRequest,
+  { connectorId, kind, model, messages, options, purpose, tools, images, reasoningEffort, maxOutput }: ChatRequest,
   onDelta: (d: StreamDelta) => void,
   signal: AbortSignal,
 ): Promise<ChatReply> {
@@ -123,6 +123,9 @@ export async function streamCompletions(
     messages: sent,
     ...sentFields,
     ...(tools?.length ? { tools } : {}),
+    // Only a compaction sets a limit; llama.cpp counts every token it writes
+    // against max_tokens, reasoning included. Otherwise none is sent.
+    ...(maxOutput && maxOutput > 0 ? { max_tokens: maxOutput } : {}),
   };
 
   // Keyed by the fragment's index; the id and name come in the first one.
@@ -164,6 +167,8 @@ export async function streamCompletions(
     usage,
     ...(requestId ? { requestId } : {}),
     ...(stopReason ? { stopReason } : {}),
+    // This wire's word for a reply stopped at max_tokens or the window's end.
+    ...(stopReason === "length" ? { cutAtLimit: true } : {}),
     thinking: conn.thinkingAsked(sentFields),
     ...(effort === undefined ? {} : { effort }),
     thinkingBack,

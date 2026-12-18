@@ -57,7 +57,7 @@ export interface StepFacts {
   compaction: StepCompactionFacts;
 }
 
-// A plan step's own compactions (`stepContext` "compact"): how many got a
+// A plan step's own compactions (`smartTrimming` off): how many got a
 // summary (one saved compaction request each; one that got none is taken back
 // out), and the requests cut as in trim mode because every try failed
 // (replyLog.compactionFallback), by the last try's reason.

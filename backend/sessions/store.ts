@@ -11,10 +11,9 @@ import path from "node:path";
 import { dataDir } from "../platform/dataDir.ts";
 import { openKeys, sealKeys } from "../platform/secrets.ts";
 import type { Experiments } from "../../shared/api.ts";
-import type { Effort, StepContext } from "../../shared/types/index.ts";
+import type { Effort } from "../../shared/types/index.ts";
 import { DEFAULT_VERIFICATION, resolveVerification } from "./verificationKinds.ts";
 import { DEFAULT_STEP_CHECK, resolveStepCheck } from "./stepCheckKinds.ts";
-import { DEFAULT_STEP_CONTEXT, isStepContext } from "./stepContextKinds.ts";
 
 export interface Connector {
   id: string;
@@ -74,12 +73,11 @@ export interface Preferences {
   // here, so old files stay as they are. A saved level always wins; whether it
   // is sent is the connector's call (it must be one the template lists).
   reasoningEffort?: string;
-  // How plan steps keep their requests under the model's window: "trim" (old
-  // tool results and thinking cut back to notes) or "compact" (the step's
-  // history summarised in place). "trim" by default; anything else in the file
-  // reads as "trim". The choices are the server's list in
-  // backend/sessions/stepContextKinds.ts (Settings → Agent).
-  stepContext: StepContext;
+  // Smart trimming (Settings → Agent), one setting for chat replies and plan
+  // steps: on, old tool results and thinking are cut back to notes as a
+  // request grows; off, requests cut nothing. Read once when a run starts
+  // (backend/sessions/runStart.ts). On by default; only a saved false turns it off.
+  smartTrimming: boolean;
   // Record what wicho sends to model servers and what they answer (Settings →
   // Dev; backend/platform/wireRecording.ts). Off by default; a file without
   // it, or with anything but true, reads as off.
@@ -170,7 +168,7 @@ const empty = (): Store => ({
   connectors: [],
   toolsEnabled: true,
   disabledTools: [],
-  preferences: { showContextMeter: true, renderMarkdown: true, showModelName: false, answerVerification: DEFAULT_VERIFICATION, stepCheck: DEFAULT_STEP_CHECK, stepContext: DEFAULT_STEP_CONTEXT, recordWire: false },
+  preferences: { showContextMeter: true, renderMarkdown: true, showModelName: false, answerVerification: DEFAULT_VERIFICATION, stepCheck: DEFAULT_STEP_CHECK, smartTrimming: true, recordWire: false },
   experiments: { ...EXPERIMENT_DEFAULTS },
   models: {},
   checkCommands: {},
@@ -229,24 +227,24 @@ async function loadNow(): Promise<Store> {
   // Older versions kept an "active" connection here; each chat picks its own now.
   delete raw.activeId;
   const connectors: any[] = Array.isArray(raw.connectors) ? raw.connectors : [];
-  // Merge preferences key by key so ones added later get their defaults. "Show
-  // steps" was a preference once; an old file may still hold it, so it's dropped.
-  // So is "fresh context for each plan step", which is now how plans always run.
-  const preferences: Preferences = { ...base.preferences, ...raw.preferences };
-  delete (preferences as any).showSteps;
-  delete (preferences as any).freshPlanSteps;
+  // Merge preferences key by key so ones added later get their defaults, and
+  // keep only the keys this version knows (the defaults' keys, plus the
+  // optional reasoningEffort). A preference that was removed (showSteps,
+  // freshPlanSteps, stepContext, an old verification key) is so dropped on
+  // load and never written again, with no per-key code to keep.
+  const preferences = Object.fromEntries(
+    Object.entries({ ...base.preferences, ...raw.preferences }).filter(([key]) => key in base.preferences || key === "reasoningEffort"),
+  ) as unknown as Preferences;
   // The verification kind: a saved id (under its earlier name answerValidation
   // in an older file), or chosen from an even older file's checkChatAnswers
-  // switch. The old keys are then dropped so they are never written again.
+  // switch, read from the file as it was.
   preferences.answerVerification = resolveVerification(raw.preferences);
-  delete (preferences as any).answerValidation;
-  delete (preferences as any).checkChatAnswers;
   // A step check id this version doesn't know reads as the model check.
   preferences.stepCheck = resolveStepCheck(raw.preferences);
   // Effort is a non-empty string or absent; anything else in the file reads as unset.
   if (typeof preferences.reasoningEffort !== "string" || preferences.reasoningEffort === "") delete preferences.reasoningEffort;
-  // A step mode this version doesn't know reads as "trim".
-  if (!isStepContext(preferences.stepContext)) preferences.stepContext = DEFAULT_STEP_CONTEXT;
+  // Smart trimming is on unless the file says false.
+  preferences.smartTrimming = preferences.smartTrimming !== false;
   // Recording is on only when the file says true; anything else reads as off.
   preferences.recordWire = preferences.recordWire === true;
   // Known experiments only, each a boolean; anything else in the file is dropped.

@@ -1,36 +1,30 @@
-import type { Cleared, CutState, Usage } from "../types/index.ts";
+import type { Cleared, Usage } from "../types/index.ts";
 import { SKILL_TOOL } from "./contextBuckets.ts";
 // Old tool results, left out of what the model is sent. Every request carries
 // the whole chat since contextStart (which only a compaction moves), and in a working chat most of that is
 // tool results (whole files, command output) the model needed once, while it
 // acted on them. Its reply already says what mattered.
 //
-// The rule, the same for every connection, once the whole request reaches the
-// start line (requestLines, reachesStart): the tool results of replies before the last one may be
-// replaced by a one-line stub saying what each was and to call the tool again
-// if needed (so the model looks again instead of guessing). The last reply's
-// results stay whole, for a follow-up like "fix that error", and so do the
-// current reply's while it works. The saved chat is never changed; only what
-// a request carries.
+// The rule, the same for every connection and for chats and plan steps alike
+// (smart trimming, the `smartTrimming` preference, on): once the whole request
+// reaches the start line (requestLines, reachesStart), the whole history's
+// items are one pile, and the oldest are replaced by a one-line stub saying
+// what each was and to call the tool again if needed (so the model looks again
+// instead of guessing), until what is kept is under the cut-back line
+// (wholeCount). The newest are always kept, down to the floor. The saved chat
+// is never changed; only what a request carries. With smart trimming off the
+// requests cut nothing (ChatRequest.keepAll), and compaction does the work.
 //
-// When the cut moves, for the cache: a cache (Anthropic's prompt cache,
-// llama.cpp's) is reused only up to the first thing that differs from the
-// last request, and everything after it is written or processed again. So
-// the cut is decided once per turn and saved with the chat (CutState), and
-// it moves only when that costs nothing extra: when the chat has been idle
-// IDLE_MS (Anthropic's cache has gone, so the history is written again
-// anyway, and shorter), or when enough has piled up behind it
-// (WARM_MOVE_TOKENS) that the chat needs the room. Otherwise the requests go
-// on leaving out what they left out before, and start exactly as the last
-// one did. Replayed over the saved chats, moving it at every user message
-// cost more than not clearing at all when the user answered within five
-// minutes (each move rewrote the whole history while the cache was warm).
+// Each request decides from its own history, so nothing is saved with the
+// chat: the same history always gives the same cut, and the cut moves only
+// when the kept items pass the high mark again.
 //
 // What counts is weight, not the number of calls: a stub in place of a short
-// result saves nothing. One reply whose results are heavy on their own also
-// has its oldest results stubbed: when the ones kept pass the window's high
-// mark, the oldest go until those kept are under its low mark (replyWindow).
-// The gap between the two means the cut moves rarely, for the same reason.
+// result saves nothing. When the items kept pass the window's high mark, the
+// oldest go until those kept are under its low mark (replyWindow). The gap
+// between the two means the cut moves rarely, so a cache (Anthropic's prompt
+// cache, llama.cpp's), which is reused only up to the first thing that differs
+// from the last request, is rewritten rarely too.
 // The marks follow from one measure, the whole request against the window
 // (requestLines): high is the start line minus the request's fixed part, low
 // the cut-back line minus it, never below the floor. On a reply's first
@@ -44,10 +38,6 @@ import { SKILL_TOOL } from "./contextBuckets.ts";
 // connections/anthropic.ts), told how many to keep: the rest after
 // requestCount.
 // llama.cpp: clearOldToolResults below, when the request is built.
-
-// Anthropic's prompt cache lives five minutes from the request that last used it.
-export const IDLE_MS = 5 * 60_000;
-export const WARM_MOVE_TOKENS = 50_000;
 
 // Where one reply's results start to be left out (high) and how far they are
 // cut back to (low), in tokens.
@@ -219,8 +209,9 @@ export const WINDOW_FULL_SHARE = 0.92;
 // Whether the reply's next request cannot fit. The projection, in real tokens, is
 // what can't be left out (as nextResultsWindow counts it) plus the results at
 // their floor: the last three, or RESULTS_FLOOR_TOKENS, whichever is more, but no
-// more than there are. `resultSizes` are this reply's items in characters,
-// oldest first (itemSizes), the ones just made included. False when the window or the real
+// more than there are. `resultSizes` are the items of what the next request
+// sends, in characters, oldest first (itemSizes), the ones just made included;
+// the whole history is cut as one pile. False when the window or the real
 // count is unknown (never stops a reply on a guess). Never looks at which vendor
 // it is. `newestThinkingChars` as in nextResultsWindow: here the reply just made
 // is among `resultSizes` too, so it is taken off what can't be left out.
@@ -264,7 +255,7 @@ export const tokensOf = (chars: number) => Math.ceil(chars / 4);
 // thinking together in message order. A reply with no reasoning has no
 // thinking item. With `thinking` off, the items are the tool results alone.
 // Counts are in items: with thinking on, a count means something else than a
-// count of results, so a saved count must say which it is (CutState).
+// count of results.
 export interface CutItems {
   thinking?: boolean;
 }
@@ -320,15 +311,6 @@ export const reachesStart = (messages: Message[], window: ReplyWindow = DEFAULT_
 const userIndices = (messages: Message[]) => messages.flatMap((m, i) => (m.role === "user" && !m.checkIn && !m.retryNote ? [i] : []));
 const itemsBefore = (messages: Message[], index: number, items: CutItems) => itemIndices(messages, items).filter((i) => i < index).length;
 
-// How many of the oldest items the replies before the last one hold:
-// what the cut would leave out if it moved now. 0 until the request reaches
-// the start line (reachesStart, with `window` the reply's marks).
-export function crossReplyCount(messages: Message[], window: ReplyWindow = DEFAULT_REPLY_WINDOW, items: CutItems = RESULTS_ONLY): number {
-  if (!reachesStart(messages, window, items)) return 0;
-  const users = userIndices(messages);
-  return users.length >= 2 ? itemsBefore(messages, users[users.length - 2], items) : 0;
-}
-
 // For a turn whose own items are heavy: everything before the turn, and its
 // oldest items by weight (cutWithinReply). 0 when the turn isn't heavy: its
 // items alone past the high mark, so the request is past the start line too.
@@ -337,32 +319,6 @@ export function heavyCount(messages: Message[], window: ReplyWindow = DEFAULT_RE
   const from = users.length ? users[users.length - 1] : -1;
   const cut = cutWithinReply(itemSizes(messages.slice(from + 1), items), window);
   return cut ? itemsBefore(messages, from + 1, items) + cut : 0;
-}
-
-// The unit a saved count is in (CutState.unit): none for results alone, as
-// every state saved before items existed; "items" when thinking counts too.
-const cutUnit = (items: CutItems): CutState["unit"] => (items.thinking ? "items" : undefined);
-
-// A cut state to save, marked with the unit its count is in.
-export const cutState = (from: number, count: number, lastRequestAt: number, items: CutItems = RESULTS_ONLY): CutState => {
-  const unit = cutUnit(items);
-  return unit ? { from, count, lastRequestAt, unit } : { from, count, lastRequestAt };
-};
-
-// At the start of a turn: how many of the oldest items its requests leave
-// out. `messages` is the history since `from`, the new message included.
-// A saved count in another unit than `items` (an old count of results with
-// thinking on, or the reverse) is treated as no saved count: the cut starts
-// from what the history proposes, never from a misread number. `window` is the
-// turn's first request's marks (replyWindow), which say when the request
-// reaches the start line; left out, the fixed ones.
-export function turnCount(messages: Message[], saved: CutState | undefined, from: number, now: number, items: CutItems = RESULTS_ONLY, window: ReplyWindow = DEFAULT_REPLY_WINDOW): number {
-  const proposal = crossReplyCount(messages, window, items);
-  const stored = saved && saved.from === from && saved.unit === cutUnit(items) ? saved.count : undefined;
-  if (stored === undefined) return proposal;
-  if (proposal <= stored) return stored;
-  const pending = itemIndices(messages, items).slice(stored, proposal).reduce((n, i) => n + tokensOf(itemSize(messages[i])), 0);
-  return now - saved!.lastRequestAt >= IDLE_MS || pending >= WARM_MOVE_TOKENS ? proposal : stored;
 }
 
 // A plan that just finished: none of its steps is still running or waiting,
@@ -376,21 +332,20 @@ export function justFinishedPlan(messages: Message[], steps: { id: string; statu
   return messages.some((m) => m.planStep && steps.some((s) => s.id === m.planStep));
 }
 
-// How many of the oldest results one request leaves out: the turn's count
-// (turnCount), or more when the turn is heavy on its own. Without a turn's
-// count (a plan step, a side question, a page's own request), it is decided
-// from the history alone, as if the cut moved at every user message. `window`
-// is the reply's (replyWindow); left out, the fixed one. Counted in items.
-export function requestCount(messages: Message[], turn?: number, window: ReplyWindow = DEFAULT_REPLY_WINDOW, items: CutItems = RESULTS_ONLY): number {
-  if (turn === undefined) return Math.max(crossReplyCount(messages, window, items), heavyCount(messages, window, items), wholeCount(messages, window, items));
-  return Math.max(turn, heavyCount(messages, window, items));
+// How many of the oldest items one request leaves out, decided from the
+// history it sends alone, the same for a chat reply, a plan step, a side
+// question and a page's own request: the whole history by weight (wholeCount),
+// or more when the newest reply is heavy on its own (heavyCount). No reply is
+// kept whole for being the last one: the newest items are kept down to the
+// floor, whatever reply they belong to. `window` is the reply's (replyWindow);
+// left out, the fixed one. Counted in items.
+export function requestCount(messages: Message[], window: ReplyWindow = DEFAULT_REPLY_WINDOW, items: CutItems = RESULTS_ONLY): number {
+  return Math.max(heavyCount(messages, window, items), wholeCount(messages, window, items));
 }
 
-// Without a turn's count, the oldest items of the whole history by weight
-// (cutWithinReply) once the request reaches the start line. A plan step's
-// history starts at its own message, so after a retry note crossReplyCount
-// leaves nothing out and heavyCount only cuts a heavy newest reply: the step's
-// earlier replies were never cut and the request could pass the window.
+// The oldest items of the whole history by weight (cutWithinReply) once the
+// request reaches the start line: every reply's items are one pile, cut oldest
+// first until what is kept is under the low mark, the newest always kept.
 function wholeCount(messages: Message[], window: ReplyWindow, items: CutItems): number {
   if (!reachesStart(messages, window, items)) return 0;
   return cutWithinReply(itemSizes(messages, items), window);

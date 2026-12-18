@@ -5,8 +5,8 @@ import type { ChatMessage } from "../types/index";
 import { STEP_REPORTS_INTRO } from "../harness/index";
 
 // A request after a finished plan sends one report per step in place of the
-// steps' messages (planReports.ts), and the turn's tool-result cut, counted on
-// the full history, still lands on the same results.
+// steps' messages (planReports.ts), and the request's tool-result cut is
+// counted on what it sends.
 
 function serve() {
   const requests: any[] = [];
@@ -77,21 +77,19 @@ describe("streamChat with step reports", () => {
     expect(texts.indexOf(report[0].content)).toBeLessThan(texts.indexOf("what now?"));
   });
 
-  it("moves the turn's cut so it still leaves out the same surviving results", async () => {
+  it("counts the cut on what is sent: the steps' results go with the reports, the rest are whole under the start line", async () => {
     const requests = serve();
-    // Counted on the full history, 3 = a1, s1 and s2: the steps' two go with
-    // the reports, so only a1 is left out and b1 is still sent whole.
-    const reply = await run({ messages: history, stepReports: reports, clearCount: 3 });
+    const reply = await run({ messages: history, stepReports: reports });
     const results: any[] = requests[0].messages.filter((m: any) => m.role === "tool");
     expect(results.map((m) => m.tool_call_id)).toEqual(["a1", "b1"]);
-    expect(results[0].content).not.toContain("A".repeat(100));
+    expect(results[0].content).toBe("A".repeat(2000));
     expect(results[1].content).toBe("B".repeat(2000));
-    expect(reply.usage!.clearedResults).toBe(1);
+    expect(reply.usage!.clearedResults ?? 0).toBe(0);
   });
 
   it("sends the messages as they are without reports", async () => {
     const requests = serve();
-    await run({ messages: history, clearCount: 1 });
+    await run({ messages: history });
     const results: any[] = requests[0].messages.filter((m: any) => m.role === "tool");
     expect(results.map((m) => m.tool_call_id)).toEqual(["a1", "s1", "s2", "b1"]);
     expect(JSON.stringify(requests[0].messages)).not.toContain(STEP_REPORTS_INTRO);

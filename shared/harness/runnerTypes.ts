@@ -3,7 +3,7 @@
 // either importing the other. No React in this file.
 
 import type { Host } from "./host.ts";
-import type { AccessRequest, VerificationResult, VerificationUsage, Approval, AttachmentTarget, Picked, Connector, Model, ModelOptions, PlanStep, Session, StepContext, ToolContext } from "../types/index.ts";
+import type { AccessRequest, VerificationResult, VerificationUsage, Approval, AttachmentTarget, Picked, Connector, Model, ModelOptions, PlanStep, Session, ToolContext } from "../types/index.ts";
 
 // What a tool call can wait on the user for, and their answer: allow or deny,
 // or, for a path, the files or folders they picked in its place. "plan" is for a
@@ -45,9 +45,11 @@ export interface RunnerEnv {
   // means on, today's behaviour; false skips it, and the step counts as done when
   // its reply ends without an error (the folder's check command still runs).
   checkSteps?: boolean;
-  // How plan steps keep their requests under the window (the `stepContext`
-  // preference, read when the run starts). Left out means "trim".
-  stepContext?: StepContext;
+  // Settings → Agent, "Smart trimming" (the `smartTrimming` preference), read
+  // when the run starts, for chat replies and plan steps alike: on, old tool
+  // results and thinking are cut back to notes as the request grows; off, the
+  // requests cut nothing. Left out means on.
+  smartTrimming?: boolean;
 }
 
 // What a reply needs from its runner: the live session, a way to change it,

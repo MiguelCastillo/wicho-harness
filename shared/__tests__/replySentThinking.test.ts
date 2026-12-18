@@ -54,8 +54,8 @@ const history: ChatMessage[] = [
 const older: ChatMessage[] = [...history, { role: "assistant", content: "done" }, { role: "user", content: "thanks" }];
 // The same turns made long (a big result, 180k tokens, past the start line
 // with no window known; each thinking an item), before two newer user
-// messages: the cut leaves out both replies' thinking, and only the reply
-// after them, kept, goes with its thinking.
+// messages: the cut leaves out the oldest items by weight, the first thinking
+// and the big result, and the two thinkings after them go back.
 const think = (label: string) => `${label} ${"x".repeat(1_200)}`;
 const long: ChatMessage[] = [
   { role: "user", content: "read it" },
@@ -102,7 +102,7 @@ describe("the Completions wire reports what it sent", () => {
   it("thinkingBack counts turns before the last user message in a short chat, and only the kept ones in a long one", async () => {
     props = levels([], true);
     expect((await send({ api: "openai", messages: older })).thinkingBack).toBe(2);
-    expect((await send({ api: "openai", messages: long })).thinkingBack).toBe(1);
+    expect((await send({ api: "openai", messages: long })).thinkingBack).toBe(2);
   });
 });
 
@@ -118,7 +118,7 @@ describe("the Messages wire reports what it sent", () => {
     props = levels(["low", "medium"], true);
     expect((await send({ api: "anthropic", purpose: { kind: "background" } })).thinkingBack).toBe(0);
     expect((await send({ api: "anthropic", messages: older })).thinkingBack).toBe(2);
-    expect((await send({ api: "anthropic", messages: long })).thinkingBack).toBe(1);
+    expect((await send({ api: "anthropic", messages: long })).thinkingBack).toBe(2);
   });
 
   it("a llama connection with no effort listed: none reported", async () => {

@@ -23,7 +23,7 @@ export { readUsage } from "./connections/wires/completions.ts";
 import { closeOpenToolCalls, countBuckets, scaleBuckets, toolResultSizes, clearOldToolResults, clearedBy, cutItemsFor, keptItemTokens, oldResults, replyWindow, requestCount, rereads, resultCount, thinkingReadBacks, withStepReports, withoutOldThinking } from "./harness/index.ts";
 import { type Connection, type Experiments, type ThinkingBack, type VendorPreferences, capabilitiesFromList, connection } from "./connections/index.ts";
 import { installedDetails } from "./models/modelCapabilities.ts";
-import type { ToolCall, ChatMessage, StreamDelta, ChatRequest, ChatReply, Kind, Api, Buckets, ToolResultSize, Cleared, Model, Connector, ModelDetails, ModelOptions, Purpose, Capabilities, ToolOutcome, ToolCallContext, ToolContext, ProjectInstructionsFixed, Attachment, AttachmentTarget, Session, FolderProblem, SessionSummary, Todo, BackgroundJob, JobRegistryEntry, WorktreeStatus, Effort, StepContext } from "./types/index.ts";
+import type { ToolCall, ChatMessage, StreamDelta, ChatRequest, ChatReply, Kind, Api, Buckets, ToolResultSize, Cleared, Model, Connector, ModelDetails, ModelOptions, Purpose, Capabilities, ToolOutcome, ToolCallContext, ToolContext, ProjectInstructionsFixed, Attachment, AttachmentTarget, Session, FolderProblem, SessionSummary, Todo, BackgroundJob, JobRegistryEntry, WorktreeStatus, Effort } from "./types/index.ts";
 import type { Trajectory } from "./sessions/trajectory.ts";
 export { EFFORTS, isEffort, type Experiments } from "./connections/index.ts";
 
@@ -594,9 +594,10 @@ export interface Preferences {
   // default (medium where the model lists it) when it builds a request. The
   // default is not saved here. Send "" to go back to that.
   reasoningEffort?: string;
-  // How plan steps keep their requests under the window (Settings → Agent):
-  // the id of one of the server's step context kinds, "trim" or "compact".
-  stepContext: StepContext;
+  // Smart trimming (Settings → Agent), for chats and plan steps alike: on,
+  // old tool results and thinking are cut back to notes as a request grows;
+  // off, requests cut nothing. On by default.
+  smartTrimming: boolean;
   // Record what wicho sends to model servers and receives (Settings → Dev).
   // Off by default.
   recordWire: boolean;
@@ -615,20 +616,12 @@ export interface StepCheckKind {
   label: string;
   description: string;
 }
-// One plan-step context choice the server offers ("trim" or "compact"). The
-// server owns the list; the page only draws it.
-export interface StepContextKind {
-  id: StepContext;
-  label: string;
-  description: string;
-}
 // What the preferences routes answer: the saved preferences, plus the server's
-// lists of verification kinds, step check kinds and step context kinds to draw
-// (never saved, never sent back).
+// lists of verification kinds and step check kinds to draw (never saved,
+// never sent back).
 export interface PreferencesAnswer extends Preferences {
   verificationKinds: VerificationKind[];
   stepCheckKinds: StepCheckKind[];
-  stepContextKinds: StepContextKind[];
 }
 export const getPreferences = () => call<PreferencesAnswer>("GET", "/api/preferences");
 export const updatePreferences = (changes: Partial<Preferences>) => call<PreferencesAnswer>("PATCH", "/api/preferences", changes);
@@ -1161,8 +1154,7 @@ export async function streamChat(req: ChatRequest, onDelta: (d: StreamDelta) => 
   let repaired = { ...req, messages: closeOpenToolCalls(req.messages.filter((m) => !m.cutOff && !m.endedEmpty)) };
   // A finished plan's steps are sent as one report each, not their history
   // (planReports.ts), before anything is counted, so the counts are of what is
-  // sent. The turn's cut was counted on the full history: the step items it
-  // covered are gone, so it shrinks by those and still ends at the same item.
+  // sent.
   // Thinking sent back as plain text shares the results' budget (CutItems in
   // toolResults.ts): asked of the connection, as the harness asks it for the
   // turn's count, so both count the same items, here and in the cut below.
@@ -1170,11 +1162,9 @@ export async function streamChat(req: ChatRequest, onDelta: (d: StreamDelta) => 
   // the cut weighs exactly when this form sends it.
   const back = await thinkingSentBack(req.connectorId, req.model, req.kind, req.purpose);
   const items = cutItemsFor(back);
-  let clearCount = req.clearCount;
   if (req.stepReports?.length) {
-    const { messages, removedItems } = withStepReports(repaired.messages, req.stepReports, items);
+    const { messages } = withStepReports(repaired.messages, req.stepReports, items);
     repaired = { ...repaired, messages };
-    if (clearCount !== undefined) clearCount -= removedItems.filter((i) => i < clearCount!).length;
   }
   // Old tool results aren't sent again (toolResults.ts): left out here, or by
   // the server where it does that itself. The saved chat keeps them.
@@ -1187,8 +1177,8 @@ export async function streamChat(req: ChatRequest, onDelta: (d: StreamDelta) => 
   // Once the reply has measured what its last request really cost, the
   // harness sends marks worked out from that instead (resultsWindow).
   const fixed = { messages: repaired.messages, items, tools: req.tools, toolsTokens: req.toolsTokens, scale: req.fixedScale };
-  // A request that keeps everything (a plan step that compacts instead) cuts nothing.
-  const count = req.keepAll ? 0 : requestCount(repaired.messages, clearCount, req.resultsWindow ?? replyWindow(req.contextSize, fixed), items);
+  // A request that keeps everything (smart trimming off, a compaction) cuts nothing.
+  const count = req.keepAll ? 0 : requestCount(repaired.messages, req.resultsWindow ?? replyWindow(req.contextSize, fixed), items);
   const cleared = clearedBy(repaired.messages, count, { outlines: here, items });
   if (here) repaired = { ...repaired, messages: clearOldToolResults(repaired.messages, count, items) };
   // Anthropic is told how many tool results to keep: the count is in items, so

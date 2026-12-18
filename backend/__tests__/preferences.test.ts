@@ -317,7 +317,7 @@ describe("the record model traffic preference with no settings file", () => {
   });
 });
 
-describe("the step context preference", () => {
+describe("the removed step context preference", () => {
   const settingsFile = () => path.join(dataDir(home.dir), "settings.json");
   const writeSettings = (preferences: object) => {
     mkdirSync(dataDir(home.dir), { recursive: true });
@@ -325,53 +325,81 @@ describe("the step context preference", () => {
   };
   const savedPreferences = () => JSON.parse(readFileSync(settingsFile(), "utf8")).preferences;
 
-  it("is trim by default and for an old file", async () => {
+  // The user's file holds stepContext "trim" today. It is read and returned by
+  // nobody, and the first save writes the preferences without it: load keeps
+  // only the keys this version knows, so no code names the old key.
+  it("is no longer read, returned or accepted, and the next save drops it from the file", async () => {
+    for (const value of ["trim", "compact"]) {
+      writeSettings({ stepContext: value, renderMarkdown: false });
+      const prefs = (await load()).preferences;
+      expect(prefs).not.toHaveProperty("stepContext");
+      expect(prefs.renderMarkdown).toBe(false);
+      expect((await invoke("GET")).body).not.toHaveProperty("stepContext");
+      expect((await invoke("GET")).body).not.toHaveProperty("stepContextKinds");
+      expect((await invoke("PATCH", { renderMarkdown: true })).body).not.toHaveProperty("stepContext");
+      expect(savedPreferences()).not.toHaveProperty("stepContext");
+      expect(savedPreferences().renderMarkdown).toBe(true);
+    }
+    await expect(invoke("PATCH", { stepContext: "trim" })).rejects.toThrow(/Invalid preference: stepContext/);
+  });
+});
+
+describe("removed preferences in an old file", () => {
+  const settingsFile = () => path.join(dataDir(home.dir), "settings.json");
+  const savedPreferences = () => JSON.parse(readFileSync(settingsFile(), "utf8")).preferences;
+
+  it("drops every key this version doesn't know on the next save, and keeps the known ones", async () => {
+    mkdirSync(dataDir(home.dir), { recursive: true });
+    writeFileSync(
+      settingsFile(),
+      JSON.stringify({ preferences: { showSteps: false, freshPlanSteps: true, stepContext: "compact", someday: 1, reasoningEffort: "high", recordWire: true } }),
+    );
+    await invoke("PATCH", { renderMarkdown: false });
+    const saved = savedPreferences();
+    for (const gone of ["showSteps", "freshPlanSteps", "stepContext", "someday"]) expect(saved).not.toHaveProperty(gone);
+    expect(saved).toMatchObject({ reasoningEffort: "high", recordWire: true, renderMarkdown: false, smartTrimming: true });
+  });
+});
+
+describe("the smart trimming preference", () => {
+  const settingsFile = () => path.join(dataDir(home.dir), "settings.json");
+  const writeSettings = (preferences: object) => {
+    mkdirSync(dataDir(home.dir), { recursive: true });
+    writeFileSync(settingsFile(), JSON.stringify({ preferences }));
+  };
+  const savedPreferences = () => JSON.parse(readFileSync(settingsFile(), "utf8")).preferences;
+
+  it("is on with no settings file, and for a file saved before it existed", async () => {
+    rmSync(settingsFile(), { force: true });
+    expect((await load()).preferences.smartTrimming).toBe(true);
     writeSettings({ renderMarkdown: false });
-    expect((await load()).preferences.stepContext).toBe("trim");
-    expect((await invoke("GET")).body.stepContext).toBe("trim");
+    expect((await load()).preferences.smartTrimming).toBe(true);
+    expect((await invoke("GET")).body.smartTrimming).toBe(true);
   });
 
-  it("reads a value it doesn't know as trim, and the route reports trim", async () => {
-    writeSettings({ stepContext: "summarise" });
-    expect((await load()).preferences.stepContext).toBe("trim");
-    expect((await invoke("GET")).body.stepContext).toBe("trim");
-    writeSettings({ stepContext: true });
-    expect((await load()).preferences.stepContext).toBe("trim");
-    expect((await invoke("GET")).body.stepContext).toBe("trim");
+  it("reads anything but false in the file as on", async () => {
+    for (const value of ["no", 0, null, "false", {}]) {
+      writeSettings({ smartTrimming: value });
+      expect((await load()).preferences.smartTrimming).toBe(true);
+    }
+    writeSettings({ smartTrimming: false });
+    expect((await load()).preferences.smartTrimming).toBe(false);
   });
 
-  it("reports the saved value on the route", async () => {
-    writeSettings({ stepContext: "compact" });
-    expect((await invoke("GET")).body.stepContext).toBe("compact");
-    expect((await invoke("PATCH", { renderMarkdown: true })).body.stepContext).toBe("compact");
-  });
-
-  it("comes with the server's list of choices on every answer, which is never saved", async () => {
-    writeSettings({ stepContext: "compact" });
-    const kinds = [
-      { id: "trim", label: "Trim old tool results and thinking (default)", description: expect.any(String) },
-      { id: "compact", label: "Summarize the step when it gets long", description: expect.any(String) },
-    ];
-    expect((await invoke("GET")).body.stepContextKinds).toEqual(kinds);
-    expect((await invoke("PATCH", { stepContext: "trim" })).body.stepContextKinds).toEqual(kinds);
-    expect(savedPreferences()).not.toHaveProperty("stepContextKinds");
-    expect((await load()).preferences).not.toHaveProperty("stepContextKinds");
-    await expect(invoke("PATCH", { stepContextKinds: [] })).rejects.toThrow(/Invalid preference/);
-  });
-
-  it("saves compact through the route, and back to trim", async () => {
+  it("is saved off through the route, read back, and turned on again", async () => {
     writeSettings({});
-    expect((await invoke("PATCH", { stepContext: "compact" })).body.stepContext).toBe("compact");
-    expect(savedPreferences().stepContext).toBe("compact");
-    expect((await load()).preferences.stepContext).toBe("compact");
-    expect((await invoke("PATCH", { stepContext: "trim" })).body.stepContext).toBe("trim");
+    expect((await invoke("PATCH", { smartTrimming: false })).body.smartTrimming).toBe(false);
+    expect(savedPreferences().smartTrimming).toBe(false);
+    expect((await load()).preferences.smartTrimming).toBe(false);
+    expect((await invoke("GET")).body.smartTrimming).toBe(false);
+    expect((await invoke("PATCH", { renderMarkdown: true })).body.smartTrimming).toBe(false);
+    expect((await invoke("PATCH", { smartTrimming: true })).body.smartTrimming).toBe(true);
   });
 
-  it("refuses any other value, and saves nothing", async () => {
-    writeSettings({ stepContext: "compact" });
-    await expect(invoke("PATCH", { stepContext: "summarise" })).rejects.toThrow(/Invalid preference: stepContext/);
-    await expect(invoke("PATCH", { stepContext: 1 })).rejects.toThrow(/Invalid preference: stepContext/);
-    await expect(invoke("PATCH", { stepContext: "" })).rejects.toThrow(/Invalid preference: stepContext/);
-    expect(savedPreferences()).toEqual({ stepContext: "compact" });
+  it("must be a boolean, and a bad value saves nothing", async () => {
+    writeSettings({ smartTrimming: false });
+    await expect(invoke("PATCH", { smartTrimming: "on" })).rejects.toThrow(/Invalid preference: smartTrimming/);
+    await expect(invoke("PATCH", { smartTrimming: 1 })).rejects.toThrow(/Invalid preference: smartTrimming/);
+    expect(savedPreferences()).toEqual({ smartTrimming: false });
   });
 });

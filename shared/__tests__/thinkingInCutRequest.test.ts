@@ -76,7 +76,7 @@ for (let i = 0; i < 7; i++) {
 const keeps = { chat_template_caps: { supports_preserve_reasoning: true } };
 
 const llama = (req: object): Promise<ChatReply> =>
-  streamChat({ connectorId: "c1", kind: "llama", api: "openai", model: "q", purpose: { kind: "reply", round: 7 }, messages: history, clearCount: 0, ...req } as any, () => {}, new AbortController().signal);
+  streamChat({ connectorId: "c1", kind: "llama", api: "openai", model: "q", purpose: { kind: "reply", round: 7 }, messages: history, ...req } as any, () => {}, new AbortController().signal);
 
 // How many of the seven results went out whole.
 const wholeResults = () => bodies[0].messages.filter((m: any) => m.role === "tool" && m.content.length === 20_000).length;
@@ -116,14 +116,14 @@ describe("thinking in the cut of one request", () => {
       { role: "assistant", content: "", reasoning: "n".padEnd(20_000, "t"), toolCalls: [{ id: "k", name: "load_skill", arguments: "{}" }] },
       { role: "tool", toolCallId: "k", content: "s".padEnd(4_000, "x") },
     ];
-    const reply = await llama({ contextSize: 196_608, messages, clearCount: 1 });
+    const reply = await llama({ contextSize: 196_608, messages });
     expect(JSON.stringify(bodies[0].messages)).toContain("n".padEnd(20_000, "t"));
     expect(reply.usage!.keptResultTokens).toBe(5_000 + 1_000);
   });
 
   it("signed (Claude): unchanged, results alone", async () => {
     const reply = await streamChat(
-      { connectorId: "c1", kind: "anthropic", api: "anthropic", model: "claude-sonnet-5-5", purpose: { kind: "reply", round: 7 }, messages: history, clearCount: 0, contextSize: 196_608 } as any,
+      { connectorId: "c1", kind: "anthropic", api: "anthropic", model: "claude-sonnet-5-5", purpose: { kind: "reply", round: 7 }, messages: history, contextSize: 196_608 } as any,
       () => {},
       new AbortController().signal,
     );
@@ -162,7 +162,7 @@ describe("read-backs of dropped thinking are counted on the reply", () => {
   });
 });
 
-// A plan step has no turn's count: after a retry note its first reply's items
+// A retried plan step, cut as every request is: after a retry note its first reply's items
 // are cut across the whole history (wholeCount in toolResults.ts). The cut
 // first-reply result gets its note and the cut thinking its id note, the same
 // way a chat's cut does, and a read_thinking of that id is a read-back.
@@ -176,10 +176,10 @@ describe("a retried plan step: the first reply's cut items get their notes", () 
   ];
   const noteIds = (body: any) => [...JSON.stringify(body.messages).matchAll(/id (th-[0-9a-f]{16})\)/g)].map((m) => m[1]);
 
-  it("no turn's count: the first result is a note, the first thinking an id note, the newest stay whole", async () => {
+  it("the whole history by weight: the first result is a note, the first thinking an id note, the newest stay whole", async () => {
     props = keeps;
     responseFor = (body) => toolCalls([{ name: "read_thinking", arguments: JSON.stringify({ id: noteIds(body)[0] }) }]);
-    const reply = await llama({ contextSize: 80_000, messages: step, clearCount: undefined });
+    const reply = await llama({ contextSize: 80_000, messages: step });
     const sent = bodies[0].messages;
     const first = sent.find((m: any) => m.role === "tool" && m.tool_call_id === "c0");
     expect(first.content).toContain("[Removed to save space: the result of read_file");
@@ -191,11 +191,11 @@ describe("a retried plan step: the first reply's cut items get their notes", () 
     expect(sent.find((m: any) => m.tool_call_id === "c6").content).toBe("6:".padEnd(20_000, "x"));
   });
 
-  // A step whose stepContext is "compact" compacts instead (shared/harness/compact.ts):
+  // With smartTrimming off, a chat reply or a plan step cuts nothing:
   // its requests carry keepAll and cut nothing, the same history included.
   it("keepAll: nothing is cut, every result and thinking goes whole", async () => {
     props = keeps;
-    const reply = await llama({ contextSize: 80_000, messages: step, clearCount: undefined, keepAll: true });
+    const reply = await llama({ contextSize: 80_000, messages: step, keepAll: true });
     const sent = JSON.stringify(bodies[0].messages);
     expect(sent).not.toContain("[Removed to save space");
     expect(noteIds(bodies[0])).toEqual([]);
@@ -229,7 +229,7 @@ describe("a step sent from its summary: the cut items after it get their notes",
   it("nothing before the summary is sent; the oldest after it are notes with ids of their thinking", async () => {
     props = keeps;
     responseFor = (body) => toolCalls([{ name: "read_thinking", arguments: JSON.stringify({ id: noteIds(body)[0] }) }]);
-    const reply = await llama({ contextSize: 80_000, messages: stepHistory(saved, "s1"), clearCount: undefined });
+    const reply = await llama({ contextSize: 80_000, messages: stepHistory(saved, "s1") });
     const sent = bodies[0].messages;
     const text = JSON.stringify(sent);
     expect(text).not.toContain("old0:");

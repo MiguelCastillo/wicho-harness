@@ -24,10 +24,11 @@ const runners = await import("../sessions/runners.ts");
 const reads = await import("../tools/reads.ts");
 const { compactInstruction } = await import("../prompt/compactInstruction.ts");
 
-// Compaction on the server (shared/harness/compact.ts): after a reply that leaves the chat
-// past the threshold, or before a message when there is no room left, or when
-// the Compact session button asks, the model is asked for a summary as one more
-// reply in the same run. The replies are fakes (what makeReply would do), so no
+// Compaction on the server (shared/harness/compact.ts): before a message when
+// the chat's last request reached 92% of the window, or when the Compact
+// session button asks, the model is asked for a summary as one more reply in
+// the same run. Never after a reply: a reply that reaches the line compacts
+// inside itself (agent.ts, tested in stepCompactionTurn.test.ts). The replies are fakes (what makeReply would do), so no
 // model is needed. The model's window here is 1000 tokens.
 
 const env = {
@@ -114,83 +115,97 @@ afterEach(async () => {
   files.clear();
 });
 
-describe("compaction after a reply", () => {
-  it("asks for no summary while the chat is under the threshold", async () => {
-    save("a");
-    contextAfterReply = 599;
-    await turn("a");
-    expect(calls.map((c) => c.compact)).toEqual([false]);
-    expect(fileOf("a").contextStart).toBe(0);
-  });
+// The compaction line before a message: 92% of the window (COMPACT_SHARE).
+const AT_LINE = 920;
 
-  it("asks for a summary as one more reply once the chat is past it, and moves the history start to the request", async () => {
-    save("a");
-    contextAfterReply = 600;
-    await turn("a");
-    expect(calls.map((c) => c.compact)).toEqual([false, true]);
-    expect(calls[1].text).toBe(await compactInstruction());
+describe("no compaction after a reply", () => {
+  it("asks for no summary after a reply, however full it left the chat: a reply compacts inside itself", async () => {
+    for (const after of [100, 600, AT_LINE, 990]) {
+      save("a");
+      calls = [];
+      contextAfterReply = after;
+      await turn("a");
+      expect(calls.map((c) => c.compact)).toEqual([false]);
+      expect(fileOf("a").contextStart).toBe(0);
+      await runners.resetRunners();
+    }
+  });
+});
+
+describe("compaction before a message", () => {
+  it("asks for a summary as one more reply when the last request reached 92%, and moves the history start to the request", async () => {
+    save("a", hello, { usage: { contextTokens: AT_LINE } });
+    await turn("a", "Next question");
+    expect(calls.map((c) => c.compact)).toEqual([true, false]);
+    expect(calls[0].text).toBe(await compactInstruction());
     const saved = fileOf("a");
-    // Nothing was deleted: the request and the summary follow the reply.
-    expect(saved.messages).toHaveLength(hello.length + 4);
+    // Nothing was deleted: the request and the summary follow the chat, then the message.
     expect(saved.messages.slice(0, hello.length)).toEqual(hello);
-    expect(saved.messages[hello.length + 2]).toMatchObject({ role: "user", content: await compactInstruction(), compaction: true });
-    expect(saved.messages[hello.length + 3]).toMatchObject({ role: "assistant", content: "The summary.", compaction: true });
-    expect(saved.contextStart).toBe(hello.length + 2);
-    // The token count was of the old history, so it is gone until the next reply.
-    expect(saved.usage).toBeNull();
+    expect(saved.messages[hello.length]).toMatchObject({ role: "user", content: await compactInstruction(), compaction: true });
+    expect(saved.messages[hello.length + 1]).toMatchObject({ role: "assistant", content: "The summary.", compaction: true });
+    expect(saved.contextStart).toBe(hello.length);
+    // The reply after it starts from the chat as the summary left it.
+    expect(calls[1].before.at(-1)).toMatchObject({ role: "assistant", content: "The summary.", compaction: true });
+    expect(saved.messages.at(-1)).toMatchObject({ role: "assistant", content: "Fine." });
     expect(saved.failed ?? null).toBeNull();
   });
 
+  it("goes straight to the message under the line, 60% or 91.9% alike", async () => {
+    for (const tokens of [600, AT_LINE - 1]) {
+      save("a", hello, { usage: { contextTokens: tokens } });
+      calls = [];
+      await turn("a");
+      expect(calls.map((c) => c.compact)).toEqual([false]);
+      await runners.resetRunners();
+    }
+  });
+
   it("makes the model forget which files it has read, so it reads them again before a change", async () => {
-    save("a");
+    save("a", hello, { usage: { contextTokens: AT_LINE } });
     reads.markRead("a", "/f.txt", "text");
     expect(() => reads.requireRead("a", "/f.txt", "text")).not.toThrow();
-    contextAfterReply = 900;
     await turn("a");
     expect(() => reads.requireRead("a", "/f.txt", "text")).toThrow(/read \/f\.txt with read_file/);
   });
 
-  it("puts the chat back as it was when there is no summary, without failing the reply", async () => {
-    save("a");
-    contextAfterReply = 900;
+  it("puts the chat back as it was when there is no summary, and answers the message anyway", async () => {
+    save("a", hello, { usage: { contextTokens: 1200 } });
     summaryText = "  ";
-    const run = await startedAt("a");
-    await run.done;
+    await turn("a", "Next question");
+    expect(calls.map((c) => c.compact)).toEqual([true, false]);
     const saved = fileOf("a");
-    expect(saved.messages).toEqual([...hello, { role: "user", content: "And now?" }, { role: "assistant", content: "Fine." }]);
+    expect(saved.messages).toEqual([...hello, { role: "user", content: "Next question" }, { role: "assistant", content: "Fine." }]);
     expect(saved.contextStart).toBe(0);
-    // The token count is the one the reply left, not the failed request's.
-    expect(saved.usage).toMatchObject({ contextTokens: 900 });
     expect(saved.failed ?? null).toBeNull();
     expect(hub.liveRun("a")).toBeNull();
   });
 
-  it("tries again after the next reply, a limited number of times in a row", async () => {
-    save("a");
-    contextAfterReply = 900;
+  it("tries again before the next message, a limited number of times in a row", async () => {
+    save("a", hello, { usage: { contextTokens: 950 } });
+    contextAfterReply = 950;
     summaryText = "";
     for (let i = 0; i < MAX_COMPACT_TRIES + 2; i++) await turn("a", `m${i}`);
-    // Each reply, then a try after it, until the tries are used up.
+    // A try before each message, until the tries are used up.
     expect(calls.filter((c) => c.compact)).toHaveLength(MAX_COMPACT_TRIES);
     expect(calls).toHaveLength(MAX_COMPACT_TRIES + 2 + MAX_COMPACT_TRIES);
   });
 
-  it("counts from zero again once a reply leaves the chat under the threshold", async () => {
-    save("a");
-    contextAfterReply = 900;
+  it("counts from zero again once a reply leaves the chat under the line", async () => {
+    save("a", hello, { usage: { contextTokens: 950 } });
+    contextAfterReply = 950;
     summaryText = "";
     for (let i = 0; i < MAX_COMPACT_TRIES; i++) await turn("a", `m${i}`);
     contextAfterReply = 100;
     await turn("a", "short");
+    contextAfterReply = 950;
+    await turn("a", "full again");
     calls = [];
-    contextAfterReply = 900;
     await turn("a", "again");
-    expect(calls.map((c) => c.compact)).toEqual([false, true]);
+    expect(calls.map((c) => c.compact)).toEqual([true, false]);
   });
 
   it("does not count Stop during the summary as a failed try", async () => {
-    save("a");
-    contextAfterReply = 900;
+    save("a", hello, { usage: { contextTokens: 950 } });
     duringCompaction = () => void runners.stopRun("a").catch(() => {});
     summaryText = "";
     for (let i = 0; i < MAX_COMPACT_TRIES + 1; i++) {
@@ -203,15 +218,13 @@ describe("compaction after a reply", () => {
 
 describe("what the user is told", () => {
   it("nothing when it worked: the divider says so", async () => {
-    save("a");
-    contextAfterReply = 900;
+    save("a", hello, { usage: { contextTokens: 950 } });
     await turn("a");
     expect(endErrors().every((e) => !e)).toBe(true);
   });
 
   it('"Session compaction failed." when there was no summary', async () => {
-    save("a");
-    contextAfterReply = 900;
+    save("a", hello, { usage: { contextTokens: 950 } });
     summaryText = "";
     await turn("a");
     expect(endErrors()).toEqual([COMPACT_FAILED]);
@@ -227,8 +240,7 @@ describe("what the user is told", () => {
   });
 
   it("nothing when the user stopped it", async () => {
-    save("a");
-    contextAfterReply = 900;
+    save("a", hello, { usage: { contextTokens: 950 } });
     duringCompaction = () => void runners.stopRun("a").catch(() => {});
     summaryText = "";
     await turn("a");
@@ -237,8 +249,7 @@ describe("what the user is told", () => {
 
   it("doesn't pause the queue: a message waiting for the reply still goes", async () => {
     const item = { id: "q1", text: "queued", options: { connectorId: "c", model: "m", toolsOn: true, modelOptions: {}, planning: false }, queuedAt: 1 };
-    save("a", hello, { queue: [item] });
-    contextAfterReply = 900;
+    save("a", hello, { queue: [item], usage: { contextTokens: 950 } });
     summaryText = "";
     const sent: string[] = [];
     const run = await runners.startTurn(
@@ -254,34 +265,6 @@ describe("what the user is told", () => {
   });
 });
 
-describe("compaction before a message", () => {
-  it("summarizes first when the chat has no room left, then answers from the summary", async () => {
-    save("a", hello, { usage: { contextTokens: 1000 } });
-    await turn("a", "Next question");
-    expect(calls.map((c) => c.compact)).toEqual([true, false]);
-    // The reply after it starts from the chat as the summary left it.
-    expect(calls[1].before.at(-1)).toMatchObject({ role: "assistant", content: "The summary.", compaction: true });
-    const saved = fileOf("a");
-    expect(saved.contextStart).toBe(hello.length);
-    expect(saved.messages.at(-1)).toMatchObject({ role: "assistant", content: "Fine." });
-  });
-
-  it("goes straight to the message when the chat still has room", async () => {
-    save("a", hello, { usage: { contextTokens: 999 } });
-    contextAfterReply = 100;
-    await turn("a");
-    expect(calls.map((c) => c.compact)).toEqual([false]);
-  });
-
-  it("answers the message anyway when the summary couldn't be had", async () => {
-    save("a", hello, { usage: { contextTokens: 1200 } });
-    summaryText = "";
-    await turn("a", "Next question");
-    expect(calls.map((c) => c.compact)).toEqual([true, false]);
-    expect(fileOf("a").messages.at(-1)).toMatchObject({ role: "assistant", content: "Fine." });
-  });
-});
-
 describe("the Compact session button", () => {
   it("asks for the summary only, whatever the chat's size, without a reply of its own", async () => {
     save("a", hello, { usage: { contextTokens: 100 } });
@@ -292,8 +275,8 @@ describe("the Compact session button", () => {
   });
 
   it("still works after the automatic tries are used up", async () => {
-    save("a");
-    contextAfterReply = 900;
+    save("a", hello, { usage: { contextTokens: 950 } });
+    contextAfterReply = 950;
     summaryText = "";
     for (let i = 0; i < MAX_COMPACT_TRIES; i++) await turn("a", `m${i}`);
     summaryText = "Now it works.";

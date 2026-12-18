@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  IDLE_MS,
   clearOldToolResults,
   clearedBy,
-  crossReplyCount,
   cutWithinReply,
   fixedEstimate,
   heavyCount,
@@ -16,7 +14,6 @@ import {
   requestLines,
   rereads,
   toolResultStub,
-  turnCount,
   windowIsFull,
 } from "../toolResults.ts";
 
@@ -39,24 +36,37 @@ function chat(replies: number[], { size = 20_000, open = false } = {}): M[] {
   return out;
 }
 const results = (ms: M[]) => ms.filter((m) => m.role === "tool").map((m) => m.content);
-const sent = (ms: M[], turn?: number, window?: { high: number; low: number }) => clearOldToolResults(ms, requestCount(ms, turn, window));
+const sent = (ms: M[], window?: { high: number; low: number }) => clearOldToolResults(ms, requestCount(ms, window));
 // Light results (about 1.5k tokens each), so no reply is heavy on its own.
 const LIGHT = { size: 6_000 };
 // The marks of a request whose start line leaves 30k tokens for the items:
 // the items at full size passing 30k is the request reaching the start line.
 const W30 = { high: 30_000, low: 10_000 };
 
-describe("what the cut would leave out now", () => {
+describe("what a request leaves out: the whole history as one pile, by weight", () => {
   it("nothing while the chat is short", () => {
-    expect(crossReplyCount(chat([3, 3, 3], { size: 100 }), W30)).toBe(0);
+    expect(requestCount(chat([3, 3, 3], { size: 100 }), W30)).toBe(0);
   });
 
-  it("past the start line, the results of the replies before the last one", () => {
-    expect(crossReplyCount(chat([3, 3, 2, 1], { open: true }), W30)).toBe(6);
-    const out = results(sent(chat([3, 3, 2, 1], { open: true }), undefined, W30));
-    expect(out.slice(0, 6)).toEqual(Array.from({ length: 6 }, () => toolResultStub("read_file", 20_000)));
-    expect(out.slice(6).every((r) => r.length === 20_000)).toBe(true);
+  it("past the start line, the oldest items whatever reply they belong to, down to the low mark", () => {
+    // 12 results of about 5k tokens (60k, past W30's 30k). The 7th passes the
+    // high mark and the oldest go until 10k are kept; the 11th passes it again.
+    // 10 go: all of the first two replies' and four of the current one's,
+    // which is not kept whole for being the last.
+    const ms = chat([3, 3, 6], { open: true });
+    expect(requestCount(ms, W30)).toBe(10);
+    const out = results(sent(ms, W30));
+    expect(out.slice(0, 10)).toEqual(Array.from({ length: 10 }, () => toolResultStub("read_file", 20_000)));
+    expect(out.slice(10).every((r) => r.length === 20_000)).toBe(true);
     expect(out[0]).toMatch(/a new call returns current content, not what was here before/);
+  });
+
+  it("the last finished reply is not kept whole either: no reply-by-reply rule", () => {
+    // Under the old rule the last finished reply's six results stayed whole
+    // and only the two before them went; by weight the 7th passes the high
+    // mark and the oldest five go, three of them that reply's.
+    const ms = chat([2, 6, 0], { open: true });
+    expect(requestCount(ms, W30)).toBe(5);
   });
 
   it("never changes the messages it was given (the saved chat)", () => {
@@ -73,54 +83,41 @@ describe("what the cut would leave out now", () => {
   });
 });
 
-describe("when the cut moves: once per turn, from what the chat saved", () => {
-  const now = 1_000_000_000;
-  const at = (minutesAgo: number) => now - minutesAgo * 60_000;
+describe("when the cut moves: decided by each request from its history alone", () => {
   const ms = chat([10, 10, 3, 0], { ...LIGHT, open: true });
 
-  it("the first time a chat reaches the start line, it starts where the rule says", () => {
-    expect(turnCount(ms, undefined, 0, now, undefined, W30)).toBe(20);
+  it("leaves nothing out while the request is under the start line", () => {
+    // 23 results of about 1.5k tokens: 34.5k, under the fixed marks' 160k.
+    expect(requestCount(ms)).toBe(0);
   });
 
-  it("stays where it was while the cache is warm (answered within five minutes)", () => {
-    expect(turnCount(ms, { from: 0, count: 10, lastRequestAt: at(2) }, 0, now, undefined, W30)).toBe(10);
+  it("the same history always gives the same cut: nothing is saved between turns", () => {
+    expect(requestCount(ms, W30)).toBe(requestCount(structuredClone(ms), W30));
+    expect(requestCount(ms, W30)).toBeGreaterThan(0);
   });
 
-  it("moves once the cache has gone (idle five minutes or more)", () => {
-    expect(turnCount(ms, { from: 0, count: 10, lastRequestAt: now - IDLE_MS }, 0, now, undefined, W30)).toBe(20);
-  });
-
-  it("moves while warm too when enough has piled up behind it", () => {
-    const heavy = chat([10, 10, 10, 3, 0], { size: 20_000, open: true });
-    // 20 results of about 5k tokens each wait behind a cut at 10: past 50k.
-    expect(turnCount(heavy, { from: 0, count: 10, lastRequestAt: at(1) }, 0, now, undefined, W30)).toBe(30);
-  });
-
-  it("never moves back", () => {
-    expect(turnCount(chat([10, 3, 0], { ...LIGHT, open: true }), { from: 0, count: 10, lastRequestAt: at(10) }, 0, now, undefined, W30)).toBe(10);
-  });
-
-  it("starts afresh when the history start has moved, as after a compaction", () => {
-    // The saved cut was made from the old history start (0). A compaction moves
-    // the start to the request for the summary (here 5) and keeps every message,
-    // so the saved cut belongs to another start and is ignored, even while warm.
-    expect(turnCount(ms, { from: 0, count: 3, lastRequestAt: at(1) }, 5, now, undefined, W30)).toBe(20);
-    // The same saved cut still holds while the history start has not moved.
-    expect(turnCount(ms, { from: 0, count: 3, lastRequestAt: at(1) }, 0, now, undefined, W30)).toBe(3);
-  });
-
-  it("leaves nothing out, whatever the saved state, while the request is under the start line", () => {
-    // 23 results of about 1.5k tokens: 34.5k, under the fixed marks' 120k.
-    expect(turnCount(ms, undefined, 0, now)).toBe(0);
-    expect(turnCount(ms, { from: 0, count: 0, lastRequestAt: now - IDLE_MS }, 0, now)).toBe(0);
-  });
-
-  it("within a turn, each request starts exactly as the one before it did", () => {
-    for (let calls = 1; calls < 6; calls++) {
-      const before = sent(chat([10, 10, calls], { ...LIGHT, open: true }), 10);
-      const after = sent(chat([10, 10, calls + 1], { ...LIGHT, open: true }), 10);
-      expect(JSON.stringify(after.slice(0, before.length))).toBe(JSON.stringify(before));
+  it("across turns and within one, each request starts as the one before it did, but at a handful of moves", () => {
+    // Light results over several replies: the cut moves only when the kept
+    // items pass the high mark again, so most requests keep the last one's start.
+    let moves = 0;
+    const shapes: number[][] = [];
+    for (let r = 1; r <= 4; r++) for (let calls = 0; calls <= 10; calls++) shapes.push([...Array(r - 1).fill(10), calls]);
+    for (let i = 1; i < shapes.length; i++) {
+      const a = chat(shapes[i - 1], { ...LIGHT, open: true });
+      const b = chat(shapes[i], { ...LIGHT, open: true });
+      const ca = requestCount(a, W30);
+      const cb = requestCount(b, W30);
+      expect(cb).toBeGreaterThanOrEqual(ca);
+      if (ca !== cb) moves++;
+      else {
+        // The results the last request sent go again exactly as they went.
+        const before = results(clearOldToolResults(a, ca));
+        const after = results(clearOldToolResults(b, cb));
+        expect(after.slice(0, before.length)).toEqual(before);
+      }
     }
+    expect(moves).toBeGreaterThan(0);
+    expect(moves).toBeLessThanOrEqual(3);
   });
 });
 
@@ -133,17 +130,17 @@ describe("one heavy turn", () => {
     expect(cutWithinReply([20_000, 20_000, 640_000])).toBe(2);
   });
 
-  it("leaves out everything before the turn too, and goes further than the turn's count", () => {
+  it("leaves out everything before the turn too, and goes further than the whole pile's cut", () => {
     const ms = chat([2, 33], { open: true });
     expect(heavyCount(ms)).toBe(2 + 17);
-    expect(requestCount(ms, 0)).toBe(19);
+    expect(requestCount(ms)).toBe(19);
   });
 
   it("moves rarely: each request starts as the last one did, but at a handful of moves", () => {
     let moves = 0;
     for (let calls = 1; calls < 30; calls++) {
-      const a = requestCount(chat([calls], { open: true }), 0);
-      const b = requestCount(chat([calls + 1], { open: true }), 0);
+      const a = requestCount(chat([calls], { open: true }));
+      const b = requestCount(chat([calls + 1], { open: true }));
       if (a !== b) moves++;
       else {
         const before = clearOldToolResults(chat([calls], { open: true }), a);
@@ -197,34 +194,32 @@ describe("the results budget is the request's lines minus what can't be hidden",
 
 describe("nothing is left out until the whole request reaches the start line", () => {
   const W = 196_608;
-  const now = 1_000_000_000;
   // A 10k-token system prompt, and 19 results of about 5k tokens: 95k of items.
   const system = { role: "system", content: "s".repeat(40_000) };
   const ms = chat([8, 8, 2, 1], { open: true });
   const marks = (scale?: number) => replyWindow(W, { messages: [system, ...ms], scale });
 
-  it("under it (about 105k of 157,286), nothing goes in a chat turn or a plan step", () => {
-    expect(turnCount(ms, undefined, 0, now, undefined, marks())).toBe(0);
-    // A plan step has no turn count: each request decides from the history.
-    expect(requestCount(ms, undefined, marks())).toBe(0);
+  it("under it (about 105k of 157,286), nothing goes, in a chat reply or a plan step alike", () => {
+    expect(requestCount(ms, marks())).toBe(0);
   });
 
   it("the estimate is calibrated: at 2.5 real tokens per estimated one the same chat is past it", () => {
-    expect(turnCount(ms, undefined, 0, now, undefined, marks(2.5))).toBe(16);
-    expect(requestCount(ms, undefined, marks(2.5))).toBe(16);
+    // By weight, 14 of the 19 go (the old reply-by-reply rule took the first
+    // two replies' 16 whatever they weighed).
+    expect(requestCount(ms, marks(2.5))).toBe(14);
   });
 
   it("a big fixed part brings the start nearer: the items' share is the start line minus it", () => {
     const big = { role: "system", content: "s".repeat(120_000 * 4) };
-    expect(requestCount(ms, undefined, replyWindow(W, { messages: [big, ...ms] }))).toBe(16);
+    expect(requestCount(ms, replyWindow(W, { messages: [big, ...ms] }))).toBe(14);
   });
 });
 
 describe("a retried plan step: its first reply's results are cut too", () => {
   // A step's history starts at its own "Do step" message. Its first reply read
   // 12 results of about 5k tokens (60k, past W30's 30k), then a retry note (a
-  // check said not done) started a light second reply. With no turn count,
-  // the oldest items of the whole history go by weight, down to the low mark.
+  // check said not done) started a light second reply. The oldest items of
+  // the whole history go by weight, down to the low mark.
   const ms: M[] = [
     ...chat([12]),
     { role: "user", content: "The check said this step is not done yet; finish it." },
@@ -234,7 +229,7 @@ describe("a retried plan step: its first reply's results are cut too", () => {
   const tokens = (sizes: string[]) => sizes.reduce((n, r) => n + tokensOf(r.length), 0);
 
   it("leaves out the oldest first-reply results so what is kept is under the high mark, floor kept", () => {
-    const count = requestCount(ms, undefined, W30);
+    const count = requestCount(ms, W30);
     const all = results(ms);
     const kept = all.slice(count);
     expect(count).toBeGreaterThan(0);
@@ -242,11 +237,6 @@ describe("a retried plan step: its first reply's results are cut too", () => {
     // The floor: the newest three items always stay, the light reply's among them.
     expect(kept.length).toBeGreaterThanOrEqual(3);
     expect(kept[kept.length - 1]).toBe(all[all.length - 1]);
-  });
-
-  it("a chat, with its turn count, is unchanged: the count it was given, the light reply not heavy", () => {
-    expect(requestCount(ms, 0, W30)).toBe(0);
-    expect(requestCount(ms, 4, W30)).toBe(4);
   });
 });
 
@@ -287,9 +277,9 @@ describe("the window of one reply follows the model's context size", () => {
     const ms = chat([2, 7], { open: true });
     expect(heavyCount(ms, small)).toBe(2 + 4);
     expect(heavyCount(ms, big)).toBe(0);
-    expect(requestCount(ms, 0, big)).toBe(0);
+    expect(requestCount(ms, big)).toBe(0);
     // Left out, the marks are the ones with nothing known.
-    expect(requestCount(ms, 0, undefined)).toBe(requestCount(ms, 0));
+    expect(requestCount(ms, undefined)).toBe(requestCount(ms));
   });
 
   it("the cut moves only when the high mark is passed, and then back to the low mark", () => {

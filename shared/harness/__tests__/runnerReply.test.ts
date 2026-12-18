@@ -25,6 +25,7 @@ vi.mock("../sessionNaming", async (importOriginal) => {
 });
 
 import { attachedPaths, makeReply } from "../runnerReply";
+import { replyWindow, requestCount } from "../toolResults";
 
 // No model and no server: runTurn is a mock that reports through the callbacks
 // the way the real one does. The handle is a bare session in a variable.
@@ -326,9 +327,10 @@ describe("makeReply", () => {
     expect(compacted.session().personaText).toBe("Edited.");
   });
 
-  it("decides the cut of old tool results once per turn, passes it on, and saves where it stands", async () => {
+  it("passes no cut to the turn and saves none: each request decides its own from its history", async () => {
     // Two earlier replies of ten 6k-character reads each: 30k tokens, past the
-    // start line of a 30,000 window (24,000), under that of an unknown one (160,000).
+    // start line of a 30,000 window. The cut is the requests' to decide
+    // (requestCount in toolResults.ts), the same as a plan step's.
     const reads: ChatMessage[] = [];
     for (let r = 0; r < 2; r++) {
       reads.push(user(`message ${r}`));
@@ -339,31 +341,24 @@ describe("makeReply", () => {
       }
       reads.push({ role: "assistant", content: `reply ${r}` });
     }
-    let passed: number | undefined;
+    let passed: RunTurnConfig | undefined;
     mockRunTurn.mockImplementation(async (config: RunTurnConfig, cb: RunTurnCallbacks) => {
-      passed = config.clearCount;
+      passed = config;
       cb.setUsage({ contextTokens: 10, inputTokens: 10 });
       return { ok: true, messages: [...config.history, user(config.text)], attached: [] };
     });
-    const small = { ...env, models: [{ id: "m", contextSize: 30_000 }] as any[] };
-    // Warm: the last request was a minute ago, and the cut stood at 0.
-    const warm = makeHandle({ messages: reads, toolResultCut: { from: 0, count: 0, lastRequestAt: Date.now() - 60_000 } });
-    warm.handle.env = small;
-    await makeReply(warm.handle)("next", reads);
-    expect(passed).toBe(0);
-    expect(warm.session().toolResultCut).toMatchObject({ from: 0, count: 0 });
-    expect(warm.session().toolResultCut!.lastRequestAt).toBeGreaterThan(Date.now() - 5_000);
-    // Idle ten minutes: it moves to the replies before the last one.
-    const idle = makeHandle({ messages: reads, toolResultCut: { from: 0, count: 0, lastRequestAt: Date.now() - 600_000 } });
-    idle.handle.env = small;
-    await makeReply(idle.handle)("next", reads);
-    expect(passed).toBe(10);
-    expect(idle.session().toolResultCut).toMatchObject({ from: 0, count: 10 });
-    // Idle too, but with no known window: under the start line, nothing goes.
-    const under = makeHandle({ messages: reads, toolResultCut: { from: 0, count: 0, lastRequestAt: Date.now() - 600_000 } });
-    await makeReply(under.handle)("next", reads);
-    expect(passed).toBe(0);
-    expect(under.session().toolResultCut).toMatchObject({ from: 0, count: 0 });
+    // An old chat still holding a saved cut from before: it is not read.
+    const h = makeHandle({ messages: reads, toolResultCut: { from: 0, count: 3, lastRequestAt: Date.now() - 60_000 } } as any);
+    h.handle.env = { ...env, models: [{ id: "m", contextSize: 30_000 }] as any[] };
+    await makeReply(h.handle)("next", reads);
+    expect(passed).toBeDefined();
+    expect("clearCount" in passed!).toBe(false);
+    expect((h.session() as any).toolResultCut).toEqual({ from: 0, count: 3, lastRequestAt: expect.any(Number) });
+    // A new chat gets nothing saved.
+    const fresh = makeHandle({ messages: reads });
+    fresh.handle.env = h.handle.env;
+    await makeReply(fresh.handle)("next", reads);
+    expect("toolResultCut" in fresh.session()).toBe(false);
   });
 
   it("sizes one reply's window by the model's context size on every connection, and keeps the fixed one with no size", async () => {
@@ -379,11 +374,12 @@ describe("makeReply", () => {
       cb.setUsage({ contextTokens: 10, inputTokens: 10 });
       return { ok: true, messages: [user(config.text), ...heavy, assistant("done")], attached: [] };
     });
+    // What the turn's requests would leave out of the reply, in the window it was given.
     const run = async (kind: string, models: any[]) => {
       const h = makeHandle({ messages: [] });
       h.handle.env = { ...env, connector: { ...env.connector, kind } as any, models };
       await makeReply(h.handle)("go", []);
-      return h.session().toolResultCut?.count;
+      return requestCount([user("go"), ...heavy], replyWindow(passed!.contextSize));
     };
     const big = [{ id: "m", contextSize: 196_608 }] as any[];
     // llama.cpp, size known: the size goes on, and 35k is under the start line (157,286), so nothing is cut.
@@ -409,63 +405,6 @@ describe("makeReply", () => {
     h.handle.env = { ...env, models: big, host: { ...testHost, clearsToolResultsHere: undefined } };
     await makeReply(h.handle)("go", []);
     expect(passed!.contextSize).toBe(196_608);
-    expect(h.session().toolResultCut?.count).toBe(0);
-  });
-
-  it("saves the cut where the turn's last request ended, using the marks it worked out from a real count", async () => {
-    const heavy: ChatMessage[] = [];
-    for (let i = 0; i < 7; i++) {
-      heavy.push({ role: "assistant", content: "", toolCalls: [{ id: `c${i}`, name: "read_file", arguments: "{}" }] });
-      heavy.push({ role: "tool", content: "x".repeat(20_000), toolCallId: `c${i}` });
-    }
-    // 35k estimated tokens are under the share of a 196,608 window, so a turn without marks saves 0;
-    // marks of 12,000 / 6,000 cut it to the newest result.
-    const saved = async (resultsWindow?: { high: number; low: number }) => {
-      mockRunTurn.mockImplementation(async (config: RunTurnConfig) => ({ ok: true, messages: [user(config.text), ...heavy, assistant("done")], attached: [], ...(resultsWindow ? { resultsWindow } : {}) }));
-      const h = makeHandle({ messages: [] });
-      h.handle.env = { ...env, models: [{ id: "m", contextSize: 196_608 }] as any[] };
-      await makeReply(h.handle)("go", []);
-      return h.session().toolResultCut?.count;
-    };
-    expect(await saved()).toBe(0);
-    expect(await saved({ high: 12_000, low: 6_000 })).toBe(6);
-  });
-
-  it("after a plan finishes, the turn's cut still follows the general rule: reports, not the cut, take the steps out", async () => {
-    // A finished plan: two steps of ten 6k-character reads each, then the user asks on.
-    const planChat: ChatMessage[] = [user("plan please")];
-    let id = 0;
-    for (const step of ["s1", "s2"]) {
-      planChat.push({ ...user(`Do step ${step}`), planStep: step });
-      for (let i = 0; i < 10; i++, id++) {
-        const callId = `c${id}`;
-        planChat.push({ role: "assistant", content: "", toolCalls: [{ id: callId, name: "read_file", arguments: "{}" }], planStep: step });
-        planChat.push({ role: "tool", content: "x".repeat(6_000), toolCallId: callId, planStep: step });
-      }
-      planChat.push({ role: "assistant", content: `done ${step}`, planStep: step });
-    }
-    planChat.push(assistant("The plan is done."));
-    let passed: number | undefined;
-    mockRunTurn.mockImplementation(async (config: RunTurnConfig, cb: RunTurnCallbacks) => {
-      passed = config.clearCount;
-      cb.setUsage({ contextTokens: 10, inputTokens: 10 });
-      return { ok: true, messages: [...config.history, user(config.text)], attached: [] };
-    });
-    // Warm: answered a minute ago, the cut stood at 0. The turn's own rules
-    // keep everything, finished plan or not: the request sends the steps as
-    // reports instead (streamChat), so no cut is raised for them here.
-    const warm = (plan: any) =>
-      makeHandle({ messages: planChat, plan, toolResultCut: { from: 0, count: 0, lastRequestAt: Date.now() - 60_000 } });
-    const done = warm([{ id: "s1", text: "One", status: "done" }, { id: "s2", text: "Two", status: "done" }]);
-    await makeReply(done.handle)("what next?", planChat);
-    expect(passed).toBe(0);
-    expect(done.session().toolResultCut).toMatchObject({ from: 0, count: 0 });
-
-    // A running plan: the same.
-    const running = warm([{ id: "s1", text: "One", status: "running" }, { id: "s2", text: "Two", status: "done" }]);
-    await makeReply(running.handle)("what next?", planChat);
-    expect(passed).toBe(0);
-    expect(running.session().toolResultCut).toMatchObject({ from: 0, count: 0 });
   });
 
   it("after a plan finishes, a chat message carries one report per step and the saved chat keeps every step message", async () => {
@@ -874,14 +813,18 @@ describe("makeReply", () => {
       expect(stepLine).not.toHaveProperty("compaction");
     });
 
-    it("hands the stepContext preference to a plan step's turn only", async () => {
+    it("hands the smartTrimming preference to plan step and chat turns alike, and nothing when the run has none", async () => {
       const h = makeHandle();
-      h.handle.env = { ...env, stepContext: "compact" };
+      h.handle.env = { ...env, smartTrimming: false };
       okTurn();
       await makeReply(h.handle)("Do step", [], { planStep: "s1" });
-      expect(mockRunTurn.mock.calls[0][0].stepContext).toBe("compact");
+      expect(mockRunTurn.mock.calls[0][0].smartTrimming).toBe(false);
       await makeReply(h.handle)("hi", []);
-      expect(mockRunTurn.mock.calls[1][0]).not.toHaveProperty("stepContext");
+      expect(mockRunTurn.mock.calls[1][0].smartTrimming).toBe(false);
+      h.handle.env = { ...env };
+      await makeReply(h.handle)("hi again", []);
+      expect(mockRunTurn.mock.calls[2][0]).not.toHaveProperty("smartTrimming");
+      expect(mockRunTurn.mock.calls[2][0]).not.toHaveProperty("stepContext");
     });
 
     it("leaves the step number out when the plan no longer holds the step", async () => {
@@ -1191,6 +1134,64 @@ describe("makeReply for a compaction", () => {
     expect(config.history.map((m) => m.content)).toEqual(["summarize", "Summary one."]);
     expect(config.forgotten.map((m) => m.content)).toEqual(["a", "b", "c", "d"]);
     expect(h.session().contextStart).toBe(first.length);
+  });
+});
+
+describe("makeReply for a reply that compacted inside itself", () => {
+  // The turn answers the way runTurn does after compacting between two rounds
+  // (agent.ts): the reply's opening, a round, the request and the summary
+  // marked `compaction`, then the rest of the reply.
+  const signed = [{ type: "thinking", thinking: "t", signature: "sig" }, { type: "text", text: "x" }] as any;
+  function compactedTurn(planStep?: string, ok = true) {
+    mockRunTurn.mockImplementation(async (config: RunTurnConfig, cb: RunTurnCallbacks) => {
+      const own = planStep ? { planStep } : {};
+      const messages = [
+        ...config.forgotten,
+        ...config.history,
+        { ...user(config.text), ...own },
+        { ...assistant("working"), ...own, blocks: signed },
+        { ...user("summarize"), compaction: true, ...own },
+        { ...assistant("The summary."), compaction: true, ...own, blocks: signed },
+        { ...assistant("Done."), ...own, blocks: signed },
+      ];
+      cb.setMessages(messages);
+      cb.setUsage({ contextTokens: 3000, promptTokens: 40 });
+      return { ok, messages, attached: config.attached };
+    });
+  }
+  const earlier = [user("a"), assistant("b")];
+
+  it("a chat reply moves the history start to its summary's request, keeps its usage, and drops the signed thinking after it", async () => {
+    for (const ok of [true, false]) {
+      const h = makeHandle({ messages: earlier, promptDir: "/old", personaText: "old text" });
+      compactedTurn(undefined, ok);
+      await makeReply(h.handle)("Fix it", earlier, {});
+      const s = h.session();
+      expect(s.contextStart).toBe(earlier.length + 2);
+      expect(s.usage).toMatchObject({ contextTokens: 3000 });
+      expect(s.promptDir).toBeUndefined();
+      expect(s.personaText).toBeUndefined();
+      // Nothing was deleted; the work before the request keeps its blocks (no longer sent).
+      expect(s.messages).toHaveLength(earlier.length + 5);
+      expect(s.messages[earlier.length + 1].blocks).toEqual(signed);
+      expect(s.messages[earlier.length + 3]).not.toHaveProperty("blocks");
+      expect(s.messages[earlier.length + 4]).not.toHaveProperty("blocks");
+    }
+  });
+
+  it("a plan step's own compaction never moves it", async () => {
+    const h = makeHandle({ messages: earlier });
+    compactedTurn("s1");
+    await makeReply(h.handle)("Do step 1", earlier, { planStep: "s1" });
+    expect(h.session().contextStart).toBe(0);
+  });
+
+  it("a compaction from before the reply doesn't move it either", async () => {
+    const old = [...earlier, { ...user("summarize"), compaction: true }, { ...assistant("S"), compaction: true }, user("c")];
+    const h = makeHandle({ messages: old, contextStart: 2 });
+    okTurn();
+    await makeReply(h.handle)("hello", old, {});
+    expect(h.session().contextStart).toBe(2);
   });
 });
 

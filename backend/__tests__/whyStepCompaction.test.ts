@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { stepCompactionFacts } from "../why/chat";
 import { buildReport, stepCompactionLine } from "../why/report";
 
-// A plan step's own compactions (`stepContext` "compact") in the `why` report:
+// A plan step's own compactions (`smartTrimming` off) in the `why` report:
 // the summaries it kept, and the requests cut as in trim mode because every
 // try failed (replyLog.compactionFallback). No message text is printed.
 

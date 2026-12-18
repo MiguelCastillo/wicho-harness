@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   RESULTS_FLOOR_TOKENS,
   clearOldToolResults,
-  crossReplyCount,
-  cutState,
   heavyCount,
   itemSizes,
   nextResultsWindow,
@@ -16,7 +14,6 @@ import {
   thinkingNote,
   thinkingReadBacks,
   toolResultStub,
-  turnCount,
   windowIsFull,
   withoutOldThinking,
 } from "../toolResults.ts";
@@ -49,21 +46,22 @@ const W30 = { high: 30_000, low: 10_000 };
 describe("with thinking off, the items are the results alone", () => {
   it("reasoning neither counts as an item nor toward the start line", () => {
     const ms = chat([3, 3, 1], { open: true });
-    // The replies before the last one: the first, with three results.
-    expect(crossReplyCount(ms, W30)).toBe(3);
-    expect(crossReplyCount(ms, W30, { thinking: false })).toBe(3);
+    // Seven results of 5k tokens: the 7th passes 30k and the oldest five go.
+    expect(requestCount(ms, W30)).toBe(5);
+    expect(requestCount(ms, W30, { thinking: false })).toBe(5);
     expect(resultCount(ms)).toBe(7);
     expect(itemSizes(ms)).toEqual(Array(7).fill(20_000));
     // Small results, big reasoning: not at the start line without the reasoning.
-    expect(crossReplyCount(chat([3, 3, 1], { size: 1_000, open: true }), W30)).toBe(0);
+    expect(requestCount(chat([3, 3, 1], { size: 1_000, open: true }), W30)).toBe(0);
   });
 });
 
 describe("with thinking on, reasoning is cut with the results, oldest first", () => {
   it("each reply's reasoning is an item, placed before its own result", () => {
     const ms = chat([3, 3, 1], { open: true });
-    // The reply before the last two: three calls, a reasoning and a result per call.
-    expect(crossReplyCount(ms, W30, ON)).toBe(6);
+    // Fourteen items of 5k tokens, a reasoning and a result per call: the
+    // high mark is passed twice, and ten go.
+    expect(requestCount(ms, W30, ON)).toBe(10);
     expect(resultCount(ms, ON)).toBe(14);
     const old = oldResults(ms, 3, ON);
     expect(old.map((i) => ms[i].role)).toEqual(["assistant", "tool", "assistant"]);
@@ -73,8 +71,8 @@ describe("with thinking on, reasoning is cut with the results, oldest first", ()
   it("the start line counts the reasoning the request carries", () => {
     // 7 results of 1,000 characters are far under 30k tokens; 7 reasonings of 20,000 pass it.
     const ms = chat([3, 3, 1], { size: 1_000, open: true });
-    expect(crossReplyCount(ms, W30)).toBe(0);
-    expect(crossReplyCount(ms, W30, ON)).toBe(6);
+    expect(requestCount(ms, W30)).toBe(0);
+    expect(requestCount(ms, W30, ON)).toBe(9);
   });
 
   it("one heavy turn is cut by the weight of both, and only results get a stub here", () => {
@@ -82,57 +80,12 @@ describe("with thinking on, reasoning is cut with the results, oldest first", ()
     const ms = chat([4], { open: true });
     expect(heavyCount(ms, W30)).toBe(0);
     expect(heavyCount(ms, W30, ON)).toBe(5);
-    expect(requestCount(ms, 0, W30, ON)).toBe(5);
+    expect(requestCount(ms, W30, ON)).toBe(5);
     const sent = clearOldToolResults(ms, 5, ON);
     // Items r0 t0 r1 t1 r2: the two results go, the reasoning text is left to its own note.
     expect(sent.filter((m) => m.role === "tool").map((m) => m.content.startsWith("[Removed"))).toEqual([true, true, false, false]);
     expect(sent[2].content).toBe(toolResultStub("read_file", 20_000));
     expect(sent[1].reasoning).toBe(ms[1].reasoning);
-  });
-
-  it("the cut moves while warm when reasoning piles up behind it", () => {
-    const now = 1_000_000_000;
-    const ms = chat([10, 10, 3, 0], { size: 6_000, open: true });
-    // Results alone: 10 results of 1.5k tokens wait behind the cut, under 50k.
-    expect(turnCount(ms, cutState(0, 10, now - 60_000), 0, now, undefined, W30)).toBe(10);
-    // With reasoning: 30 items, 15 of them 5k tokens of reasoning, pass 50k.
-    expect(turnCount(ms, cutState(0, 10, now - 60_000, ON), 0, now, ON, W30)).toBe(40);
-  });
-});
-
-describe("a saved cut state says what it counts", () => {
-  const now = 1_000_000_000;
-  const warm = now - 60_000;
-
-  it("is marked items only with thinking on", () => {
-    expect(cutState(0, 4, warm).unit).toBeUndefined();
-    expect(cutState(0, 4, warm, { thinking: false }).unit).toBeUndefined();
-    expect(cutState(0, 4, warm, ON).unit).toBe("items");
-  });
-
-  it("an old state (a count of results) is kept with thinking off and ignored with it on", () => {
-    // Saved before units existed: 2 results left out, the cache still warm.
-    const old = { from: 0, count: 2, lastRequestAt: warm };
-    const ms = chat([3, 3, 1], { open: true });
-    // Off: the old count is still a count of results, and warm keeps it.
-    expect(crossReplyCount(ms, W30)).toBe(3);
-    expect(turnCount(ms, old, 0, now, undefined, W30)).toBe(2);
-    // On: 2 would be misread as 2 items (one reasoning, one result); it is
-    // treated as no saved count, so the cut is what the history proposes.
-    expect(crossReplyCount(ms, W30, ON)).toBe(6);
-    expect(turnCount(ms, old, 0, now, ON, W30)).toBe(6);
-  });
-
-  it("a state in items is ignored with thinking off", () => {
-    const ms = chat([3, 3, 1], { open: true });
-    expect(turnCount(ms, cutState(0, 2, warm, ON), 0, now, undefined, W30)).toBe(3);
-    expect(turnCount(ms, cutState(0, 2, warm, ON), 0, now, ON, W30)).toBe(2);
-  });
-
-  it("an unknown field in a saved state is ignored", () => {
-    const ms = chat([3, 3, 1], { open: true });
-    const later = { from: 0, count: 2, lastRequestAt: warm, someday: "x" } as Parameters<typeof turnCount>[1];
-    expect(turnCount(ms, later, 0, now, undefined, W30)).toBe(2);
   });
 });
 
@@ -207,13 +160,13 @@ describe("the newest reply's thinking is counted once", () => {
 describe("every reasoning is an item whatever its size; none is not", () => {
   it("absent reasoning counts as nothing, small reasoning counts like big", () => {
     const none = chat([3, 3, 1], { thinking: 0, open: true });
-    expect(crossReplyCount(none, W30, ON)).toBe(3);
+    expect(requestCount(none, W30, ON)).toBe(5);
     expect(resultCount(none, ON)).toBe(7);
     expect(itemSizes(none, ON)).toEqual(Array(7).fill(20_000));
-    for (const thinking of [1, 500, 999, 1_000]) {
+    for (const thinking of [1, 500, 999, 1_000, 20_000]) {
       const ms = chat([3, 3, 1], { thinking, open: true });
       expect(resultCount(ms, ON)).toBe(14);
-      expect(crossReplyCount(ms, W30, ON)).toBe(6);
+      expect(requestCount(ms, W30, ON)).toBe(10);
     }
   });
 });

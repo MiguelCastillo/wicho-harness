@@ -57,7 +57,7 @@ function loopConfig(history: ChatMessage[], text: string, extra: Partial<RunTurn
     connectorId: "c", kind: "anthropic", api: "anthropic", model: "m", toolsOn: true, modelOptions: { effort: "high" } as any,
     planning: false, systemPrompt: "sys", toolDefinitions: tools, toolContextUpdate: "ctx", seenUpdate: "ctx",
     history, forgotten: [], workingDir: "/work", attached: ["/docs"], chatId: "a",
-    controller: new AbortController(), started: 0, text, clearCount: 0, ...extra,
+    controller: new AbortController(), started: 0, text, ...extra,
   };
 }
 
@@ -89,7 +89,7 @@ describe("what the reply loop sends for a compaction", () => {
 
     const [a, b] = [mockStream.mock.calls[0][0], mockStream.mock.calls[1][0]];
     // Same everything but the messages.
-    for (const key of ["connectorId", "kind", "api", "model", "options", "tools", "clearCount", "contextSize", "images"]) {
+    for (const key of ["connectorId", "kind", "api", "model", "options", "tools", "keepAll", "contextSize", "images"]) {
       expect(b[key], key).toEqual(a[key]);
     }
     expect(b.purpose).toEqual(a.purpose);
@@ -147,7 +147,7 @@ describe("what the reply builder gives the reply loop for a compaction", () => {
     const [a, b] = [mockRunTurn.mock.calls[0][0] as RunTurnConfig, mockRunTurn.mock.calls[1][0] as RunTurnConfig];
     for (const key of [
       "connectorId", "kind", "api", "model", "toolsOn", "modelOptions", "planning", "systemPrompt", "toolDefinitions",
-      "toolContextUpdate", "seenUpdate", "forgotten", "workingDir", "attached", "chatId", "clearCount", "contextSize",
+      "toolContextUpdate", "seenUpdate", "forgotten", "workingDir", "attached", "chatId", "smartTrimming", "contextSize",
     ] as const) {
       expect(b[key], key).toEqual(a[key]);
     }
