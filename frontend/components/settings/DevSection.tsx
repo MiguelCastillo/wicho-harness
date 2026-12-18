@@ -55,17 +55,22 @@ export default function DevSection() {
               </Button>
             }
           />
-          <SettingsOption
-            label="Trajectory"
-            description="Opens the trajectory view in a new tab: a chat's run as an ordered list of events, with plan steps, their status, and a strip of the run."
-            control={
-              <Button size="small" variant="outlined" href={TRAJECTORY_HASH} target="_blank" rel="noopener" endIcon={<OpenInNewIcon fontSize="small" />}>
-                Open view
-              </Button>
-            }
-          />
         </Paper>
       )}
+
+      {/* The trajectory view reads saved chats, not recordings, so it has a
+          card of its own instead of sharing the recording card. */}
+      <Paper variant="outlined">
+        <SettingsOption
+          label="Trajectory"
+          description="Opens the trajectory view in a new tab: a chat's run as an ordered list of events, with plan steps, their status, and a strip of the run."
+          control={
+            <Button size="small" variant="outlined" href={TRAJECTORY_HASH} target="_blank" rel="noopener" endIcon={<OpenInNewIcon fontSize="small" />}>
+              Open view
+            </Button>
+          }
+        />
+      </Paper>
     </Stack>
   );
 }
