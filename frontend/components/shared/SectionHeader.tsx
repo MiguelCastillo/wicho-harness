@@ -68,7 +68,7 @@ export default function SectionHeader({
       </Typography>
       {action}
       {count !== undefined && (
-        <Typography variant="caption" color="text.secondary">
+        <Typography variant="caption" color="text.secondary" sx={{ ml: 1, flexShrink: 0 }}>
           {count}
         </Typography>
       )}
