@@ -386,11 +386,13 @@ async function readModels(connectorId: string, data: any[], kind?: Kind): Promis
   // A loaded model that the list left saying nothing about can say more
   // (does its template think), asked once and kept — of the connection's own
   // server, through its connector; the others can't answer without being
-  // loaded.
+  // loaded. Asked without waiting for the list: this IS the list read, and
+  // the server's first ask may be waiting on it (ensureListFacts), so waiting
+  // here would wait on itself and never end.
   await Promise.all(
     models.map(async (m, i) => {
       if (m.status !== "loaded" || m.capabilities?.thinking !== undefined || data[i].capabilities) return;
-      const caps = await getCapabilities(connectorId, m.id, kind);
+      const caps = await askCapabilities(connectorId, m.id, kind);
       if (caps) m.capabilities = caps;
     }),
   );
@@ -414,6 +416,7 @@ const listed = new Map<string, Capabilities>();
 const asking = new Map<string, Promise<Capabilities | undefined>>();
 const missed = new Map<string, number>();
 const listsRead = new Set<string>();
+const listReading = new Map<string, Promise<void>>();
 const listMissed = new Map<string, number>();
 const MISS_MS = 15000;
 
@@ -421,24 +424,43 @@ const MISS_MS = 15000;
 // list carries are known when the ask merges them. A connector with no model
 // list to read (no admin list) is left alone. A failed read is no reason to
 // refuse anything: it just leaves the facts unknown, and is retried after
-// MISS_MS, like a failed ask.
-async function ensureListFacts(connectorId: string, kind: Kind | undefined, conn: Connection): Promise<void> {
-  if (listsRead.has(connectorId)) return;
+// MISS_MS, like a failed ask. Asks that come while the list is being read
+// wait for that same read (listReading), so none merges without its facts.
+function ensureListFacts(connectorId: string, kind: Kind | undefined, conn: Connection): Promise<void> {
+  if (listsRead.has(connectorId)) return Promise.resolve();
   if (!conn.admin?.list) {
     listsRead.add(connectorId);
-    return;
+    return Promise.resolve();
   }
-  if (Date.now() - (listMissed.get(connectorId) ?? -Infinity) < MISS_MS) return;
-  listsRead.add(connectorId); // dedupes concurrent asks; removed again if the read fails
-  try {
-    await listModelsAdmin(connectorId, kind);
-  } catch {
-    listsRead.delete(connectorId);
-    listMissed.set(connectorId, Date.now());
-  }
+  const reading = listReading.get(connectorId);
+  if (reading) return reading;
+  if (Date.now() - (listMissed.get(connectorId) ?? -Infinity) < MISS_MS) return Promise.resolve();
+  const read = listModelsAdmin(connectorId, kind)
+    .then(() => {
+      listsRead.add(connectorId);
+    })
+    .catch(() => {
+      listsRead.delete(connectorId);
+      listMissed.set(connectorId, Date.now());
+    })
+    .finally(() => listReading.delete(connectorId));
+  listReading.set(connectorId, read);
+  return read;
 }
 
-export function getCapabilities(connectorId: string, model: string, kind?: Kind): Promise<Capabilities | undefined> {
+// The list is read first, outside the ask below: the list read itself asks
+// about its loaded models (readModels), and those asks must find no ask of
+// theirs already waiting on the list, or each waits for the other forever.
+export async function getCapabilities(connectorId: string, model: string, kind?: Kind): Promise<Capabilities | undefined> {
+  const key = `${connectorId}\n${model}`;
+  const have = known.get(key);
+  if (have) return have;
+  await ensureListFacts(connectorId, kind, connection(kind));
+  return askCapabilities(connectorId, model, kind);
+}
+
+// The ask itself, deduped per model, without reading the list first.
+function askCapabilities(connectorId: string, model: string, kind?: Kind): Promise<Capabilities | undefined> {
   const key = `${connectorId}\n${model}`;
   const have = known.get(key);
   if (have) return Promise.resolve(have);
@@ -449,7 +471,6 @@ export function getCapabilities(connectorId: string, model: string, kind?: Kind)
   let pending = asking.get(key);
   if (!pending) {
     pending = (async () => {
-      await ensureListFacts(connectorId, kind, conn);
       const answer = await call<unknown>("GET", `/api/c/${connectorId}${path}`);
       const caps = conn.fromAnswer(answer, listed.get(key));
       known.set(key, caps);
@@ -486,6 +507,7 @@ export function forgetCapabilities() {
   asking.clear();
   missed.clear();
   listsRead.clear();
+  listReading.clear();
   listMissed.clear();
 }
 

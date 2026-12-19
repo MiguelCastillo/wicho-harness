@@ -117,6 +117,28 @@ describe("getCapabilities for llama.cpp", () => {
     expect((await getCapabilities("c1", "q"))?.thinking).toBe(true);
   });
 
+  // The server's first ask reads the connector's list, and the list read asks
+  // about each loaded model the list says nothing of. When that first ask is
+  // for a loaded model, the two asks once waited for each other forever: a
+  // saved thinking level hung, and so did every message to that model.
+  it("answers a first ask for a loaded model, which the list read asks about too", async () => {
+    props = { q: QWEN_PROPS, r: QWEN_PROPS };
+    list = [LIST_ENTRY, { ...LIST_ENTRY, id: "r" }];
+    const stuck = new Promise((r) => setTimeout(() => r("stuck"), 1000));
+    const [q, r] = await Promise.all([
+      Promise.race([getCapabilities("c1", "q", "llama"), stuck]),
+      Promise.race([getCapabilities("c1", "r", "llama"), stuck]),
+    ]);
+    expect(q).toMatchObject({ images: true, thinking: true });
+    expect(r).toMatchObject({ images: true, thinking: true });
+    // One list read for both asks, and one /props per model.
+    expect(asked.filter((u) => /\/c\/c1\/models$/.test(u))).toHaveLength(1);
+    expect(asked.filter((u) => u.includes("/props?")).sort()).toEqual([
+      "/api/c/c1/props?model=q&autoload=false",
+      "/api/c/c1/props?model=r&autoload=false",
+    ]);
+  });
+
   it("knows nothing about a model it was never told of and can't ask", async () => {
     expect(await getCapabilities("c1", "nope")).toBeUndefined();
   });
