@@ -1,5 +1,6 @@
 import type { Kind, Capabilities, ModelOptions } from "../types/index.ts";
 import { anthropic } from "./anthropic.ts";
+import { basalt } from "./basalt.ts";
 import { llama } from "./llama.ts";
 import type { Connection, Experiments, PreferenceRow } from "./types.ts";
 
@@ -7,13 +8,39 @@ export * from "./types.ts";
 export { readCapabilities } from "./anthropic.ts";
 export { readList, readProps } from "./llama.ts";
 
+// Every vendor module, in the order the kind-less questions try them (the
+// model list entry's shape, capabilitiesFromList) and in the order
+// validateShape merges their answers. Built when asked, never at module
+// load: index sits in an import cycle with the vendor modules' wires (see
+// basalt.ts), so a module's object may not be evaluated yet when index.ts
+// first runs; the references inside the functions below are read at call
+// time, when every module has finished.
+const vendorModules = (): Connection[] => [anthropic, llama, basalt];
+
 // The module for a connection kind; "llama" when left out, as everywhere.
-export const connection = (kind: Kind | undefined): Connection => (kind === "anthropic" ? anthropic : llama);
+export const connection = (kind: Kind | undefined): Connection =>
+  kind === "anthropic" ? anthropic : kind === "basalt" ? basalt : llama;
+
+// What a server's health answer implies for the kind chosen in the add/edit
+// form. basalt identifies itself in GET /health ("service": "basalt", read by
+// the basalt module's isBasaltHealth); a plain llama.cpp server does not, so
+// a health answer without that field reads as "llama" here. `serverKind` is
+// undefined when the health endpoint said nothing (unreachable, a status that
+// isn't 2xx, a body that isn't JSON): unknown removes the offer, never adds
+// one. The offer is a suggestion the page draws for the user to confirm —
+// detection suggests, the user decides, and the app never switches a kind by
+// itself.
+export function kindSwitchOffer(chosen: Kind, serverKind: Kind | undefined): Kind | undefined {
+  if (!serverKind) return undefined;
+  if (chosen === "llama" && serverKind === "basalt") return "basalt";
+  if (chosen === "basalt" && serverKind === "llama") return "llama";
+  return undefined;
+}
 
 // A settings object checked for shape only, when the connection isn't known:
-// both kinds' settings are kept.
+// every kind's settings are kept.
 export function validateShape(raw: unknown): ModelOptions {
-  return { ...llama.validate(raw), ...anthropic.validate(raw) };
+  return vendorModules().reduce((out, m) => ({ ...out, ...m.validate(raw) }), {} as ModelOptions);
 }
 
 // The settings a message carries for a model: its saved settings, cut down to
@@ -31,8 +58,16 @@ export function optionsFor(kind: Kind | undefined, settings: ModelOptions | unde
 }
 
 // What a model list entry says about the model, whichever kind sent it: Claude's
-// entries carry `capabilities`, llama.cpp's an architecture.
-export const capabilitiesFromList = (entry: any): Capabilities | undefined => anthropic.fromList(entry) ?? llama.fromList(entry);
+// entries carry `capabilities`, llama.cpp's (and basalt's, which reads like
+// llama.cpp's) an architecture. Each module reads its own shape; the first
+// module that says something wins.
+export const capabilitiesFromList = (entry: any): Capabilities | undefined => {
+  for (const m of vendorModules()) {
+    const caps = m.fromList(entry);
+    if (caps) return caps;
+  }
+  return undefined;
+};
 
 // The preference rows of the connection kinds in the list, each key once, in
 // the order the kinds first appear. A kind not in the list adds none, so a

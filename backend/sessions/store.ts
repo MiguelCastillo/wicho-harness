@@ -11,7 +11,7 @@ import path from "node:path";
 import { dataDir } from "../platform/dataDir.ts";
 import { openKeys, sealKeys } from "../platform/secrets.ts";
 import type { Experiments } from "../../shared/api.ts";
-import type { Effort } from "../../shared/types/index.ts";
+import type { Effort, Kind } from "../../shared/types/index.ts";
 import { DEFAULT_VERIFICATION, resolveVerification } from "./verificationKinds.ts";
 import { DEFAULT_STEP_CHECK, resolveStepCheck } from "./stepCheckKinds.ts";
 
@@ -22,8 +22,10 @@ export interface Connector {
   apiKey: string;
   // What's on the other end, which decides the client, the key's header and
   // what else there is: "llama", a llama.cpp server, with its model manager
-  // (backend/models/modelAdmin.ts); "anthropic", Anthropic's API. Missing, from
-  // before there was a choice, means "llama".
+  // (backend/models/modelAdmin.ts); "anthropic", Anthropic's API; "basalt", a
+  // local engine speaking llama.cpp's chat protocol, kept apart so llama.cpp's
+  // settings don't show for it. Missing, from before there was a choice,
+  // means "llama".
   kind?: Kind;
   // For a llama server, which API chat speaks to it: Anthropic's Messages
   // (/v1/messages) or OpenAI's Chat Completions (/v1/chat/completions).
@@ -35,7 +37,9 @@ export interface Connector {
   defaultModel?: string;
 }
 
-export type Kind = "llama" | "anthropic";
+// Kind is defined once, in shared/types/chat.ts, and re-exported here: the
+// backend's Connector and the shared one must never disagree on the kinds.
+export type { Kind };
 export type Api = "anthropic" | "openai";
 
 // Which search provider web_search uses first. "brave", Brave's web-search API,

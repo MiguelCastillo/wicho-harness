@@ -390,8 +390,10 @@ export interface ChatReply {
 }
 
 // What a connector is, and which API chat speaks to it (see Connector in
-// backend/sessions/store.ts).
-export type Kind = "llama" | "anthropic";
+// backend/sessions/store.ts). "basalt" is a local inference engine that
+// speaks llama.cpp's chat protocol, kept apart so llama.cpp-specific
+// settings never show for it.
+export type Kind = "llama" | "anthropic" | "basalt";
 
 export type Api = "anthropic" | "openai";
 

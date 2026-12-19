@@ -14,6 +14,8 @@ vi.mock("../../shared/state/pageWatch", () => ({ startPageWatch: () => () => {} 
 const saved: Record<string, unknown> = { showContextMeter: true, renderMarkdown: true, showModelName: false };
 const llamaConn = { id: "a", name: "Local", url: "http://x", hasKey: false, kind: "llama", api: "openai" };
 const claudeConn = { id: "b", name: "Claude", url: "http://y", hasKey: true, kind: "anthropic", api: "anthropic" };
+// A basalt connector stores no api (its kind is not llama.cpp's own field).
+const basaltConn = { id: "c", name: "Basalt", url: "http://z", hasKey: false, kind: "basalt" };
 
 let root: Root | undefined;
 let host: HTMLElement | undefined;
@@ -66,10 +68,25 @@ describe("Settings → Llama", () => {
     expect(navLinks()).not.toContain("Llama");
   });
 
+  it("is not in the nav, and its page shows Chat, with only a basalt connector", async () => {
+    await mount("llama", [basaltConn]);
+    expect(navLinks()).not.toContain("Llama");
+    expect(document.querySelector('input[aria-label="Show context meter"]')).toBeTruthy();
+  });
+
+  it("is not in the nav with only basalt and Anthropic connectors", async () => {
+    await mount("llama", [basaltConn, claudeConn]);
+    expect(navLinks()).not.toContain("Llama");
+  });
+
   it("draws nothing for a kind the connector list lacks", () => {
     expect(preferenceRowsFor([]).length).toBe(0);
     expect(preferenceRowsFor(["anthropic"]).length).toBe(0);
+    expect(preferenceRowsFor(["basalt"]).length).toBe(0);
     expect(preferenceRowsFor(["llama", "anthropic", "llama"]).map((r) => r.key)).toEqual(["reasoningEffort"]);
+    // A basalt connector contributes no rows to the Llama page: the list with
+    // it draws exactly the rows the llama-only list draws.
+    expect(preferenceRowsFor(["llama", "basalt"]).map((r) => r.key)).toEqual(["reasoningEffort"]);
   });
 
   it("hands the page the effort row's default as data (the page names no level itself)", () => {

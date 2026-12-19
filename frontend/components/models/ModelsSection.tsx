@@ -614,6 +614,24 @@ export default function ModelsSection() {
     );
   }
 
+  // Model management (downloading, loading, unloading) is llama.cpp's own API.
+  // A basalt server has its own management endpoints, not built yet (its
+  // module's notes), so there is no list to fetch: say so instead of waiting
+  // on a spinner that would never end.
+  if (connector?.kind === "basalt") {
+    return (
+      <Stack spacing={2}>
+        {picker}
+        <Paper variant="outlined" sx={{ p: 4, textAlign: "center" }}>
+          <Typography color="text.secondary">
+            Managing models on basalt servers is not built yet. Pick a llama.cpp connection to download, load or
+            unload models.
+          </Typography>
+        </Paper>
+      </Stack>
+    );
+  }
+
   return (
     <Stack spacing={2}>
       {picker}

@@ -215,7 +215,14 @@ export interface ConnectorInput {
   defaultModel?: string;
 }
 
-export type TestResult = { ok: true; models: number } | { ok: false; error: string };
+// `serverKind` is what the tested server's own GET /health says about which
+// local engine it is: "basalt" when it identifies itself there, "llama" when
+// it answers health without that field (a plain llama.cpp server). Absent
+// when the health endpoint said nothing, and never for Anthropic's API. The
+// add/edit form turns a disagreement with the chosen kind into an offer to
+// switch (kindSwitchOffer in shared/connections); the app never switches by
+// itself.
+export type TestResult = { ok: true; models: number; serverKind?: Kind } | { ok: false; error: string };
 
 // An answer that wasn't ok. `message` is the server's plain sentence; `status`
 // and `data` (the rest of its JSON, e.g. a 409's `reason` and `revision`) are

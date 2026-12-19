@@ -60,6 +60,8 @@ import ToolsSection from "./ToolsSection";
 import UsageSection from "./UsageSection";
 import VersionFooter from "./VersionFooter";
 import { hasWelcomeMarker, WELCOME_HASH, afterSave, setWelcomeHidden, settingsHash, welcomeBannerStep } from "../../state/welcomeState";
+import { kindSwitchOffer } from "../../../shared/connections/index";
+import { NoticeAlert } from "../shared/NoticeAlert";
 
 // Settings sections, shown in the left nav. Add new ones here.
 const ALL_SECTIONS = [
@@ -405,9 +407,15 @@ function ConnectorDialog({
   const [name, setName] = useState(connector?.name ?? "");
   const [url, setUrl] = useState(connector?.url ?? "");
   const [apiKey, setApiKey] = useState("");
-  // Chosen when it's added; what's on the other end doesn't change.
+  // Chosen when it's added; it changes only when the user confirms the switch
+  // the detection offer below draws (saving an edit then carries the new
+  // kind). Nothing rewrites a kind by itself.
   const [kind, setKind] = useState<Kind>(connector?.kind ?? "llama");
+  // basalt and llama.cpp are both local servers speaking llama.cpp's chat
+  // protocol: the same address, name and key fields. The Chat API select is
+  // llama.cpp's own — a basalt connector stores no api.
   const llama = kind === "llama";
+  const local = llama || kind === "basalt";
   const [api, setApi] = useState<Api>(connector?.api ?? "anthropic");
   // The saved key is never sent to the browser, so the field stays empty: typing
   // replaces the saved key, and this drops it (llama servers only).
@@ -419,8 +427,8 @@ function ConnectorDialog({
   // What the server should do with the key: use the typed one, drop the
   // saved one, or (neither set) keep the saved one.
   const keyInput = { apiKey: apiKey || undefined, clearKey };
-  // A llama server needs its address; Anthropic's API, a key (typed or saved).
-  const ready = llama ? !!url.trim() : !!apiKey.trim() || !!connector?.hasKey;
+  // A local server needs its address; Anthropic's API, a key (typed or saved).
+  const ready = local ? !!url.trim() : !!apiKey.trim() || !!connector?.hasKey;
 
   const runTest = () => {
     setTest("checking");
@@ -467,6 +475,11 @@ function ConnectorDialog({
     }
   };
 
+  // The health answer says which local engine the server is; when it
+  // disagrees with the chosen kind, the form offers the switch. Detection
+  // suggests, the user confirms: nothing changes until the button is pressed.
+  const offer = test && test !== "checking" && test.ok ? kindSwitchOffer(kind, test.serverKind) : undefined;
+
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
       <DialogTitle>{connector ? "Edit server" : "Add server"}</DialogTitle>
@@ -484,17 +497,20 @@ function ConnectorDialog({
             helperText={
               llama
                 ? "A llama.cpp server: its models, which you can download, load and unload here."
-                : "Anthropic's API: the Claude models your key can use."
+                : kind === "basalt"
+                  ? "A basalt server: it speaks llama.cpp's chat protocol."
+                  : "Anthropic's API: the Claude models your key can use."
             }
           >
             <MenuItem value="llama">llama.cpp server</MenuItem>
+            <MenuItem value="basalt">basalt server</MenuItem>
             <MenuItem value="anthropic">Anthropic API</MenuItem>
           </TextField>
-          {llama && (
+          {local && (
             <TextField
               label="Server URL"
               placeholder="http://192.168.1.20:8080"
-              helperText="The llama.cpp server root. A trailing /v1 is fine."
+              helperText={`${llama ? "The llama.cpp" : "The basalt"} server root. A trailing /v1 is fine.`}
               value={url}
               onChange={(e) => {
                 setUrl(e.target.value);
@@ -506,7 +522,7 @@ function ConnectorDialog({
           )}
           <TextField
             label="Name"
-            placeholder={llama ? "Defaults to the server's host" : "Anthropic"}
+            placeholder={local ? "Defaults to the server's host" : "Anthropic"}
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
@@ -535,13 +551,13 @@ function ConnectorDialog({
               label="API key"
               type="password"
               autoComplete="off"
-              required={!llama && !connector?.hasKey}
+              required={!local && !connector?.hasKey}
               disabled={clearKey}
-              placeholder={connector?.hasKey ? "Saved key kept. Type to replace it" : llama ? "Optional" : undefined}
+              placeholder={connector?.hasKey ? "Saved key kept. Type to replace it" : local ? "Optional" : undefined}
               helperText={
                 clearKey
                   ? "The saved key will be removed when you save."
-                  : `${llama ? "" : "From console.anthropic.com. "}${
+                  : `${local ? "" : "From console.anthropic.com. "}${
                       connector?.hasKey ? "A key is saved; leave this empty to keep it. " : ""
                     }Stored only on this machine, never sent to the browser.`
               }
@@ -551,8 +567,8 @@ function ConnectorDialog({
                 setTest(null);
               }}
             />
-            {/* Anthropic's API needs a key, so only llama servers can drop theirs. */}
-            {llama && connector?.hasKey && (
+            {/* Anthropic's API needs a key, so only local servers can drop theirs. */}
+            {local && connector?.hasKey && (
               <Button
                 color={clearKey ? "primary" : "error"}
                 onClick={() => {
@@ -570,6 +586,27 @@ function ConnectorDialog({
             <Alert severity={test.ok ? "success" : "error"}>
               {test.ok ? `Connected. ${test.models} model${test.models === 1 ? "" : "s"} available.` : test.error}
             </Alert>
+          )}
+          {offer && (
+            <NoticeAlert
+              severity="info"
+              actions={
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={() => {
+                    setKind(offer);
+                    setTest(null);
+                  }}
+                >
+                  {offer === "basalt" ? "Use basalt instead" : "Use llama.cpp instead"}
+                </Button>
+              }
+            >
+              {offer === "basalt"
+                ? "This server identifies itself as basalt."
+                : "This server did not identify itself as basalt."}
+            </NoticeAlert>
           )}
           {error && <Alert severity="error">{error}</Alert>}
         </Stack>

@@ -10,6 +10,7 @@ import { HttpError, type Route, readBody, readJson, sendJson } from "../api/http
 import { auditedFetch } from "../io/fetch.ts";
 import { type Api, type Connector, type Kind, type Store, load, save } from "../sessions/store.ts";
 import { REQUEST_ID_HEADER } from "../../shared/connections/tap.ts";
+import { isBasaltHealth } from "../../shared/connections/basalt.ts";
 import { track } from "../platform/upstreamLog.ts";
 import { currentCause } from "../platform/auditContext.ts";
 import { type WireRecorder, chunkTap, recordRequest, requestModel } from "../platform/wireRecording.ts";
@@ -35,8 +36,8 @@ function readApi(raw: unknown): Api {
 }
 
 function readKind(raw: unknown): Kind {
-  if (raw === undefined || raw === "llama" || raw === "anthropic") return raw ?? "llama";
-  throw new HttpError(400, 'kind must be "llama" or "anthropic"');
+  if (raw === undefined || raw === "llama" || raw === "anthropic" || raw === "basalt") return raw ?? "llama";
+  throw new HttpError(400, 'kind must be "llama", "anthropic" or "basalt"');
 }
 
 // Anthropic's API is always at the same place; a llama server is wherever
@@ -92,6 +93,28 @@ export async function callConnector(c: Connector, path: string, headers: Record<
   }
 }
 
+// The server's answer to GET /health, read for its vendor claim only: basalt
+// answers {"service": "basalt", ...} (the basalt module decides what that
+// means, via isBasaltHealth); a plain llama.cpp server's health answer has no
+// such field, so it reads as "llama". Anything else — Anthropic (no local
+// server to ask), a health that is unreachable, answers a status that isn't
+// 2xx or a body that isn't JSON — says nothing: undefined, never a guess.
+// Best effort by design: the health read never fails the connection test.
+async function healthSays(url: string, apiKey: string, kind: Kind): Promise<"llama" | "basalt" | undefined> {
+  if (kind === "anthropic") return undefined;
+  try {
+    const res = await auditedFetch(`${url}/health`, { headers: authHeaders(apiKey, kind), signal: AbortSignal.timeout(5000) }, { why: "model.health" });
+    if (!res.ok) return undefined;
+    try {
+      return isBasaltHealth(await res.json()) ? "basalt" : "llama";
+    } catch {
+      return undefined;
+    }
+  } catch {
+    return undefined;
+  }
+}
+
 async function probe(url: string, apiKey: string, kind: Kind) {
   try {
     const res = await auditedFetch(`${url}/v1/models`, { headers: authHeaders(apiKey, kind), signal: AbortSignal.timeout(5000) }, { why: "model.probe" });
@@ -100,7 +123,10 @@ async function probe(url: string, apiKey: string, kind: Kind) {
     }
     if (!res.ok) return { ok: false, error: `Server answered ${res.status} ${res.statusText}` };
     const body = await res.json();
-    return { ok: true, models: Array.isArray(body.data) ? body.data.length : 0 };
+    // What the server's own health answer says about which engine it is, so
+    // the add/edit form can offer a kind switch when the two disagree.
+    const serverKind = await healthSays(url, apiKey, kind);
+    return { ok: true, models: Array.isArray(body.data) ? body.data.length : 0, ...(serverKind && { serverKind }) };
   } catch (e: any) {
     return { ok: false, error: e.name === "TimeoutError" ? "No answer within 5 seconds" : `Can't reach server: ${describeNetworkError(e)}` };
   }
@@ -251,8 +277,11 @@ export async function connectorRoutes({ req, res, parts, method, search }: Route
     const body = await readJson(req);
     const store = await load();
     const c = find(store, parts[1]);
-    // The kind is set when it's added: what's on the other end doesn't change.
-    const kind = kindOf(c);
+    // The kind changes only when the request carries a new one: the add/edit
+    // form sends it after the user confirmed the switch the server's health
+    // answer offered. Nothing changes a kind by itself.
+    const kind = body.kind === undefined ? kindOf(c) : readKind(body.kind);
+    c.kind = kind;
     c.url = urlFor(kind, body.url);
     c.name = kind === "anthropic" ? String(body.name ?? "").trim() || "Anthropic" : nameOrHost(body.name, c.url);
     if (kind === "llama" && body.api !== undefined) c.api = readApi(body.api);
