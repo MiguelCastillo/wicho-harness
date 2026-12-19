@@ -36,6 +36,11 @@ export const MODELS: Record<string, object> = {
 export function modelAnswer(url: string, method = "GET"): Response | undefined {
   // llama.cpp's /props: a model that isn't loaded answers 400, as a router does.
   if (/\/props\?/.test(url) && method === "GET") return new Response(JSON.stringify({ error: { message: "model is not loaded" } }), { status: 400 });
+  // The connector's model list (GET /api/c/<id>/models): the server reads it
+  // once before its first capabilities ask (ensureListFacts in shared/api.ts),
+  // so a fake that would stream a chat answer for every unknown url answers
+  // the list like a real server. An empty list leaves the facts to the ask.
+  if (/\/api\/c\/[^/]+\/models(\?|$)/.test(url) && method === "GET") return new Response(JSON.stringify({ object: "list", data: [] }));
   const m = /\/v1\/models\/([^/?]+)$/.exec(url);
   if (!m || method !== "GET") return undefined;
   const body = MODELS[decodeURIComponent(m[1])];

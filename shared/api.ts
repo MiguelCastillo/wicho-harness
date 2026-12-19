@@ -357,6 +357,7 @@ export async function listModels(connectorId: string): Promise<Model[]> {
 // entries are read by that vendor's reader (a basalt entry's reasoning
 // report is basalt's to read); left out, every registered module is tried.
 async function readModels(connectorId: string, data: any[], kind?: Kind): Promise<Model[]> {
+  listsRead.add(connectorId); // the list has been read; a later ask needn't read it again
   const models = data.map((m) => {
     // The list says what each model can do (all of it for Claude, the images
     // for llama.cpp); keep it, so a request doesn't have to ask again.
@@ -402,11 +403,41 @@ async function readModels(connectorId: string, data: any[], kind?: Kind): Promis
 // failed ask isn't kept, and gives undefined (for llama.cpp, what the list said). A llama.cpp
 // model that isn't loaded can't answer, so that is remembered for a few
 // seconds only: asking again then doesn't hit the server on every request.
+//
+// The connector's model list is another source: some facts live only in its
+// entries (a basalt model's reasoning report), never in the ask. The page
+// reads the list when it draws the model list and the facts are kept here;
+// the server has no page, so its first ask for a connector reads the list
+// once first (ensureListFacts below).
 const known = new Map<string, Capabilities>();
 const listed = new Map<string, Capabilities>();
 const asking = new Map<string, Promise<Capabilities | undefined>>();
 const missed = new Map<string, number>();
+const listsRead = new Set<string>();
+const listMissed = new Map<string, number>();
 const MISS_MS = 15000;
+
+// Reads a connector's model list once per process, so the facts only the
+// list carries are known when the ask merges them. A connector with no model
+// list to read (no admin list) is left alone. A failed read is no reason to
+// refuse anything: it just leaves the facts unknown, and is retried after
+// MISS_MS, like a failed ask.
+async function ensureListFacts(connectorId: string, kind: Kind | undefined, conn: Connection): Promise<void> {
+  if (listsRead.has(connectorId)) return;
+  if (!conn.admin?.list) {
+    listsRead.add(connectorId);
+    return;
+  }
+  if (Date.now() - (listMissed.get(connectorId) ?? -Infinity) < MISS_MS) return;
+  listsRead.add(connectorId); // dedupes concurrent asks; removed again if the read fails
+  try {
+    await listModelsAdmin(connectorId, kind);
+  } catch {
+    listsRead.delete(connectorId);
+    listMissed.set(connectorId, Date.now());
+  }
+}
+
 export function getCapabilities(connectorId: string, model: string, kind?: Kind): Promise<Capabilities | undefined> {
   const key = `${connectorId}\n${model}`;
   const have = known.get(key);
@@ -417,12 +448,13 @@ export function getCapabilities(connectorId: string, model: string, kind?: Kind)
   if (Date.now() - (missed.get(key) ?? -Infinity) < MISS_MS) return Promise.resolve(listed.get(key));
   let pending = asking.get(key);
   if (!pending) {
-    pending = call<unknown>("GET", `/api/c/${connectorId}${path}`)
-      .then((answer) => {
-        const caps = conn.fromAnswer(answer, listed.get(key));
-        known.set(key, caps);
-        return caps;
-      })
+    pending = (async () => {
+      await ensureListFacts(connectorId, kind, conn);
+      const answer = await call<unknown>("GET", `/api/c/${connectorId}${path}`);
+      const caps = conn.fromAnswer(answer, listed.get(key));
+      known.set(key, caps);
+      return caps;
+    })()
       .catch(() => {
         missed.set(key, Date.now());
         return listed.get(key);
@@ -453,6 +485,8 @@ export function forgetCapabilities() {
   listed.clear();
   asking.clear();
   missed.clear();
+  listsRead.clear();
+  listMissed.clear();
 }
 
 // Model management endpoints (per-connector, at /api/c/<id>/models). `kind`

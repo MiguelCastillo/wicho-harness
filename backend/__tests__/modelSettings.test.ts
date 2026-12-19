@@ -15,7 +15,7 @@ vi.mock("node:os", async (importOriginal) => {
 
 const { load, save } = await import("../sessions/store.ts");
 const { modelAnswer, BASALT_LIST_ENTRY, BASALT_PROPS } = await import("../../shared/__tests__/capabilityFixtures.ts");
-const { forgetCapabilities, listModelsAdmin } = await import("../../shared/api.ts");
+const { forgetCapabilities } = await import("../../shared/api.ts");
 const { modelSettingRoutes } = await import("../models/models.ts");
 
 const invoke = async (method: string, body?: unknown) => {
@@ -149,9 +149,9 @@ describe("a basalt model's effort", () => {
         return new Response("{}", { status: 404 });
       }),
     );
-    // The list first, as the page does: the entry's reasoning report is kept,
-    // so the ask for /props answers on top of it.
-    await listModelsAdmin("basalt-c", "basalt");
+    // Nothing reads the list first here: the server has no page to list with.
+    // The first ask reads the connector's list itself and keeps the entry's
+    // reasoning report, so the ask for /props answers on top of it.
   };
   afterEach(() => vi.unstubAllGlobals());
 
