@@ -136,6 +136,9 @@ export const anthropic: Connection = {
   fromList: (entry) => (entry?.capabilities ? readCapabilities(entry) : undefined),
   fromAnswer: (answer) => readCapabilities(answer),
 
+  // Effort: Default (no effort sent; adaptive thinking stays on and the model
+  // picks its own), then each level the model supports. Claude has no entry
+  // that turns thinking off.
   knobs(caps) {
     if (!caps?.efforts.length) return [];
     return [
@@ -143,7 +146,10 @@ export const anthropic: Connection = {
         key: "effort",
         label: "Effort",
         help: "How much effort Claude puts into thinking and answering. Default leaves it to the model.",
-        levels: caps.efforts,
+        entries: [
+          { value: "", label: "Default", meaning: "default" },
+          ...caps.efforts.map((level) => ({ value: level, label: level, meaning: "level" as const })),
+        ],
       },
     ];
   },

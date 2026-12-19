@@ -1,13 +1,15 @@
-import { FormControlLabel, MenuItem, Switch, TextField, Tooltip } from "@mui/material";
+import { FormControlLabel, Switch, Tooltip } from "@mui/material";
 import { type ModelSettings } from "../../../shared/api";
 import type { Capabilities, Effort, Kind } from "../../../shared/types/index";
 import { connection } from "../../../shared/connections/index";
+import ChoiceDropdown from "../shared/ChoiceDropdown";
 
 // The settings one model row shows, whatever the connection: the knobs its
-// connection kind gives that model (shared/connections), as controls. A Claude
-// model that takes no effort shows none; one that does lists only the levels
-// it supports; a llama.cpp model has Think. `change` is told what changed;
-// effort undefined goes back to the model's own default.
+// connection kind gives that model (shared/connections), as controls. Every
+// dropdown is the shared ChoiceDropdown, drawing the entries the knob gives: a
+// Claude model that takes no effort shows none; one that does gets the Effort
+// entries its connection lists; a llama.cpp model has Think. `change` is told
+// what changed; effort undefined goes back to the model's own default.
 export default function ModelKnobs({
   kind,
   id,
@@ -43,26 +45,14 @@ export default function ModelKnobs({
               />
             </Tooltip>
           ) : (
-            // Sent with each message; Default sends nothing.
-            <Tooltip key="effort" title={knob.help} placement="left">
-              <TextField
-                select
-                size="small"
-                label={knob.label}
-                // A saved level the model no longer takes shows as Default.
-                value={settings.effort && knob.levels.includes(settings.effort) ? settings.effort : ""}
-                onChange={(e) => change(id, { effort: (e.target.value || undefined) as Effort | undefined })}
-                slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true }, htmlInput: { "aria-label": `Effort for ${id}` } }}
-                sx={{ minWidth: "8rem", flexShrink: 0 }}
-              >
-                <MenuItem value="">Default</MenuItem>
-                {knob.levels.map((level) => (
-                  <MenuItem key={level} value={level}>
-                    {level}
-                  </MenuItem>
-                ))}
-              </TextField>
-            </Tooltip>
+            // Sent with each message; the entries are the connection's own.
+            <ChoiceDropdown
+              key="effort"
+              knob={knob}
+              value={settings.effort}
+              onChange={(value) => change(id, { effort: value as Effort | undefined })}
+              ariaLabel={`${knob.label} for ${id}`}
+            />
           ),
         )}
     </>

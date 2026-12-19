@@ -2,7 +2,7 @@ import type { Kind, Capabilities, ModelOptions } from "../types/index.ts";
 import { anthropic } from "./anthropic.ts";
 import { basalt } from "./basalt.ts";
 import { llama } from "./llama.ts";
-import type { Connection, Experiments, PreferenceRow } from "./types.ts";
+import { knobLevels, type Connection, type Experiments, type PreferenceRow } from "./types.ts";
 
 export * from "./types.ts";
 export { readCapabilities } from "./anthropic.ts";
@@ -52,7 +52,7 @@ export function optionsFor(kind: Kind | undefined, settings: ModelOptions | unde
   const out: ModelOptions = {};
   for (const knob of connection(kind).knobs(caps)) {
     if (knob.key === "think") out.think = settings?.think === true;
-    else if (settings?.effort && knob.levels.includes(settings.effort)) out.effort = settings.effort;
+    else if (settings?.effort && knobLevels(knob).includes(settings.effort)) out.effort = settings.effort;
   }
   return connection(kind).withExperiments(out, experiments, caps);
 }

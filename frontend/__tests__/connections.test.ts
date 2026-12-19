@@ -128,10 +128,25 @@ describe("llama.cpp's Think", () => {
 });
 
 describe("the knobs", () => {
-  it("give a Claude model Effort with only the levels it supports", () => {
+  it("give a Claude model Effort: Default, then only the levels it supports, each tagged with its meaning", () => {
     expect(claude.knobs(sonnet).map((k) => k.key)).toEqual(["effort"]);
     const partial = { adaptiveThinking: true, efforts: ["low", "high"] as ("low" | "high")[] };
-    expect(claude.knobs(partial)).toMatchObject([{ key: "effort", levels: ["low", "high"] }]);
+    expect(claude.knobs(partial)).toMatchObject([
+      {
+        key: "effort",
+        label: "Effort",
+        entries: [
+          { value: "", label: "Default", meaning: "default" },
+          { value: "low", label: "low", meaning: "level" },
+          { value: "high", label: "high", meaning: "level" },
+        ],
+      },
+    ]);
+    // No off entry: Claude's adaptive thinking can't be turned off here.
+    const [knob] = claude.knobs(sonnet);
+    expect(knob.key === "effort" && knob.entries.some((e) => e.meaning === "off")).toBe(false);
+    expect(knob.key === "effort" && (knob.disabled ?? false)).toBe(false);
+    expect(knob.key === "effort" && knob.helper).toBeUndefined();
   });
   it("give Haiku 4.5 no Effort at all, and nothing is shown before capabilities are known", () => {
     expect(claude.knobs(haiku)).toEqual([]);

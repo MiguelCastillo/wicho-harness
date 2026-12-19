@@ -60,10 +60,50 @@ export interface PreferenceRow {
   defaultLevel?: string;
 }
 
-// One setting a model row shows.
-export type Knob =
-  | { key: "think"; label: string; help: string }
-  | { key: "effort"; label: string; help: string; levels: Effort[] };
+// What one dropdown entry means for thinking. The connection tags every entry
+// it gives; the page never shows or relabels the tag, it only draws the label.
+// Guard: shared/__tests__/choiceEntries.test.ts.
+// - "off": thinking is turned off. The request this entry makes must not ask
+//   the model to think (the connection's thinkingAsked answers false). Its
+//   usual label is "None". Use it only for an entry that really disables
+//   thinking; never call an off entry "Default".
+// - "default": a real default reasoning level. Thinking stays on and the
+//   level is left to the model or the app (no level, or only the connector's
+//   own documented default, is sent). Its usual label is "Default". Never use
+//   it for an entry that turns thinking off: that entry is "off".
+// - "level": one named level the model takes (low, high, ...), sent as it is.
+export type ChoiceMeaning = "off" | "default" | "level";
+
+// One entry of a model-row dropdown, all given by the connection: the value
+// saved (an empty string is the setting left out), the words shown for it, and
+// what it means for thinking (ChoiceMeaning).
+export interface ChoiceEntry {
+  value: string;
+  label: string;
+  meaning: ChoiceMeaning;
+}
+
+// A dropdown on a model row (Settings → Models). The connection gives
+// everything shown: the entries in order with their labels, the dropdown's
+// label, its help (the tooltip), an optional helper line under it, and
+// whether it is disabled. The shared dropdown (frontend/components/shared/
+// ChoiceDropdown.tsx) owns only the look and bakes in no entry or label, so
+// every connection's dropdown looks the same and lists its own entries. A
+// saved value no entry holds shows as the entry whose value is "" (kept
+// saved: only a pick changes it).
+export interface ChoiceKnob {
+  label: string;
+  help: string;
+  entries: ChoiceEntry[];
+  helper?: string;
+  disabled?: boolean;
+}
+
+// One setting a model row shows. `key` says which saved setting it changes.
+export type Knob = { key: "think"; label: string; help: string } | ({ key: "effort" } & ChoiceKnob);
+
+// The levels a choice knob lists (its "level" entries' values).
+export const knobLevels = (knob: ChoiceKnob): string[] => knob.entries.filter((e) => e.meaning === "level").map((e) => e.value);
 
 // Settings that don't suit the model (the message says what to change).
 export class InvalidOptions extends Error {}

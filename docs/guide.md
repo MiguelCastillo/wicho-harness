@@ -4118,6 +4118,19 @@ the kind; they ask:
 - **Knobs**: the settings a model has and their allowed values. llama.cpp:
   Think. Claude: Effort with the supported levels, or nothing, from the
   model's capabilities. Settings → Models shows exactly these.
+  Every model-row dropdown is the one shared `ChoiceDropdown`
+  (`frontend/components/shared/ChoiceDropdown.tsx`), which owns only the look:
+  the connection's knob gives everything it draws — the entries in order, each
+  with its value, label and meaning, the dropdown's label and help, an
+  optional helper line and a disabled flag. The dropdowns look alike; their
+  entries are each connection's own. Each entry's meaning (`ChoiceMeaning` in
+  `types.ts`) is never shown, but it is checked: **"off"** is the entry that
+  turns thinking off (usually "None"); **"default"** is a real default
+  reasoning level, thinking on with the level left to the model or the app
+  (usually "Default"), never an off switch; **"level"** sends that level.
+  Claude's Effort is Default then its levels, with no off entry. Guard:
+  `shared/__tests__/choiceEntries.test.ts` runs every entry through the
+  connection's real request fields.
 - **Thinking back** (`thinkingBack`): which form earlier assistant thinking
   goes back in ("none", "signed" or "plain"); there is no turn limit. Claude:
   always signed, none left out. llama.cpp: plain when the template keeps
@@ -4140,6 +4153,32 @@ the kind; they ask:
   calls too: one-shot and short, and a name with reasoning in it would be
   worse than the few tokens), and `output_config.effort` when a supported
   level is set.
+
+### Dropdown entry meanings: None and Default
+
+Every entry a connection puts in a model-row dropdown carries a meaning tag
+(`ChoiceMeaning`, `shared/connections/types.ts`), and the tag must be true:
+
+- **off**: the entry that turns thinking off. Label it "None".
+- **default**: a real default reasoning level: thinking stays on and the
+  level is left to the model or the app. Label it "Default". Never use it as
+  the off switch (a new connection kind once did, which is why this is
+  checked).
+- **level**: sends that named level.
+
+The dropdown (`ChoiceDropdown`) never shows or relabels the tag; it draws
+only the knob's entries, labels, helper line and disabled flag.
+
+Guards: `shared/__tests__/choiceEntries.test.ts` takes every connection
+module in `shared/connections/` (a kind without sample capabilities doesn't
+type-check; a module no kind reaches fails), builds the real request fields
+with each entry chosen and checks: off → `thinkingAsked` false; default →
+thinking not turned off and no level beyond the connector's documented
+default (`preferenceRows[].defaultLevel`); level → `effortSent` is that
+level. It also fails an entry labelled "Default" not tagged default, or
+"None" not tagged off. `frontend/__tests__/ChoiceDropdown.test.tsx` checks
+the dropdown draws no entry or word the knob didn't give and honours
+`disabled`.
 
 ### What a model can do
 

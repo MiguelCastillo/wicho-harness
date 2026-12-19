@@ -41,6 +41,7 @@ export const guardTests = [
   "frontend/__tests__/verifyButton.test.ts",
   "frontend/__tests__/workRefreshGuards.test.ts",
   "frontend/__tests__/worktreeStatusMoments.test.ts",
+  "shared/__tests__/choiceEntries.test.ts",
   "shared/__tests__/harnessBoundary.test.ts",
   "shared/__tests__/layerImports.test.ts",
   "shared/harness/__tests__/noTextVerdicts.test.ts",
