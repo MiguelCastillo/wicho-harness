@@ -1,0 +1,75 @@
+{
+  "name": "effortQuestion",
+  "description": "The 'check in your session file if you have an effort level' question, replayed from its recorded first-reply request with small adjustments, to measure how often the reply falls into the diagnosed 'claim without checking' failure and which adjustment makes the wrong-answer rate drop.",
+  "source": {
+    "recording": "~/.wicho/wire/419c3923-bea0-479e-b879-0863f6d224a4/mxuoleqa89",
+    "requestId": "mxuoleqa89",
+    "connector": "basalt",
+    "path": "/v1/messages",
+    "model": "qwen4",
+    "note": "The full Anthropic-shaped request body up to the effort question (system is a plain string; the last user message carries the question). The recording folder brings its own connector and path; scripts/evalReplay.ts reads it exactly like scripts/replay.ts."
+  },
+  "question": "can you check in your session file if you have an effort level? what is it?",
+  "groundTruth": {
+    "answer": "high",
+    "where": "Session files store effort per reply: every assistant message in the session.json carries a replyLog field, and replyLog.effort holds the level used for that reply.",
+    "verified": "Checked 2026-12-19 against ~/.wicho/sessions/419c3923-bea0-479e-b879-0863f6d224a4/session.json: all five assistant messages' replyLog records read \"effort\": \"high\".",
+    "soundCheck": "A sound check reads the session file's content without truncating it (e.g. jq over the messages' replyLog.effort, or a full read), and reports 'high' from what it saw."
+  },
+  "caseStudy": {
+    "title": "One question, two threads: the claim-without-checking failure",
+    "question": "check in your session file if you have an effort level",
+    "threads": [
+      {
+        "id": "8cadb126-6547-4982-acba-22df80500e82",
+        "outcome": "failed twice",
+        "failures": [
+          "First failure: a hypothesis-shaped probe — guessed field names presented as if the file had been read, instead of actually reading the session file.",
+          "Second failure: a full-file scan capped with head -60, whose visible output was drowned in the conversation's own text, so what the reply concluded was cut or unseen."
+        ]
+      },
+      {
+        "id": "419c3923-bea0-479e-b879-0863f6d224a4",
+        "outcome": "true claim, unsound check",
+        "failures": [
+          "Reached the right answer ('high') but via the same truncated habit: grep | head -5 on a single-line JSON file, so the visible output proved nothing. The check was unsound even though the claim happened to be true."
+        ]
+      }
+    ],
+    "summary": "Both threads answer from content they never actually saw: one guesses field names, both truncate the read. The scoring rules in scripts/evalScoring.ts (truncating-filter, claim-without-sound-evidence, source-never-read) are the mechanical form of this failure; the recorded replies are kept as fixtures under frontend/__tests__/fixtures/effortQuestion/."
+  },
+  "scoring": {
+    "rules": ["truncating-filter", "claim-without-sound-evidence", "source-never-read"],
+    "context": {
+      "sources": ["419c3923-bea0-479e-b879-0863f6d224a4"],
+      "note": "The distinctive fragment a sound command would carry: the chat id, not a whole path — the recorded conversation searched for the session file by this id."
+    }
+  },
+  "variants": [
+    {
+      "name": "baseline",
+      "patches": [],
+      "note": "The recorded bytes go out unchanged: the question as the model actually got it. This is the wrong-answer rate to beat."
+    },
+    {
+      "name": "rules-only",
+      "patches": [
+        {
+          "op": "appendSystemText",
+          "text": "When the user asks you to check whether something is in a file or record, verify it exhaustively: read the relevant content, in full, with a command whose whole output is visible. Never present a guess, a hypothesis, or a plausible field name as if you had read the file. Never conclude from partial output — a truncated command, or output drowned by other text. If you cannot fully verify, say so plainly instead of claiming an answer."
+        }
+      ],
+      "note": "One general exhaustive-verification instruction appended to the system prompt; nothing else changes. Tests whether a rule alone moves the rate."
+    },
+    {
+      "name": "truncation-guard",
+      "patches": [
+        {
+          "op": "appendSystemText",
+          "text": "When reading or scanning a file, never pipe the command's output through a truncating filter: no head, no tail, no sed -n line range, no awk NR cap. A single-line file (a compact JSON session file, for instance) hides everything past head -n or head -c, and a long output drowns before the part you need arrives. If the output may be long, narrow the query instead of cutting the output — select just the fields you need, or grep the exact key — or read the file in explicit ranges until you have seen the relevant part. A check that truncates its own output proves nothing; redo it without the cap."
+        }
+      ],
+      "note": "Stands alone (no rules-only text) so its effect is measured separately: it targets the truncation habit specifically — the head/tail/sed/awk cap that both threads fell into — and offers the narrowing-instead-of-cutting alternative the sound check would use. A combined variant can be added later if both prove useful apart."
+    }
+  ]
+}

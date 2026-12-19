@@ -18,6 +18,8 @@
     "wire:show": "node scripts/wireShow.ts",
     "wire:chats": "node scripts/wireChats.ts",
     "replay": "node scripts/replay.ts",
+    "eval:replay": "node scripts/evalReplay.ts",
+    "eval:fixture": "node scripts/evalFixtureLoop.ts",
     "test": "vitest run",
     "test:integration": "WICHO_INTEGRATION=1 vitest run --project integration",
     "test:affected": "node scripts/testAffected.ts",
