@@ -11,17 +11,25 @@ export interface StreamRate {
 
 // Time since `since`, in whole seconds ("42s", "1m 05s"), updated every second,
 // and with `rate`, the round's tokens per second once it has streamed for a
-// second (so the wait before the first token doesn't count). Other props go
-// to the Typography.
-export default function Elapsed({ since, rate, ...rest }: { since: number; rate?: StreamRate } & TypographyProps) {
+// second (so the wait before the first token doesn't count). The speed comes
+// after the time ("42s · 25 tps"), or before it with `speedFirst` ("25 tps ·
+// 42s"), which keeps the time at the right edge when the speed comes and goes.
+// Other props go to the Typography.
+export default function Elapsed({
+  since,
+  rate,
+  speedFirst,
+  ...rest
+}: { since: number; rate?: StreamRate; speedFirst?: boolean } & TypographyProps) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
   const sec = Math.max(0, Math.floor((now - since) / 1000));
-  const speed = rate && rate.ms >= 1000 ? ` · ${Math.round(rate.pieces / (rate.ms / 1000))} tps` : "";
-  const label = (sec < 60 ? `${sec}s` : `${Math.floor(sec / 60)}m ${String(sec % 60).padStart(2, "0")}s`) + speed;
+  const speed = rate && rate.ms >= 1000 ? `${Math.round(rate.pieces / (rate.ms / 1000))} tps` : "";
+  const time = sec < 60 ? `${sec}s` : `${Math.floor(sec / 60)}m ${String(sec % 60).padStart(2, "0")}s`;
+  const label = !speed ? time : speedFirst ? `${speed} · ${time}` : `${time} · ${speed}`;
   // Keep the timer's box from changing width as it ticks, so it never shifts
   // whatever sits beside it. Fonts without equal-width digits make "56s" wider
   // than "57s", and "0" is not always the widest digit, so a width in `ch` is

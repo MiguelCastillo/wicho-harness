@@ -3136,7 +3136,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
                   allowed={allowed}
                   onPause={planRunning ? () => showFailure(stopRunner(sessionId)) : undefined}
                   footer={<HeldElsewhereLine port={heldPort} sessionId={sessionId} inPlan canTakeOver={allowed.has("takeOver")} />}
-                  counter={(since) => <Elapsed since={since} rate={newestRate(messages)} variant="caption" color="text.secondary" />}
+                  counter={(since) => <Elapsed since={since} rate={newestRate(messages)} speedFirst variant="caption" color="text.secondary" />}
                   onRun={allowed.has("run") || allowed.has("continue") ? runFromCard : undefined}
                   onChange={allowed.has("edit") ? (steps) => updateSession({ plan: steps }) : undefined}
                   proposal={planProposal}

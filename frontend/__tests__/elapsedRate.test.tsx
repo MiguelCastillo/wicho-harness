@@ -26,6 +26,13 @@ describe("elapsed time with the streaming speed", () => {
     expect(visible({ pieces: 50, ms: 2000 })).toContain("0s · 25 tps");
   });
 
+  // The plan header puts the speed first, so the time stays at the right edge
+  // when the speed comes and goes.
+  it("puts the speed before the time with speedFirst", () => {
+    const html = renderToStaticMarkup(<Elapsed since={since} rate={{ pieces: 50, ms: 2000 }} speedFirst />).split("</span>")[0];
+    expect(html).toMatch(/25 tps · \d+s$/);
+  });
+
   // The box makes room for the speed when it appears. When a round ends and the
   // speed goes, the room goes too, so the time sits next to what is beside it.
   it("gives the speed's room back once the speed is gone", () => {
