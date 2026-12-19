@@ -266,10 +266,11 @@ describe("trajectory view", () => {
     const section = document.querySelector('[data-trajectory-section="s1"]')!;
     expect(section.textContent).toContain("step 470.5 s");
     expect(section.textContent).toContain("replies 469.1 s");
-    // The closing turn's row shows its own time and, apart, the whole reply's.
+    // The closing turn's row shows its own time at the end of its first line,
+    // and not the reply's total, which is on the step header.
     const row = document.querySelector('[data-trajectory-event="3:model"]')!;
-    expect(row.textContent).toContain("1.8 s");
-    expect(row.textContent).toContain("whole reply 469.1 s");
+    expect(row.querySelector("[data-trajectory-time]")!.textContent).toBe("1.8 s");
+    expect(row.textContent).not.toContain("469.1 s");
   });
 
   it("places markers in order only when nothing in a strip has a time", async () => {
@@ -303,7 +304,7 @@ describe("trajectory view", () => {
     expect(sections()).toEqual(["s1", "outside", "s2", "outside"]);
   });
 
-  it("labels an older call's run time as run time, and a call time plainly", async () => {
+  it("shows an older call's run time like any call time, at the end of the row's first line", async () => {
     const old = { ...planTrajectory.events[2], timeMs: 300, runMs: 300, timeFrom: "run" } as Trajectory["events"][number];
     const swap = (e: Trajectory["events"][number]) => (e.kind === "tool" ? old : e);
     const trajectory: Trajectory = {
@@ -313,16 +314,24 @@ describe("trajectory view", () => {
     };
     await mount("#/trajectory/p1", () => Response.json(detail({ trajectory })));
     const row = document.querySelector('[data-trajectory-event="1:tool:call_1"]') as HTMLElement;
-    expect(row.textContent).toContain("300 ms run time");
-    // It still takes its place on the time axis, and the hover says what it is.
+    expect(row.querySelector("[data-trajectory-time]")!.textContent).toBe("300 ms");
+    expect(row.textContent).not.toContain("run time");
+    // It still takes its place on the time axis, with a plain time on hover.
     const block = document.querySelector('[data-trajectory-strip="s1"] [data-trajectory-block="1:tool:call_1"]')!;
     expect(block.getAttribute("data-duration")).toBe("300");
-    expect(block.getAttribute("title")).toContain("run time");
+    expect(block.getAttribute("title")).not.toContain("run time");
+  });
 
-    // A call time (no `timeFrom`) carries no label.
+  it("puts a model turn's time where a tool call's goes, and keeps it out of the details", async () => {
     await mount("#/trajectory/p1", () => Response.json(detail()));
-    const plain = document.querySelector('[data-trajectory-event="1:tool:call_1"]') as HTMLElement;
-    expect(plain.textContent).not.toContain("run time");
+    const row = document.querySelector('[data-trajectory-event="1:model"]') as HTMLElement;
+    const time = row.querySelector("[data-trajectory-time]")!;
+    expect(time.textContent).toBe("1.5 s");
+    // The details line doesn't repeat the turn's time.
+    expect(row.textContent!.split("1.5 s").length).toBe(2);
+    // A turn with no saved time shows no time at all.
+    const untimed = document.querySelector('[data-trajectory-event="3:model"]') as HTMLElement;
+    expect(untimed.querySelector("[data-trajectory-time]")).toBeNull();
   });
 
   it("doesn't label tool lines as started", async () => {

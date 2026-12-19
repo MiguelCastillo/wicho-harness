@@ -3850,10 +3850,13 @@ a turn timed this way carries `timeFrom: "serverLog"`, and a saved `turnMs`
 always wins. The server log keeps two weeks, so once those days are gone, or
 for a reply with no request id, the turn stays untimed. Tool calls are not in
 the server log, so an older result with no `callMs` is timed by its saved run
-time (`stats.ms`), marked `timeFrom: "run"` and labelled "run time" on its row
-and its strip block's hover ("300 ms run time"): it leaves out any wait for an
-approval, so it may be shorter than the call was, never longer. A saved
-`callMs` always wins; a result with neither stays untimed.
+time (`stats.ms`), marked `timeFrom: "run"` in the data but shown like any
+call time on the page: it leaves out any wait for an approval, so it may be
+shorter than the call was, never longer. A saved `callMs` always wins; a
+result with neither stays untimed. Every row shows its own time in the same
+place, at the end of its first line, for model turns and tool calls alike; a
+model turn's details carry its thinking ("thinking 144 chars in 734 ms") but
+not its time, and never the reply's total, which is on the step header.
 `totals.toolRunTimes` counts the calls timed this way, and `totals.toolMs`
 includes them.
 

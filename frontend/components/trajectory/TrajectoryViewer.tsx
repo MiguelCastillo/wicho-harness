@@ -185,12 +185,18 @@ function eventIcon(e: TrajectoryEvent): SvgIconComponent {
 // a marker that takes no time.
 const durationOf = (e: TrajectoryEvent): number | undefined => (e.kind === "model" || e.kind === "tool" ? e.timeMs : undefined);
 
-// A tool call's time as text. An older result saved no call time, so the
-// reader gave it the tool's own run time (`timeFrom: "run"`), which leaves
-// out a wait for an approval; the label says so.
+// A tool call's time as text, for its strip block's hover. An older result's
+// run time (`timeFrom: "run"`) reads the same as a call time: the difference
+// is only a possible approval wait, explained in the guide, not on the page.
 function toolTime(e: Extract<TrajectoryEvent, { kind: "tool" }>): string {
-  if (e.timeMs === undefined) return "no time saved";
-  return e.timeFrom === "run" ? `${ms(e.timeMs)} run time` : ms(e.timeMs);
+  return e.timeMs === undefined ? "no time saved" : ms(e.timeMs);
+}
+
+// The time a row shows at the end of its first line, the same place for a
+// model turn and a tool call: the event's own saved time, or nothing.
+function rowTime(e: TrajectoryEvent): string | null {
+  const dur = durationOf(e);
+  return dur === undefined ? null : ms(dur);
 }
 
 // A block's name for its hover title.
@@ -372,14 +378,21 @@ function prettyArguments(args: string): string {
   }
 }
 
+// A model turn's thinking in one piece: how much and how long, each only when
+// saved; nothing when it didn't think.
+function thinkingFact(e: Extract<TrajectoryEvent, { kind: "model" }>): string | null {
+  const chars = e.reasoningLength !== undefined && e.reasoningLength > 0 ? `${e.reasoningLength} chars` : null;
+  const took = e.thinkingMs !== undefined && e.thinkingMs > 0 ? ms(e.thinkingMs) : null;
+  if (!chars && !took) return null;
+  return `thinking ${[chars, took].filter(Boolean).join(" in ")}`;
+}
+
 // The facts of a model turn as short pieces joined with a dot, each only when
-// saved.
+// saved. The turn's own time is not here: it sits at the end of the row's
+// first line, like a tool call's, and the reply's total is on the step header.
 function modelFacts(e: Extract<TrajectoryEvent, { kind: "model" }>): string {
   return [
-    e.reasoningLength !== undefined ? `thinking ${e.reasoningLength} chars` : null,
-    e.thinkingMs !== undefined ? `thinking took ${ms(e.thinkingMs)}` : null,
-    e.timeMs !== undefined ? ms(e.timeMs) : null,
-    e.replyMs !== undefined ? `whole reply ${ms(e.replyMs)}` : null,
+    thinkingFact(e),
     e.clientTps !== undefined ? `${e.clientTps.toFixed(1)} tok/s` : null,
     e.serverTps !== undefined ? `server ${e.serverTps.toFixed(1)} tok/s` : null,
     e.outputTokens !== undefined ? `${e.outputTokens} out` : null,
@@ -393,6 +406,23 @@ function modelFacts(e: Extract<TrajectoryEvent, { kind: "model" }>): string {
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+// A row's first line: what it is on the left, cut to one line, and its time
+// at the right end, in the same place for every kind of row.
+function RowFirstLine({ time, children }: { time: string | null; children: ReactNode }) {
+  return (
+    <Box sx={{ display: "flex", alignItems: "baseline", gap: 1, minWidth: 0 }}>
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <CardMainLine oneLine>{children}</CardMainLine>
+      </Box>
+      {time !== null && (
+        <Typography variant="body2" color="text.secondary" noWrap sx={{ flexShrink: 0 }} data-trajectory-time="">
+          {time}
+        </Typography>
+      )}
+    </Box>
+  );
 }
 
 // One event as a row: an icon, its name and the start of what it holds; a tap
@@ -421,18 +451,17 @@ function EventRow({ event }: { event: TrajectoryEvent }) {
           )}
           {event.kind === "model" && (
             <>
-              <CardMainLine oneLine>
+              <RowFirstLine time={rowTime(event)}>
                 <Code>{event.model ?? "model"}</Code> · {event.text === "" ? (event.endedEmpty ? "(ended with no text)" : "(no text)") : clip(event.text)}
-              </CardMainLine>
+              </RowFirstLine>
               {modelFacts(event) !== "" && <CardDetail>{modelFacts(event)}</CardDetail>}
             </>
           )}
           {event.kind === "tool" && (
             <>
-              <CardMainLine oneLine>
+              <RowFirstLine time={rowTime(event)}>
                 <Code>{event.name}</Code>
-                {event.timeMs !== undefined ? ` · ${toolTime(event)}` : ""}
-              </CardMainLine>
+              </RowFirstLine>
               <CardDetail oneLine>{event.arguments === "" ? "(no arguments)" : clip(event.arguments)}</CardDetail>
               {event.result !== undefined ? (
                 <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, minWidth: 0 }}>
