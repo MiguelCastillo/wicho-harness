@@ -46,6 +46,16 @@ describe("recovery never reads the audit", () => {
     expect(names.filter((n) => n !== "auditSessionDeleted")).toEqual([]);
   });
 
+  // The trajectory view fills old turns' times from the server log; it must
+  // never reach for the audit log instead.
+  for (const file of ["sessions/logTurnTimes.ts", "api/trajectoryRoutes.ts"]) {
+    it(`${file} (turn times from the server log) does not import the audit or touch audit files`, () => {
+      const src = read(file);
+      expect(src, `${file} imports audit`).not.toMatch(IMPORTS_AUDIT);
+      expect(src.replace(/\/\/.*$/gm, ""), `${file} mentions audit files`).not.toMatch(TOUCHES_AUDIT_FILES);
+    });
+  }
+
   it("the check itself catches an import of the audit", () => {
     expect('import { audit } from "./audit.ts";').toMatch(IMPORTS_AUDIT);
     expect('const m = await import("./audit.ts");').toMatch(IMPORTS_AUDIT);

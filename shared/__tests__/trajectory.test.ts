@@ -32,10 +32,11 @@ describe("a plain chat", () => {
     const t = readTrajectory(chat([
       user("hi"),
       assistant("", { toolCalls: [{ id: "c1", name: "read_file", arguments: '{"path":"a.txt"}' }] }),
-      tool("c1", "contents", { stats: { ms: 30 } }),
+      tool("c1", "contents", { stats: { ms: 30 }, callMs: 30 }),
       assistant("done", {
         model: "m1",
         reasoning: "think",
+        turnMs: 400,
         took: { ms: 1200, clientTps: 10, serverTps: 20 },
         replyLog: { stopReason: "end_turn", outputTokens: 42, requestId: "r1" },
       }),
@@ -53,20 +54,54 @@ describe("a plain chat", () => {
     const call = t.events[2];
     expect(call).toMatchObject({
       kind: "tool", index: 1, callId: "c1", name: "read_file", arguments: '{"path":"a.txt"}',
-      result: "contents", resultIndex: 2, ok: true, timeMs: 30,
+      result: "contents", resultIndex: 2, ok: true, timeMs: 30, runMs: 30,
     });
 
     const last = t.events[3];
     expect(last).toMatchObject({
       kind: "model", index: 3, text: "done", model: "m1", reasoningLength: 5,
       stopReason: "end_turn", outputTokens: 42, requestId: "r1",
-      timeMs: 1200, clientTps: 10, serverTps: 20,
+      timeMs: 400, replyMs: 1200, clientTps: 10, serverTps: 20,
     });
 
     expect(t.totals).toEqual({
       userMessages: 1, modelTurns: 2, toolCalls: 1, failedToolCalls: 0, markers: 0,
-      outputTokens: 42, timeMs: 1200,
+      outputTokens: 42, replyMs: 1200, turnMs: 400, toolMs: 30, toolRunTimes: 0,
+      // No log given: the second turn's written tokens come from its saved
+      // message; neither turn has sent counts.
+      tokens: { fresh: null, reused: null, written: 42, total: 42, turnsWithoutCounts: 2 },
     });
+  });
+
+  it("gives a tool its whole call time, approval wait included, and keeps the run time apart", () => {
+    const t = readTrajectory(chat([
+      assistant("", { toolCalls: [{ id: "c1", name: "run_command", arguments: "{}" }] }),
+      tool("c1", "ok", { stats: { ms: 50 }, callMs: 8050 }),
+    ]));
+    const [approved] = t.events.filter((e) => e.kind === "tool") as Extract<TrajectoryEvent, { kind: "tool" }>[];
+    // `callMs` always wins over the run time, and is not marked.
+    expect(approved).toMatchObject({ timeMs: 8050, runMs: 50 });
+    expect(approved.timeFrom).toBeUndefined();
+    expect(t.totals).toMatchObject({ toolMs: 8050, toolRunTimes: 0 });
+  });
+
+  it("times an older call by its saved run time, marked as run time, and leaves an unsaved one untimed", () => {
+    const t = readTrajectory(chat([
+      assistant("", { toolCalls: [{ id: "c1", name: "read_file", arguments: "{}" }, { id: "c2", name: "grep", arguments: "{}" }, { id: "c3", name: "ls", arguments: "{}" }] }),
+      tool("c1", "old result", { stats: { ms: 20 } }),
+      tool("c2", "no stats saved"),
+      tool("c3", "new result", { stats: { ms: 5 }, callMs: 900 }),
+    ]));
+    const [old, bare, fresh] = t.events.filter((e) => e.kind === "tool") as Extract<TrajectoryEvent, { kind: "tool" }>[];
+    // A result saved before call times existed: its run time, which leaves
+    // out an approval wait, and says so.
+    expect(old).toMatchObject({ timeMs: 20, runMs: 20, timeFrom: "run" });
+    // Nothing saved: no time, never zero.
+    expect(bare.timeMs).toBeUndefined();
+    expect(bare.timeFrom).toBeUndefined();
+    expect(fresh).toMatchObject({ timeMs: 900, runMs: 5 });
+    expect(fresh.timeFrom).toBeUndefined();
+    expect(t.totals).toMatchObject({ toolMs: 920, toolRunTimes: 1 });
   });
 
   it("marks a failed call and leaves a call without a result without ok", () => {
@@ -90,16 +125,79 @@ describe("a plain chat", () => {
     const model = t.events[1];
     expect(model).toMatchObject({ kind: "model", text: "no stats here" });
     expect((model as { timeMs?: number }).timeMs).toBeUndefined();
-    expect(t.totals.timeMs).toBeNull();
-    expect(t.totals.outputTokens).toBeNull();
+    expect(t.totals).toMatchObject({ replyMs: null, turnMs: null, toolMs: null, outputTokens: null });
 
     const two = readTrajectory(chat([
-      assistant("a", { took: { ms: 300 } }),
+      assistant("a", { took: { ms: 300 }, turnMs: 250 }),
       assistant("b", { took: { ms: 200 }, replyLog: { outputTokens: 7 } }),
       assistant("c"),
     ]));
-    expect(two.totals.timeMs).toBe(500);
-    expect(two.totals.outputTokens).toBe(7);
+    expect(two.totals).toMatchObject({ replyMs: 500, turnMs: 250, outputTokens: 7 });
+  });
+
+  it("an old message without a turn time has none: not the reply's, not the thinking's", () => {
+    const t = readTrajectory(chat([
+      user("hi"),
+      assistant("old answer", { stats: { ms: 900, tokens: 30 }, took: { ms: 469_100 } }),
+    ]));
+    const model = t.events[1] as Extract<TrajectoryEvent, { kind: "model" }>;
+    expect(model.timeMs).toBeUndefined();
+    expect(model.thinkingMs).toBe(900);
+    expect(model.replyMs).toBe(469_100);
+    expect(t.totals.turnMs).toBeNull();
+    expect(t.totals.replyMs).toBe(469_100);
+  });
+
+  it("takes an old turn's time from the server log's times when given, and a saved one always wins", () => {
+    const logRequests = new Map([["old", { ms: 1800 }], ["new", { ms: 99_999 }]]);
+    const t = readTrajectory(chat([
+      assistant("old", { replyLog: { requestId: "old" }, took: { ms: 469_100 } }),
+      assistant("new", { turnMs: 700, replyLog: { requestId: "new" } }),
+      assistant("unlogged", { replyLog: { requestId: "gone" } }),
+      assistant("no id"),
+    ]), logRequests);
+    const [old, saved, unlogged, noId] = t.events as Extract<TrajectoryEvent, { kind: "model" }>[];
+    expect(old).toMatchObject({ timeMs: 1800, timeFrom: "serverLog", replyMs: 469_100 });
+    expect(saved).toMatchObject({ timeMs: 700 });
+    expect(saved.timeFrom).toBeUndefined();
+    expect(unlogged.timeMs).toBeUndefined();
+    expect(noId.timeMs).toBeUndefined();
+    expect(t.totals.turnMs).toBe(2500);
+  });
+
+  it("gives every turn its request's tokens from the server log, written falling back to the saved count", () => {
+    const counts = { input: 6972, cacheRead: 13_550, output: 1431 };
+    const logRequests = new Map([
+      ["old", { ms: 1800, tokens: counts }],
+      ["new", { ms: 99_999, tokens: { input: 5, cacheRead: 0, output: 2 } }],
+      ["timeOnly", { ms: 300 }],
+    ]);
+    const t = readTrajectory(chat([
+      assistant("old", { replyLog: { requestId: "old", outputTokens: 1400 } }),
+      assistant("new", { turnMs: 700, replyLog: { requestId: "new" } }),
+      assistant("time only", { replyLog: { requestId: "timeOnly", outputTokens: 9 } }),
+      assistant("unlogged", { replyLog: { requestId: "gone" } }),
+    ]), logRequests);
+    const [old, saved, timeOnly, unlogged] = t.events as Extract<TrajectoryEvent, { kind: "model" }>[];
+    // The log's counts win over the saved output count, and reused stays
+    // apart from fresh.
+    expect(old.tokens).toEqual({ fresh: 6972, reused: 13_550, written: 1431 });
+    expect(old.outputTokens).toBe(1400);
+    // A turn with its own time still gets its counts from the log.
+    expect(saved).toMatchObject({ timeMs: 700 });
+    expect(saved.tokens).toEqual({ fresh: 5, reused: 0, written: 2 });
+    // No counts in the log: written from the saved message, marked; sent unknown.
+    expect(timeOnly.tokens).toEqual({ written: 9, writtenFrom: "saved" });
+    // Nothing anywhere: no tokens, never zeros.
+    expect(unlogged.tokens).toBeUndefined();
+    expect(t.totals.tokens).toEqual({
+      fresh: 6977, reused: 13_550, written: 1442, total: 6977 + 13_550 + 1442, turnsWithoutCounts: 2,
+    });
+  });
+
+  it("keeps every token sum null when no turn had counts, and counts those turns", () => {
+    const t = readTrajectory(chat([user("hi"), assistant("a"), assistant("b", { replyLog: { requestId: "gone" } })]), new Map());
+    expect(t.totals.tokens).toEqual({ fresh: null, reused: null, written: null, total: null, turnsWithoutCounts: 2 });
   });
 });
 
@@ -141,6 +239,74 @@ describe("a plan chat", () => {
     expect(t.events[0]).toMatchObject({ kind: "user", text: "do the plan" });
     // The two "Do step N" messages are markers, not user events.
     expect(t.totals).toMatchObject({ userMessages: 1, modelTurns: 2, toolCalls: 1, markers: 3 });
+  });
+
+  it("gives a step's last turn its own time and puts the reply's time on the step", () => {
+    // The shape of the chat that showed the bug: a long step whose closing
+    // reply carries the whole reply's time (`took`) next to its own turn time.
+    const t = readTrajectory(chat([
+      user("Do step 1", { planStep: "s1", opensStep: true }),
+      assistant("", { planStep: "s1", turnMs: 3000, stats: { ms: 1000, tokens: 50 }, toolCalls: [{ id: "c1", name: "grep", arguments: "{}" }] }),
+      tool("c1", "found", { planStep: "s1", stats: { ms: 40 }, callMs: 40 }),
+      assistant("All done.", { planStep: "s1", turnMs: 1800, took: { ms: 469_100 } }),
+    ], { plan: [{ id: "s1", text: "x", status: "done", ms: 470_500 }] }));
+
+    const turns = t.groups[0].events.filter((e) => e.kind === "model") as Extract<TrajectoryEvent, { kind: "model" }>[];
+    expect(turns.map((e) => e.timeMs)).toEqual([3000, 1800]);
+    // The last turn's duration is its own, never the reply's total.
+    expect(turns[1].timeMs).not.toBe(469_100);
+    expect(turns[1].replyMs).toBe(469_100);
+    // Thinking is a separate value, never the turn's time.
+    expect(turns[0].thinkingMs).toBe(1000);
+    // The reply's whole time goes on the step's group, next to the step's own ms.
+    expect(t.groups[0]).toMatchObject({ replyMs: 469_100, ms: 470_500 });
+    expect(t.totals).toMatchObject({ replyMs: 469_100, turnMs: 4800, toolMs: 40 });
+  });
+
+  it("adds up each step's tokens and the run's, reused apart, with turns missing counts counted", () => {
+    const logRequests = new Map([
+      ["a1", { ms: 100, tokens: { input: 1000, cacheRead: 5000, output: 200 } }],
+      ["a2", { ms: 100, tokens: { input: 300, cacheRead: 6000, output: 50 } }],
+      ["b1", { ms: 100, tokens: { input: 40, cacheRead: 0, output: 10 } }],
+      ["b2", { ms: 100 }],
+    ]);
+    const t = readTrajectory(chat([
+      user("go"),
+      assistant("outside", { replyLog: { requestId: "x0", outputTokens: 3 } }),
+      user("Do step 1", { planStep: "s1", opensStep: true }),
+      assistant("", { planStep: "s1", replyLog: { requestId: "a1", outputTokens: 999 } }),
+      assistant("done 1", { planStep: "s1", replyLog: { requestId: "a2" } }),
+      user("Do step 2", { planStep: "s2", opensStep: true }),
+      assistant("", { planStep: "s2", replyLog: { requestId: "b1" } }),
+      assistant("", { planStep: "s2", replyLog: { requestId: "b2", outputTokens: 7 } }),
+      assistant("done 2", { planStep: "s2" }),
+    ], { plan: steps }), logRequests);
+
+    const [one, two] = t.groups;
+    expect(one.tokens).toEqual({ fresh: 1300, reused: 11_000, written: 250, total: 12_550, turnsWithoutCounts: 0 });
+    // b2's log line has a time but no counts: its written comes from the
+    // saved message, its sent tokens stay out; "done 2" has nothing at all.
+    expect(two.tokens).toEqual({ fresh: 40, reused: 0, written: 17, total: 57, turnsWithoutCounts: 2 });
+    // The run adds every turn, the one outside a step included.
+    expect(t.totals.tokens).toEqual({ fresh: 1340, reused: 11_000, written: 270, total: 12_610, turnsWithoutCounts: 3 });
+  });
+
+  it("gives a step with no counted turn null sums, never zeros", () => {
+    const t = readTrajectory(chat([
+      user("Do step 1", { planStep: "s1", opensStep: true }),
+      assistant("no", { planStep: "s1" }),
+    ], { plan: [{ id: "s1", text: "x", status: "running" }, { id: "s2", text: "y", status: "pending" }] }));
+    expect(t.groups[0].tokens).toEqual({ fresh: null, reused: null, written: null, total: null, turnsWithoutCounts: 1 });
+    // A step that hasn't run has no turns to count.
+    expect(t.groups[1].tokens).toEqual({ fresh: null, reused: null, written: null, total: null, turnsWithoutCounts: 0 });
+  });
+
+  it("leaves a step's reply time out when its replies saved none", () => {
+    const t = readTrajectory(chat([
+      user("Do step 1", { planStep: "s1", opensStep: true }),
+      assistant("no", { planStep: "s1", turnMs: 500 }),
+    ], { plan: [{ id: "s1", text: "x", status: "running" }] }));
+    expect(t.groups[0].replyMs).toBeUndefined();
   });
 
   it("marks a failed step's end too", () => {
@@ -208,7 +374,9 @@ describe("what the reader does not do", () => {
     const empty = readTrajectory({} as Session);
     expect(empty.events).toEqual([]);
     expect(empty.groups).toEqual([]);
-    expect(empty.totals).toEqual({ userMessages: 0, modelTurns: 0, toolCalls: 0, failedToolCalls: 0, markers: 0, outputTokens: null, timeMs: null });
+    expect(empty.totals).toEqual({ userMessages: 0, modelTurns: 0, toolCalls: 0, failedToolCalls: 0, markers: 0, outputTokens: null, replyMs: null, turnMs: null, toolMs: null, toolRunTimes: 0,
+      tokens: { fresh: null, reused: null, written: null, total: null, turnsWithoutCounts: 0 },
+    });
 
     const weird = { ...user("hi"), weird: "x", nonsense: 1 } as ChatMessage;
     const t = readTrajectory(chat([

@@ -2,7 +2,10 @@
 // viewed and one chat's trajectory (shared/sessions/trajectory.ts). Like every
 // route module they sit behind plugin.ts's one gate (isAllowed). Nothing here
 // is a model tool, nothing is added to a prompt, and nothing is written: a
-// trajectory is read from the saved session and handed back as it is.
+// trajectory is read from the saved session and handed back as it is, with
+// each turn's token counts, and the time of turns saved before they recorded
+// their own, from the server log (backend/sessions/logTurnTimes.ts; never the
+// audit log).
 //
 //   GET /api/trajectories      { chats: TrajectorySummary[] }, newest first; a
 //                              chat is viewable once its session.json is saved
@@ -20,6 +23,7 @@ import { HttpError, type Route, sendJson } from "./http.ts";
 import { sessionsDir } from "../tools/disk.ts";
 import { isSessionId, readSession } from "../sessions/sessionFile.ts";
 import { migrated } from "../sessions/sessions.ts";
+import { requestIds, upstreamRequests } from "../sessions/logTurnTimes.ts";
 import { readTrajectory } from "../../shared/sessions/trajectory.ts";
 import type { TrajectoryDetail, TrajectorySummary } from "../../shared/api.ts";
 
@@ -72,7 +76,12 @@ export async function trajectoryRoutes({ res, parts, method }: Route): Promise<b
   if (!isSessionId(id)) throw new HttpError(400, `Not a session id: ${JSON.stringify(id.slice(0, 100))}`);
   const session = await readSession(id);
   if (!session) throw new HttpError(404, "No such session");
-  const detail: TrajectoryDetail = { ...summarize(id, session), trajectory: readTrajectory(session) };
+  // Every turn's token counts, and the time of a turn saved before it
+  // recorded its own, come from the server log by request id; the log is
+  // only read when a turn saved a request id.
+  const ids = requestIds(session);
+  const logRequests = ids.length > 0 ? await upstreamRequests(ids) : undefined;
+  const detail: TrajectoryDetail = { ...summarize(id, session), trajectory: readTrajectory(session, logRequests) };
   sendJson(res, 200, detail);
   return true;
 }

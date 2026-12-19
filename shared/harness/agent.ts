@@ -543,6 +543,7 @@ export async function runTurn(
           // From the reply's last summary on, then this compaction's own
           // messages (kept apart so a reply of it is never taken for a summary).
           const asked = [...toSend(history.slice(0, mark)), ...history.slice(mark)];
+          const sentAt = performance.now();
           const out = await host.streamChat(
             {
               connectorId,
@@ -572,6 +573,7 @@ export async function runTurn(
             },
             controller.signal,
           );
+          reply.turnMs = performance.now() - sentAt;
           if (out.usage) setUsage(out.usage, "compaction");
           // Stopped by the limit: a summary cut short, so a failed try.
           if (out.cutAtLimit) return failed("cut at limit");
@@ -632,6 +634,9 @@ export async function runTurn(
       // as streamChat does, so both count the same items.
       if (!keepAll) forgetDropped(watch, sent, resultsWindow ?? replyWindow(contextSize, { messages: sent, items: cutItems, tools: toolsOn ? toolDefinitions : undefined, toolsTokens, scale: fixedScale }), cutItems);
       let streamed: Awaited<ReturnType<Host["streamChat"]>>;
+      // This turn's own time runs from sending its request to its stream
+      // ending (turnMs, shared/types/chat.ts).
+      const sentAt = performance.now();
       try {
       streamed = await host.streamChat(
         {
@@ -677,6 +682,7 @@ export async function runTurn(
       );
       } catch (e) {
         delete reply.rate;
+        reply.turnMs = performance.now() - sentAt;
         // The wire's "the model sent nothing": the same as a round that ended
         // on its reasoning alone (below), with nothing to keep.
         if (!stopReason && !controller.signal.aborted && isEmptyReply(e)) {
@@ -686,6 +692,7 @@ export async function runTurn(
         throw e;
       }
       delete reply.rate;
+      reply.turnMs = performance.now() - sentAt;
       const { toolCalls: asked, usage: replyUsage, blocks, fromNote, requestId, stopReason: replyStop, thinking, effort, thinkingBack, thinkingReads } = streamed;
       // A compaction turn's reply stopped by its limit is a summary cut short:
       // the turn fails, so no history start moves to it (runnerReply.ts).
@@ -802,7 +809,10 @@ export async function runTurn(
 
       for (const call of toolCalls) {
         if (controller.signal.aborted) return turnResult();
-        let toolStarted = performance.now();
+        // The call's whole time (callMs) runs from here and is never restarted;
+        // toolStarted (stats.ms) restarts at the user's answer, as it always has.
+        const callStarted = performance.now();
+        let toolStarted = callStarted;
         let result: string;
         let diff: string | undefined;
         // Image refs the tool saved for the model to see (see the push below).
@@ -1086,13 +1096,15 @@ export async function runTurn(
             }
           }
         }
+        const resultAt = performance.now();
         history = [
           ...history,
           {
             role: "tool",
             content: result,
             toolCallId: call.id,
-            stats: { ms: performance.now() - toolStarted },
+            stats: { ms: resultAt - toolStarted },
+            callMs: resultAt - callStarted,
             ...(toolImages && { images: toolImages }),
             ...(outcomeOutline && !result.startsWith("Error:") && { outline: outcomeOutline }),
             ...(diff && !result.startsWith("Error:") && { diff }),

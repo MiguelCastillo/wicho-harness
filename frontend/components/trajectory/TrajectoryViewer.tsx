@@ -14,7 +14,7 @@ import ReplayOutlinedIcon from "@mui/icons-material/ReplayOutlined";
 import SmartToyOutlinedIcon from "@mui/icons-material/SmartToyOutlined";
 import SummarizeOutlinedIcon from "@mui/icons-material/SummarizeOutlined";
 import { getTrajectory, listTrajectories } from "../../../shared/api";
-import type { MarkerEvent, Trajectory, TrajectoryEvent, TrajectoryGroup, TrajectoryTotals } from "../../../shared/sessions/trajectory";
+import type { MarkerEvent, TokenSums, Trajectory, TrajectoryEvent, TrajectoryGroup, TrajectoryTotals } from "../../../shared/sessions/trajectory";
 import type { PlanStep } from "../../../shared/types/index.ts";
 import type { ChatError } from "../../state/chatErrors";
 import ErrorBanner from "../chat/ErrorBanner";
@@ -27,7 +27,7 @@ import { toolCallIcon } from "../../lib/toolCallIcon";
 // "#/trajectory/<chat id>" for one chat's run. It reads the server's
 // trajectories (backend/api/trajectoryRoutes.ts), which come from the pure
 // reader in shared/sessions/trajectory.ts. It never guesses: an event with no
-// saved time is drawn as a tick with no duration, never a made-up one.
+// saved time is drawn as a marker that takes no time, never a made-up one.
 // Nothing on this page is a model tool or goes into a prompt.
 
 export const TRAJECTORY_HASH = "#/trajectory";
@@ -91,6 +91,24 @@ const humanTime = (t: number) => {
   if (t < 3_600_000) return `${(t / 60_000).toFixed(1)} min`;
   return `${(t / 3_600_000).toFixed(1)} h`;
 };
+
+// A token count with thousands separators, the same on every machine.
+const count = (n: number) => n.toLocaleString("en-US");
+
+// Token sums as short pieces, each only where something was counted: sent
+// (fresh plus reused, each also shown on its own, since a reused token is not
+// a fresh one), written, their total, and how many turns the server log had
+// no counts for, so nobody reads a sum as complete when it isn't. Empty when
+// nothing was counted and no turn is missing counts (a step with no model
+// turns); "tokens not recorded" when only turns without counts went in.
+// Nothing is estimated.
+export function tokenPieces(t: TokenSums): string[] {
+  const without = t.turnsWithoutCounts > 0 ? `${t.turnsWithoutCounts} turn${t.turnsWithoutCounts === 1 ? "" : "s"} without counts` : null;
+  if (t.total === null) return without ? ["tokens not recorded", without] : [];
+  const sentParts = [t.fresh !== null ? `${count(t.fresh)} fresh` : null, t.reused !== null ? `${count(t.reused)} reused` : null].filter(Boolean);
+  const sent = t.fresh !== null || t.reused !== null ? `sent ${count((t.fresh ?? 0) + (t.reused ?? 0))} (${sentParts.join(", ")})` : null;
+  return [sent, t.written !== null ? `written ${count(t.written)}` : null, `${count(t.total)} tokens total`, without].filter((p): p is string => p !== null);
+}
 
 // A row's key: an event's position plus what tells same-position events apart
 // (a stepEnd marker shares its position with the event before it, and one
@@ -161,15 +179,25 @@ function eventIcon(e: TrajectoryEvent): SvgIconComponent {
   }
 }
 
-// The saved duration of an event, where one was saved (model replies and tool
-// runs); undefined for everything else, which the strip draws as a tick.
+// The saved duration of an event, where one was saved: a model turn's own
+// time and a tool call's whole time. Never the reply's total (`replyMs`) or
+// the thinking time. Undefined for everything else, which the strip draws as
+// a marker that takes no time.
 const durationOf = (e: TrajectoryEvent): number | undefined => (e.kind === "model" || e.kind === "tool" ? e.timeMs : undefined);
+
+// A tool call's time as text. An older result saved no call time, so the
+// reader gave it the tool's own run time (`timeFrom: "run"`), which leaves
+// out a wait for an approval; the label says so.
+function toolTime(e: Extract<TrajectoryEvent, { kind: "tool" }>): string {
+  if (e.timeMs === undefined) return "no time saved";
+  return e.timeFrom === "run" ? `${ms(e.timeMs)} run time` : ms(e.timeMs);
+}
 
 // A block's name for its hover title.
 function blockTitle(e: TrajectoryEvent): string {
+  if (e.kind === "tool") return `${e.name} · ${toolTime(e)}`;
   const dur = durationOf(e);
-  const name =
-    e.kind === "tool" ? e.name : e.kind === "model" ? (e.model ?? "model") : e.kind === "user" ? "you" : markerLabel(e);
+  const name = e.kind === "model" ? (e.model ?? "model") : e.kind === "user" ? "you" : markerLabel(e);
   return `${name} · ${dur === undefined ? "no time saved" : ms(dur)}`;
 }
 
@@ -222,55 +250,113 @@ function blockColor(e: TrajectoryEvent, color: string): string {
   return color;
 }
 
-// One run's strip: three lanes, the events of each in order. A block's width
-// is the event's saved duration, so time reads as width where it was saved;
-// an event with no saved time is a thin tick, in order but with no width,
-// because the view never guesses a duration. Clicking a block jumps to its row.
+// Where each event of a strip sits on its one time axis, shared by all three
+// lanes: the events in order, each starting where the one before it ended,
+// so a block's place and width are fractions of the strip's saved time
+// (`axisMs`, the timed events' times added up). An event with no saved time
+// takes no time: it is a marker at the point it happened, never a guessed
+// width. Only when nothing in the strip has a time (`axisMs` 0) is there no
+// axis to place on; then the markers stand evenly in their order, which says
+// order and nothing about time.
+export interface StripPlace {
+  event: TrajectoryEvent;
+  // Start and width as fractions (0..1) of the axis; width is null for an
+  // event with no saved time.
+  start: number;
+  width: number | null;
+}
+
+export function stripLayout(events: TrajectoryEvent[]): { axisMs: number; places: StripPlace[] } {
+  const timeOf = (e: TrajectoryEvent) => {
+    const d = durationOf(e);
+    return d !== undefined && d > 0 ? d : undefined;
+  };
+  const axisMs = events.reduce((sum, e) => sum + (timeOf(e) ?? 0), 0);
+  let at = 0;
+  const places = events.map((event, i): StripPlace => {
+    const d = timeOf(event);
+    if (axisMs === 0) return { event, start: events.length > 1 ? i / (events.length - 1) : 0, width: null };
+    const place = { event, start: at / axisMs, width: d === undefined ? null : d / axisMs };
+    at += d ?? 0;
+    return place;
+  });
+  return { axisMs, places };
+}
+
+const pct = (f: number) => `${(f * 100).toFixed(4)}%`;
+
+// One run's strip: three lanes on one time axis (`stripLayout`). Places and
+// widths are percentages of the lane, so the proportions are the same at any
+// screen width and a block in one lane lines up in time with the others.
+// Clicking a block jumps to its row.
 function RunStrip({ events, name }: { events: TrajectoryEvent[]; name: string }) {
+  const { axisMs, places } = useMemo(() => stripLayout(events), [events]);
   return (
-    <Box data-trajectory-strip={name} sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
-      {LANES.map(({ lane, label, color }) => (
-        <Box key={lane} sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-          <Box sx={{ width: "5.5rem", flexShrink: 0, display: "flex", alignItems: "center", gap: 0.75 }}>
-            <Box sx={{ width: "0.5rem", height: "0.5rem", borderRadius: "50%", bgcolor: color, flexShrink: 0 }} />
-            <CardDetail>{label}</CardDetail>
+    <Box data-trajectory-strip={name} data-axis-ms={String(axisMs)} sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
+      {LANES.map(({ lane, label, color }) => {
+        const inLane = new Set(laneEvents(events, lane));
+        return (
+          <Box key={lane} sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+            <Box sx={{ width: "5.5rem", flexShrink: 0, display: "flex", alignItems: "center", gap: 0.75 }}>
+              <Box sx={{ width: "0.5rem", height: "0.5rem", borderRadius: "50%", bgcolor: color, flexShrink: 0 }} />
+              <CardDetail>{label}</CardDetail>
+            </Box>
+            {/* The lane always fits the page: its blocks are placed by
+                percentage, so a long run's blocks get thinner instead of
+                pushing the strip past the right edge. */}
+            <Box data-trajectory-lane={lane} sx={{ position: "relative", flexGrow: 1, minWidth: 0, height: "0.75rem", overflow: "hidden" }}>
+              {places
+                .filter((p) => inLane.has(p.event))
+                .map(({ event: e, start, width }) => {
+                  const dur = durationOf(e);
+                  return (
+                    <Box
+                      key={eventKey(e)}
+                      data-trajectory-block={eventKey(e)}
+                      data-duration={dur === undefined ? "none" : String(dur)}
+                      data-start={start.toFixed(6)}
+                      data-width={width === null ? "none" : width.toFixed(6)}
+                      title={blockTitle(e)}
+                      onClick={() => jumpToEvent(eventKey(e))}
+                      sx={{
+                        position: "absolute",
+                        top: 0,
+                        bottom: 0,
+                        boxSizing: "border-box",
+                        bgcolor: blockColor(e, color),
+                        cursor: "pointer",
+                        ...(width === null
+                          ? {
+                              // No saved time: a thin, faded marker at its
+                              // point, kept inside the lane at the far end.
+                              left: `min(${pct(start)}, calc(100% - 0.125rem))`,
+                              width: "0.125rem",
+                              opacity: 0.55,
+                            }
+                          : {
+                              left: pct(start),
+                              width: pct(width),
+                              // A very short call still shows as a hairline.
+                              minWidth: "0.0625rem",
+                              // Separates neighbouring blocks without a gap
+                              // that would add width.
+                              borderRight: 1,
+                              borderColor: "background.paper",
+                              borderRadius: 0.5,
+                            }),
+                      }}
+                    />
+                  );
+                })}
+            </Box>
           </Box>
-          {/* The lane always fits the page: a long run's blocks get thinner
-              instead of pushing the strip past the right edge. */}
-          <Box data-trajectory-lane={lane} sx={{ display: "flex", flexGrow: 1, minWidth: 0, height: "0.75rem", overflow: "hidden" }}>
-            {laneEvents(events, lane).map((e) => {
-              const dur = durationOf(e);
-              const timed = dur !== undefined && dur > 0;
-              return (
-                <Box
-                  key={eventKey(e)}
-                  data-trajectory-block={eventKey(e)}
-                  data-duration={dur === undefined ? "none" : String(dur)}
-                  title={blockTitle(e)}
-                  onClick={() => jumpToEvent(eventKey(e))}
-                  sx={{
-                    // A saved time grows the block in proportion; no saved time
-                    // is a small tick, never a guessed duration. Both may
-                    // shrink, so the lane never grows wider than the page.
-                    flexGrow: timed ? dur : 0,
-                    flexShrink: 1,
-                    flexBasis: timed ? 0 : "0.375rem",
-                    minWidth: 0,
-                    // Separates neighbouring blocks without a gap that would
-                    // add width for every block.
-                    borderRight: 1,
-                    borderColor: "background.paper",
-                    boxSizing: "border-box",
-                    borderRadius: 0.5,
-                    bgcolor: blockColor(e, color),
-                    cursor: "pointer",
-                  }}
-                />
-              );
-            })}
-          </Box>
-        </Box>
-      ))}
+        );
+      })}
+      <Box sx={{ pl: "6.5rem" }}>
+        <CardDetail>
+          {axisMs > 0 ? `Time axis: ${humanTime(axisMs)} of saved turn and call times` : "No times saved here: markers in order only"}
+        </CardDetail>
+      </Box>
     </Box>
   );
 }
@@ -293,6 +379,7 @@ function modelFacts(e: Extract<TrajectoryEvent, { kind: "model" }>): string {
     e.reasoningLength !== undefined ? `thinking ${e.reasoningLength} chars` : null,
     e.thinkingMs !== undefined ? `thinking took ${ms(e.thinkingMs)}` : null,
     e.timeMs !== undefined ? ms(e.timeMs) : null,
+    e.replyMs !== undefined ? `whole reply ${ms(e.replyMs)}` : null,
     e.clientTps !== undefined ? `${e.clientTps.toFixed(1)} tok/s` : null,
     e.serverTps !== undefined ? `server ${e.serverTps.toFixed(1)} tok/s` : null,
     e.outputTokens !== undefined ? `${e.outputTokens} out` : null,
@@ -344,7 +431,7 @@ function EventRow({ event }: { event: TrajectoryEvent }) {
             <>
               <CardMainLine oneLine>
                 <Code>{event.name}</Code>
-                {event.timeMs !== undefined ? ` · ${ms(event.timeMs)}` : ""}
+                {event.timeMs !== undefined ? ` · ${toolTime(event)}` : ""}
               </CardMainLine>
               <CardDetail oneLine>{event.arguments === "" ? "(no arguments)" : clip(event.arguments)}</CardDetail>
               {event.result !== undefined ? (
@@ -450,17 +537,33 @@ function StepSection({ group, number, passes }: { group: TrajectoryGroup; number
   const title = `${planLabel}Step ${number} · ${group.summary ?? (group.text === "" ? group.stepId : clip(group.text, 60))}`;
   const facts = [
     group.outcome ? `outcome: ${group.outcome}` : null,
-    group.ms !== undefined ? ms(group.ms) : null,
+    // The step's and its replies' whole times belong here, on the step,
+    // never on one of its turns.
+    group.ms !== undefined ? `step ${ms(group.ms)}` : null,
+    group.replyMs !== undefined ? `replies ${ms(group.replyMs)}` : null,
     group.stopped ? `stopped: ${group.stopped.kind}` : null,
     group.stale ? "stale" : null,
     group.note ?? null,
   ].filter(Boolean);
+  // The step's tokens, on a line of their own so they wrap as one piece.
+  const tokens = tokenPieces(group.tokens);
+  const details =
+    facts.length > 0 || tokens.length > 0 ? (
+      <Box>
+        {facts.length > 0 && <CardDetail>{facts.join(" · ")}</CardDetail>}
+        {tokens.length > 0 && (
+          <Box data-trajectory-tokens={group.stepId}>
+            <CardDetail>{`Tokens: ${tokens.join(" · ")}`}</CardDetail>
+          </Box>
+        )}
+      </Box>
+    ) : undefined;
   return (
     <EventSection
       sectionKey={group.stepId}
       title={title}
       action={<Chip size="small" label={group.status} color={STATUS_COLORS[group.status] ?? "default"} sx={{ ml: 1 }} />}
-      details={facts.length > 0 ? <CardDetail>{facts.join(" · ")}</CardDetail> : undefined}
+      details={details}
       events={group.events}
       passes={passes}
     />
@@ -505,21 +608,24 @@ function ChatList() {
 }
 
 // The totals line: only what was saved, and "not recorded" for a total with
-// nothing saved in it — never zero.
+// nothing saved in it — never zero. The run's tokens are the reader's sums
+// over every model turn (`tokenPieces`); their written count already holds
+// the saved output tokens where the server log had none.
 function totalsLine(t: TrajectoryTotals): string {
+  const tokens = tokenPieces(t.tokens);
   return [
     `${t.userMessages} user message${t.userMessages === 1 ? "" : "s"}`,
     `${t.modelTurns} model turn${t.modelTurns === 1 ? "" : "s"}`,
     `${t.toolCalls} tool call${t.toolCalls === 1 ? "" : "s"}${t.failedToolCalls > 0 ? ` (${t.failedToolCalls} failed)` : ""}`,
-    t.outputTokens === null ? "output tokens not recorded" : `${t.outputTokens} output tokens`,
-    t.timeMs === null ? "total time not recorded" : `${humanTime(t.timeMs)} total`,
+    ...(tokens.length > 0 ? tokens : ["tokens not recorded"]),
+    t.replyMs === null ? "total time not recorded" : `${humanTime(t.replyMs)} total`,
   ].join(" · ");
 }
 
 // The explanation under the whole-run strip: what the widths mean, so nobody
 // reads a tick as "instant".
 const STRIP_NOTE =
-  "Blocks are events in order. A block's width is the time saved on it; a thin tick means no time was saved, never a guessed one.";
+  "The lanes share one time axis: events in order, each starting where the one before ended, a block's width its own saved time. A faded thin marker means no time was saved, never a guessed one.";
 
 function TrajectoryPage({ id }: { id: string }) {
   const { data, error, retry, dismiss } = useLoad(() => getTrajectory(id));

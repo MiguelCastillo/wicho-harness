@@ -112,8 +112,19 @@ export interface ChatMessage {
   // the model like any other, but show under the step instead of in the chat.
   planStep?: string;
   // How long a step took and roughly how many tokens it used, for display.
-  // On assistant messages it covers the thinking; on tool messages, the run.
+  // On assistant messages it covers the thinking; on tool messages, the run:
+  // from the turn loop taking up the call to its result being saved, but
+  // restarted when the user answers a question the tool asked (an approval,
+  // access, a path), so the wait for the answer and the first ask are left out.
   stats?: StepStats;
+  // On a tool message a run saved: the call's whole time in ms, from the turn
+  // loop taking it up to its result being saved, any wait for the user's
+  // answer (an approval, access, a path) included. Unlike `stats.ms`, which
+  // keeps its meaning above, it is never restarted. Never sent to the model.
+  // Results saved before it was recorded have none, and so do results no
+  // call produced: a compaction round's refusals and calls closed off after
+  // a stop (closeOpenToolCalls).
+  callMs?: number;
   // On the last message of a finished reply: how long the whole reply took,
   // from sending, and two speeds. `clientTps` is what reached the browser:
   // pieces streamed (about one token each) over the time they took to arrive,
@@ -121,6 +132,13 @@ export interface ChatMessage {
   // `serverTps` is llama.cpp's own generation speed, for the last round. A big
   // gap means the server was slow to deliver, not the model to generate.
   took?: { ms: number; clientTps?: number; serverTps?: number };
+  // On an assistant message a run saved (chat replies and plan steps, every
+  // round, compaction rounds included): that one turn's own time in ms, from
+  // sending its request to its stream ending (the last piece arrived). Not
+  // the thinking (`stats.ms`) and not the whole reply (`took.ms`, on the last
+  // message only), which keep their meanings. Never sent to the model.
+  // Messages saved before it was recorded have none.
+  turnMs?: number;
   // On an assistant message: what the model's server said about the one
   // request that wrote it, to trace a long or runaway reply from the saved
   // chat. Replies saved before this was recorded have none.

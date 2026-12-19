@@ -20,11 +20,102 @@
 // gets a group with the step's saved fields and its events (including that
 // step's stepStart/stepEnd markers). Events keep their `stepId` either way,
 // so a view can group without the reader doing it twice. `totals` covers the
-// whole run: durations add up only times saved on the reply's last message
-// (`took`), so parts of a reply are never counted twice; a total with nothing
-// saved in it is null, never 0.
+// whole run; a total with nothing saved in it is null, never 0.
+//
+// Times, each kept apart because each means something else:
+//   model `timeMs`      that one turn's own time (`turnMs`), never the reply's.
+//   model `replyMs`     the whole reply's time (`took.ms`), on its last message
+//                       only. It is never a turn's duration: it belongs to the
+//                       reply, so it also adds into the step's group
+//                       (`replyMs`) and the run's `totals.replyMs`.
+//   model `thinkingMs`  the turn's thinking (`stats.ms`), a part of the turn.
+//   tool `timeMs`       the call's whole time (`callMs`), approval waits included;
+//                       for an older result with no `callMs`, its run time
+//                       (`stats.ms`), marked `timeFrom: "run"`.
+//   tool `runMs`        the tool's own run (`stats.ms`), restarted at the user's
+//                       answer, so a wait for an approval is left out of it.
+// Messages saved before `turnMs` or `callMs` existed have no turn or call
+// time of their own. Two stand-ins fill `timeMs` for them, each marked by
+// `timeFrom` so a view can say so, and each losing to a saved value:
+//   - a model message with no `turnMs` whose `replyLog.requestId` has a time
+//     in the server log's requests the caller may pass in (`logRequests`, by
+//     request id, read by backend/sessions/logTurnTimes.ts) gets that time,
+//     the same span `turnMs` measures: `timeFrom: "serverLog"`.
+//   - a tool result with no `callMs` but a saved `stats.ms` gets that run
+//     time: `timeFrom: "run"`. It leaves out any wait for an approval, so it
+//     can be shorter than the call was; it is never made longer or guessed.
+// Nothing else fills a time; a turn's `stats.ms` (its thinking) and a reply's
+// `took.ms` never stand in for a turn's.
+//
+// Tokens: a model event's `tokens` are what its request sent fresh, sent
+// reused (read from the cache) and wrote, from the same server log line
+// (`logRequests`: input, cacheRead, output), for every turn, old or new, since
+// a saved message keeps only its output tokens (`outputTokens`). When the log
+// has no counts for the request, `written` falls back to the saved
+// `outputTokens` (marked `writtenFrom: "saved"`) and fresh and reused stay
+// missing; with neither, `tokens` is missing. Reused is never folded into
+// fresh: a cached token costs and means something else.
+// Each step's group and the run's totals add these up (`TokenSums`): fresh,
+// reused, written and their total, each null when nothing went into it, and
+// `turnsWithoutCounts`, the turns the log had no counts for, so a view can
+// say the sums leave them out. Nothing is estimated.
 
 import type { PlanStep, Session } from "../types/index.ts";
+
+// One request's token counts as its server log line wrote them: sent fresh
+// (`input`), sent and read from the cache (`cacheRead`) and written
+// (`output`).
+export interface RequestTokens {
+  input: number;
+  cacheRead: number;
+  output: number;
+}
+
+// What the server log kept about one request (its `upstream.end` line), each
+// part only where the line had it: its time and its token counts.
+export interface ServerLogRequest {
+  ms?: number;
+  tokens?: RequestTokens;
+}
+
+// One turn's tokens, each only where known: sent fresh and sent reused (from
+// the cache) from the server log, written from the log or else from the
+// saved message (`writtenFrom: "saved"`).
+export interface TurnTokens {
+  fresh?: number;
+  reused?: number;
+  written?: number;
+  writtenFrom?: "saved";
+}
+
+// Tokens added up over a step's or the run's model turns. Each sum is null
+// when no turn had that count, never 0; `total` is fresh + reused + written
+// over what is known, null when all three are. `turnsWithoutCounts` counts
+// the turns whose request the server log had no counts for: their fresh and
+// reused tokens are not in the sums (their written ones are, where saved).
+export interface TokenSums {
+  fresh: number | null;
+  reused: number | null;
+  written: number | null;
+  total: number | null;
+  turnsWithoutCounts: number;
+}
+
+function emptyTokenSums(): TokenSums {
+  return { fresh: null, reused: null, written: null, total: null, turnsWithoutCounts: 0 };
+}
+
+// Adds one model turn into `sums`.
+function addTurnTokens(sums: TokenSums, e: ModelEvent): void {
+  const t = e.tokens;
+  if (t?.fresh === undefined) sums.turnsWithoutCounts++;
+  for (const key of ["fresh", "reused", "written"] as const) {
+    const n = t?.[key];
+    if (typeof n !== "number") continue;
+    sums[key] = (sums[key] ?? 0) + n;
+    sums.total = (sums.total ?? 0) + n;
+  }
+}
 
 // Where an event sits in the saved chat and what it belongs to.
 export interface TrajectoryEventBase {
@@ -56,13 +147,25 @@ export interface ModelEvent extends TrajectoryEventBase {
   stopReason?: string;
   outputTokens?: number;
   requestId?: string;
-  // How long the whole reply took, on its last message (`took.ms`); the two
-  // speeds it saved with it. Missing where no time was saved.
+  // How long this one turn took (`turnMs`): from sending its request to its
+  // stream ending. On a message saved before it was recorded, the server
+  // log's time for its request when the caller passed one in, else missing.
   timeMs?: number;
+  // Set when `timeMs` came from the server log, not from the saved message.
+  timeFrom?: "serverLog";
+  // This turn's tokens: fresh, reused and written from its request's server
+  // log counts when the caller passed them in; with no log counts, written
+  // from the saved `outputTokens` (`writtenFrom: "saved"`). Missing when
+  // neither is known.
+  tokens?: TurnTokens;
+  // How long the whole reply took, on the reply's last message only
+  // (`took.ms`), with the two speeds saved with it. Never this turn's
+  // duration: a view draws it on the step or reply, not as a turn.
+  replyMs?: number;
   clientTps?: number;
   serverTps?: number;
-  // How long this round's thinking took (`stats.ms`); a part of the reply's
-  // time, never added into `totals.timeMs`.
+  // How long this turn's thinking took (`stats.ms`); a part of the turn,
+  // never used as its duration and never added into a total.
   thinkingMs?: number;
   // Kept marks, each only when saved: the round ended with no text and no
   // call, the app stopped mid-reply, this is the compaction's summary reply,
@@ -88,8 +191,16 @@ export interface ToolEvent extends TrajectoryEventBase {
   resultIndex?: number;
   // False when the result starts "Error:"; undefined while no result is saved.
   ok?: boolean;
-  // How long the tool ran, where the result saved it (`stats.ms`).
+  // The call's whole time, approval waits included, where the result saved
+  // it (`callMs`). On a result saved before it was recorded, the tool's own
+  // run (`stats.ms`) when saved, marked by `timeFrom`, else missing.
   timeMs?: number;
+  // Set when `timeMs` is the run time (`stats.ms`) of a result with no
+  // `callMs`: it leaves out a wait for an approval.
+  timeFrom?: "run";
+  // The tool's own run, where the result saved it (`stats.ms`): restarted
+  // at the user's answer, so it leaves out a wait for an approval.
+  runMs?: number;
 }
 
 export type MarkerKind = "stepStart" | "stepEnd" | "checkIn" | "retry" | "verification" | "compaction";
@@ -127,11 +238,22 @@ export interface TrajectoryGroup {
   stale?: boolean;
   answer?: string;
   asked?: string;
+  // The step's replies' whole times (`took.ms`) added up; missing when none
+  // of them saved one. The step's own `ms` above is what the plan measured.
+  replyMs?: number;
+  // The step's model turns' tokens added up (see `TokenSums`).
+  tokens: TokenSums;
   events: TrajectoryEvent[];
 }
 
-// The whole run. `outputTokens` and `timeMs` add up only what was saved;
-// null when nothing was, so a view can say "not recorded" instead of zero.
+// The whole run. Each number adds up only what was saved; null when nothing
+// was, so a view can say "not recorded" instead of zero. `replyMs` adds the
+// replies' whole times (`took.ms`), `turnMs` the turns' times and `toolMs`
+// the calls' times (each event's `timeMs`, stand-ins included: an older
+// call's run time, an older turn's server-log time); turns and calls are
+// parts of replies, so these are never added to each other. `toolRunTimes`
+// counts the calls whose time in `toolMs` is a run time (`timeFrom: "run"`),
+// so a view can say the sum leaves out their approval waits.
 export interface TrajectoryTotals {
   userMessages: number;
   modelTurns: number;
@@ -139,7 +261,12 @@ export interface TrajectoryTotals {
   failedToolCalls: number;
   markers: number;
   outputTokens: number | null;
-  timeMs: number | null;
+  replyMs: number | null;
+  turnMs: number | null;
+  toolMs: number | null;
+  toolRunTimes: number;
+  // Every model turn's tokens added up (see `TokenSums`).
+  tokens: TokenSums;
 }
 
 export interface Trajectory {
@@ -158,6 +285,7 @@ function makeGroup(step: PlanStep, plan: string): TrajectoryGroup {
     stepId: step.id,
     text: typeof step.text === "string" ? step.text : "",
     status: step.status,
+    tokens: emptyTokenSums(),
     events: [],
   };
   if (typeof step.summary === "string") group.summary = step.summary;
@@ -193,15 +321,23 @@ function stepGroups(session: Session): TrajectoryGroup[] {
 // marker; its group's status says where it stands.
 const ENDED: ReadonlySet<PlanStep["status"]> = new Set(["done", "failed"]);
 
-export function readTrajectory(session: Session): Trajectory {
+// `logRequests`: what the server log kept about each request, by request id:
+// its time, used for messages saved without a `turnMs`, and its token counts
+// (see the header). Optional; the reader stays pure.
+export function readTrajectory(session: Session, logRequests?: ReadonlyMap<string, ServerLogRequest>): Trajectory {
   const messages = Array.isArray(session?.messages) ? session.messages : [];
 
   // The first tool message answering each call, so a call finds its result
   // without a scan per call.
-  const results = new Map<string, { index: number; text: string; timeMs?: number }>();
+  const results = new Map<string, { index: number; text: string; callMs?: number; runMs?: number }>();
   messages.forEach((m, i) => {
     if (m?.role === "tool" && typeof m.toolCallId === "string" && !results.has(m.toolCallId)) {
-      results.set(m.toolCallId, { index: i, text: typeof m.content === "string" ? m.content : "", timeMs: m.stats?.ms });
+      results.set(m.toolCallId, {
+        index: i,
+        text: typeof m.content === "string" ? m.content : "",
+        callMs: m.callMs,
+        runMs: m.stats?.ms,
+      });
     }
   });
 
@@ -251,7 +387,18 @@ export function readTrajectory(session: Session): Trajectory {
       if (typeof m.replyLog?.stopReason === "string") event.stopReason = m.replyLog.stopReason;
       if (typeof m.replyLog?.outputTokens === "number") event.outputTokens = m.replyLog.outputTokens;
       if (typeof m.replyLog?.requestId === "string") event.requestId = m.replyLog.requestId;
-      if (typeof m.took?.ms === "number") event.timeMs = m.took.ms;
+      const logged = event.requestId !== undefined ? logRequests?.get(event.requestId) : undefined;
+      if (typeof m.turnMs === "number") event.timeMs = m.turnMs;
+      else if (typeof logged?.ms === "number") {
+        event.timeMs = logged.ms;
+        event.timeFrom = "serverLog";
+      }
+      if (logged?.tokens) {
+        event.tokens = { fresh: logged.tokens.input, reused: logged.tokens.cacheRead, written: logged.tokens.output };
+      } else if (typeof event.outputTokens === "number") {
+        event.tokens = { written: event.outputTokens, writtenFrom: "saved" };
+      }
+      if (typeof m.took?.ms === "number") event.replyMs = m.took.ms;
       if (typeof m.took?.clientTps === "number") event.clientTps = m.took.clientTps;
       if (typeof m.took?.serverTps === "number") event.serverTps = m.took.serverTps;
       if (typeof m.stats?.ms === "number") event.thinkingMs = m.stats.ms;
@@ -285,7 +432,12 @@ export function readTrajectory(session: Session): Trajectory {
           tool.result = result.text;
           tool.resultIndex = result.index;
           tool.ok = !result.text.startsWith("Error:");
-          if (typeof result.timeMs === "number") tool.timeMs = result.timeMs;
+          if (typeof result.runMs === "number") tool.runMs = result.runMs;
+          if (typeof result.callMs === "number") tool.timeMs = result.callMs;
+          else if (typeof result.runMs === "number") {
+            tool.timeMs = result.runMs;
+            tool.timeFrom = "run";
+          }
         }
         push(tool);
       }
@@ -311,7 +463,14 @@ export function readTrajectory(session: Session): Trajectory {
   ends.sort((a, b) => b.at - a.at);
   for (const { at, event } of ends) events.splice(at + 1, 0, event);
 
-  for (const group of groups) group.events = events.filter((e) => e.stepId === group.stepId);
+  for (const group of groups) {
+    group.events = events.filter((e) => e.stepId === group.stepId);
+    for (const e of group.events) {
+      if (e.kind !== "model") continue;
+      if (typeof e.replyMs === "number") group.replyMs = (group.replyMs ?? 0) + e.replyMs;
+      addTurnTokens(group.tokens, e);
+    }
+  }
 
   const totals: TrajectoryTotals = {
     userMessages: 0,
@@ -320,17 +479,25 @@ export function readTrajectory(session: Session): Trajectory {
     failedToolCalls: 0,
     markers: 0,
     outputTokens: null,
-    timeMs: null,
+    replyMs: null,
+    turnMs: null,
+    toolMs: null,
+    toolRunTimes: 0,
+    tokens: emptyTokenSums(),
   };
   for (const e of events) {
     if (e.kind === "user") totals.userMessages++;
     else if (e.kind === "model") {
       totals.modelTurns++;
       if (typeof e.outputTokens === "number") totals.outputTokens = (totals.outputTokens ?? 0) + e.outputTokens;
-      if (typeof e.timeMs === "number") totals.timeMs = (totals.timeMs ?? 0) + e.timeMs;
+      if (typeof e.replyMs === "number") totals.replyMs = (totals.replyMs ?? 0) + e.replyMs;
+      if (typeof e.timeMs === "number") totals.turnMs = (totals.turnMs ?? 0) + e.timeMs;
+      addTurnTokens(totals.tokens, e);
     } else if (e.kind === "tool") {
       totals.toolCalls++;
       if (e.ok === false) totals.failedToolCalls++;
+      if (typeof e.timeMs === "number") totals.toolMs = (totals.toolMs ?? 0) + e.timeMs;
+      if (e.timeFrom === "run") totals.toolRunTimes++;
     } else totals.markers++;
   }
 

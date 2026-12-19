@@ -3811,7 +3811,8 @@ list, then one chat's trajectory built by the pure reader
 `shared/sessions/trajectory.ts` from what the chat's `session.json` saved.
 Reading never writes. The reader knows four event kinds: `user` (a message the
 user wrote), `model` (one round: text, thinking length, why the reply ended,
-output tokens, times and speeds, each only where saved), `tool` (a call with
+output tokens and the server log's token counts, times and speeds, each only
+where saved), `tool` (a call with
 its arguments and its result where saved; a result starting `Error:` counts as
 failed, the convention `shared/harness/progress.ts` already reads), and
 `marker` — the app's own lines (step start and end with the step's saved
@@ -3819,14 +3820,92 @@ status, check-ins, retries, the verification fix, the compaction request),
 which become markers instead of user messages. It never guesses: a missing
 time stays missing, never zero, and the session is never changed.
 
-**What it draws.** A totals line for the run (events, output tokens, total
-time — only summed from saved values, "not recorded" where nothing was); a
+**Where the times come from.** Each time is one saved field with one meaning,
+and the reader never fills one from another (`shared/types/chat.ts` documents
+each field):
+
+| On | Field | What it is | Event field |
+|---|---|---|---|
+| assistant message | `turnMs` | that one turn's own time: sending its request to its stream ending; every round of chats and plan steps, compaction rounds included | `timeMs` |
+| assistant message | `stats.ms` | the thinking only ("thinking took") | `thinkingMs` |
+| last message of a finished reply | `took.ms` | the whole reply, every round and tool call in it | `replyMs` |
+| tool message | `callMs` | the call's whole time: the turn loop taking it up to its result being saved, approval and other waits for the user included | `timeMs` |
+| tool message | `stats.ms` | the tool's own run, restarted at the user's answer, so a wait is left out | `runMs` (and `timeMs`, marked `timeFrom: "run"`, when there is no `callMs`: "Older chats" below) |
+
+`turnMs` and `callMs` are saved by the turn loop (`shared/harness/agent.ts`),
+never sent to the model, and missing on messages saved before they existed; a
+compaction round's refusals and calls closed off after a stop have no
+`callMs`, since no tool ran. The whole reply's time is never a turn's: before
+`turnMs`, the reader took `took.ms` as the last turn's time, so a step's
+closing turn looked as long as the whole step.
+
+**Older chats.** An assistant message with no `turnMs` but a
+`replyLog.requestId` gets its time from the server log: the `ms` of that
+request's `upstream.end` line, the same span `turnMs` measures
+(`backend/sessions/logTurnTimes.ts`, `upstreamRequests`, called by the
+trajectory route whenever a turn saved a request id). It reads only
+`server-<day>.log` for the day the id was made and the next, never the audit
+log (`backend/__tests__/recoveryNeverReadsAudit.test.ts`), and writes nothing;
+a turn timed this way carries `timeFrom: "serverLog"`, and a saved `turnMs`
+always wins. The server log keeps two weeks, so once those days are gone, or
+for a reply with no request id, the turn stays untimed. Tool calls are not in
+the server log, so an older result with no `callMs` is timed by its saved run
+time (`stats.ms`), marked `timeFrom: "run"` and labelled "run time" on its row
+and its strip block's hover ("300 ms run time"): it leaves out any wait for an
+approval, so it may be shorter than the call was, never longer. A saved
+`callMs` always wins; a result with neither stays untimed.
+`totals.toolRunTimes` counts the calls timed this way, and `totals.toolMs`
+includes them.
+
+**Where the token counts come from.** For every turn, old or new, since a
+saved message keeps only its output tokens: the same server-log lookup
+(`upstreamRequests`, by `replyLog.requestId`, for every assistant message
+with one) returns the `upstream.end` line's `tokens` — `input` (sent fresh),
+`cacheRead` (sent, read from the cache) and `output` (written) — which become
+the model event's `tokens` (`fresh`, `reused`, `written`). A line without all
+three valid counts is treated as having none (a partial set is dropped, not
+completed). Then `written` falls back to the saved `replyLog.outputTokens`
+(marked `writtenFrom: "saved"`) and fresh and reused stay missing; with
+neither, the turn has no `tokens`. Nothing is estimated, and reused is never
+folded into fresh. Each step's group and the run's totals add these up as
+`tokens`: `fresh`, `reused`, `written` and `total`, each null when nothing
+went into it, and `turnsWithoutCounts`, the turns the log had no counts for.
+Their sent tokens are not in the sums (their saved written count is), so a
+total with turns without counts is a lower bound, and the view says how many
+there were instead of hiding them. The run's totals include turns outside any
+plan step. Tokens are never read from the audit log.
+
+**What it draws.** A totals line for the run (events, the run's tokens in the
+same pieces as a step's tokens line below, or "tokens not recorded" — they
+replace the old "N output tokens", since written already holds the saved
+output counts — then total time — the sum of the replies' `took.ms`, only from saved values, "not
+recorded" where nothing was; the reader's totals also hold `turnMs` and
+`toolMs`, the turns' and calls' sums, which are parts of the replies, not
+added to them); a
 three-lane strip across the run — Input green, Model purple, Tools orange,
-failed tool calls and cut-off replies red — where a block's width is a saved
-duration and a thin tick is an event whose time wasn't saved (the view never
-makes one up); a search box; and the rows: "Outside plan steps" plus one
+failed tool calls and cut-off replies red. The three lanes share one time
+axis (`stripLayout` in the viewer): the events in order, each starting where
+the one before ended, a block's place and width the fractions of the strip's
+saved time that come before it and that it took — a model turn's own time
+(`turnMs`, or the server log's for an older one) and a tool call's whole
+time (`callMs`, or its run time for an older one), never a reply's total or
+the thinking time. Places are percentages, so
+the proportions are the same at any screen width. An event whose time wasn't
+saved is a faded thin marker at its point, taking no time (the view never
+makes one up); a strip with no times at all has markers in order only, and
+says so. Then a search box, and the rows: "Outside plan steps" plus one
 section per plan step (past plans labelled "Past plan n"), each step with its
-status chip, its saved outcome and time, its own strip and its rows. A tool
+status chip, its saved outcome, the step's time and its replies' total time
+on its header ("step 470.5 s · replies 469.1 s": both on the step, never drawn
+as a turn), a tokens line under it ("Tokens: sent 20,522 (6,972 fresh,
+13,550 reused) · written 1,431 · 21,953 tokens total · 1 turn without
+counts", from the step's `tokens` sums; each piece only where counted, "tokens
+not recorded" when only turns without counts went in, nothing for a step with
+no model turns; `tokenPieces` in the viewer, the same pieces the run's totals
+line uses), its own strip on its own axis and its rows. A model block's width
+is that turn's own time, a tool block's the call's whole time, an input
+block's nothing (a marker); the closing turn's row shows "whole reply …" apart
+from its own time, and "thinking took …" is only a detail. A tool
 row shows the call's name, short arguments and an arrow to the start of its
 result ("failed: …" in red when it failed); a model row shows the start of its
 text. Tapping a row opens the full arguments, result or text.
@@ -5295,7 +5374,9 @@ the same way as chat replies.
 Each field is left out when the connection didn't give it (a reply that came
 by a way that sends no request id has none), and **chats saved before this was added have no
 `replyLog` at all**, so there is nothing to join for them. The message's `stats`
-and `took` are unchanged.
+and `took` are unchanged. The trajectory view makes this join itself for
+messages saved before `turnMs`, to time their turns (see "The trajectory view
+(the Dev tab)").
 
 Each line of `~/.wicho/usage.jsonl` also says what kind of turn it was: `round`
 is `chat` (a chat message), `planning` (the plan being written), `step` (a plan

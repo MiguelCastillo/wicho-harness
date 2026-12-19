@@ -24,6 +24,9 @@ afterEach(() => {
 
 // ---- fixtures ---------------------------------------------------------------
 
+// Token sums with nothing counted, for fixtures that don't test tokens.
+const noTokens = { fresh: null, reused: null, written: null, total: null, turnsWithoutCounts: 0 };
+
 // A plan chat: one message, a model round with a failed tool call and a plain
 // one, a done step's end marker, and a message outside any step.
 const planTrajectory: Trajectory = {
@@ -44,6 +47,7 @@ const planTrajectory: Trajectory = {
       status: "done",
       ms: 5000,
       outcome: "passed",
+      tokens: noTokens,
       events: [
         { kind: "user", index: 0, stepId: "s1", text: "Do the thing" },
         { kind: "model", index: 1, stepId: "s1", text: "I'll grep first.", model: "qwen", timeMs: 1500, outputTokens: 42, stopReason: "tool_use" },
@@ -57,10 +61,11 @@ const planTrajectory: Trajectory = {
       stepId: "s2",
       text: "Check it",
       status: "running",
+      tokens: noTokens,
       events: [{ kind: "model", index: 5, stepId: "s2", text: "Working on it." }],
     },
   ],
-  totals: { userMessages: 2, modelTurns: 3, toolCalls: 1, failedToolCalls: 1, markers: 1, outputTokens: 42, timeMs: 2300 },
+  totals: { userMessages: 2, modelTurns: 3, toolCalls: 1, failedToolCalls: 1, markers: 1, outputTokens: 42, replyMs: 2300, turnMs: 1500, toolMs: 300, toolRunTimes: 0, tokens: noTokens },
 };
 
 const detail = (over: Partial<TrajectoryDetail> = {}): TrajectoryDetail => ({
@@ -149,18 +154,52 @@ describe("trajectory view", () => {
     await mount("#/trajectory/p1", () => Response.json(detail()));
     expect(text()).toContain("3 model turns");
     expect(text()).toContain("1 tool call (1 failed)");
-    expect(text()).toContain("42 output tokens");
     expect(text()).toContain("2.3 s total");
 
     await mount("#/trajectory/p1", () =>
       Response.json(
         detail({
-          trajectory: { ...planTrajectory, totals: { userMessages: 1, modelTurns: 1, toolCalls: 0, failedToolCalls: 0, markers: 0, outputTokens: null, timeMs: null } },
+          trajectory: { ...planTrajectory, totals: { userMessages: 1, modelTurns: 1, toolCalls: 0, failedToolCalls: 0, markers: 0, outputTokens: null, replyMs: null, turnMs: null, toolMs: null, toolRunTimes: 0, tokens: noTokens } },
         }),
       ),
     );
-    expect(text()).toContain("output tokens not recorded");
+    expect(text()).toContain("tokens not recorded");
     expect(text()).toContain("total time not recorded");
+  });
+
+  // The fixture's tokens: step 1 counted one turn from the log and has one
+  // without counts; step 2's only turn has none; the run adds both.
+  const withTokens = (): Trajectory => ({
+    ...planTrajectory,
+    groups: [
+      { ...planTrajectory.groups[0], tokens: { fresh: 6972, reused: 13550, written: 1431, total: 21953, turnsWithoutCounts: 1 } },
+      { ...planTrajectory.groups[1], tokens: { fresh: null, reused: null, written: null, total: null, turnsWithoutCounts: 1 } },
+    ],
+    totals: { ...planTrajectory.totals, tokens: { fresh: 6972, reused: 13550, written: 1431, total: 21953, turnsWithoutCounts: 2 } },
+  });
+
+  it("shows each step's tokens in its header: sent with fresh and reused, written, total, and turns without counts", async () => {
+    await mount("#/trajectory/p1", () => Response.json(detail({ trajectory: withTokens() })));
+    const s1 = document.querySelector('[data-trajectory-tokens="s1"]')!;
+    expect(s1.textContent).toBe("Tokens: sent 20,522 (6,972 fresh, 13,550 reused) · written 1,431 · 21,953 tokens total · 1 turn without counts");
+    // A step whose turns had no counts says so, never 0.
+    const s2 = document.querySelector('[data-trajectory-tokens="s2"]')!;
+    expect(s2.textContent).toBe("Tokens: tokens not recorded · 1 turn without counts");
+    expect(s2.textContent).not.toMatch(/\b0\b/);
+  });
+
+  it("shows the run's tokens in the summary line", async () => {
+    await mount("#/trajectory/p1", () => Response.json(detail({ trajectory: withTokens() })));
+    expect(text()).toContain("1 tool call (1 failed) · sent 20,522 (6,972 fresh, 13,550 reused) · written 1,431 · 21,953 tokens total · 2 turns without counts · 2.3 s total");
+  });
+
+  it("draws no token line on a step with no model turns, and only written when that is all that was saved", async () => {
+    const trajectory = withTokens();
+    trajectory.groups[0] = { ...trajectory.groups[0], tokens: { fresh: null, reused: null, written: 42, total: 42, turnsWithoutCounts: 1 } };
+    trajectory.groups[1] = { ...trajectory.groups[1], tokens: noTokens };
+    await mount("#/trajectory/p1", () => Response.json(detail({ trajectory })));
+    expect(document.querySelector('[data-trajectory-tokens="s1"]')!.textContent).toBe("Tokens: written 42 · 42 tokens total · 1 turn without counts");
+    expect(document.querySelector('[data-trajectory-tokens="s2"]')).toBeNull();
   });
 
   it("draws three lanes, one block per event, with a width only where a time was saved", async () => {
@@ -180,6 +219,67 @@ describe("trajectory view", () => {
     expect(blocks.some((b) => b.getAttribute("data-duration") === "1500" && Number(b.getAttribute("data-duration")) > 0)).toBe(true);
   });
 
+  it("lays a section's lanes on one time axis: in order, each after the one before, widths as fractions", async () => {
+    await mount("#/trajectory/p1", () => Response.json(detail()));
+    const strip = document.querySelector('[data-trajectory-strip="s1"]')!;
+    // Only the turn's 1500 ms and the call's 300 ms are saved: the axis is 1.8 s.
+    expect(strip.getAttribute("data-axis-ms")).toBe("1800");
+    const block = (key: string) => strip.querySelector(`[data-trajectory-block="${key}"]`) as HTMLElement;
+    // The user's message: a marker at the start, taking no time.
+    expect(block("0:user").getAttribute("data-width")).toBe("none");
+    expect(Number(block("0:user").getAttribute("data-start"))).toBe(0);
+    // The model turn starts at 0 and takes 1500/1800 of the axis; the call
+    // starts where it ended, in its own lane, and takes the rest.
+    expect(Number(block("1:model").getAttribute("data-start"))).toBe(0);
+    expect(Number(block("1:model").getAttribute("data-width"))).toBeCloseTo(1500 / 1800, 5);
+    expect(Number(block("1:tool:call_1").getAttribute("data-start"))).toBeCloseTo(1500 / 1800, 5);
+    expect(Number(block("1:tool:call_1").getAttribute("data-width"))).toBeCloseTo(300 / 1800, 5);
+    // The untimed closing turn and the end marker sit at the end, as markers.
+    expect(Number(block("3:model").getAttribute("data-start"))).toBe(1);
+    expect(block("3:model").getAttribute("data-width")).toBe("none");
+    // Widths and places are percentages of the lane, never a fixed size, so
+    // the proportions are the same at any screen width.
+    const css = (key: string) => getComputedStyle(block(key));
+    expect(css("1:model").width).toBe("83.3333%");
+    expect(parseFloat(css("1:model").left)).toBe(0);
+    expect(css("1:tool:call_1").left).toBe("83.3333%");
+    expect(css("1:tool:call_1").width).toBe("16.6667%");
+  });
+
+  it("never draws a reply's whole time as a turn, and shows it on the step instead", async () => {
+    const closing = { kind: "model", index: 3, stepId: "s1", text: "Done.", timeMs: 1800, replyMs: 469_100 } as Trajectory["events"][number];
+    const s1 = planTrajectory.groups[0];
+    const events = s1.events.map((e) => (e.kind === "model" && e.index === 3 ? closing : e));
+    const trajectory: Trajectory = {
+      ...planTrajectory,
+      events: planTrajectory.events.map((e) => (e.kind === "model" && e.index === 3 ? closing : e)),
+      groups: [{ ...s1, ms: 470_500, replyMs: 469_100, events }, planTrajectory.groups[1]],
+    };
+    await mount("#/trajectory/p1", () => Response.json(detail({ trajectory })));
+    const strip = document.querySelector('[data-trajectory-strip="s1"]')!;
+    // The axis is the turns' and the call's own times: 1.5 + 0.3 + 1.8 s.
+    expect(strip.getAttribute("data-axis-ms")).toBe("3600");
+    const last = strip.querySelector('[data-trajectory-block="3:model"]')!;
+    expect(last.getAttribute("data-duration")).toBe("1800");
+    expect(Number(last.getAttribute("data-width"))).toBeCloseTo(0.5, 5);
+    // The step header carries the step's and the replies' times.
+    const section = document.querySelector('[data-trajectory-section="s1"]')!;
+    expect(section.textContent).toContain("step 470.5 s");
+    expect(section.textContent).toContain("replies 469.1 s");
+    // The closing turn's row shows its own time and, apart, the whole reply's.
+    const row = document.querySelector('[data-trajectory-event="3:model"]')!;
+    expect(row.textContent).toContain("1.8 s");
+    expect(row.textContent).toContain("whole reply 469.1 s");
+  });
+
+  it("places markers in order only when nothing in a strip has a time", async () => {
+    await mount("#/trajectory/p1", () => Response.json(detail()));
+    const strip = document.querySelector('[data-trajectory-strip="s2"]')!;
+    expect(strip.getAttribute("data-axis-ms")).toBe("0");
+    expect(strip.querySelector("[data-trajectory-block]")!.getAttribute("data-width")).toBe("none");
+    expect(strip.textContent).toContain("No times saved here");
+  });
+
   it("groups events under each plan step with its status, with events outside any step at their place in time", async () => {
     await mount("#/trajectory/p1", () => Response.json(detail()));
     expect(sections()).toEqual(["s1", "outside", "s2"]);
@@ -190,7 +290,7 @@ describe("trajectory view", () => {
     expect(text()).toContain("running");
     // The step's saved fields: its duration and its outcome.
     expect(text()).toContain("outcome: passed");
-    expect(text()).toContain("5.0 s");
+    expect(text()).toContain("step 5.0 s");
     // Each step has its own strip.
     expect(document.querySelector('[data-trajectory-strip="s1"]')).toBeTruthy();
     expect(document.querySelector('[data-trajectory-strip="s2"]')).toBeTruthy();
@@ -201,6 +301,28 @@ describe("trajectory view", () => {
     const later = { kind: "user", index: 6, text: "Anything else?" } as Trajectory["events"][number];
     await mount("#/trajectory/p1", () => Response.json(detail({ trajectory: { ...t, events: [...t.events, later] } })));
     expect(sections()).toEqual(["s1", "outside", "s2", "outside"]);
+  });
+
+  it("labels an older call's run time as run time, and a call time plainly", async () => {
+    const old = { ...planTrajectory.events[2], timeMs: 300, runMs: 300, timeFrom: "run" } as Trajectory["events"][number];
+    const swap = (e: Trajectory["events"][number]) => (e.kind === "tool" ? old : e);
+    const trajectory: Trajectory = {
+      ...planTrajectory,
+      events: planTrajectory.events.map(swap),
+      groups: [{ ...planTrajectory.groups[0], events: planTrajectory.groups[0].events.map(swap) }, planTrajectory.groups[1]],
+    };
+    await mount("#/trajectory/p1", () => Response.json(detail({ trajectory })));
+    const row = document.querySelector('[data-trajectory-event="1:tool:call_1"]') as HTMLElement;
+    expect(row.textContent).toContain("300 ms run time");
+    // It still takes its place on the time axis, and the hover says what it is.
+    const block = document.querySelector('[data-trajectory-strip="s1"] [data-trajectory-block="1:tool:call_1"]')!;
+    expect(block.getAttribute("data-duration")).toBe("300");
+    expect(block.getAttribute("title")).toContain("run time");
+
+    // A call time (no `timeFrom`) carries no label.
+    await mount("#/trajectory/p1", () => Response.json(detail()));
+    const plain = document.querySelector('[data-trajectory-event="1:tool:call_1"]') as HTMLElement;
+    expect(plain.textContent).not.toContain("run time");
   });
 
   it("doesn't label tool lines as started", async () => {
