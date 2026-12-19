@@ -87,7 +87,7 @@ async function json(path: string) {
 let sentThinking = false;
 
 async function request(messages: ChatMessage[], round: number, withTools: boolean) {
-  const fields = connection("llama").fields({ think: true }, { kind: "reply", round });
+  const fields = connection("llama").fields({ thinkingLevel: "default" }, { kind: "reply", round });
   const body = {
     model,
     stream: true,

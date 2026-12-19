@@ -333,7 +333,6 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
         toolsOn,
         modelOptions,
         cutItems: items,
-        ...(h.env.reasoningEffort ? { reasoningEffort: h.env.reasoningEffort } : {}),
         planning,
         planStep,
         systemPrompt: sent.systemPrompt,

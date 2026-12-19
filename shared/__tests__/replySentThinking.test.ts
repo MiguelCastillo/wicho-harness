@@ -70,7 +70,7 @@ const long: ChatMessage[] = [
 ];
 
 const send = (req: object): Promise<ChatReply> =>
-  streamChat({ connectorId: "c1", kind: "llama", model: "q", purpose: { kind: "reply", round: 0 }, options: { think: true }, messages: history, ...req } as any, () => {}, new AbortController().signal);
+  streamChat({ connectorId: "c1", kind: "llama", model: "q", purpose: { kind: "reply", round: 0 }, options: { thinkingLevel: "default" }, messages: history, ...req } as any, () => {}, new AbortController().signal);
 
 const levels = (l: string[], keeps?: boolean) => ({ chat_template_caps: { reasoning_effort_levels: l, ...(keeps === undefined ? {} : { supports_preserve_reasoning: keeps }) } });
 

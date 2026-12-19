@@ -1,12 +1,14 @@
 import { completionsWire, messagesWire } from "./wires.ts";
 import { messagesCountPlan } from "./wires/messages.ts";
-import { type Connection, InvalidOptions, type ThinkingBack, plainChars, readErrorMessage } from "./types.ts";
+import { type ChoiceEntry, type Connection, InvalidOptions, type Knob, type ThinkingBack, plainChars, readErrorMessage } from "./types.ts";
 import type { Capabilities, ChatMessage, ModelOptions, Purpose, TemplateProfile } from "../types/index.ts";
 
-// llama.cpp. Think asks the chat template for a reasoning phase before the
-// answer (llama.cpp ignores `thinking: {type: "disabled"}`; its template takes
+// llama.cpp. The model's thinking level (saved per model as `thinkingLevel`)
+// asks the chat template for a reasoning phase before the answer (llama.cpp
+// ignores `thinking: {type: "disabled"}`; its template takes
 // chat_template_kwargs instead). Small Qwen models can think for minutes on a
-// trivial prompt, so it's a switch. With it on, every request of a reply
+// trivial prompt, so None (no level saved) turns it off. With any other level,
+// Default included, every request of a reply
 // thinks: the first one and every tool round after it. A main-chat reply
 // (with or without create_plan offered), a plan step, an aside and the step
 // check all think on every round. Only background calls never think.
@@ -24,9 +26,33 @@ import type { Capabilities, ChatMessage, ModelOptions, Purpose, TemplateProfile 
 // reply, whatever the level, and the server does not re-read the system
 // prompt and tools for it. The effort is sent only when this function says
 // true, and never for background calls.
+//
+// Only `thinkingLevel` is read: the old per-model Think switch (`think`) is
+// left in settings files but means nothing here, and the old connector-wide
+// reasoning effort preference is no longer read anywhere.
 export function thinks(options: ModelOptions | undefined, purpose: Purpose): boolean {
-  if (options?.think !== true) return false;
+  if (savedLevel(options) === undefined) return false;
   return purpose.kind !== "background";
+}
+
+// The level saved for the model, or none: absent, empty or not text is None.
+function savedLevel(options: ModelOptions | undefined): string | undefined {
+  const level = options?.thinkingLevel;
+  return typeof level === "string" && level !== "" ? level : undefined;
+}
+
+// The reasoning effort sent with thinking on for a saved level, or none:
+// - Default (THINKING_DEFAULT) asks for DEFAULT_EFFORT;
+// - any other level asks for itself;
+// and the asked level is sent only when the template lists it, because the
+// server answers 500 to a level its template does not know (e.g. "high" on the
+// test model). A level not listed is NOT swapped for the default: the user
+// chose it, and it is sent again once the model lists it. Unknown capabilities
+// (model not loaded) list nothing, so thinking goes on with no level.
+export function effortFor(level: string, caps: Capabilities | undefined): string | undefined {
+  const listed = caps?.template?.effortLevels ?? [];
+  const asked = level === THINKING_DEFAULT ? DEFAULT_EFFORT : level;
+  return listed.includes(asked) ? asked : undefined;
 }
 
 // llama.cpp reports what a model takes in two places. The model list
@@ -174,13 +200,12 @@ export function thinkingBack(caps: Capabilities | undefined): ThinkingBack {
   return sendsThinkingBack(caps) ? { form: "plain" } : { form: "none" };
 }
 
-// The reasoning effort used when the user has chosen none: "medium", but only
-// for a model whose template lists it. Both the Settings row (below) and
-// fields() read this one constant, so the page and the request cannot drift.
+// The reasoning effort the Default thinking level asks for: "medium", but only
+// for a model whose template lists it (see effortFor).
 //
-// Where it applies: only the request, when it is built. Nothing is saved, so
-// an old settings file stays "unset" and a reload or restart changes nothing
-// stored. A level the user saved always wins over this (see fields()).
+// Where it applies: only the request, when it is built. Nothing is saved: the
+// saved level stays "default", so a reload or restart changes nothing stored.
+// A named level the user saved always wins over this (see effortFor).
 //
 // Why medium (measured on one model, Qwen3.8-27B Q4_K_M on one llama.cpp
 // server; the files are in docs/bench/):
@@ -210,7 +235,7 @@ export function thinkingBack(caps: Capabilities | undefined): ThinkingBack {
 // content (the extra read per switch grows with what is sent between tool
 // results), long real chats, and quality on harder work than the puzzles
 // used. To get the old behaviour (the model's own default, which is xhigh
-// here), choose xhigh in Settings → Llama.
+// here), choose xhigh as the model's thinking level in Settings → Models.
 export const DEFAULT_EFFORT = "medium";
 
 // HOT FIX, Qwen4 only: https://github.com/QwenLM/Qwen4/issues/26
@@ -234,6 +259,57 @@ export function qwen4Fields(model: string | undefined): Record<string, unknown> 
   return model && QWEN4.test(model) ? { logit_bias: [[QWEN4_ENDOFTEXT, QWEN4_ENDOFTEXT_BIAS]] } : {};
 }
 
+// The saved thinking level that means "thinking on, the app's default effort"
+// (DEFAULT_EFFORT, sent only where the template lists it). None, no thinking,
+// is the setting left out, never a saved text.
+export const THINKING_DEFAULT = "default";
+
+const THINKING_HELP = "How hard the model thinks before answering. None turns thinking off; with it off, small models usually skip the tools.";
+
+// The words under the dropdown while the model's thinking options can't be known.
+const THINKING_NEEDS_LOAD = "Load the model to see its thinking options.";
+
+// The thinking-level dropdown a model row shows, by what is known of the
+// model. The entries are all given here (the shared dropdown bakes in none),
+// each tagged with what it means (ChoiceMeaning):
+// - None: value "" (the setting left out), tagged "off": enable_thinking false;
+// - Default: THINKING_DEFAULT, tagged "default": thinking on, sending only
+//   DEFAULT_EFFORT and only where the template lists it;
+// - each level the template lists, tagged "level", sent as it is.
+// By what is known:
+// - template known to have no thinking switch (caps.thinking false): none;
+// - capabilities unknown (not loaded, or the server said nothing about the
+//   template): only None, with a helper line saying to load the model;
+// - template with the switch but no levels (Qwen's empty list): None, Default;
+// - template that lists levels: None, Default, then its levels.
+export function thinkingKnobs(caps: Capabilities | undefined): Knob[] {
+  if (caps?.thinking === false) return [];
+  const none: ChoiceEntry = { value: "", label: "None", meaning: "off" };
+  const base = { key: "thinkingLevel" as const, label: "Thinking", help: THINKING_HELP };
+  if (caps?.thinking !== true) return [{ ...base, entries: [none], helper: THINKING_NEEDS_LOAD }];
+  const listed = caps.template?.effortLevels ?? [];
+  const entries: ChoiceEntry[] = [
+    none,
+    { value: THINKING_DEFAULT, label: "Default", meaning: "default" },
+    ...listed.filter((l) => l !== THINKING_DEFAULT && l !== "").map((l): ChoiceEntry => ({ value: l, label: l, meaning: "level" })),
+  ];
+  return [{ ...base, entries }];
+}
+
+// The settings check llama.cpp and basalt share: thinkingLevel is text, and
+// absent (or null, or empty) is None. It is checked for shape only, with or
+// without capabilities: a level the template doesn't list stays saved and is
+// shown again once the model lists it (fields decides what is sent). The old
+// Think switch and Claude's effort mean nothing here; they are dropped, not
+// refused.
+export function validateLlamaOptions(raw: unknown): ModelOptions {
+  const o: any = raw ?? {};
+  const level = o.thinkingLevel;
+  if (level === undefined || level === null || level === "") return {};
+  if (typeof level !== "string") throw new InvalidOptions("thinkingLevel must be text");
+  return { thinkingLevel: level };
+}
+
 export const llama: Connection = {
   // llama.cpp serves both: the Completions wire for "openai", else Messages.
   wire: (api) => (api === "openai" ? completionsWire : messagesWire),
@@ -244,52 +320,31 @@ export const llama: Connection = {
   fromList: readList,
   fromAnswer: readProps,
 
-  // The options on Settings → Llama. Add a row here for each new llama option.
-  preferenceRows: [
-    {
-      key: "reasoningEffort",
-      label: "Reasoning effort",
-      description:
-        "How hard the model thinks. With nothing chosen, the app uses medium where the model offers it; otherwise it sends nothing and the model uses its own setting. Picking a level overrides that. Only applies when thinking is on. Medium keeps the start of the prompt the same with thinking on or off, so the server does not re-read the system prompt once per chat; in tests it answered about as well as the others and thinks less than xhigh. Changing the level in the middle of a chat re-reads the chat once.",
-      levels: (caps) => caps?.template?.effortLevels ?? [],
-      defaultLevel: DEFAULT_EFFORT,
-    },
-  ],
+  // No connector-wide options: the thinking level is set per model (knobs).
+  preferenceRows: [],
 
-  // Think is offered unless the model's template is known to have no thinking switch.
-  knobs: (caps) =>
-    caps?.thinking === false
-      ? []
-      : [{ key: "think", label: "Think", help: "Think before answering. With it off, small models usually skip the tools." }],
+  // What the Default thinking level may send (see effortFor).
+  defaultLevel: DEFAULT_EFFORT,
 
-  validate(raw) {
-    const o: any = raw ?? {};
-    if (o.think !== undefined && typeof o.think !== "boolean") throw new InvalidOptions("think must be true or false");
-    // Claude's effort means nothing here; it is dropped, not refused.
-    return o.think === undefined ? {} : { think: o.think };
-  },
+  knobs: (caps) => thinkingKnobs(caps),
+
+  validate: (raw) => validateLlamaOptions(raw),
 
   // Not in the SDK's types, but both SDKs send the field.
-  fields: (options, purpose, caps, _keep, prefs, model) => {
+  // What goes, from the model's saved thinking level:
+  // - None (no level): enable_thinking false, no effort;
+  // - Default: thinking on, DEFAULT_EFFORT only if the template lists it;
+  // - a named level: thinking on, that level only if the template lists it;
+  // - unknown capabilities: thinking on for Default or a level, no effort.
+  // Background calls never think (see thinks), so they send false and no
+  // effort whatever is saved.
+  // Nothing here is written back to the saved settings.
+  fields: (options, purpose, caps, _keep, model) => {
     const think = thinks(options, purpose);
-    const listed = caps?.template?.effortLevels ?? [];
-    // Which level is wanted:
-    // 1. A level the user saved (a non-empty text) always wins. If the model
-    //    does not list it, nothing is sent: it is NOT swapped for the default,
-    //    because the user chose something else and a silent swap would hide it.
-    // 2. Nothing saved (absent or empty): the default (see DEFAULT_EFFORT), but
-    //    only when the model lists it. Unknown capabilities list nothing, so
-    //    nothing is sent and the request is as it was before this preference.
-    // Nothing here is written back to the saved settings.
-    const saved = prefs?.reasoningEffort;
-    const effort = typeof saved === "string" && saved !== "" ? saved : DEFAULT_EFFORT;
-    // The effort goes only with thinking on (the template ignores it with
-    // thinking off, and background calls never think), and only
-    // when the template lists it (the server answers 500 to a level its
-    // template does not know, e.g. "high" on the test model).
-    const sendEffort = think && listed.includes(effort);
+    const level = savedLevel(options);
+    const effort = think && level !== undefined ? effortFor(level, caps) : undefined;
     return {
-      chat_template_kwargs: { enable_thinking: think, ...(sendEffort ? { reasoning_effort: effort } : {}) },
+      chat_template_kwargs: { enable_thinking: think, ...(effort ? { reasoning_effort: effort } : {}) },
       ...qwen4Fields(model),
     };
   },

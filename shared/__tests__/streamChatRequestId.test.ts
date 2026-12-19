@@ -40,7 +40,7 @@ const run = (api: "openai" | "anthropic") => streamChat({ ...base, api } as any,
 // with it too, to be saved with the reply.
 describe("a reply's stop reason and thinking", () => {
   const ask = (api: "openai" | "anthropic", round: number) =>
-    streamChat({ ...base, api, options: { think: true }, purpose: { kind: "reply", round } } as any, () => {}, new AbortController().signal);
+    streamChat({ ...base, api, options: { thinkingLevel: "default" }, purpose: { kind: "reply", round } } as any, () => {}, new AbortController().signal);
 
   it("come back with a Completions reply: the finish reason, thinking on in the first round and after it", async () => {
     serve(COMPLETIONS, {});

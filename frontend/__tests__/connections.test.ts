@@ -93,19 +93,90 @@ describe("the common facts", () => {
   });
 });
 
-describe("llama.cpp's Think", () => {
+// A loaded model whose template has the switch and lists levels.
+const LEVELS_PROPS = { ...QWEN_PROPS, chat_template_caps: { ...(QWEN_PROPS as any).chat_template_caps, reasoning_effort_levels: ["low", "medium", "xhigh"] } };
+
+describe("llama.cpp's thinking level", () => {
+  const knob = (caps: Parameters<typeof llama.knobs>[0]) => llama.knobs(caps);
   it("is offered unless the template is known to have no thinking switch", () => {
-    expect(llama.knobs(undefined).map((k) => k.key)).toEqual(["think"]);
-    expect(llama.knobs(readProps(QWEN_PROPS)).map((k) => k.key)).toEqual(["think"]);
-    expect(llama.knobs(readProps({ modalities: { vision: true } })).map((k) => k.key)).toEqual(["think"]);
-    expect(llama.knobs(readProps(PLAIN_PROPS))).toEqual([]);
+    expect(knob(undefined).map((k) => k.key)).toEqual(["thinkingLevel"]);
+    expect(knob(readProps(QWEN_PROPS)).map((k) => k.key)).toEqual(["thinkingLevel"]);
+    expect(knob(readProps(LEVELS_PROPS)).map((k) => k.key)).toEqual(["thinkingLevel"]);
+    expect(knob(readProps(PLAIN_PROPS))).toEqual([]);
   });
-  it("is left out of what a message carries for a model with no switch", () => {
-    expect(optionsFor("llama", { think: true }, readProps(PLAIN_PROPS))).toEqual({});
-    expect(optionsFor("llama", { think: true }, readProps(QWEN_PROPS))).toEqual({ think: true });
+  const NONE = { value: "", label: "None", meaning: "off" };
+  const DEFAULT = { value: "default", label: "Default", meaning: "default" };
+  it("lists only None while the capabilities are unknown, with a helper line saying to load the model", () => {
+    // Not loaded: nothing at all, the model list's word only, or /props silent on the template.
+    for (const caps of [undefined, readList(LIST_ENTRY), readProps({ modalities: { vision: true } })])
+      expect(knob(caps)).toEqual([
+        { key: "thinkingLevel", label: "Thinking", help: expect.any(String), entries: [NONE], helper: "Load the model to see its thinking options." },
+      ]);
   });
+  it("lists None and Default for a template with the switch but no levels (Qwen's empty list)", () => {
+    expect(knob(readProps(QWEN_PROPS))).toEqual([{ key: "thinkingLevel", label: "Thinking", help: expect.any(String), entries: [NONE, DEFAULT] }]);
+  });
+  it("lists None, Default, then the template's own levels in its order", () => {
+    expect(knob(readProps(LEVELS_PROPS))).toMatchObject([
+      {
+        key: "thinkingLevel",
+        entries: [
+          NONE,
+          DEFAULT,
+          { value: "low", label: "low", meaning: "level" },
+          { value: "medium", label: "medium", meaning: "level" },
+          { value: "xhigh", label: "xhigh", meaning: "level" },
+        ],
+      },
+    ]);
+    expect((knob(readProps(LEVELS_PROPS))[0] as any).helper).toBeUndefined();
+  });
+  it("has None first, as the setting left out, and no other entry with an empty value", () => {
+    for (const caps of [undefined, readProps(QWEN_PROPS), readProps(LEVELS_PROPS)]) {
+      const k = knob(caps)[0] as any;
+      expect(k.entries[0]).toEqual(NONE);
+      expect(k.entries.slice(1).map((l: any) => l.value)).not.toContain("none");
+      expect(k.entries.slice(1).map((l: any) => l.value)).not.toContain("");
+    }
+  });
+  it("is basalt's too", () => {
+    expect(connection("basalt").knobs(readProps(LEVELS_PROPS))).toEqual(knob(readProps(LEVELS_PROPS)));
+    expect(connection("basalt").validate({ thinkingLevel: "low", think: true })).toEqual({ thinkingLevel: "low" });
+  });
+});
+
+describe("what a message carries for a llama.cpp model's thinking level", () => {
+  it("is the saved level for a loaded model that lists it, Default included", () => {
+    expect(optionsFor("llama", { thinkingLevel: "low" }, readProps(LEVELS_PROPS))).toEqual({ thinkingLevel: "low" });
+    expect(optionsFor("llama", { thinkingLevel: "default" }, readProps(QWEN_PROPS))).toEqual({ thinkingLevel: "default" });
+  });
+  it("keeps a saved level while the model isn't loaded and the knob can't list it yet", () => {
+    expect(optionsFor("llama", { thinkingLevel: "xhigh" }, undefined)).toEqual({ thinkingLevel: "xhigh" });
+    expect(optionsFor("llama", { thinkingLevel: "xhigh" }, readList(LIST_ENTRY))).toEqual({ thinkingLevel: "xhigh" });
+    expect(optionsFor(undefined, { thinkingLevel: "low" })).toEqual({ thinkingLevel: "low" });
+  });
+  it("keeps a saved level the loaded template doesn't list: trimming never resets it", () => {
+    expect(optionsFor("llama", { thinkingLevel: "low" }, readProps(QWEN_PROPS))).toEqual({ thinkingLevel: "low" });
+  });
+  it("is nothing (None) when nothing is saved", () => {
+    expect(optionsFor("llama", undefined)).toEqual({});
+    expect(optionsFor("llama", {}, readProps(LEVELS_PROPS))).toEqual({});
+    expect(optionsFor("llama", { thinkingLevel: "" }, readProps(LEVELS_PROPS))).toEqual({});
+  });
+  it("is nothing for a template with no thinking switch", () => {
+    expect(optionsFor("llama", { thinkingLevel: "low" }, readProps(PLAIN_PROPS))).toEqual({});
+  });
+  it("no longer reads the old Think switch", () => {
+    expect(optionsFor("llama", { think: true }, readProps(QWEN_PROPS))).toEqual({});
+    expect(optionsFor("llama", { think: true, effort: "low" })).toEqual({});
+  });
+});
+
+// Request fields read the model's thinking level (the full level-by-level
+// rules are in shared/__tests__/reasoningEffort.test.ts).
+describe("llama.cpp's thinking level in the request fields", () => {
   it("keeps its rule: every request of a reply, tool rounds included, not background", () => {
-    const on = { think: true };
+    const on = { thinkingLevel: "default" };
     const t = (purpose: Purpose) => (llama.fields(on, purpose, readProps(QWEN_PROPS)) as any).chat_template_kwargs.enable_thinking;
     expect(t({ kind: "reply", round: 0 })).toBe(true);
     expect(t({ kind: "reply", round: 1 })).toBe(true);
@@ -114,16 +185,16 @@ describe("llama.cpp's Think", () => {
   });
   it("thinks on a main-chat reply's first request, even with create_plan offered", () => {
     // A main-chat reply with create_plan offered is an ordinary reply (turnPurpose
-    // gives it kind "reply"), so Think on sends enable_thinking: true at round 0.
-    const fields = llama.fields({ think: true }, { kind: "reply", round: 0 }, readProps(QWEN_PROPS)) as any;
+    // gives it kind "reply"), so a thinking level sends enable_thinking: true at round 0.
+    const fields = llama.fields({ thinkingLevel: "default" }, { kind: "reply", round: 0 }, readProps(QWEN_PROPS)) as any;
     expect(fields.chat_template_kwargs.enable_thinking).toBe(true);
   });
-  it("never thinks when the model's own think is off, or for background, whatever the preferences", () => {
-    const t = (options: any, purpose: Purpose) => (llama.fields(options, purpose, readProps(QWEN_PROPS), undefined, { reasoningEffort: "low" }) as any).chat_template_kwargs.enable_thinking;
-    expect(t({ think: false }, { kind: "reply", round: 0 })).toBe(false);
-    expect(t({ think: false }, { kind: "reply", round: 1 })).toBe(false);
+  it("never thinks with None (no level), or for background, whatever the old switch says", () => {
+    const t = (options: any, purpose: Purpose) => (llama.fields(options, purpose, readProps(QWEN_PROPS)) as any).chat_template_kwargs.enable_thinking;
+    expect(t({}, { kind: "reply", round: 0 })).toBe(false);
+    expect(t({ think: true }, { kind: "reply", round: 1 })).toBe(false);
     expect(t(undefined, { kind: "reply", round: 1 })).toBe(false);
-    expect(t({ think: true }, { kind: "background" })).toBe(false);
+    expect(t({ thinkingLevel: "default" }, { kind: "background" })).toBe(false);
   });
 });
 
@@ -152,8 +223,8 @@ describe("the knobs", () => {
     expect(claude.knobs(haiku)).toEqual([]);
     expect(claude.knobs(undefined)).toEqual([]);
   });
-  it("give a llama.cpp model Think", () => {
-    expect(llama.knobs().map((k) => k.key)).toEqual(["think"]);
+  it("give a llama.cpp model a thinking level, not Think", () => {
+    expect(llama.knobs().map((k) => k.key)).toEqual(["thinkingLevel"]);
   });
 });
 
@@ -175,23 +246,34 @@ describe("validation", () => {
     // Without capabilities, a level is accepted by shape.
     expect(claude.validate({ effort: "max" })).toEqual({ effort: "max" });
   });
-  it("checks llama.cpp's Think, and drops an effort", () => {
-    expect(llama.validate({ think: true, effort: "high" })).toEqual({ think: true });
+  it("checks llama.cpp's thinking level as text, and drops the old Think and an effort", () => {
+    expect(llama.validate({ thinkingLevel: "low", think: true, effort: "high" })).toEqual({ thinkingLevel: "low" });
+    expect(llama.validate({ thinkingLevel: "default" })).toEqual({ thinkingLevel: "default" });
+    // Absent, null or empty is None: the setting left out.
     expect(llama.validate({})).toEqual({});
-    expect(() => llama.validate({ think: "yes" })).toThrow(/think must be true or false/);
+    expect(llama.validate({ thinkingLevel: null })).toEqual({});
+    expect(llama.validate({ thinkingLevel: "" })).toEqual({});
+    expect(llama.validate(undefined)).toEqual({});
+    // Think is no longer read, so even a bad one is dropped, not refused.
+    expect(llama.validate({ think: "yes" })).toEqual({});
+    expect(() => llama.validate({ thinkingLevel: 3 })).toThrow(/thinkingLevel must be text/);
+    expect(() => llama.validate({ thinkingLevel: true })).toThrow(InvalidOptions);
+  });
+  it("keeps a level the template doesn't list, with or without capabilities", () => {
+    expect(llama.validate({ thinkingLevel: "xhigh" }, readProps(QWEN_PROPS))).toEqual({ thinkingLevel: "xhigh" });
+    expect(llama.validate({ thinkingLevel: "xhigh" }, undefined)).toEqual({ thinkingLevel: "xhigh" });
   });
   it("checks by shape alone when the connection isn't known", () => {
-    expect(validateShape({ think: true, effort: "low", other: 1 })).toEqual({ think: true, effort: "low" });
+    expect(validateShape({ think: true, thinkingLevel: "low", effort: "low", other: 1 })).toEqual({ thinkingLevel: "low", effort: "low" });
     expect(() => validateShape({ effort: "extreme" })).toThrow(InvalidOptions);
-    expect(() => validateShape({ think: 1 })).toThrow(InvalidOptions);
+    expect(() => validateShape({ thinkingLevel: 1 })).toThrow(InvalidOptions);
   });
 });
 
 describe("what a message carries for a model", () => {
-  it("is Think for llama.cpp, always a boolean", () => {
-    expect(optionsFor("llama", { think: true, effort: "low" })).toEqual({ think: true });
-    expect(optionsFor("llama", undefined)).toEqual({ think: false });
-    expect(optionsFor(undefined, { think: true })).toEqual({ think: true });
+  it("is the thinking level for llama.cpp, never Claude's effort", () => {
+    expect(optionsFor("llama", { thinkingLevel: "low", effort: "low" })).toEqual({ thinkingLevel: "low" });
+    expect(optionsFor("llama", undefined)).toEqual({});
   });
   it("is the effort for a Claude model that takes it, and nothing for one that doesn't", () => {
     expect(optionsFor("anthropic", { think: true, effort: "high" }, sonnet)).toEqual({ effort: "high" });
@@ -281,6 +363,10 @@ describe("the progress-notes experiment (Claude)", () => {
     expect(() => claude.validate({ progressNotes: "yes" }, sonnet)).toThrow(/progressNotes must be true or false/);
     expect(validateShape({ progressNotes: true })).toEqual({ progressNotes: true });
     expect(readModelOptions({ modelOptions: { think: true, progressNotes: true } })).toEqual({ think: true, progressNotes: true });
+    // A saved queue keeps a message's thinking level; an empty or odd one is left out.
+    expect(readModelOptions({ modelOptions: { thinkingLevel: "low" } })).toEqual({ thinkingLevel: "low" });
+    expect(readModelOptions({ modelOptions: { thinkingLevel: "" } })).toEqual({});
+    expect(readModelOptions({ modelOptions: { thinkingLevel: 2 } })).toEqual({});
     expect(readModelOptions({ modelOptions: { progressNotes: "yes" } })).toEqual({});
   });
 });
@@ -288,8 +374,8 @@ describe("the progress-notes experiment (Claude)", () => {
 describe("llama.cpp and the progress-notes experiment", () => {
   it("ignores it everywhere", () => {
     expect(llama.withExperiments({ think: true }, { progressNotes: true })).toEqual({ think: true });
-    expect(optionsFor("llama", { think: true }, readProps(QWEN_PROPS), { progressNotes: true })).toEqual({ think: true });
-    expect(llama.validate({ think: true, progressNotes: true })).toEqual({ think: true });
+    expect(optionsFor("llama", { thinkingLevel: "default" }, readProps(QWEN_PROPS), { progressNotes: true })).toEqual({ thinkingLevel: "default" });
+    expect(llama.validate({ thinkingLevel: "default", progressNotes: true })).toEqual({ thinkingLevel: "default" });
     expect(llama.headers(undefined, { progressNotes: true })).toEqual({});
     expect(JSON.stringify(llama.fields({ progressNotes: true }, PURPOSES[0]))).not.toContain("updates");
   });
@@ -310,35 +396,36 @@ describe("llama.cpp's request fields, as before", () => {
     [{ kind: "aside", round: 1 }, true],
     [{ kind: "background" }, false],
   ];
-  it("think on every request of a reply, step, check or side question, with Think on; never in the background", () => {
-    for (const [purpose, want] of expected) expect(think({ think: true }, purpose)).toBe(want);
+  it("think on every request of a reply, step, check or side question, with a thinking level; never in the background", () => {
+    for (const level of ["default", "low"])
+      for (const [purpose, want] of expected) expect(think({ thinkingLevel: level }, purpose)).toBe(want);
   });
-  it("never think with Think off or missing", () => {
+  it("never think with None (no level), whatever the old Think switch says", () => {
     for (const [purpose] of expected) {
+      expect(think({ think: true }, purpose)).toBe(false);
       expect(think({ think: false }, purpose)).toBe(false);
       expect(think({}, purpose)).toBe(false);
       expect(think(undefined, purpose)).toBe(false);
     }
   });
   it("send only chat_template_kwargs", () => {
-    expect(llama.fields({ think: true, effort: "high" }, PURPOSES[0])).toEqual({ chat_template_kwargs: { enable_thinking: true } });
+    expect(llama.fields({ thinkingLevel: "default", effort: "high" }, PURPOSES[0])).toEqual({ chat_template_kwargs: { enable_thinking: true } });
   });
 });
 
 describe("verification is a check like the step check", () => {
   // No vendor has its own idea of verification: for every setting, model
-  // and preference it sends what the step check's same round would.
-  const optionSets = [undefined, {}, { think: true }, { think: false }, { think: true, effort: "high" as const }];
+  // it sends what the step check's same round would.
+  const optionSets = [undefined, {}, { think: true }, { think: false }, { think: true, effort: "high" as const }, { thinkingLevel: "default" }, { thinkingLevel: "low" }];
   const capsSets = [undefined, haiku, sonnet, opus];
   it("gets the same request fields from every vendor, round by round", () => {
     for (const conn of [claude, llama])
       for (const round of [0, 1, 5])
         for (const options of optionSets)
           for (const caps of capsSets)
-            for (const prefs of [undefined, { reasoningEffort: "low" }])
-              expect(conn.fields(options, { kind: "verification", round }, caps, 3, prefs)).toEqual(
-                conn.fields(options, { kind: "stepCheck", round }, caps, 3, prefs),
-              );
+            expect(conn.fields(options, { kind: "verification", round }, caps, 3)).toEqual(
+              conn.fields(options, { kind: "stepCheck", round }, caps, 3),
+            );
   });
 });
 

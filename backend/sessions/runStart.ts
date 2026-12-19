@@ -109,7 +109,6 @@ export async function buildEnv(session: any, options: RunOptions): Promise<Runne
     ...answerVerificationEnv(preferences),
     // Settings → Agent, "Step check": whether plan steps get the model check, fixed for this run.
     ...stepCheckEnv(preferences),
-    ...(typeof preferences.reasoningEffort === "string" && preferences.reasoningEffort !== "" ? { reasoningEffort: preferences.reasoningEffort } : {}),
     // Settings → Agent, "Smart trimming", for chat replies and plan steps, fixed for this run.
     smartTrimming: preferences.smartTrimming,
   };

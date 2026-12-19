@@ -21,7 +21,7 @@ export { closeOpenToolCalls } from "./harness/index.ts";
 export { EMPTY_REPLY, STREAM_ERROR } from "./connections/wires/messages.ts";
 export { readUsage } from "./connections/wires/completions.ts";
 import { closeOpenToolCalls, countBuckets, scaleBuckets, toolResultSizes, clearOldToolResults, clearedBy, cutItemsFor, keptItemTokens, oldResults, replyWindow, requestCount, rereads, resultCount, thinkingReadBacks, withStepReports, withoutOldThinking } from "./harness/index.ts";
-import { type Connection, type Experiments, type ThinkingBack, type VendorPreferences, capabilitiesFromList, connection } from "./connections/index.ts";
+import { type Connection, type Experiments, type ThinkingBack, capabilitiesFromList, connection } from "./connections/index.ts";
 import { installedDetails } from "./models/modelCapabilities.ts";
 import type { ToolCall, ChatMessage, StreamDelta, ChatRequest, ChatReply, Kind, Api, Buckets, ToolResultSize, Cleared, Model, Connector, ModelDetails, ModelOptions, Purpose, Capabilities, ToolOutcome, ToolCallContext, ToolContext, ProjectInstructionsFixed, Attachment, AttachmentTarget, Session, FolderProblem, SessionSummary, Todo, BackgroundJob, JobRegistryEntry, WorktreeStatus, Effort } from "./types/index.ts";
 import type { Trajectory } from "./sessions/trajectory.ts";
@@ -570,19 +570,20 @@ export function searchModels(
 }
 
 // Per-model options, keyed by model id. Models nobody changed use defaults.
-// think is llama.cpp's; effort is Claude's, left out for the model's default.
-// Each connection kind decides which a model has (shared/connections).
-export interface ModelSettings extends ModelOptions {
-  think: boolean;
-}
+// thinkingLevel is llama.cpp's ("default" or a template's level; left out is
+// None, no thinking); effort is Claude's, left out for the model's default.
+// Each connection kind decides which a model has (shared/connections). An old
+// saved `think` may still come back from the server; nothing reads it.
+export type ModelSettings = ModelOptions;
 export const getModelSettings = () =>
   call<{ defaults: ModelSettings; models: Record<string, ModelSettings> }>("GET", "/api/model-settings");
-// effort: null clears it, back to the model's default.
+// effort: null clears it, back to the model's default; thinkingLevel: null
+// clears it, back to None.
 // connectorId says which connection the model is on, so the server checks the
 // change against what that kind (and that model) takes.
 export const updateModelSettings = (
   model: string,
-  changes: Partial<Omit<ModelSettings, "effort">> & { effort?: Effort | null },
+  changes: { effort?: Effort | null; thinkingLevel?: string | null },
   connectorId?: string,
 ) => call<ModelSettings>("PATCH", "/api/model-settings", { model, ...(connectorId ? { connectorId } : {}), ...changes });
 
@@ -597,10 +598,6 @@ export interface Preferences {
   // How each plan step is checked once its reply ends (Settings → Agent): the
   // id of one of the server's step check kinds. "off" means no model check.
   stepCheck: string;
-  // Absent means the user chose nothing; the llama connector then uses its
-  // default (medium where the model lists it) when it builds a request. The
-  // default is not saved here. Send "" to go back to that.
-  reasoningEffort?: string;
   // Smart trimming (Settings → Agent), for chats and plan steps alike: on,
   // old tool results and thinking are cut back to notes as a request grows;
   // off, requests cut nothing. On by default.
@@ -1316,9 +1313,8 @@ export async function requestParts(
   options: ModelOptions | undefined,
   purpose: Purpose,
   keepToolResults?: number,
-  prefs?: VendorPreferences,
 ) {
   const conn = connection(kind);
   const caps = conn.needsCapabilities ? await getCapabilities(connectorId, model, kind) : undefined;
-  return { fields: conn.fields(options, purpose, caps, keepToolResults, prefs, model), headers: conn.headers(caps, options) };
+  return { fields: conn.fields(options, purpose, caps, keepToolResults, model), headers: conn.headers(caps, options) };
 }

@@ -40,7 +40,6 @@ import BarChartOutlinedIcon from "@mui/icons-material/BarChartOutlined";
 import BuildOutlinedIcon from "@mui/icons-material/BuildOutlined";
 import SmartToyOutlinedIcon from "@mui/icons-material/SmartToyOutlined";
 import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
-import PetsOutlinedIcon from "@mui/icons-material/PetsOutlined";
 import ChatOutlinedIcon from "@mui/icons-material/ChatOutlined";
 import SmartphoneOutlinedIcon from "@mui/icons-material/SmartphoneOutlined";
 import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
@@ -51,8 +50,6 @@ import AgentSection from "./AgentSection";
 import SkillsSection from "./SkillsSection";
 import ChatSection from "./ChatSection";
 import DevSection from "./DevSection";
-import LlamaSection from "./LlamaSection";
-import { useConnectorKinds } from "../../hooks/useConnectorKinds";
 import ModelsSection from "../models/ModelsSection";
 import PairedSessionsSection from "./PairedSessionsSection";
 import { StatusIcon } from "../plan/StatusMark";
@@ -64,22 +61,17 @@ import { kindSwitchOffer } from "../../../shared/connections/index";
 import { NoticeAlert } from "../shared/NoticeAlert";
 
 // Settings sections, shown in the left nav. Add new ones here.
-const ALL_SECTIONS = [
+const SECTIONS = [
   { id: "connectors", label: "Connectors", icon: <DnsOutlinedIcon />, Component: ConnectorsSection },
   { id: "models", label: "Models", icon: <ViewInArOutlinedIcon />, Component: ModelsSection },
   { id: "tools", label: "Tools", icon: <BuildOutlinedIcon />, Component: ToolsSection },
   { id: "agent", label: "Agent", icon: <SmartToyOutlinedIcon />, Component: AgentSection },
   { id: "skills", label: "Skills", icon: <AutoAwesomeOutlinedIcon />, Component: SkillsSection },
   { id: "chat", label: "Chat", icon: <ChatOutlinedIcon />, Component: ChatSection },
-  // Only with a llama connector (see Settings below).
-  { id: "llama", label: "Llama", icon: <PetsOutlinedIcon />, Component: LlamaSection },
   { id: "paired-sessions", label: "Pairing", icon: <SmartphoneOutlinedIcon />, Component: PairedSessionsSection },
   { id: "usage", label: "Usage", icon: <BarChartOutlinedIcon />, Component: UsageSection },
   { id: "dev", label: "Dev", icon: <CodeOutlinedIcon />, Component: DevSection },
 ];
-
-// Pages that exist only for one kind of connector.
-const ONLY_FOR: Record<string, Kind> = { llama: "llama" };
 
 export default function Settings({
   section,
@@ -91,16 +83,8 @@ export default function Settings({
   welcome?: boolean;
   onClose: () => void;
 }) {
-  // A kind's page is listed only once the connector list shows that kind;
-  // until it arrives, or if it can't be read, it is not listed.
-  const kinds = useConnectorKinds();
-  const SECTIONS = ALL_SECTIONS.filter((s) => !ONLY_FOR[s.id] || kinds?.includes(ONLY_FOR[s.id]));
-  // Unknown sections (old links) fall back to the first. A kind's page that
-  // is not listed shows Chat once the list is known, and nothing while it loads.
-  const hiddenKindPage = ONLY_FOR[section] !== undefined && !SECTIONS.some((s) => s.id === section);
-  const current =
-    SECTIONS.find((s) => s.id === section) ??
-    (hiddenKindPage ? (kinds ? SECTIONS.find((s) => s.id === "chat")! : null) : SECTIONS[0]);
+  // Unknown sections (old links, such as the removed Llama page) fall back to the first.
+  const current = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0];
   // Phones get a scrolling tab strip under the top bar; the computer keeps the side list.
   const isPhone = useMediaQuery((t) => t.breakpoints.down("md"));
   // The page watch (shared/state/pageWatch.ts) records what the page does after a field

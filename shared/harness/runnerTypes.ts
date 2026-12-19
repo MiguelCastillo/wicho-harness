@@ -26,11 +26,6 @@ export interface RunnerEnv {
   toolsOn: boolean;
   // The model's settings the run's message carried (see shared/connections).
   modelOptions: ModelOptions;
-  // Settings → Llama, "Reasoning effort"; read from the server's preferences
-  // when the run starts.
-  // Left out means the user chose nothing; the llama connector then uses its
-  // default (medium where the model lists it). The saved value is passed on as is.
-  reasoningEffort?: string;
   // Check each main-chat reply once it ends (shared/harness/verification.ts),
   // with the session's own connection and model and the read-only tools. Off
   // unless true. A different model for the check would be one more named

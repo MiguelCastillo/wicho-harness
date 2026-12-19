@@ -232,7 +232,7 @@ what else it offers:
 - **Anthropic API** (`https://api.anthropic.com`): a key (required) and a
   name. Its models are the Claude models the key can use, listed on the
   **Models** page and picked in chat; there's nothing to download or load. The
-  key goes as `x-api-key`. Claude has no Think switch: every request asks it
+  key goes as `x-api-key`. Claude has no thinking-level dropdown: every request asks it
   to think (`thinking: {type: "adaptive", display: "summarized"}`), the first
   one and every tool round, in chat, plan steps, step checks, messages
   answered while a plan runs and the background calls (naming a chat, a
@@ -1613,7 +1613,7 @@ and "Principles: full wording").
   several files or needs checking along the way becomes a plan. If the model
   starts and finds the work bigger than it looked, it stops and makes a plan.
   Questions need no plan. On llama.cpp a main-chat reply thinks on its first
-  request when Think is on, like any reply; Claude thinks whenever its model
+  request when its thinking level is not None, like any reply; Claude thinks whenever its model
   supports it.
 - **How "size" is judged.** It is the model's judgment, not a count: the
   rule's "a command or two" is an example, not a threshold. The model weighs
@@ -1891,8 +1891,8 @@ and "Principles: full wording").
     done, with "the check gave no answer: " and what it wrote. A run whose
     server sent no answer tool (`step.answerDefinitions.stepCheck`, handed
     over as the run's `checkAnswerDefinitions`) can't say done either.
-  - On llama.cpp the check uses the chat's **Think**
-  setting (first request only), and works much better with it on; Claude
+  - On llama.cpp the check uses the model's **Thinking** level
+  (every request, like any step), and works much better with it not None; Claude
   thinks on each of its requests, with the message's effort when its model
   takes one.
   - **The setting.** Settings → Agent → **Plan step replies**, just below the
@@ -2151,13 +2151,14 @@ last state before it goes down (see
 
 - **Run** saves the session first, then sends a `run` command with what the
   page has chosen for that chat: the server (connector), the model, whether tools
-  are on and the model's settings as one object, `modelOptions` (Think for
+  are on and the model's settings as one object, `modelOptions` (the thinking level for
   llama.cpp, effort for a Claude model that takes it; see
   [Connection kinds](#connection-kinds)). Anything set in the page travels
   with the message this way; the server never looks a setting up itself, and
   checks the object against the connection (a level the model doesn't take is
   a 400). A page that hasn't reloaded still sends `thinkOn` and `effort`
-  beside each other; they are read as the same object. The server looks up the connector, its models and the tools
+  beside each other; its `effort` is read as the object and its `thinkOn`
+  ignored (the old Think switch is no longer read). The server looks up the connector, its models and the tools
   itself. The API key never goes to the page and never into the run: the run
   talks to the server's own `/api`, whose proxy adds the key to the request.
 - The page is a view. It listens to the server's events (`frontend/state/runClient.ts`)
@@ -3420,16 +3421,27 @@ step that was running when the page closed comes back as pending.
   red as the window fills. Click it for tokens used of the model's window and generation speed,
   and for **Compact session** (see Compaction below). There is no Clear context button any
   more; for a new topic, start a new chat. Turn the indicator off in **Settings → Chat**.
-- **Think before answering**, per llama.cpp model in **Settings → Models** (off by
-  default; Claude models have **Effort** instead, if they take it, see the
-  Anthropic connector above): off sends `chat_template_kwargs: {enable_thinking: false}`; on
-  shows the model's reasoning in a collapsible panel. Saved by model id, so it
-  follows the model to any server, and it's what chat uses. With it off,
-  small models like Qwen 9B rarely call tools, so the note under the models in
-  **Settings → Models** says so.
-  With it on, every request of a reply thinks, Plan on or not: the first one,
-  every tool round after it, plan steps and their checks. Background calls
-  never think. Details in "Llama options".
+- **Thinking before answering**, per llama.cpp model in **Settings → Models**:
+  a **Thinking** dropdown on the model's row (None by default; Claude models
+  have **Effort** instead, if they take it, see the Anthropic connector above).
+  **None** sends `chat_template_kwargs: {enable_thinking: false}`; any other
+  entry turns thinking on and shows the model's reasoning in a collapsible
+  panel. The entries depend on the model's template, read only while the model
+  is loaded:
+  - template lists effort levels: None, Default, then those levels (for the
+    test model: low, medium, xhigh);
+  - template has the thinking switch but lists no levels (Qwen): None, Default;
+  - model not loaded (capabilities unknown): only None, with the line "Load the
+    model to see its thinking options.";
+  - template known to have no thinking switch: no dropdown.
+  Saved by model id, so it follows the model to any server, and it's what chat
+  uses. A saved level stays saved while the model is unloaded or its template
+  doesn't list it (the dropdown shows None then) and shows again once the model
+  lists it; only a pick changes it. With None, small models like Qwen 9B rarely
+  call tools, so the note under the models in **Settings → Models** says so.
+  With thinking on, every request of a reply thinks, Plan on or not: the first
+  one, every tool round after it, plan steps and their checks. Background calls
+  never think. What each entry sends: "Thinking" below.
 
 ## Models management
 
@@ -3460,13 +3472,18 @@ Each model row displays:
   the page reads the list again. The one-second polling stays as the backup
   when no live events arrive.
 - The model's settings, as the connection kind gives that model (see
-  [Connection kinds](#connection-kinds)): a **Think** switch for a llama.cpp
-  model, explained right under the list. A Claude connection's models have an
-  **Effort** picker instead (Default, then only the levels that model
-  supports), also explained under its list; a model that takes no effort has
-  none. Saved by model id in `settings.json`'s `models` (`think`, and `effort`
-  only when one is set); the page reads them and sends them with each message as
-  one object, cut down to the settings that model has now.
+  [Connection kinds](#connection-kinds)): a **Thinking** dropdown for a
+  llama.cpp model (None first, then Default and the levels its template lists;
+  only None and a "Load the model to see its thinking options." line while it
+  isn't loaded; see "Thinking before answering" above), explained right under
+  the list. A Claude connection's models have an **Effort** picker instead
+  (Default, then only the levels that model supports), also explained under its
+  list; a model that takes no effort has none. Saved by model id in
+  `settings.json`'s `models` (`thinkingLevel`: `"default"` or a level, left out
+  for None; `effort` only when one is set); the page reads them and sends them
+  with each message as one object, cut down to the settings that model has now.
+  A saved level is never cut, even while the model is unloaded. The old
+  per-model `think` field is left in the file but no longer read.
 
 ### What the llama server does with a download (tested 2026-11-22)
 
@@ -3521,7 +3538,9 @@ none changes how the profile is read:
 - sending thinking back: reads `keepsThinking` (in the connector, so the shared
   code never sees this field);
 - finish reason handling: a new field here, filled by the connector;
-- effort control: reads `effortLevels`;
+- effort control: reads `effortLevels`, for the entries of a llama model's
+  Thinking dropdown (`thinkingKnobs`) and for which level a request may send
+  (`effortFor`); a level the template doesn't list is never sent;
 - image and video options: read `numberedImages` and `video`;
 - tools: reads `takesTools` (next paragraph).
 
@@ -3928,7 +3947,13 @@ nothing on this page goes into any prompt or tool list.
 
 ## Llama options
 
-One preference belongs only to llama.cpp connections: Reasoning effort, a choice list that is unset by default and, when unset, uses medium where the model offers it (details below). Sending thinking back and thinking on every request are not preferences.
+llama.cpp connections have no connector-wide preferences: how hard a model
+thinks is set per model, with the **Thinking** dropdown in Settings → Models
+(see "Thinking before answering"; what each entry sends is below). Sending
+thinking back and thinking on every request are not preferences. There is no
+Settings → Llama page any more; the old connector-wide Reasoning effort
+preference (`reasoningEffort`) and the per-model Think switch (`think`) are no
+longer read.
 
 **Qwen4 hot fix** (no setting; Qwen4 models only). Qwen4 sometimes writes
 `<|endoftext|>` (token 248044) partway through a long thinking phase, and
@@ -3958,8 +3983,8 @@ llama connector (`qwen4Fields`) and goes once Qwen fixes the model.
   thinks a lot about a hidden choice about 5 times faster (12 s vs 53 s), changed
   nothing on tool tasks, and scored lower on two no-tool tasks (10/12 and 8/12
   vs 12/12, mostly empty replies).
-- **Thinking on every request** (always on; no setting). When the model's own Think switch (Settings → Models)
-  is on, a llama model thinks on every request of a reply: the first one, every
+- **Thinking on every request** (always on; no setting). When the model's
+  Thinking level (Settings → Models) is not None, a llama model thinks on every request of a reply: the first one, every
   tool round, plan steps, messages answered while a plan runs and the step
   check. Background
   requests (naming a chat, a thread's report) never think. Since thinking no
@@ -3971,28 +3996,36 @@ llama connector (`qwen4Fields`) and goes once Qwen fixes the model.
   re-read of the system prompt and tools per chat (about 5,800 tokens, 4.5 s
   in the plan bench).
 
-The one preference, **Reasoning effort** (`reasoningEffort`), is a choice list. The page lists only the levels the model's template offers
-(for the test model: low, medium, xhigh).
+**The thinking level** is saved per model as `thinkingLevel` in
+`settings.json`'s `models`: `"default"` (`THINKING_DEFAULT`) or a level the
+template listed; left out means None. The dropdown's entries come from the
+connector's knobs (`thinkingKnobs` in `shared/connections/llama.ts`), which
+give every entry with its label and meaning: None (value left out, tagged
+off), Default (tagged default), then the template's levels; while the model
+isn't loaded, only None plus the helper line saying to load it. The page draws
+them with the shared `ChoiceDropdown` and adds no entry of its own. For the
+test model the entries are None, Default, low, medium, xhigh.
 
-**The default is medium where the model lists it.** Nothing is saved for it: a
-settings file with no choice stays that way, and the choice is worked out when
-a request is built, in the llama connector (`shared/connections/llama.ts`,
-`DEFAULT_EFFORT`) and nowhere else. The page, the saved preferences and the
-server only pass the saved value along. The rules:
+**What each entry sends.** Worked out when a request is built, in the llama
+connector (`fields` and `effortFor` in `shared/connections/llama.ts`) and
+nowhere else; nothing is written back to the settings. The page and the server
+only pass the saved value along.
 
-- A level the user saved always wins. Choose xhigh to get the old behaviour
-  (before this default, a request with no level behaved as xhigh on this
+- None: `enable_thinking: false` and no effort.
+- Default: thinking on, and medium (`DEFAULT_EFFORT`) only if the template
+  lists it; a template that lists low, high and xhigh, or none (Qwen), gets no
+  effort.
+- A named level: thinking on, and that level only if the template lists it. It
+  is never swapped for medium. Choose xhigh to get the behaviour from before
+  the medium default (a request with no level behaved as xhigh on this
   template, so the prompt is identical).
-- If the user saved a level the model does not list, nothing is sent. It is
-  never swapped for medium.
-- Nothing saved and the model lists medium: medium is sent.
-- Nothing saved and the model does not list medium, or its template is unknown:
-  nothing is sent, as before.
-- Only when thinking is on. Thinking off, background calls and Anthropic
-  never get it. The Settings list shows its first option as
-  "Default (medium)" when the models list medium, otherwise "Not set".
+- Capabilities unknown (model not loaded when the request is built): thinking
+  on for Default or a level, but no effort is sent, since the server answers
+  500 to a level its template doesn't know.
+- Background calls never think and never get an effort, whatever is saved;
+  Anthropic never gets this field.
 
-**Why medium.** Facts about the test model's template
+**Why Default means medium.** Facts about the test model's template
 (`docs/bench/effort-levels-check.md`): the field is `reasoning_effort`
 inside `chat_template_kwargs`; low, medium and xhigh are accepted, "high" makes
 the server answer 500. With thinking on, the template writes a line "Reasoning
@@ -4001,7 +4034,7 @@ behaves as xhigh. Low adds a short line; medium adds no line; with thinking off
 no line is added and the level is ignored.
 
 That top line mattered for the server's cache while a chat switched thinking
-off after a tool result; with Think on, thinking now stays on for every
+off after a tool result; with a thinking level set, thinking now stays on for every
 request of a reply ("Thinking on every request" above), so the line no longer
 changes inside a reply and the numbers below are what the old rule cost. The
 server re-reads a prompt from the first place it differs. At medium the thinking-on prompt is an exact prefix of
@@ -4032,13 +4065,14 @@ the level in the middle of a chat re-reads the chat once.
 app's default; add `--effort xhigh` for the old behaviour, or `--effort low`.
 The older result notes were taken when "default" meant no level sent.
 
-**Where it lives.** Settings → Llama, between Chat and Pairing. The nav link and
-page show only when at least one llama connector exists. The rows are declared
-as data (`preferenceRows`: key, label, description) by the llama connector
-module in `shared/connections/llama.ts`, the way connectors declare model knobs;
-the shared Settings code only draws rows for connector kinds in the user's list.
-Later llama options (image or video options, say) attach by adding a row
-there. Anthropic declares none.
+**Where it lives.** On each llama model's row in Settings → Models, declared
+by the llama connector as a model knob (`thinkingKnobs`; basalt reuses it)
+and drawn by `frontend/components/models/ModelKnobs.tsx`. The old Settings →
+Llama page and its Reasoning effort row are gone; an old `#/settings/llama`
+link opens the first Settings page. Old saved values are not migrated: a
+per-model `think` stays in `settings.json` unread (a model with it starts at
+None), and a saved `reasoningEffort` preference is ignored and dropped the
+next time preferences are saved.
 
 **Evidence.** The bench result notes in `docs/bench/`:
 `thinking-everywhere-summary.md` (quality and speed of sending thinking back),
@@ -4055,8 +4089,8 @@ it, in one place. Numbers and reasons are in "Llama options" above and under
 
 **When thinking is asked.**
 
-- llama.cpp: only when the model's **Think** switch (Settings → Models) is
-  on. Then every request of a reply thinks: its first request and every tool
+- llama.cpp: only when the model's **Thinking** level (Settings → Models) is
+  not None. Then every request of a reply thinks: its first request and every tool
   round, in a chat reply, a plan step, an aside or the step check. There is no
   setting for it. Background calls (naming a chat, a thread's report) never
   think. The rule is `thinks` in
@@ -4065,10 +4099,11 @@ it, in one place. Numbers and reasons are in "Llama options" above and under
   adaptively asks for it.
 
 **How the reasoning effort is chosen.** llama.cpp sends it only on a request
-that thinks, as `reasoning_effort` in `chat_template_kwargs`. A level the
-user saved is sent if the model's template lists it, else nothing. With
-nothing saved, medium (`DEFAULT_EFFORT`) is sent only if the template lists
-it; a template that lists low, high and xhigh gets no effort by default.
+that thinks, as `reasoning_effort` in `chat_template_kwargs`, from the model's
+saved thinking level (`effortFor`). A named level is sent if the model's
+template lists it, else nothing. Default sends medium (`DEFAULT_EFFORT`) only
+if the template lists it; a template that lists low, high and xhigh gets no
+effort on Default. With the model's capabilities unknown nothing is sent.
 Claude gets the model's **Effort** as `output_config.effort`; on Default,
 nothing.
 
@@ -4116,7 +4151,10 @@ picks the module by kind). The turn loop, the page and the server don't check
 the kind; they ask:
 
 - **Knobs**: the settings a model has and their allowed values. llama.cpp:
-  Think. Claude: Effort with the supported levels, or nothing, from the
+  Thinking, with None (tagged off), Default (tagged default) and the
+  template's levels; only None, with the helper line "Load the model to see
+  its thinking options.", while capabilities are unknown; no knob for a
+  template with no thinking switch. Claude: Effort with the supported levels, or nothing, from the
   model's capabilities. Settings → Models shows exactly these.
   Every model-row dropdown is the one shared `ChoiceDropdown`
   (`frontend/components/shared/ChoiceDropdown.tsx`), which owns only the look:
@@ -4128,7 +4166,8 @@ the kind; they ask:
   turns thinking off (usually "None"); **"default"** is a real default
   reasoning level, thinking on with the level left to the model or the app
   (usually "Default"), never an off switch; **"level"** sends that level.
-  Claude's Effort is Default then its levels, with no off entry. Guard:
+  Claude's Effort is Default then its levels, with no off entry; llama.cpp's
+  (and basalt's) Thinking is None, Default, then the template's levels. Guard:
   `shared/__tests__/choiceEntries.test.ts` runs every entry through the
   connection's real request fields.
 - **Thinking back** (`thinkingBack`): which form earlier assistant thinking
@@ -4147,7 +4186,8 @@ the kind; they ask:
   `shared/api.ts` asks for them; `runTurn` and `reviewStep` only say why they
   ask. llama.cpp: `chat_template_kwargs.enable_thinking` is true on every
   request of a chat reply, plan step, message answered while a plan runs or
-  step check, tool rounds included, when Think is on; it is never true in the
+  step check, tool rounds included, when the thinking level is not None,
+  with `reasoning_effort` as in "Thinking" above; it is never true in the
   background. Claude:
   adaptive thinking on every purpose if the model supports it (background
   calls too: one-shot and short, and a name with reasoning in it would be
@@ -4174,7 +4214,8 @@ module in `shared/connections/` (a kind without sample capabilities doesn't
 type-check; a module no kind reaches fails), builds the real request fields
 with each entry chosen and checks: off → `thinkingAsked` false; default →
 thinking not turned off and no level beyond the connector's documented
-default (`preferenceRows[].defaultLevel`); level → `effortSent` is that
+default (the connection's `defaultLevel`: llama.cpp's `DEFAULT_EFFORT`,
+medium; Claude has none); level → `effortSent` is that
 level. It also fails an entry labelled "Default" not tagged default, or
 "None" not tagged off. `frontend/__tests__/ChoiceDropdown.test.tsx` checks
 the dropdown draws no entry or word the knob didn't give and honours
@@ -4189,7 +4230,7 @@ keeps the answer). The common facts are `images`, `pdf`, `thinking` and
 `contextSize`, and for Claude `maxOutput` and `deprecated` / `retiresAt`. A fact
 the server doesn't give is **unknown, which is not "no"**: only an explicit
 "no" takes a feature away, so a model whose server says nothing still gets
-images and Think.
+images and the Thinking dropdown (with only None until it is loaded).
 
 - **Claude**: the Models API (`GET /v1/models`, and `/v1/models/<id>` for one):
   `capabilities.image_input`, `pdf_input`, `thinking`, `effort`, plus
@@ -4203,14 +4244,15 @@ images and Think.
   because a router would otherwise load the model just to be asked. An unloaded
   model keeps what the list said, and is asked again a few seconds later or when
   the list is read with the model loaded. The server has no "thinks" flag, so
-  Think is shown unless the model's template has no `enable_thinking` (the
-  variable wicho sends); a template that always thinks has no switch to turn.
-  `reasoning_effort_levels` is read but not used yet (Qwen's is empty, and it
-  has no effort control); llama's thinking rule is unchanged.
+  the Thinking dropdown is shown unless the model's template has no
+  `enable_thinking` (the variable wicho sends); a template that always thinks
+  has no switch to turn. `reasoning_effort_levels` (kept as the template
+  profile's `effortLevels`) gives the dropdown's levels after Default; Qwen's
+  is empty, so it gets None and Default only.
 - **Where it shows**: the paperclip (above), the model picker (small image, PDF
   and thinking icons for what the model can do, the context size on its second
   line, and "Deprecated, retires <date>" for a Claude model Anthropic is
-  retiring), the context ring (Claude's real `max_input_tokens`), and Think in
+  retiring), the context ring (Claude's real `max_input_tokens`), and Thinking in
   Settings → Models.
 - **Never an image to a model that takes none**: `streamChat` checks the
   capabilities before every request, and for a model that says it reads no
@@ -4220,7 +4262,8 @@ images and Think.
 A new setting is added to `ModelOptions` and to the modules; the run options,
 the queue (`QueuedMessage.options.modelOptions`) and the turn loop carry the
 object as it is. A saved queue from before this has `thinkOn` and `effort` in
-each item; they are read as the object.
+each item; they are read as the object (`readModelOptions`), and the `think`
+it carries is kept but no connection reads it.
 
 A model's context and other settings come from the server's preset file
 (`--models-preset`); the load API takes only the model's name. For a context

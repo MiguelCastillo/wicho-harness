@@ -17,8 +17,6 @@ const VALIDATORS: Record<keyof Preferences, (v: unknown) => boolean> = {
   answerVerification: isVerificationKind,
   // One of the server's step check kinds, by id.
   stepCheck: isStepCheckKind,
-  // A level name; "" clears it back to unset.
-  reasoningEffort: (v) => typeof v === "string",
   // Settings → Agent: smart trimming, for chats and plan steps.
   smartTrimming: (v) => typeof v === "boolean",
   // Settings → Dev: record model traffic.
@@ -49,8 +47,7 @@ export async function preferenceRoutes({ req, res, parts, method }: Route): Prom
     for (const [key, value] of Object.entries(body)) {
       const valid = VALIDATORS[key as keyof Preferences];
       if (!valid?.(value)) throw new HttpError(400, `Invalid preference: ${key}`);
-      if (key === "reasoningEffort" && value === "") delete store.preferences.reasoningEffort;
-      else (store.preferences as any)[key] = value;
+      (store.preferences as any)[key] = value;
     }
     await save(store);
     sendJson(res, 200, answer(store.preferences));

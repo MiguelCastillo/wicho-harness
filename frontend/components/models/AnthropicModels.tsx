@@ -12,9 +12,9 @@ import {
 } from "@mui/material";
 import DefaultButton from "../shared/DefaultButton";
 import { type ModelSettings, listModels } from "../../../shared/api";
-import type { Connector, Effort, Model } from "../../../shared/types/index";
+import type { Connector, Model } from "../../../shared/types/index";
 import ExperimentalSection from "../settings/ExperimentalSection";
-import ModelKnobs from "./ModelKnobs";
+import ModelKnobs, { type KnobChanges } from "./ModelKnobs";
 import ModelHeader from "./ModelHeader";
 import { lifecycleNote } from "../../models/modelBadges";
 
@@ -28,7 +28,7 @@ export default function AnthropicModels({
 }: {
   connector: Connector;
   settingsFor: (id: string) => ModelSettings;
-  changeSetting: (id: string, changes: { think?: boolean; effort?: Effort | undefined }) => void;
+  changeSetting: (id: string, changes: KnobChanges) => void;
   changeDefault: (id: string) => void;
 }) {
   const [models, setModels] = useState<Model[] | null>(null);

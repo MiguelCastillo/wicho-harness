@@ -239,37 +239,38 @@ describe("the step check preference", () => {
   });
 });
 
-describe("the reasoning effort preference", () => {
+describe("the removed reasoning effort preference", () => {
+  const settingsFile = () => path.join(dataDir(home.dir), "settings.json");
   const writeSettings = (preferences: object) => {
-    const dir = dataDir(home.dir);
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ preferences }));
+    mkdirSync(dataDir(home.dir), { recursive: true });
+    writeFileSync(settingsFile(), JSON.stringify({ preferences }));
   };
 
-  it("is unset by default and for an old file, and saving another preference keeps it unset", async () => {
+  // The thinking level is set per model now (Settings → Models); the old
+  // connector-wide level is read and returned by nobody. Nothing rewrites the
+  // file for it: like any removed preference, load leaves it out, so a later
+  // save of other preferences writes them without it.
+  it("is not read or returned from an old file that holds one", async () => {
+    for (const value of ["low", "xhigh", "", 3]) {
+      writeSettings({ reasoningEffort: value, renderMarkdown: false });
+      const prefs = (await load()).preferences;
+      expect(prefs).not.toHaveProperty("reasoningEffort");
+      expect(prefs.renderMarkdown).toBe(false);
+      expect((await invoke("GET")).body).not.toHaveProperty("reasoningEffort");
+    }
+  });
+
+  it("is never written: loading alone leaves the file as it was", async () => {
+    writeSettings({ reasoningEffort: "high" });
+    await load();
+    await invoke("GET");
+    expect(JSON.parse(readFileSync(settingsFile(), "utf8")).preferences).toEqual({ reasoningEffort: "high" });
+  });
+
+  it("is refused by the route, and a refused change saves nothing", async () => {
     writeSettings({ renderMarkdown: false });
-    expect((await load()).preferences).not.toHaveProperty("reasoningEffort");
-    expect((await invoke("PATCH", { renderMarkdown: true })).body).not.toHaveProperty("reasoningEffort");
-    expect((await invoke("GET")).body).not.toHaveProperty("reasoningEffort");
-  });
-
-  it("is saved, read back, and cleared with an empty string", async () => {
-    writeSettings({});
-    expect((await invoke("PATCH", { reasoningEffort: "low" })).body.reasoningEffort).toBe("low");
-    expect((await load()).preferences.reasoningEffort).toBe("low");
-    expect((await invoke("PATCH", { reasoningEffort: "" })).body).not.toHaveProperty("reasoningEffort");
-    expect((await load()).preferences).not.toHaveProperty("reasoningEffort");
-  });
-
-  it("reads as unset when the file holds something that is not a level name", async () => {
-    writeSettings({ reasoningEffort: 3 });
-    expect((await load()).preferences).not.toHaveProperty("reasoningEffort");
-    writeSettings({ reasoningEffort: "" });
-    expect((await load()).preferences).not.toHaveProperty("reasoningEffort");
-  });
-
-  it("must be a string", async () => {
-    await expect(invoke("PATCH", { reasoningEffort: 3 })).rejects.toThrow(/Invalid preference/);
+    for (const value of ["low", "", 3]) await expect(invoke("PATCH", { reasoningEffort: value })).rejects.toThrow(/Invalid preference: reasoningEffort/);
+    expect(JSON.parse(readFileSync(settingsFile(), "utf8")).preferences).toEqual({ renderMarkdown: false });
   });
 });
 
@@ -356,8 +357,8 @@ describe("removed preferences in an old file", () => {
     );
     await invoke("PATCH", { renderMarkdown: false });
     const saved = savedPreferences();
-    for (const gone of ["showSteps", "freshPlanSteps", "stepContext", "someday"]) expect(saved).not.toHaveProperty(gone);
-    expect(saved).toMatchObject({ reasoningEffort: "high", recordWire: true, renderMarkdown: false, smartTrimming: true });
+    for (const gone of ["showSteps", "freshPlanSteps", "stepContext", "someday", "reasoningEffort"]) expect(saved).not.toHaveProperty(gone);
+    expect(saved).toMatchObject({ recordWire: true, renderMarkdown: false, smartTrimming: true });
   });
 });
 

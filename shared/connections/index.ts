@@ -46,13 +46,19 @@ export function validateShape(raw: unknown): ModelOptions {
 // The settings a message carries for a model: its saved settings, cut down to
 // the knobs the model has now (a level saved for a model that takes no effort,
 // or an older one, is left out, not sent).
+// A thinking level is the exception: it is kept whenever the model has the
+// thinking-level knob at all, even when the knob can't list it (a model not
+// loaded lists no levels yet). Cutting it would silently turn thinking off;
+// the connection's fields decide what of it is sent.
 // `experiments` are the Experimental switches (Settings → Models); the
 // connection adds the ones it knows, for this model, and ignores the rest.
 export function optionsFor(kind: Kind | undefined, settings: ModelOptions | undefined, caps?: Capabilities, experiments?: Partial<Experiments>): ModelOptions {
   const out: ModelOptions = {};
   for (const knob of connection(kind).knobs(caps)) {
     if (knob.key === "think") out.think = settings?.think === true;
-    else if (settings?.effort && knobLevels(knob).includes(settings.effort)) out.effort = settings.effort;
+    else if (knob.key === "thinkingLevel") {
+      if (typeof settings?.thinkingLevel === "string" && settings.thinkingLevel) out.thinkingLevel = settings.thinkingLevel;
+    } else if (settings?.effort && knobLevels(knob).includes(settings.effort)) out.effort = settings.effort;
   }
   return connection(kind).withExperiments(out, experiments, caps);
 }

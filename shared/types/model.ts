@@ -45,10 +45,18 @@ export interface Connector {
 
 // The settings a message carries for its model (Settings → Models). One
 // object, so a new setting is added here and in a connection module, nowhere
-// else. think is llama.cpp's; effort is Claude's. Left out, the model's own
-// default applies.
+// else. thinkingLevel is llama.cpp's; effort is Claude's. Left out, the
+// model's own default applies.
 export interface ModelOptions {
+  // No longer read by any connection (llama.cpp's old Think switch, replaced
+  // by thinkingLevel). Kept in the type only while older code still names it;
+  // a saved `think` in settings.json is left as it is, never rewritten.
   think?: boolean;
+  // llama.cpp's thinking level for this model (Settings → Models): "default"
+  // (thinking on, the app's default effort where the template lists it) or a
+  // level from the model's template. Absent means None: no thinking. None is
+  // not a level and is never saved as text.
+  thinkingLevel?: string;
   effort?: Effort;
   // Claude's: the "progress notes" experiment is on for this message (see
   // Experiments below and withExperiments). Not a saved per-model setting: the

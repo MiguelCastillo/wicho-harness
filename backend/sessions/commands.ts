@@ -136,12 +136,14 @@ async function parseRunOptions(id: string, body: any): Promise<RunOptions> {
   if (!session) throw new HttpError(404, "No such session");
   const { connectorId, model } = storedModel(session);
   // `modelOptions` is the settings object. A page that hasn't reloaded since
-  // it was one still sends `thinkOn` and `effort` beside each other.
+  // it was one still sends `thinkOn` and `effort` beside each other; its
+  // effort is read, and its thinkOn ignored (the old Think switch is no
+  // longer read: llama.cpp's thinking is the per-model thinkingLevel).
   const given = body.modelOptions;
   if (given !== undefined && (typeof given !== "object" || given === null || Array.isArray(given))) {
     throw new HttpError(400, "modelOptions must be an object");
   }
-  const raw = given ?? { think: body.thinkOn, effort: body.effort };
+  const raw = given ?? { effort: body.effort };
   if (typeof body.toolsOn !== "boolean") throw new HttpError(400, "toolsOn must be true or false");
   return {
     connectorId,

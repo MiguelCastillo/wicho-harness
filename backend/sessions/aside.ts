@@ -129,7 +129,6 @@ export async function startAside(
           model: env.model,
           toolsOn: env.toolsOn,
           modelOptions: env.modelOptions,
-          ...(env.reasoningEffort ? { reasoningEffort: env.reasoningEffort } : {}),
           planning: false,
           // The mark runTurn puts on the reply's messages, so they can be told
           // apart from the history (and taken off before they are written).

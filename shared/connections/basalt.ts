@@ -22,8 +22,8 @@
 // readList/readProps references are fine as they are: function declarations
 // are hoisted, initialized before any module evaluates.
 
-import { llama, readList, readProps } from "./llama.ts";
-import { type Connection, InvalidOptions } from "./types.ts";
+import { llama, readList, readProps, validateLlamaOptions } from "./llama.ts";
+import type { Connection } from "./types.ts";
 import type { ModelOptions } from "../types/index.ts";
 
 // basalt identifies itself in the answer to GET /health:
@@ -34,13 +34,13 @@ import type { ModelOptions } from "../types/index.ts";
 export const isBasaltHealth = (body: unknown): boolean =>
   typeof body === "object" && body !== null && (body as { service?: unknown }).service === "basalt";
 
-// Its own settings check, for now the same rules llama.cpp's are: Think is a
-// boolean; Claude's effort and any other key are dropped, not refused. A
-// basalt-only option adds its key here (and a row in `preferenceRows`).
+// Its own settings check, for now the same rules llama.cpp's are (it shows
+// llama's knobs, so it keeps the thinking level they save): thinkingLevel is
+// text; the old Think, Claude's effort and any other key are dropped, not
+// refused. A basalt-only option adds its key here (and a row in
+// `preferenceRows`).
 function validateBasalt(raw: unknown): ModelOptions {
-  const o: any = raw ?? {};
-  if (o.think !== undefined && typeof o.think !== "boolean") throw new InvalidOptions("think must be true or false");
-  return o.think === undefined ? {} : { think: o.think };
+  return validateLlamaOptions(raw);
 }
 
 export const basalt: Connection = {
@@ -69,6 +69,10 @@ export const basalt: Connection = {
 
   get knobs() {
     return llama.knobs;
+  },
+  // It shows llama's thinking dropdown, so its Default sends what llama's does.
+  get defaultLevel() {
+    return llama.defaultLevel;
   },
   validate: validateBasalt,
   get fields() {

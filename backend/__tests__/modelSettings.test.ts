@@ -33,15 +33,17 @@ const CLAUDE = "claude-opus-5-5";
 
 describe("a model's effort", () => {
   it("is left out by default", async () => {
-    expect((await invoke("GET")).body.defaults).toEqual({ think: false });
+    expect((await invoke("GET")).body.defaults).toEqual({});
   });
 
-  it("can be set, keeping Think, and is saved", async () => {
-    await invoke("PATCH", { model: CLAUDE, think: true });
+  it("can be set, keeping an old saved think untouched, and is saved", async () => {
+    const store = await load();
+    store.models[CLAUDE] = { think: true };
+    await save(store);
     expect((await invoke("PATCH", { model: CLAUDE, effort: "xhigh" })).body).toEqual({ think: true, effort: "xhigh" });
     expect((await load()).models[CLAUDE]).toEqual({ think: true, effort: "xhigh" });
-    // Changing Think leaves it alone.
-    expect((await invoke("PATCH", { model: CLAUDE, think: false })).body).toEqual({ think: false, effort: "xhigh" });
+    // A think sent now is not read or saved.
+    expect((await invoke("PATCH", { model: CLAUDE, think: false })).body).toEqual({ think: true, effort: "xhigh" });
   });
 
   it("is cleared by null or an empty string", async () => {
@@ -91,16 +93,36 @@ describe("a model's settings, checked by its connection", () => {
     expect((await invoke("PATCH", { model: HAIKU, connectorId: "claude-c", effort: null })).body).not.toHaveProperty("effort");
   });
 
-  it("leaves a Claude model's Think alone, and doesn't save an effort for llama.cpp", async () => {
+  it("saves no thinking level for Claude, and no effort or think for llama.cpp", async () => {
     await withConnectors();
-    const claude = (await invoke("PATCH", { model: "claude-opus-5-5", connectorId: "claude-c", think: true })).body;
-    expect(claude).toEqual({ think: false });
-    const llama = (await invoke("PATCH", { model: "qwen", connectorId: "llama-c", think: true, effort: "high" })).body;
-    expect(llama).toEqual({ think: true });
+    const claude = (await invoke("PATCH", { model: "claude-opus-5-5", connectorId: "claude-c", thinkingLevel: "high", think: true })).body;
+    // (Earlier tests left this model's think and effort saved; they stay.)
+    expect(claude).not.toHaveProperty("thinkingLevel");
+    const llama = (await invoke("PATCH", { model: "qwen", connectorId: "llama-c", thinkingLevel: "high", think: true, effort: "high" })).body;
+    expect(llama).toEqual({ thinkingLevel: "high" });
+    expect((await load()).models.qwen).toEqual({ thinkingLevel: "high" });
   });
 
-  it("still refuses a Think that isn't a boolean", async () => {
+  it("keeps a llama.cpp thinking level whether or not the model is loaded", async () => {
     await withConnectors();
-    await expect(invoke("PATCH", { model: "qwen", connectorId: "llama-c", think: "yes" })).rejects.toThrow(/think must be true or false/);
+    // No capabilities are asked for llama.cpp: any text level is kept, so a
+    // level saved while the model is unloaded is never reset.
+    expect((await invoke("PATCH", { model: "qwen", connectorId: "llama-c", thinkingLevel: "default" })).body).toEqual({ thinkingLevel: "default" });
+    expect((await invoke("PATCH", { model: "qwen", connectorId: "llama-c", thinkingLevel: "xhigh" })).body).toEqual({ thinkingLevel: "xhigh" });
+  });
+
+  it("clears a thinking level (None) with null or an empty string, keeping the rest", async () => {
+    await withConnectors();
+    await invoke("PATCH", { model: "qwen", connectorId: "llama-c", thinkingLevel: "low" });
+    expect((await invoke("PATCH", { model: "qwen", connectorId: "llama-c", thinkingLevel: null })).body).toEqual({});
+    await invoke("PATCH", { model: "qwen", connectorId: "llama-c", thinkingLevel: "low" });
+    expect((await invoke("PATCH", { model: "qwen", connectorId: "llama-c", thinkingLevel: "" })).body).toEqual({});
+    expect((await load()).models.qwen).toEqual({});
+  });
+
+  it("refuses a thinking level that isn't text", async () => {
+    await withConnectors();
+    await expect(invoke("PATCH", { model: "qwen-2", connectorId: "llama-c", thinkingLevel: 3 })).rejects.toThrow(/thinkingLevel must be text/);
+    expect((await load()).models["qwen-2"]).toBeUndefined();
   });
 });

@@ -203,11 +203,9 @@ async function main() {
     const base = app.base;
     const connector = await api(base, "POST", "connectors", { name: "wire relay", url: `http://127.0.0.1:${relay.port}`, kind: "llama", api: o.api });
     await api(base, "PUT", `connectors/${connector.id}`, { url: `http://127.0.0.1:${relay.port}`, name: "wire relay", defaultModel: o.model });
-    await api(base, "PATCH", "preferences", {
-      reasoningEffort: o.reasoningEffort,
-      answerVerification: o.answerVerification,
-    });
-    await api(base, "PATCH", "model-settings", { model: o.model, connectorId: connector.id, think: true });
+    await api(base, "PATCH", "preferences", { answerVerification: o.answerVerification });
+    // --effort is the model's thinking level (Settings → Models), saved per model.
+    await api(base, "PATCH", "model-settings", { model: o.model, connectorId: connector.id, thinkingLevel: o.reasoningEffort });
 
     for (const [i, prompt] of prompts.entries()) {
       const id = `wire-${Date.now().toString(36)}-${i + 1}`;

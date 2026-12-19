@@ -227,7 +227,7 @@ describe("a llama.cpp reply keeps thinking on", () => {
   async function twoRounds() {
     bodies = [];
     for (const round of [0, 1]) {
-      await streamChat({ connectorId: "c1", kind: "llama", api: "openai", model: "m", options: { think: true }, purpose: { kind: "reply", round }, messages: history } as any, () => {}, new AbortController().signal);
+      await streamChat({ connectorId: "c1", kind: "llama", api: "openai", model: "m", options: { thinkingLevel: "default" }, purpose: { kind: "reply", round }, messages: history } as any, () => {}, new AbortController().signal);
     }
     return bodies.map((b) => b.body.chat_template_kwargs.enable_thinking);
   }

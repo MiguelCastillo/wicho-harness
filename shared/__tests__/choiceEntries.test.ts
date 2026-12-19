@@ -55,7 +55,7 @@ const knobs = SAMPLES.flatMap(([kind, capsList]) =>
 );
 
 // The level a connection says it sends when nothing is chosen, if it has one.
-const documentedDefault = (kind: Kind) => connection(kind).preferenceRows?.find((r) => r.defaultLevel)?.defaultLevel;
+const documentedDefault = (kind: Kind) => connection(kind).defaultLevel;
 
 describe("model-row dropdown entries mean what their tag says", () => {
   it("samples every connection module in shared/connections", async () => {
@@ -67,8 +67,19 @@ describe("model-row dropdown entries mean what their tag says", () => {
     }
   });
 
-  it("has at least one dropdown to check (Claude's Effort)", () => {
+  it("has dropdowns to check (Claude's Effort, llama's and basalt's Thinking)", () => {
     expect(knobs.some((k) => k.kind === "anthropic" && k.knob.key === "effort")).toBe(true);
+    for (const kind of ["llama", "basalt"] as const) {
+      expect(knobs.some((k) => k.kind === kind && k.knob.key === "thinkingLevel" && k.knob.entries.some((e) => e.meaning === "default"))).toBe(true);
+      expect(knobs.some((k) => k.kind === kind && k.knob.entries.some((e) => e.meaning === "level"))).toBe(true);
+    }
+  });
+
+  it("llama's Default really sends its documented level where the template lists it", () => {
+    const caps = readProps({ ...QWEN_PROPS, chat_template_caps: { reasoning_effort_levels: ["low", "medium", "high"] } });
+    const sent = connection("llama").fields(optionsFor("llama", { thinkingLevel: "default" }, caps), { kind: "reply", round: 0 }, caps);
+    expect(connection("llama").thinkingAsked(sent)).toBe(true);
+    expect(connection("llama").effortSent(sent)).toBe("medium");
   });
 
   it("each dropdown has unique values, at most one off and one default entry, and an entry for the setting left out", () => {

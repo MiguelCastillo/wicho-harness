@@ -222,10 +222,6 @@ export interface RunTurnConfig {
   // the connection's answer (Host.thinkingBack, cutItemsFor), never here; left
   // out, results alone, as before.
   cutItems?: CutItems;
-  // The level the user saved (Settings → Llama); left out when they chose
-  // nothing, and then the llama connector applies its default (medium where
-  // the model lists it). The agent never picks a level itself.
-  reasoningEffort?: string;
   planning: boolean;
   planStep?: string;
   // A side question asked while a plan runs (backend/sessions/aside.ts): every message
@@ -374,7 +370,7 @@ export async function runTurn(
     connectorId, kind, api, model, toolsOn, modelOptions, planning, planStep,
     systemPrompt, toolDefinitions, toolContextUpdate, seenUpdate,
     history: baseHistory, forgotten, attached: attachedBase,
-    chatId, controller, started, text, images, imagesBase64, readImage, replyTo, contextSize, stepReports, cutItems, reasoningEffort,
+    chatId, controller, started, text, images, imagesBase64, readImage, replyTo, contextSize, stepReports, cutItems,
   } = config;
   // The calibration for an estimated fixed part: the chat's last one, then each
   // real count this turn reports.
@@ -558,7 +554,6 @@ export async function runTurn(
               ...(contextSize ? { contextSize } : {}),
               ...(fixedScale ? { fixedScale } : {}),
               ...(stepReports?.length ? { stepReports } : {}),
-              ...(reasoningEffort ? { reasoningEffort } : {}),
               tools: toolsOn ? toolDefinitions : undefined,
               ...(toolsTokens !== undefined ? { toolsTokens } : {}),
               images: imagesBase64,
@@ -653,7 +648,6 @@ export async function runTurn(
           ...(resultsWindow ? { resultsWindow } : {}),
           ...(fixedScale ? { fixedScale } : {}),
           ...(stepReports?.length ? { stepReports } : {}),
-          ...(reasoningEffort ? { reasoningEffort } : {}),
           ...(keepAll ? { keepAll: true } : {}),
           tools: toolsOn ? toolDefinitions : undefined,
           ...(toolsTokens !== undefined ? { toolsTokens } : {}),

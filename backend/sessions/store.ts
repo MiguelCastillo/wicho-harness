@@ -71,12 +71,6 @@ export interface Preferences {
   // (a model answers with a report_step_check call) by default; a file without the key, or
   // with an id this version doesn't know, reads as that.
   stepCheck: string;
-  // The reasoning effort to ask for (Settings → Llama). Absent means the user
-  // chose nothing: the llama connector then uses its own default (medium where
-  // the model lists it) when it builds a request. That default is never saved
-  // here, so old files stay as they are. A saved level always wins; whether it
-  // is sent is the connector's call (it must be one the template lists).
-  reasoningEffort?: string;
   // Smart trimming (Settings → Agent), one setting for chat replies and plan
   // steps: on, old tool results and thinking are cut back to notes as a
   // request grows; off, requests cut nothing. Read once when a run starts
@@ -100,9 +94,12 @@ export const EXPERIMENT_DEFAULTS: Experiments = { progressNotes: false, planWork
 // Options for one model, keyed by its id (e.g. "unsloth/Qwen3.5-9B-GGUF:Q4_K_M"),
 // so they follow the model to any server that has it.
 export interface ModelSettings {
-  // Ask the chat template for a reasoning phase before the answer. llama.cpp
-  // only: Claude always thinks, and effort sets how much.
-  think: boolean;
+  // llama.cpp's old Think switch. No longer read (thinkingLevel replaced it);
+  // a value already in settings.json is left as it is.
+  think?: boolean;
+  // llama.cpp only: the thinking level, "default" or a level from the model's
+  // template. Left out means None: no thinking.
+  thinkingLevel?: string;
   // Claude only: how much effort it puts into a reply (output_config.effort).
   // Left out, nothing is sent and the model's own default applies.
   effort?: Effort;
@@ -232,12 +229,12 @@ async function loadNow(): Promise<Store> {
   delete raw.activeId;
   const connectors: any[] = Array.isArray(raw.connectors) ? raw.connectors : [];
   // Merge preferences key by key so ones added later get their defaults, and
-  // keep only the keys this version knows (the defaults' keys, plus the
-  // optional reasoningEffort). A preference that was removed (showSteps,
-  // freshPlanSteps, stepContext, an old verification key) is so dropped on
+  // keep only the keys this version knows (the defaults' keys). A preference
+  // that was removed (showSteps, freshPlanSteps, stepContext, an old
+  // verification key, the connector-wide reasoning effort) is so dropped on
   // load and never written again, with no per-key code to keep.
   const preferences = Object.fromEntries(
-    Object.entries({ ...base.preferences, ...raw.preferences }).filter(([key]) => key in base.preferences || key === "reasoningEffort"),
+    Object.entries({ ...base.preferences, ...raw.preferences }).filter(([key]) => key in base.preferences),
   ) as unknown as Preferences;
   // The verification kind: a saved id (under its earlier name answerValidation
   // in an older file), or chosen from an even older file's checkChatAnswers
@@ -245,8 +242,6 @@ async function loadNow(): Promise<Store> {
   preferences.answerVerification = resolveVerification(raw.preferences);
   // A step check id this version doesn't know reads as the model check.
   preferences.stepCheck = resolveStepCheck(raw.preferences);
-  // Effort is a non-empty string or absent; anything else in the file reads as unset.
-  if (typeof preferences.reasoningEffort !== "string" || preferences.reasoningEffort === "") delete preferences.reasoningEffort;
   // Smart trimming is on unless the file says false.
   preferences.smartTrimming = preferences.smartTrimming !== false;
   // Recording is on only when the file says true; anything else reads as off.

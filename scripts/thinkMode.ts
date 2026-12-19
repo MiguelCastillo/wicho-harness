@@ -1,14 +1,16 @@
 // The thinking setting a scripted bench request carries.
-//   app: what the app sends (the connector decides; with Think on, a llama
-//   model thinks on every request of a reply, background requests never)
+//   app: what the app sends (the connector decides; with a thinking level
+//   chosen, a llama model thinks on every request of a reply, background
+//   requests never)
 //   on / off: the same value on every request, to see whether a change of this
 //   setting between requests is what stops the server reusing its cache.
 //   "on" now sends exactly what "app" sends; it stays so older bench
 //   commands and result files keep their meaning.
 // The reasoning effort is never written here: it is passed to the connector as
-// the user's preference and the connector decides whether to send it, including
-// which level applies when none is given (the app's default).
+// the model's thinking level (--effort, or Default when none is given) and the
+// connector decides whether to send it, including what Default asks for.
 import { connection } from "../shared/connections/index.ts";
+import { THINKING_DEFAULT } from "../shared/connections/llama.ts";
 import type { Capabilities, Purpose } from "../shared/types/index.ts";
 
 export type ThinkMode = "app" | "on" | "off";
@@ -41,6 +43,6 @@ export function settingOf(fields: Record<string, unknown>): { thinking: boolean 
 // calls whatever `think` says, so a scenario that mixes kinds passes it.
 export function thinkFields(think: ThinkMode, round: number, effort?: string, caps?: Capabilities, kind: Purpose["kind"] = "reply"): Record<string, unknown> {
   if (think === "off") return { chat_template_kwargs: { enable_thinking: false } };
-  const prefs = effort ? { reasoningEffort: effort } : {};
-  return connection("llama").fields({ think: true }, { kind, round } as Purpose, caps, undefined, prefs) as Record<string, unknown>;
+  const options = { thinkingLevel: effort ? effort : THINKING_DEFAULT };
+  return connection("llama").fields(options, { kind, round } as Purpose, caps) as Record<string, unknown>;
 }

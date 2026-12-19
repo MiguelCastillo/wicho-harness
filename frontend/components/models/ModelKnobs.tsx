@@ -1,15 +1,23 @@
-import { FormControlLabel, Switch, Tooltip } from "@mui/material";
 import { type ModelSettings } from "../../../shared/api";
 import type { Capabilities, Effort, Kind } from "../../../shared/types/index";
 import { connection } from "../../../shared/connections/index";
 import ChoiceDropdown from "../shared/ChoiceDropdown";
 
+// What a model row's knob changes: Claude's effort, or llama.cpp's thinking
+// level. Either one undefined goes back to its default (the model's own effort;
+// None, no thinking).
+export interface KnobChanges {
+  effort?: Effort | undefined;
+  thinkingLevel?: string | undefined;
+}
+
 // The settings one model row shows, whatever the connection: the knobs its
 // connection kind gives that model (shared/connections), as controls. Every
-// dropdown is the shared ChoiceDropdown, drawing the entries the knob gives: a
-// Claude model that takes no effort shows none; one that does gets the Effort
-// entries its connection lists; a llama.cpp model has Think. `change` is told
-// what changed; effort undefined goes back to the model's own default.
+// dropdown is the shared ChoiceDropdown, drawing the entries, labels and
+// helper line the knob gives: a Claude model that takes no effort shows none;
+// one that does gets the Effort entries its connection lists; a llama.cpp
+// model whose template can think gets the Thinking entries its connection
+// lists. `change` is told what changed.
 export default function ModelKnobs({
   kind,
   id,
@@ -21,30 +29,24 @@ export default function ModelKnobs({
   id: string;
   capabilities?: Capabilities;
   settings: ModelSettings;
-  change: (id: string, changes: { think?: boolean; effort?: Effort | undefined }) => void;
+  change: (id: string, changes: KnobChanges) => void;
 }) {
   return (
     <>
       {connection(kind)
         .knobs(capabilities)
         .map((knob) =>
-          knob.key === "think" ? (
-            // Short label so it stays on the model's line; the note below explains it.
-            <Tooltip key="think" title={knob.help}>
-              <FormControlLabel
-                label={knob.label}
-                labelPlacement="start"
-                control={
-                  <Switch
-                    checked={settings.think}
-                    onChange={(e) => change(id, { think: e.target.checked })}
-                    slotProps={{ input: { "aria-label": `Think before answering with ${id}` } }}
-                  />
-                }
-                sx={{ mr: 0, flexShrink: 0 }}
-              />
-            </Tooltip>
-          ) : (
+          knob.key === "thinkingLevel" ? (
+            // A saved level no entry holds (model not loaded, or a template
+            // that no longer lists it) shows as the "" entry but stays saved.
+            <ChoiceDropdown
+              key="thinkingLevel"
+              knob={knob}
+              value={settings.thinkingLevel}
+              onChange={(value) => change(id, { thinkingLevel: value })}
+              ariaLabel={`${knob.label} for ${id}`}
+            />
+          ) : knob.key === "effort" ? (
             // Sent with each message; the entries are the connection's own.
             <ChoiceDropdown
               key="effort"
@@ -53,7 +55,7 @@ export default function ModelKnobs({
               onChange={(value) => change(id, { effort: value as Effort | undefined })}
               ariaLabel={`${knob.label} for ${id}`}
             />
-          ),
+          ) : null,
         )}
     </>
   );

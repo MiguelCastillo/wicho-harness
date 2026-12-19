@@ -45,12 +45,12 @@ import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import { applyProgressEvent, elapsedText, type ProgressMap } from "../../../shared/lib/downloadProgress";
 import { appliedStopEvent, clearedDownload, isStoppedEvent, downloadFailure, failedDownload, finishedDownload, startedDownload, type DownloadStates } from "../../lib/downloadStates";
 import { contextSummary, detailLine, isDownloaded, mergeInstalledDetails, modelCapabilities, modelCreated, modelLicense, modelPageUrl } from "../../../shared/models/modelCapabilities";
-import type { ModelDetails, Connector, Effort, Model } from "../../../shared/types/index";
+import type { ModelDetails, Connector, Model } from "../../../shared/types/index";
 import { loadBarFor } from "../../../shared/lib/loadProgress";
 import { useModelLoad } from "../../hooks/useModelLoad";
 import AnthropicModels from "./AnthropicModels";
 
-import ModelKnobs from "./ModelKnobs";
+import ModelKnobs, { type KnobChanges } from "./ModelKnobs";
 import ModelHeader from "./ModelHeader";
 import DefaultButton from "../shared/DefaultButton";
 import { getSavedModelsConnectorId, pickModelsConnector, setSavedModelsConnectorId } from "../../models/modelsConnector";
@@ -392,17 +392,25 @@ export default function ModelsSection() {
 
   // Changes one of a model's settings (a knob in ModelKnobs): shown right
   // away; the server's answer, checked against the connection, either confirms
-  // it or puts it back. An effort of undefined goes back to the model's default.
-  const changeSetting = (id: string, changes: { think?: boolean; effort?: Effort | undefined }) => {
+  // it or puts it back. An effort of undefined goes back to the model's
+  // default; a thinking level of undefined goes back to None (sent as null).
+  const changeSetting = (id: string, changes: KnobChanges) => {
     setSettings((s) => {
       if (!s) return s;
-      const { effort: _old, ...rest } = { ...s.defaults, ...s.models[id] };
-      const effort = "effort" in changes ? changes.effort : _old;
-      return { ...s, models: { ...s.models, [id]: { ...rest, ...(changes.think === undefined ? {} : { think: changes.think }), ...(effort ? { effort } : {}) } } };
+      const { effort: oldEffort, thinkingLevel: oldLevel, ...rest } = { ...s.defaults, ...s.models[id] };
+      const effort = "effort" in changes ? changes.effort : oldEffort;
+      const thinkingLevel = "thinkingLevel" in changes ? changes.thinkingLevel : oldLevel;
+      return {
+        ...s,
+        models: { ...s.models, [id]: { ...rest, ...(effort ? { effort } : {}), ...(thinkingLevel ? { thinkingLevel } : {}) } },
+      };
     });
     updateModelSettings(
       id,
-      { ...(changes.think === undefined ? {} : { think: changes.think }), ...("effort" in changes ? { effort: changes.effort ?? null } : {}) },
+      {
+        ...("effort" in changes ? { effort: changes.effort ?? null } : {}),
+        ...("thinkingLevel" in changes ? { thinkingLevel: changes.thinkingLevel ?? null } : {}),
+      },
       connector?.id,
     )
       .then((saved) => setSettings((s) => s && { ...s, models: { ...s.models, [id]: saved } }))
@@ -852,20 +860,23 @@ export default function ModelsSection() {
             </List>
           </Paper>
 
-          {/* Explains the Think switch on each model's row, so it sits right under them. */}
+          {/* Explains the Thinking picker on each model's row, so it sits right under them. */}
           <Stack spacing={1}>
             <Typography variant="body2" color="text.secondary">
-              <b>Think</b> (before answering) lets a reasoning model (like Qwen) work through the problem before it
-              writes its answer. In chat, the model's message then starts with a grey line such as <b>2 steps</b>; click
-              it to open the steps, where a bar labelled <b>Reasoning</b> holds what the model thought. Click that bar
-              to read it; the time it spent thinking shows at the bar's right end. While it thinks, the status line at
-              the bottom shows the latest line of its thinking; tap it to read more. Thinking helps with hard questions but
+              <b>Thinking</b> lets a reasoning model (like Qwen) work through the problem before it writes its answer.
+              <b> None</b> turns it off; <b>Default</b> turns it on; the other choices are the levels the model's chat
+              template lists, from quick to thorough. The choices come from the model itself, so a model must be loaded
+              to show them. In chat, the model's message then starts with a grey line such as <b>2 steps</b>; click it
+              to open the steps, where a bar labelled <b>Reasoning</b> holds what the model thought. Click that bar to
+              read it; the time it spent thinking shows at the bar's right end. While it thinks, the status line at the
+              bottom shows the latest line of its thinking; tap it to read more. Thinking helps with hard questions but
               is slower, and small models can spend minutes on simple ones. Models whose chat template has no thinking
-              mode ignore the switch.
+              mode show no picker.
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              <b>Think and tools:</b> with it off, small models usually skip the tools: instead of reading your files or
-              searching the web, they answer from what they already know. Turn it on for a model you want to use tools.
+              <b>Thinking and tools:</b> with it on None, small models usually skip the tools: instead of reading your
+              files or searching the web, they answer from what they already know. Pick another choice for a model you
+              want to use tools.
             </Typography>
           </Stack>
 

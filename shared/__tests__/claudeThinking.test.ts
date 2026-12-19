@@ -203,9 +203,10 @@ describe("a Claude model whose capabilities can't be read", () => {
 });
 
 describe("a llama.cpp turn, unchanged", () => {
-  const on = { think: true, effort: "high" as Effort };
+  // A thinking level turns llama thinking on; Claude's effort means nothing here.
+  const on = { thinkingLevel: "default", effort: "high" as Effort };
 
-  it("thinks on every request of a chat reply, with Think on", async () => {
+  it("thinks on every request of a chat reply, with a thinking level", async () => {
     const bodies = await turn("llama", { planning: false, modelOptions: on });
     expect(thinkingOf(bodies)).toEqual([true, true]);
     for (const b of bodies) {
@@ -214,8 +215,8 @@ describe("a llama.cpp turn, unchanged", () => {
     }
   });
 
-  it("never thinks with Think off", async () => {
-    expect(thinkingOf(await turn("llama", { planning: false, modelOptions: { think: false } }))).toEqual([false, false]);
+  it("never thinks with None (no level), even with the old Think switch on", async () => {
+    expect(thinkingOf(await turn("llama", { planning: false, modelOptions: { think: true } }))).toEqual([false, false]);
     expect(thinkingOf(await turn("llama", { planning: false, modelOptions: {} }))).toEqual([false, false]);
   });
 
@@ -233,7 +234,7 @@ describe("a llama.cpp turn, unchanged", () => {
 
   it("thinks on every request of a step check", async () => {
     expect(thinkingOf(await check("llama", on))).toEqual([true, true]);
-    expect(thinkingOf(await check("llama", { think: false }))).toEqual([false, false]);
+    expect(thinkingOf(await check("llama", {}))).toEqual([false, false]);
   });
 
   it("doesn't think in the background, whatever the settings", async () => {

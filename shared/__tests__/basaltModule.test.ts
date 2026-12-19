@@ -44,19 +44,20 @@ describe("basalt borrows the llama.cpp chat handling, not copies it", () => {
       { kind: "planStep", round: 0 },
       { kind: "background" },
     ];
-    const settings = [undefined, { think: true }, { think: false }];
+    const settings = [undefined, {}, { thinkingLevel: "default" }, { thinkingLevel: "low" }, { thinkingLevel: "high" }];
     const capsSets = [undefined, readProps(QWEN_PROPS), readProps(PLAIN_PROPS)];
     for (const purpose of purposes)
       for (const options of settings)
         for (const caps of capsSets)
           expect(basalt.fields(options, purpose, caps)).toEqual(llama.fields(options, purpose, caps));
-    // And the borrowed Think rule really is in force: on, every round of a
-    // reply; never in the background.
+    // And the borrowed thinking rule really is in force: with a level, every
+    // round of a reply; never in the background; never with None.
     const sent = (options: object | undefined, purpose: Purpose) =>
       (basalt.fields(options, purpose, readProps(QWEN_PROPS)) as any).chat_template_kwargs.enable_thinking;
-    expect(sent({ think: true }, { kind: "reply", round: 0 })).toBe(true);
-    expect(sent({ think: true }, { kind: "planStep", round: 2 })).toBe(true);
-    expect(sent({ think: true }, { kind: "background" })).toBe(false);
+    expect(sent({ thinkingLevel: "default" }, { kind: "reply", round: 0 })).toBe(true);
+    expect(sent({ thinkingLevel: "default" }, { kind: "planStep", round: 2 })).toBe(true);
+    expect(sent({ thinkingLevel: "default" }, { kind: "background" })).toBe(false);
+    expect(sent({}, { kind: "reply", round: 0 })).toBe(false);
   });
 });
 
@@ -64,26 +65,28 @@ describe("basalt's own preference rows are empty for now", () => {
   it("the module owns none, so no row can come from a basalt connector", () => {
     expect(basalt.preferenceRows).toEqual([]);
   });
-  it("a list with basalt only shows no llama rows; with llama too, llama's are there", () => {
+  // llama owns none either now: the thinking level is set per model.
+  it("no list of kinds shows a row", () => {
     expect(preferenceRowsFor(["basalt"])).toEqual([]);
     expect(preferenceRowsFor(["basalt", "anthropic"])).toEqual([]);
-    expect(preferenceRowsFor(["llama", "basalt"]).map((r) => r.key)).toEqual(["reasoningEffort"]);
-    expect(preferenceRowsFor(["basalt", "llama"]).map((r) => r.key)).toEqual(["reasoningEffort"]);
+    expect(preferenceRowsFor(["llama", "basalt"])).toEqual([]);
+    expect(preferenceRowsFor(["basalt", "llama"])).toEqual([]);
   });
 });
 
 describe("basalt's own validate", () => {
-  it("keeps Think as a boolean and drops what is not basalt's", () => {
-    expect(basalt.validate({ think: true, effort: "high", progressNotes: true })).toEqual({ think: true });
+  it("keeps the thinking level as text and drops what is not basalt's, the old Think included", () => {
+    expect(basalt.validate({ thinkingLevel: "low", think: true, effort: "high", progressNotes: true })).toEqual({ thinkingLevel: "low" });
+    expect(basalt.validate({ think: true })).toEqual({});
     expect(basalt.validate({})).toEqual({});
     expect(basalt.validate(undefined)).toEqual({});
   });
-  it("refuses a Think that isn't a boolean", () => {
-    expect(() => basalt.validate({ think: "yes" })).toThrow(/think must be true or false/);
+  it("refuses a thinking level that isn't text", () => {
+    expect(() => basalt.validate({ thinkingLevel: 1 })).toThrow(/thinkingLevel must be text/);
   });
   it("is shape-checked like every kind's when the connection isn't known", () => {
-    expect(validateShape({ think: true, effort: "low", other: 1 })).toEqual({ think: true, effort: "low" });
-    expect(() => validateShape({ think: 1 })).toThrow(InvalidOptions);
+    expect(validateShape({ thinkingLevel: "default", think: true, effort: "low", other: 1 })).toEqual({ thinkingLevel: "default", effort: "low" });
+    expect(() => validateShape({ thinkingLevel: 1 })).toThrow(InvalidOptions);
   });
 });
 

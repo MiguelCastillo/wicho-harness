@@ -56,7 +56,7 @@ async function command(id: string, name: string, body: unknown = {}, method = "P
   return { status: res.statusCode, body: text ? JSON.parse(text) : null } as { status: number; body: any };
 }
 
-const options = { connectorId: "c", model: "m", toolsOn: true, modelOptions: { think: false } };
+const options = { connectorId: "c", model: "m", toolsOn: true, modelOptions: {} };
 const saved = (id: string, steps = 2) => putFile(id, { ...makeSession(id, steps), revision: 1 });
 const settle = () => vi.waitFor(() => expect(hub.liveRun("a")?.streaming).toBe(true));
 
@@ -90,36 +90,37 @@ describe("run", () => {
     const start = vi.fn(async () => {});
     await command("a", "run", { ...options, freshSteps: false, extra: "ignored" }, "POST", { start });
     // An older page may still send freshSteps; it is not passed on.
-    expect(start).toHaveBeenCalledWith("a", { connectorId: "c", model: "m", toolsOn: true, modelOptions: { think: false } });
+    expect(start).toHaveBeenCalledWith("a", { connectorId: "c", model: "m", toolsOn: true, modelOptions: {} });
   });
 
   it("passes the settings object on whole, and checks it", async () => {
     saved("a");
     const start = vi.fn(async () => {});
     const { modelOptions: _, ...bare } = options;
-    await command("a", "run", { ...bare, modelOptions: { think: true, effort: "max" } }, "POST", { start });
-    expect(start).toHaveBeenLastCalledWith("a", { ...bare, modelOptions: { think: true, effort: "max" } });
-    // Settings that aren't any kind's are dropped; none at all is an empty object.
-    await command("a", "run", { ...bare, modelOptions: { other: 1 } }, "POST", { start });
+    await command("a", "run", { ...bare, modelOptions: { thinkingLevel: "high", effort: "max" } }, "POST", { start });
+    expect(start).toHaveBeenLastCalledWith("a", { ...bare, modelOptions: { thinkingLevel: "high", effort: "max" } });
+    // Settings that aren't any kind's (the old think too) are dropped; none at
+    // all is an empty object.
+    await command("a", "run", { ...bare, modelOptions: { other: 1, think: true } }, "POST", { start });
     expect(start).toHaveBeenLastCalledWith("a", { ...bare, modelOptions: {} });
     await command("a", "run", bare, "POST", { start });
     expect(start).toHaveBeenLastCalledWith("a", { ...bare, modelOptions: {} });
-    for (const bad of [{ effort: "extreme" }, { think: "yes" }, "think", ["think"], null]) {
+    for (const bad of [{ effort: "extreme" }, { thinkingLevel: 3 }, "think", ["think"], null]) {
       const r = await command("a", "run", { ...bare, modelOptions: bad }, "POST", { start });
       expect(r.status).toBe(400);
     }
     expect(start).toHaveBeenCalledTimes(3);
   });
 
-  it("reads an older page's thinkOn and effort as the settings object", async () => {
+  it("reads an older page's effort as the settings object, and ignores its thinkOn", async () => {
     saved("a");
     const start = vi.fn(async () => {});
     const { modelOptions: _, ...bare } = options;
     await command("a", "run", { ...bare, thinkOn: true, effort: "high" }, "POST", { start });
-    expect(start).toHaveBeenLastCalledWith("a", { ...bare, modelOptions: { think: true, effort: "high" } });
+    expect(start).toHaveBeenLastCalledWith("a", { ...bare, modelOptions: { effort: "high" } });
     await command("a", "run", { ...bare, thinkOn: false, effort: null }, "POST", { start });
-    expect(start).toHaveBeenLastCalledWith("a", { ...bare, modelOptions: { think: false } });
-    expect((await command("a", "run", { ...bare, thinkOn: "no" }, "POST", { start })).status).toBe(400);
+    expect(start).toHaveBeenLastCalledWith("a", { ...bare, modelOptions: {} });
+    expect((await command("a", "run", { ...bare, thinkOn: "no" }, "POST", { start })).status).toBe(200);
     expect((await command("a", "run", { ...bare, effort: "extreme" }, "POST", { start })).status).toBe(400);
   });
 
@@ -333,7 +334,7 @@ describe("message while a plan runs", () => {
     const r = await command("a", "message", { ...options, text: "  Use tabs, not spaces  ", extra: "ignored" }, "POST", { ...deps, aside });
     expect(r.status).toBe(200);
     expect(r.body).toEqual({ ok: true, revision: fileOf("a").revision });
-    expect(aside).toHaveBeenCalledWith("a", "  Use tabs, not spaces  ", { connectorId: "c", model: "m", toolsOn: true, modelOptions: { think: false } });
+    expect(aside).toHaveBeenCalledWith("a", "  Use tabs, not spaces  ", { connectorId: "c", model: "m", toolsOn: true, modelOptions: {} });
     // The plan is not told: nothing is folded into a step.
     expect(hub.liveRun("a")).toMatchObject({ status: "running" });
   });
@@ -401,7 +402,7 @@ describe("message with no run: one chat reply, run here", () => {
     const r = await command("a", "message", { ...chatOptions, text: "hello", planning: true, extra: "ignored" }, "POST", { ...deps, chat });
     expect(r.status).toBe(200);
     expect(r.body).toEqual({ ok: true, revision: fileOf("a").revision });
-    expect(chat).toHaveBeenCalledWith("a", "hello", { connectorId: "c", model: "m", toolsOn: true, modelOptions: { think: false }, planning: true });
+    expect(chat).toHaveBeenCalledWith("a", "hello", { connectorId: "c", model: "m", toolsOn: true, modelOptions: {}, planning: true });
     // Without the flag it is an ordinary reply.
     await command("a", "message", { ...options, text: "again" }, "POST", { ...deps, chat });
     expect(chat).toHaveBeenLastCalledWith("a", "again", expect.objectContaining({ planning: false }));
@@ -621,14 +622,14 @@ describe("message while a chat reply streams: it waits in the session's queue", 
       {
         id: r.body.messageId,
         text: "and then?",
-        options: { connectorId: "c", model: "m", toolsOn: true, modelOptions: { think: false }, planning: true },
+        options: { connectorId: "c", model: "m", toolsOn: true, modelOptions: {}, planning: true },
         replyTo: "Use a map.",
         queuedAt: expect.any(Number),
       },
     ]);
     // A message sent with other settings keeps them in the queue.
-    await command("a", "message", { ...chatOptions, text: "harder", modelOptions: { think: true, effort: "high" } }, "POST", { ...deps, chat });
-    expect(queueOf()[1].options).toEqual({ connectorId: "c", model: "m", toolsOn: true, modelOptions: { think: true, effort: "high" }, planning: false });
+    await command("a", "message", { ...chatOptions, text: "harder", modelOptions: { thinkingLevel: "high", effort: "high" } }, "POST", { ...deps, chat });
+    expect(queueOf()[1].options).toEqual({ connectorId: "c", model: "m", toolsOn: true, modelOptions: { thinkingLevel: "high", effort: "high" }, planning: false });
     // The reply is untouched.
     expect(hub.liveRun("a")).toMatchObject({ kind: "turn", status: "running", streaming: true });
     release(true);
@@ -687,7 +688,7 @@ describe("queue-remove, queue-clear and queue-send", () => {
   const item = (n: number, extra: object = {}) => ({
     id: `q${n}`,
     text: `m${n}`,
-    options: { connectorId: "c", model: "m", toolsOn: true, modelOptions: { think: false }, planning: false },
+    options: { connectorId: "c", model: "m", toolsOn: true, modelOptions: {}, planning: false },
     queuedAt: n,
     ...extra,
   });
@@ -748,7 +749,7 @@ describe("queue-remove, queue-clear and queue-send", () => {
       connectorId: "c",
       model: "m",
       toolsOn: true,
-      modelOptions: { think: false },
+      modelOptions: {},
       planning: true,
       images: [{ id: "i1", mediaType: "image/png" }],
       replyTo: "Use a map.",
@@ -758,10 +759,10 @@ describe("queue-remove, queue-clear and queue-send", () => {
   });
 
   it("queue-send sends the settings the message was queued with", async () => {
-    queued([item(1, { options: { ...item(1).options, modelOptions: { think: true, effort: "low" } } })]);
+    queued([item(1, { options: { ...item(1).options, modelOptions: { thinkingLevel: "low", effort: "low" } } })]);
     const chat = vi.fn(async () => {});
     await command("a", "queue-send", {}, "POST", { ...deps, chat });
-    expect(chat).toHaveBeenCalledWith("a", "m1", expect.objectContaining({ modelOptions: { think: true, effort: "low" } }));
+    expect(chat).toHaveBeenCalledWith("a", "m1", expect.objectContaining({ modelOptions: { thinkingLevel: "low", effort: "low" } }));
   });
 
   it("queue-send with nothing waiting is a 409 'nothing to run'", async () => {

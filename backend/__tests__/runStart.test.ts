@@ -141,16 +141,18 @@ afterEach(async () => {
 });
 
 describe("the run command's starter", () => {
-  it("hands the saved reasoning effort to the run, and nothing when it is unset", async () => {
+  // The thinking level comes from the model's own settings now; an old
+  // connector-wide level left in settings.json is not read.
+  it("never hands the run a reasoning effort, even when an old file still holds one", async () => {
     saved("re1");
     await start("re1");
     expect(envs[0]).not.toHaveProperty("reasoningEffort");
     const settings = await load();
-    await save({ ...settings, preferences: { ...settings.preferences, reasoningEffort: "low" } });
+    await save({ ...settings, preferences: { ...settings.preferences, reasoningEffort: "low" } as typeof settings.preferences });
     try {
       saved("re2");
       await start("re2");
-      expect(envs[1]!.reasoningEffort).toBe("low");
+      expect(envs[1]).not.toHaveProperty("reasoningEffort");
     } finally {
       await save({ ...settings });
     }

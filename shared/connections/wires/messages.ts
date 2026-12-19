@@ -7,7 +7,7 @@ import { originOf, requestParts, sessionHeaders, thinkingSentBack, toMessages } 
 import type { ChatReply, ChatRequest, StreamDelta, ToolCall } from "../../types/index.ts";
 import { connection } from "../index.ts";
 import { REQUEST_ID_HEADER, messagesTap } from "../tap.ts";
-import { type CountPlan, type CountRequest, type Wire, vendorPreferences } from "../types.ts";
+import type { CountPlan, CountRequest, Wire } from "../types.ts";
 
 // The Messages API requires a cap. Big enough for a step that writes a whole
 // file; llama.cpp stops sooner when the context fills.
@@ -47,7 +47,7 @@ export function messagesCountPlan(model: string, system: string, tools: readonly
 }
 
 export async function streamMessages(
-  { connectorId, kind, model, messages, options, purpose, tools, images, reasoningEffort, maxOutput }: ChatRequest,
+  { connectorId, kind, model, messages, options, purpose, tools, images, maxOutput }: ChatRequest,
   onDelta: (d: StreamDelta) => void,
   signal: AbortSignal,
   // How many of the newest tool results go whole, for a server that clears the rest.
@@ -68,7 +68,7 @@ export async function streamMessages(
   // none, by its purpose (thinkingSentBack).
   const back = await thinkingSentBack(connectorId, model, kind, purpose);
   const { system, messages: wire, thinkingBack } = toMessages(messages, images, kind, back);
-  const extra = await requestParts(connectorId, kind, model, options, purpose, keepToolResults, vendorPreferences(reasoningEffort));
+  const extra = await requestParts(connectorId, kind, model, options, purpose, keepToolResults);
   const params = {
     model,
     // A request's own limit (a compaction's) only ever lowers the cap. It

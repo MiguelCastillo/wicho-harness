@@ -24,21 +24,6 @@ export interface Experiments {
   planWorktrees: boolean;
 }
 
-// Preferences a reply carries for its connector (left out: all off).
-export interface VendorPreferences {
-  // The reasoning effort to ask for. A connector sends it only when the model's
-  // own template lists it; anything else sends nothing.
-  reasoningEffort?: string;
-}
-
-// The preferences a request carries, or undefined when it carries none.
-export function vendorPreferences(reasoningEffort?: string): VendorPreferences | undefined {
-  const prefs: VendorPreferences = {
-    ...(reasoningEffort ? { reasoningEffort } : {}),
-  };
-  return Object.keys(prefs).length > 0 ? prefs : undefined;
-}
-
 // One on/off preference a connector owns (Settings → its own page, e.g.
 // Llama). The connector declares the rows as data; shared Settings code only
 // draws the rows of the connector kinds the user has. `key` is a saved
@@ -99,8 +84,12 @@ export interface ChoiceKnob {
   disabled?: boolean;
 }
 
-// One setting a model row shows. `key` says which saved setting it changes.
-export type Knob = { key: "think"; label: string; help: string } | ({ key: "effort" } & ChoiceKnob);
+// One setting a model row shows. `key` says which saved setting it changes:
+// Claude's `effort`, or llama.cpp's per-model `thinkingLevel` (ModelOptions).
+// For thinkingLevel a saved level is never dropped for not being listed
+// (optionsFor keeps it): while the model isn't loaded its knob lists only
+// None, with a helper line saying to load it.
+export type Knob = { key: "think"; label: string; help: string } | ({ key: "effort" | "thinkingLevel" } & ChoiceKnob);
 
 // The levels a choice knob lists (its "level" entries' values).
 export const knobLevels = (knob: ChoiceKnob): string[] => knob.entries.filter((e) => e.meaning === "level").map((e) => e.value);
@@ -187,11 +176,9 @@ export interface Connection {
   // newest tool results the request sends whole (all but requestCount in
   // toolResults.ts), for a server that clears the others itself; left out
   // while nothing is cleared.
-  // `prefs` are the user's vendor preferences (Settings → Llama) for a reply;
-  // a connector reads the ones it knows and ignores the rest.
   // `model` is the model id the request goes to, for a fix only one model
   // needs (llama.ts, qwen4Fields); left out, no such fix applies.
-  fields(options: ModelOptions | undefined, purpose: Purpose, caps?: Capabilities, keepToolResults?: number, prefs?: VendorPreferences, model?: string): Record<string, unknown>;
+  fields(options: ModelOptions | undefined, purpose: Purpose, caps?: Capabilities, keepToolResults?: number, model?: string): Record<string, unknown>;
   // Headers the request needs for those fields (a beta a field belongs to).
   headers(caps?: Capabilities, options?: ModelOptions): Record<string, string>;
   // The message's settings with the experiments this connection knows added
@@ -270,6 +257,12 @@ export interface Connection {
   // The preference rows this connection owns, for its Settings page. Left out:
   // none (Claude has none).
   preferenceRows?: PreferenceRow[];
+  // The one level a "default" dropdown entry (ChoiceMeaning) may send, as this
+  // connection documents it (llama.cpp's DEFAULT_EFFORT, sent only where the
+  // template lists it). Left out: Default sends no level of its own (Claude).
+  // The guard (shared/__tests__/choiceEntries.test.ts) holds Default to it;
+  // the page never reads it.
+  defaultLevel?: string;
   // Whether earlier assistant turns go back with their reasoning, for this
   // model. Unknown answers false (the request is sent as it always was). Every
   // connection answers; shared code asks and never reads a template field.
@@ -332,6 +325,7 @@ export function readModelOptions(o: { modelOptions?: unknown; thinkOn?: unknown;
   const src: any = o?.modelOptions && typeof o.modelOptions === "object" ? o.modelOptions : { think: o?.thinkOn, effort: o?.effort };
   return {
     ...(typeof src.think === "boolean" ? { think: src.think } : {}),
+    ...(typeof src.thinkingLevel === "string" && src.thinkingLevel ? { thinkingLevel: src.thinkingLevel } : {}),
     ...(isEffort(src.effort) ? { effort: src.effort } : {}),
     ...(typeof src.progressNotes === "boolean" ? { progressNotes: src.progressNotes } : {}),
   };

@@ -461,9 +461,12 @@ function serve(events: object[], status = 200) {
 const tool = { type: "function", function: { name: "read_file", description: "Read a file", parameters: { type: "object" } } };
 const request = { connectorId: "c1", model: "qwen", purpose: { kind: "reply" as const, round: 0 }, tools: [tool], messages: [{ role: "user" as const, content: "Read README.md" }] };
 
+// `think` on gives a llama model the Default thinking level (llama reads only
+// thinkingLevel); Claude ignores both.
 async function collect(api: "anthropic" | "openai", kind: "llama" | "anthropic" = "llama", think = true, effort?: Effort, model = "claude-sonnet-5-5") {
   const deltas: StreamDelta[] = [];
-  const reply = await streamChat({ ...request, api, kind, model: kind === "anthropic" ? model : request.model, options: { think, effort } }, (d) => deltas.push(d), new AbortController().signal);
+  const options = { think, effort, ...(kind === "llama" && think ? { thinkingLevel: "default" } : {}) };
+  const reply = await streamChat({ ...request, api, kind, model: kind === "anthropic" ? model : request.model, options }, (d) => deltas.push(d), new AbortController().signal);
   return { reply, text: deltas.map((d) => d.content ?? "").join(""), reasoning: deltas.map((d) => d.reasoning ?? "").join("") };
 }
 
@@ -1033,7 +1036,7 @@ describe("streamChat with the Chat Completions API", () => {
 // reply stopped at it (cutAtLimit).
 describe("an output limit on the request", () => {
   const limited = (api: "anthropic" | "openai", maxOutput?: number) =>
-    streamChat({ ...request, api, kind: "llama", options: { think: true }, ...(maxOutput ? { maxOutput } : {}) }, () => {}, new AbortController().signal);
+    streamChat({ ...request, api, kind: "llama", options: { thinkingLevel: "default" }, ...(maxOutput ? { maxOutput } : {}) }, () => {}, new AbortController().signal);
   const textChunks = (finish: string) => [
     { choices: [{ delta: { content: "Half a summ" } }] },
     { choices: [{ delta: {}, finish_reason: finish }], timings: { cache_n: 0, prompt_n: 10, predicted_n: 5 } },

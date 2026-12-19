@@ -12,13 +12,13 @@ const claude = connection("anthropic");
 const reply: Purpose = { kind: "reply", round: 0 };
 const QWEN4 = "unsloth/Qwen4-35B-A3B-GGUF:Q4_K_XL";
 const BIAS = [[248044, -30]];
-const fieldsFor = (model: string | undefined, purpose: Purpose = reply, options: any = { think: true }) =>
-  llama.fields(options, purpose, undefined, undefined, undefined, model) as any;
+const fieldsFor = (model: string | undefined, purpose: Purpose = reply, options: any = { thinkingLevel: "default" }) =>
+  llama.fields(options, purpose, undefined, undefined, model) as any;
 
 describe("the Qwen4 end-of-text hot fix", () => {
   it("pushes <|endoftext|> down on every request to a Qwen4 model, whatever its purpose or thinking", () => {
     for (const purpose of [reply, { kind: "reply", round: 3 }, { kind: "planStep", round: 1 }, { kind: "stepCheck", round: 0 }, { kind: "background" }] as Purpose[])
-      for (const options of [{ think: true }, { think: false }, undefined])
+      for (const options of [{ thinkingLevel: "default" }, { thinkingLevel: "low" }, {}, undefined])
         expect(fieldsFor(QWEN4, purpose, options).logit_bias).toEqual(BIAS);
     expect(fieldsFor("qwen4-9b").logit_bias).toEqual(BIAS);
   });
@@ -31,7 +31,7 @@ describe("the Qwen4 end-of-text hot fix", () => {
   });
   it("is never sent by the Anthropic connector", () => {
     const anthropicCaps = { adaptiveThinking: true, efforts: ["high"] } as any;
-    expect(claude.fields({ think: true } as any, reply, anthropicCaps, undefined, undefined, QWEN4)).not.toHaveProperty("logit_bias");
+    expect(claude.fields({ think: true } as any, reply, anthropicCaps, undefined, QWEN4)).not.toHaveProperty("logit_bias");
   });
 });
 
@@ -57,7 +57,7 @@ describe("a llama.cpp chat request and the Qwen4 hot fix", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   const send = async (model: string) => {
-    await streamChat({ connectorId: "c1", kind: "llama", api: "openai", model, purpose: reply, options: { think: true }, messages: [{ role: "user", content: "hi" }] } as any, () => {}, new AbortController().signal);
+    await streamChat({ connectorId: "c1", kind: "llama", api: "openai", model, purpose: reply, options: { thinkingLevel: "default" }, messages: [{ role: "user", content: "hi" }] } as any, () => {}, new AbortController().signal);
     return bodies[bodies.length - 1];
   };
 
