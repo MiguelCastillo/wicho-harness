@@ -109,7 +109,7 @@ export interface ChoiceKnob {
 // Claude's `effort`, or llama.cpp's per-model `thinkingLevel` (ModelOptions).
 // For thinkingLevel a saved level is never dropped for not being listed
 // (optionsFor keeps it): while the model isn't loaded its knob lists only
-// None, with a helper line saying to load it.
+// None, disabled.
 export type Knob = { key: "think"; label: string; help: string } | ({ key: "effort" | "thinkingLevel" } & ChoiceKnob);
 
 // The levels a choice knob lists (its "level" entries' values).

@@ -266,9 +266,6 @@ export const THINKING_DEFAULT = "default";
 
 const THINKING_HELP = "How hard the model thinks before answering. None turns thinking off; with it off, small models usually skip the tools.";
 
-// The words under the dropdown while the model's thinking options can't be known.
-const THINKING_NEEDS_LOAD = "Load the model to see its thinking options.";
-
 // The thinking-level dropdown a model row shows, by what is known of the
 // model. The entries are all given here (the shared dropdown bakes in none),
 // each tagged with what it means (ChoiceMeaning):
@@ -279,14 +276,16 @@ const THINKING_NEEDS_LOAD = "Load the model to see its thinking options.";
 // By what is known:
 // - template known to have no thinking switch (caps.thinking false): none;
 // - capabilities unknown (not loaded, or the server said nothing about the
-//   template): only None, with a helper line saying to load the model;
+//   template): only None, disabled, with no line under it. Only llama.cpp
+//   knows the levels, and it tells them only for a loaded model; a saved
+//   level stays saved (optionsFor) and shows again once the model loads;
 // - template with the switch but no levels (Qwen's empty list): None, Default;
 // - template that lists levels: None, Default, then its levels.
 export function thinkingKnobs(caps: Capabilities | undefined): Knob[] {
   if (caps?.thinking === false) return [];
   const none: ChoiceEntry = { value: "", label: "None", meaning: "off" };
   const base = { key: "thinkingLevel" as const, label: "Thinking", help: THINKING_HELP };
-  if (caps?.thinking !== true) return [{ ...base, entries: [none], helper: THINKING_NEEDS_LOAD }];
+  if (caps?.thinking !== true) return [{ ...base, entries: [none], disabled: true }];
   const listed = caps.template?.effortLevels ?? [];
   const entries: ChoiceEntry[] = [
     none,

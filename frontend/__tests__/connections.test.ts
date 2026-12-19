@@ -106,12 +106,10 @@ describe("llama.cpp's thinking level", () => {
   });
   const NONE = { value: "", label: "None", meaning: "off" };
   const DEFAULT = { value: "default", label: "Default", meaning: "default" };
-  it("lists only None while the capabilities are unknown, with a helper line saying to load the model", () => {
+  it("lists only None, disabled and with no line under it, while the capabilities are unknown", () => {
     // Not loaded: nothing at all, the model list's word only, or /props silent on the template.
     for (const caps of [undefined, readList(LIST_ENTRY), readProps({ modalities: { vision: true } })])
-      expect(knob(caps)).toEqual([
-        { key: "thinkingLevel", label: "Thinking", help: expect.any(String), entries: [NONE], helper: "Load the model to see its thinking options." },
-      ]);
+      expect(knob(caps)).toEqual([{ key: "thinkingLevel", label: "Thinking", help: expect.any(String), entries: [NONE], disabled: true }]);
   });
   it("lists None and Default for a template with the switch but no levels (Qwen's empty list)", () => {
     expect(knob(readProps(QWEN_PROPS))).toEqual([{ key: "thinkingLevel", label: "Thinking", help: expect.any(String), entries: [NONE, DEFAULT] }]);
@@ -130,6 +128,7 @@ describe("llama.cpp's thinking level", () => {
       },
     ]);
     expect((knob(readProps(LEVELS_PROPS))[0] as any).helper).toBeUndefined();
+    expect((knob(readProps(LEVELS_PROPS))[0] as any).disabled).toBeUndefined();
   });
   it("has None first, as the setting left out, and no other entry with an empty value", () => {
     for (const caps of [undefined, readProps(QWEN_PROPS), readProps(LEVELS_PROPS)]) {

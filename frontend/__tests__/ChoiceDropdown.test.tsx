@@ -73,7 +73,8 @@ describe("the shared choice dropdown", () => {
   });
 
   it("honours disabled: off unless the knob says so", () => {
-    const textField = (k: ChoiceKnob) => ((tree(k).el as any).props.children as { props: { disabled: boolean } }).props;
+    // The tooltip (wrapping the field) comes first; the helper line follows it.
+    const textField = (k: ChoiceKnob) => ((tree(k).el as any).props.children[0].props.children as { props: { disabled: boolean } }).props;
     expect(textField(knob).disabled).toBe(false);
     expect(textField({ ...knob, disabled: false }).disabled).toBe(false);
     expect(textField({ ...knob, disabled: true }).disabled).toBe(true);

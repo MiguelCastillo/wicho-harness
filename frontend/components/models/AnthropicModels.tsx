@@ -16,6 +16,7 @@ import type { Connector, Model } from "../../../shared/types/index";
 import ExperimentalSection from "../settings/ExperimentalSection";
 import ModelKnobs, { type KnobChanges } from "./ModelKnobs";
 import ModelHeader from "./ModelHeader";
+import ModelRowControls, { MODEL_CARD_SX } from "./ModelRowControls";
 import { lifecycleNote } from "../../models/modelBadges";
 
 // Anthropic's API: the Claude models the key can use, to pick from in chat.
@@ -60,11 +61,7 @@ export default function AnthropicModels({
               <ListItem
                 key={m.id}
                 divider={i < models.length - 1}
-                sx={{
-                  gap: { xs: 1, sm: 2 },
-                  flexDirection: { xs: "column", sm: "row" },
-                  alignItems: { xs: "stretch", sm: "center" },
-                }}
+                sx={MODEL_CARD_SX}
               >
                 <ListItemText
                   sx={{ minWidth: 0, m: 0 }}
@@ -84,18 +81,12 @@ export default function AnthropicModels({
                     </>
                   }
                 />
-                <Stack
-                  direction="row"
-                  sx={{ flexShrink: 0, alignItems: "center", gap: 1 }}
-                >
-                  {/* Effort, when this model takes it (its own capabilities say),
-                      fills the line; the star sits at the end. A model with no
-                      Effort leaves the space empty so the star stays put. */}
-                  <Box sx={{ flex: 1, minWidth: "8rem", "& .MuiTextField-root": { width: "100%" } }}>
-                    <ModelKnobs kind="anthropic" id={m.id} capabilities={m.capabilities} settings={settingsFor(m.id)} change={changeSetting} />
-                  </Box>
-                  <DefaultButton id={m.id} current={connector.defaultModel} change={changeDefault} />
-                </Stack>
+                {/* Effort, when this model takes it (its own capabilities say),
+                    then the star at the end. */}
+                <ModelRowControls
+                  knobs={<ModelKnobs kind="anthropic" id={m.id} capabilities={m.capabilities} settings={settingsFor(m.id)} change={changeSetting} />}
+                  buttons={<DefaultButton id={m.id} current={connector.defaultModel} change={changeDefault} />}
+                />
               </ListItem>
             ))}
           </List>

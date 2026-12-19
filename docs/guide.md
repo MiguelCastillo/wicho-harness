@@ -3474,8 +3474,9 @@ Each model row displays:
 - The model's settings, as the connection kind gives that model (see
   [Connection kinds](#connection-kinds)): a **Thinking** dropdown for a
   llama.cpp model (None first, then Default and the levels its template lists;
-  only None and a "Load the model to see its thinking options." line while it
-  isn't loaded; see "Thinking before answering" above), explained right under
+  only None, disabled, while it isn't loaded, since only llama.cpp knows the
+  levels and it tells them only for a loaded model; see "Thinking before
+  answering" above), explained right under
   the list. A Claude connection's models have an **Effort** picker instead
   (Default, then only the levels that model supports), also explained under its
   list; a model that takes no effort has none. Saved by model id in
@@ -4002,7 +4003,9 @@ template listed; left out means None. The dropdown's entries come from the
 connector's knobs (`thinkingKnobs` in `shared/connections/llama.ts`), which
 give every entry with its label and meaning: None (value left out, tagged
 off), Default (tagged default), then the template's levels; while the model
-isn't loaded, only None plus the helper line saying to load it. The page draws
+isn't loaded, only None, disabled (a saved level stays saved and shows again
+once the model loads). The levels come only from llama.cpp, never from a
+template found elsewhere (such as Hugging Face's). The page draws
 them with the shared `ChoiceDropdown` and adds no entry of its own. For the
 test model the entries are None, Default, low, medium, xhigh.
 
@@ -4152,8 +4155,7 @@ the kind; they ask:
 
 - **Knobs**: the settings a model has and their allowed values. llama.cpp:
   Thinking, with None (tagged off), Default (tagged default) and the
-  template's levels; only None, with the helper line "Load the model to see
-  its thinking options.", while capabilities are unknown; no knob for a
+  template's levels; only None, disabled, while capabilities are unknown; no knob for a
   template with no thinking switch. Claude: Effort with the supported levels, or nothing, from the
   model's capabilities. Settings → Models shows exactly these.
   Every model-row dropdown is the one shared `ChoiceDropdown`

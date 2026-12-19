@@ -24,6 +24,7 @@ const LEVELS_PROPS = { ...QWEN_PROPS, chat_template_caps: { ...QWEN_PROPS.chat_t
 const WITH_LEVELS: Capabilities = readProps(LEVELS_PROPS);
 const QWEN: Capabilities = readProps(QWEN_PROPS);
 const NO_SWITCH: Capabilities = readProps(PLAIN_PROPS);
+// The line an unloaded model's picker once had under it; it must not come back.
 const LOAD_LINE = "Load the model to see its thinking options.";
 
 let root: Root | undefined;
@@ -78,10 +79,11 @@ describe("the Thinking picker on a llama.cpp model row", () => {
     expect((await openPicker()).map((o) => o.textContent)).toEqual(["None", "Default"]);
   });
 
-  it("lists only None for a model not loaded, and says to load it", async () => {
+  it("shows None, disabled and with no line under it, for a model not loaded", () => {
     drawKnob(undefined);
-    expect(document.body.textContent).toContain(LOAD_LINE);
-    expect((await openPicker()).map((o) => o.textContent)).toEqual(["None"]);
+    expect(document.body.textContent).not.toContain(LOAD_LINE);
+    expect(picker()!.textContent).toBe("None");
+    expect(picker()!.getAttribute("aria-disabled")).toBe("true");
   });
 
   it("draws no picker for a template with no thinking switch, and no Think switch either", () => {
@@ -179,10 +181,11 @@ describe("saving a Thinking pick from Settings → Models", () => {
     expect(patches.some((p) => "think" in p)).toBe(false);
   });
 
-  it("shows only None and the load line for an unloaded model, keeping its saved level", async () => {
+  it("shows None, disabled, for an unloaded model, keeping its saved level", async () => {
     const patches = await mountModels("unloaded", { m1: { thinkingLevel: "high" } });
-    expect(document.body.textContent).toContain(LOAD_LINE);
+    expect(document.body.textContent).not.toContain(LOAD_LINE);
     expect(picker()!.textContent).toBe("None");
+    expect(picker()!.getAttribute("aria-disabled")).toBe("true");
     expect(patches).toEqual([]);
   });
 });

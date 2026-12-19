@@ -52,6 +52,7 @@ import AnthropicModels from "./AnthropicModels";
 
 import ModelKnobs, { type KnobChanges } from "./ModelKnobs";
 import ModelHeader from "./ModelHeader";
+import ModelRowControls, { MODEL_CARD_SX } from "./ModelRowControls";
 import DefaultButton from "../shared/DefaultButton";
 import { connection } from "../../../shared/connections/index";
 import { getSavedModelsConnectorId, pickModelsConnector, setSavedModelsConnectorId } from "../../models/modelsConnector";
@@ -165,7 +166,7 @@ function CapabilityChips({ result }: { result: Parameters<typeof modelCapabiliti
   const caps = modelCapabilities(result);
   if (caps.length === 0) return null;
   return (
-    <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, mt: 0.5 }}>
+    <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mt: 1.5 }}>
       {caps.map((c) => (
         <Tooltip key={c.key} title={c.tooltip}>
           <Chip
@@ -684,11 +685,7 @@ export default function ModelsSection() {
                 <ListItem
                   key={m.id}
                   divider={i < models.length - 1}
-                  sx={{
-                    gap: { xs: 1, sm: 2 },
-                    flexDirection: { xs: "column", sm: "row" },
-                    alignItems: { xs: "stretch", sm: "center" },
-                  }}
+                  sx={MODEL_CARD_SX}
                 >
                   <ListItemText
                     sx={{ minWidth: 0, m: 0 }}
@@ -770,12 +767,18 @@ export default function ModelsSection() {
                       </ModelHeader>
                     }
                   />
-                  {/* The buttons on the left, Think on the right. */}
-                  <Stack
-                    direction="row"
-                    sx={{ flexShrink: 0, alignItems: "center", justifyContent: "space-between", gap: 2 }}
-                  >
-                  {/* Star, delete, then Load / Unload. */}
+                  {/* The dropdown first, filling the line, then star, delete
+                      and Load / Unload at the end: the same line as Claude's
+                      rows. Every kind's row draws its connection's knobs
+                      through the shared ModelKnobs (and the shared
+                      ChoiceDropdown): basalt's connection gives one effort
+                      dropdown (None + the model's native levels, no Think
+                      switch — its None entry is how thinking is turned off),
+                      and the shared component draws it like every other
+                      kind's. */}
+                  <ModelRowControls
+                    knobs={<ModelKnobs kind={connector?.kind} id={m.id} capabilities={m.capabilities} settings={settingsFor(m.id)!} change={changeSetting} />}
+                    buttons={
                   <Stack direction="row" spacing={0.5} sx={{ flexShrink: 0 }}>
                     <DefaultButton id={m.id} current={connector?.defaultModel} change={changeDefault} />
                     {/* The server can only delete downloaded models, and not while loaded. */}
@@ -826,14 +829,8 @@ export default function ModelsSection() {
                       </Tooltip>
                     ) : null}
                   </Stack>
-                  {/* Every kind's row draws its connection's knobs through the
-                      shared ModelKnobs (and the shared ChoiceDropdown): basalt's
-                      connection gives one effort dropdown (None + the model's
-                      native levels, no Think switch — its None entry is how
-                      thinking is turned off), and the shared component draws it
-                      like every other kind's. */}
-                  <ModelKnobs kind={connector?.kind} id={m.id} capabilities={m.capabilities} settings={settingsFor(m.id)!} change={changeSetting} />
-                  </Stack>
+                    }
+                  />
                 </ListItem>
                 );
               })}
