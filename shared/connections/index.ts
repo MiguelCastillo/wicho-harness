@@ -10,12 +10,16 @@ export { readList, readProps } from "./llama.ts";
 
 // Every vendor module, in the order the kind-less questions try them (the
 // model list entry's shape, capabilitiesFromList) and in the order
-// validateShape merges their answers. Built when asked, never at module
-// load: index sits in an import cycle with the vendor modules' wires (see
-// basalt.ts), so a module's object may not be evaluated yet when index.ts
-// first runs; the references inside the functions below are read at call
-// time, when every module has finished.
-const vendorModules = (): Connection[] => [anthropic, llama, basalt];
+// validateShape merges their answers. basalt is tried before llama.cpp: its
+// list reader answers exactly what llama.cpp's reader answers for a
+// llama.cpp-shaped entry (it borrows the modality reading) and adds the
+// reasoning report only basalt servers send, so a basalt entry keeps its
+// report instead of stopping at the borrowed reading. Built when asked, never
+// at module load: index sits in an import cycle with the vendor modules'
+// wires (see basalt.ts), so a module's object may not be evaluated yet when
+// index.ts first runs; the references inside the functions below are read at
+// call time, when every module has finished.
+const vendorModules = (): Connection[] => [anthropic, basalt, llama];
 
 // The module for a connection kind; "llama" when left out, as everywhere.
 export const connection = (kind: Kind | undefined): Connection =>

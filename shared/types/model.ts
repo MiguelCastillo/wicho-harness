@@ -105,8 +105,14 @@ export interface Capabilities {
   // llama.cpp's: the reasoning_effort values its template renders distinctly,
   // lowest first. Not used for anything yet; empty for Qwen.
   reasoningEffortLevels?: string[];
-  // llama.cpp's: what the model's chat template can do (see TemplateProfile).
-  // Left out when the server did not answer; the llama connector fills it.
+  // The effort level the server says the model defaults to, when it reports
+  // one (basalt's list entry: reasoning.default_effort). Left out when the
+  // server said nothing; nothing is chosen from it yet.
+  defaultEffort?: string;
+  // What the model's chat template can do (see TemplateProfile). Left out
+  // when the server did not answer; the llama connector fills it from
+  // /props, and basalt's fills it from its list entry's reasoning report and
+  // /props's chat_template_caps.
   template?: TemplateProfile;
   // llama.cpp's: the text this server run reserves for "an image goes here"
   // (/props media_marker). Left out when the server did not say.
@@ -124,7 +130,10 @@ export interface TemplateProfile {
   // thinking back lets the server reuse its cache
   // (chat_template_caps.supports_preserve_reasoning).
   keepsThinking?: boolean;
-  // The reasoning_effort values the template renders distinctly, lowest first.
+  // The reasoning_effort values the template renders distinctly (llama.cpp's)
+  // or the model reports it supports (basalt's native reasoning list, in the
+  // order the server advertises it), lowest first where the server lists them
+  // that way. The Settings effort row's levels read this field.
   effortLevels?: string[];
   // The template takes tool definitions (supports_tools).
   takesTools?: boolean;

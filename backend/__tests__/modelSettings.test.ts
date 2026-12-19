@@ -14,8 +14,8 @@ vi.mock("node:os", async (importOriginal) => {
 });
 
 const { load, save } = await import("../sessions/store.ts");
-const { modelAnswer } = await import("../../shared/__tests__/capabilityFixtures.ts");
-const { forgetCapabilities } = await import("../../shared/api.ts");
+const { modelAnswer, BASALT_LIST_ENTRY, BASALT_PROPS } = await import("../../shared/__tests__/capabilityFixtures.ts");
+const { forgetCapabilities, listModelsAdmin } = await import("../../shared/api.ts");
 const { modelSettingRoutes } = await import("../models/models.ts");
 
 const invoke = async (method: string, body?: unknown) => {
@@ -124,5 +124,58 @@ describe("a model's settings, checked by its connection", () => {
     await withConnectors();
     await expect(invoke("PATCH", { model: "qwen-2", connectorId: "llama-c", thinkingLevel: 3 })).rejects.toThrow(/thinkingLevel must be text/);
     expect((await load()).models["qwen-2"]).toBeUndefined();
+  });
+});
+
+// With a basalt connector, the effort is checked against the model's own
+// reasoning report: the levels its list entry advertises (read by basalt's
+// module, kept in the model's capabilities), which include levels outside
+// the app's Effort union — "none" is one of them.
+describe("a basalt model's effort", () => {
+  const QWEN4 = "qwen4";
+  const withBasalt = async () => {
+    const store = await load();
+    store.connectors = [{ id: "basalt-c", kind: "basalt", name: "Basalt", url: "http://z", apiKey: "" } as any];
+    // A model nobody changed yet: each test starts from the bare saved settings.
+    store.models = {};
+    await save(store);
+    forgetCapabilities();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown) => {
+        const u = String(url);
+        if (u.includes("/props")) return new Response(JSON.stringify(BASALT_PROPS));
+        if (u.includes("/models")) return new Response(JSON.stringify({ object: "list", data: [BASALT_LIST_ENTRY] }));
+        return new Response("{}", { status: 404 });
+      }),
+    );
+    // The list first, as the page does: the entry's reasoning report is kept,
+    // so the ask for /props answers on top of it.
+    await listModelsAdmin("basalt-c", "basalt");
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("takes a level the model advertises, 'none' included, and saves it", async () => {
+    await withBasalt();
+    expect((await invoke("PATCH", { model: QWEN4, connectorId: "basalt-c", effort: "high" })).body).toMatchObject({ effort: "high" });
+    expect((await invoke("PATCH", { model: QWEN4, connectorId: "basalt-c", effort: "none" })).body).toMatchObject({ effort: "none" });
+    expect((await load()).models[QWEN4]).toMatchObject({ effort: "none" });
+  });
+
+  it("refuses a level the model doesn't advertise, even though the server takes it anyway", async () => {
+    await withBasalt();
+    await expect(invoke("PATCH", { model: QWEN4, connectorId: "basalt-c", effort: "medium" })).rejects.toThrow(/doesn't take effort medium/);
+    expect((await load()).models[QWEN4]).toBeUndefined();
+  });
+
+  it("clears the effort with null, and reads or saves no Think", async () => {
+    await withBasalt();
+    await invoke("PATCH", { model: QWEN4, connectorId: "basalt-c", effort: "low" });
+    expect((await invoke("PATCH", { model: QWEN4, connectorId: "basalt-c", effort: null })).body).toEqual({});
+    expect((await load()).models[QWEN4]).toEqual({});
+    // A think sent now is not read or saved: the Think switch is gone, and
+    // basalt's row carries the effort dropdown alone.
+    expect((await invoke("PATCH", { model: QWEN4, connectorId: "basalt-c", think: true })).body).toEqual({});
+    expect((await load()).models[QWEN4]).toEqual({});
   });
 });

@@ -1,8 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { MODELS, PLAIN_PROPS, QWEN_PROPS } from "./capabilityFixtures";
+import { BASALT_LIST_ENTRY, MODELS, PLAIN_PROPS, QWEN_PROPS } from "./capabilityFixtures";
 import { connection, optionsFor, readCapabilities, readProps, type ChoiceKnob, type Knob } from "../connections/index";
+import { readBasaltList } from "../connections/basalt";
 import type { Capabilities, Kind, ModelOptions } from "../types/index";
 
 // Every model-row dropdown entry a connection gives means what its tag says
@@ -25,10 +26,15 @@ const llamaCaps: (Capabilities | undefined)[] = [
 // Sample capabilities for every connection kind. A Record over Kind, so a new
 // kind doesn't type-check until it has samples here; the module-file check
 // below catches a connection module no kind reaches.
+// Basalt's samples include its own: the recorded basalt 0.9 native report read
+// by basalt's own reader. Its effortLevels list the native "none" too, which
+// basalt's dropdown filters out (None is it), so basalt's entries — the None
+// entry and the capitalized native levels — are checked through basalt's real
+// request fields under basalt's real caps shape, not only a llama-shaped one.
 const SAMPLE_CAPS: Record<Kind, (Capabilities | undefined)[]> = {
   anthropic: [undefined, ...Object.values(MODELS).map(readCapabilities), { adaptiveThinking: true, efforts: ["low", "high"] }],
   llama: llamaCaps,
-  basalt: llamaCaps,
+  basalt: [...llamaCaps, readBasaltList(BASALT_LIST_ENTRY)],
 };
 const SAMPLES = Object.entries(SAMPLE_CAPS) as [Kind, (Capabilities | undefined)[]][];
 
@@ -67,12 +73,14 @@ describe("model-row dropdown entries mean what their tag says", () => {
     }
   });
 
-  it("has dropdowns to check (Claude's Effort, llama's and basalt's Thinking)", () => {
+  it("has dropdowns to check (Claude's Effort, llama's Thinking, basalt's Effort)", () => {
     expect(knobs.some((k) => k.kind === "anthropic" && k.knob.key === "effort")).toBe(true);
-    for (const kind of ["llama", "basalt"] as const) {
-      expect(knobs.some((k) => k.kind === kind && k.knob.key === "thinkingLevel" && k.knob.entries.some((e) => e.meaning === "default"))).toBe(true);
-      expect(knobs.some((k) => k.kind === kind && k.knob.entries.some((e) => e.meaning === "level"))).toBe(true);
-    }
+    expect(knobs.some((k) => k.kind === "llama" && k.knob.key === "thinkingLevel" && k.knob.entries.some((e) => e.meaning === "default"))).toBe(true);
+    expect(knobs.some((k) => k.kind === "llama" && k.knob.entries.some((e) => e.meaning === "level"))).toBe(true);
+    // Basalt's dropdown has no Default entry — its None entry (off) is how
+    // thinking turns off — and lists the model's native levels.
+    expect(knobs.some((k) => k.kind === "basalt" && k.knob.key === "effort" && k.knob.entries.some((e) => e.meaning === "off"))).toBe(true);
+    expect(knobs.some((k) => k.kind === "basalt" && k.knob.entries.some((e) => e.meaning === "level"))).toBe(true);
   });
 
   it("llama's Default really sends its documented level where the template lists it", () => {

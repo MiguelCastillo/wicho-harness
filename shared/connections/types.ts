@@ -45,6 +45,27 @@ export interface PreferenceRow {
   defaultLevel?: string;
 }
 
+// Where this connection's server answers model management, as paths relative
+// to the server's URL. The backend's model-admin routes (backend/models/
+// modelAdmin.ts) ask this and never hardcode a vendor's paths; a path left
+// out is a feature the server does not have, and the routes refuse it (400)
+// instead of guessing: no `download` means no downloading, no `remove` means
+// nothing to delete, no `progress` means no live model-event stream.
+export interface AdminPaths {
+  // Lists the server's models (GET).
+  list: string;
+  // Loads a model ahead of a request (POST, body {model}).
+  load: string;
+  // Unloads a model (POST, body {model}).
+  unload: string;
+  // Starts a download in the background (POST), when the server downloads.
+  download?: string;
+  // Removes a model from the server (DELETE), when it can.
+  remove?: string;
+  // The server-sent events stream of model events (GET), when it has one.
+  progress?: string;
+}
+
 // What one dropdown entry means for thinking. The connection tags every entry
 // it gives; the page never shows or relabels the tag, it only draws the label.
 // Guard: shared/__tests__/choiceEntries.test.ts.
@@ -160,6 +181,12 @@ export interface Connection {
   // chat's stored model that this says no to is shown in a notice and never
   // replaced. Every connection answers; shared code never compares ids itself.
   listsModel(listed: readonly { id: string }[], id: string): boolean;
+  // Where the server answers model management (see AdminPaths): listing,
+  // loading, unloading, and downloading, removing and the event stream when
+  // the server has them. Left out: the connection has no model manager to
+  // call (Anthropic's API). Shared and backend code ask this and never
+  // hardcode a vendor's paths.
+  admin?: AdminPaths;
   // What the model list says about a model, before anything is asked (a list
   // entry as the server sent it).
   fromList(entry: any): Capabilities | undefined;

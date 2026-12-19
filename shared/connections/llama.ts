@@ -317,6 +317,16 @@ export const llama: Connection = {
   capabilitiesPath: (model) => `/props?model=${encodeURIComponent(model)}&autoload=false`,
   // llama.cpp lists every model it can serve, loaded or not, by exact id.
   listsModel: (listed, id) => listed.some((m) => m.id === id),
+  // The llama server's management API, the paths the backend's model-admin
+  // routes proxy to (they ask this and never hardcode them).
+  admin: {
+    list: "/models",
+    load: "/models/load",
+    unload: "/models/unload",
+    download: "/models",
+    remove: "/models",
+    progress: "/models/sse",
+  },
   fromList: readList,
   fromAnswer: readProps,
 

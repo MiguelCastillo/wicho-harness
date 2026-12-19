@@ -53,6 +53,7 @@ import AnthropicModels from "./AnthropicModels";
 import ModelKnobs, { type KnobChanges } from "./ModelKnobs";
 import ModelHeader from "./ModelHeader";
 import DefaultButton from "../shared/DefaultButton";
+import { connection } from "../../../shared/connections/index";
 import { getSavedModelsConnectorId, pickModelsConnector, setSavedModelsConnectorId } from "../../models/modelsConnector";
 import { modelNameParts } from "../../models/modelNameParts";
 import QuantDrawer from "./QuantDrawer";
@@ -275,7 +276,7 @@ export default function ModelsSection() {
       setDownloads((s) => (s[id]?.state === "downloading" ? finishedDownload(s, id) : s));
       // Show "Downloaded" with a check for a moment, then the plain label.
       setTimeout(() => setDownloads((s) => (s[id]?.state === "done" ? clearedDownload(s, id) : s)), 2000);
-      listModelsAdmin(cid)
+      listModelsAdmin(cid, connectorKind)
         .then((list) => {
           if (shownId.current === cid) setModels(list);
         })
@@ -294,7 +295,7 @@ export default function ModelsSection() {
     });
     const tick = setInterval(() => setNow(Date.now()), 1000);
     const poll = setInterval(() => {
-      listModelsAdmin(cid)
+      listModelsAdmin(cid, connectorKind)
         .then((list) => {
           // The server lists a model while it is still "downloading" (and as "incomplete" if left half-done): neither is finished.
           const ids = list.filter((m) => m.status !== "incomplete" && m.status !== "downloading").map((m) => m.id);
@@ -311,20 +312,31 @@ export default function ModelsSection() {
     };
   }, [anyDownloading, connectorId]);
   const connectorKind = connector?.kind;
+  // What the connection's server answers for model management, asked of its
+  // vendor module (shared/connections), never worked out here from a
+  // vendor's field. Undefined for a connection with no model manager to call
+  // (Anthropic's API, which lists its own); basalt's answer carries its own
+  // paths and no download, remove or event stream, so this page offers none
+  // of those for it.
+  const adminPaths = connector ? connection(connector.kind).admin : undefined;
   // The connection shown right now, so an action that finishes after the pick
   // changed can tell its answer is for another connection and drop it.
   const shownId = useRef<string | undefined>(undefined);
   shownId.current = connectorId;
   useEffect(() => {
-    if (!connectorId || connectorKind !== "llama") return;
+    // Every connection whose server manages its models (its vendor module
+    // lists the management paths); Anthropic's has none and lists its own
+    // (the branch above). If the pick changes before the answer comes, the
+    // answer is dropped.
+    if (!connectorId || !adminPaths) return;
     let stale = false;
-    listModelsAdmin(connectorId)
+    listModelsAdmin(connectorId, connectorKind)
       .then((list) => !stale && setModels(list))
       .catch((e) => !stale && setError(e.message));
     return () => {
       stale = true;
     };
-  }, [connectorId, connectorKind]);
+  }, [connectorId, connectorKind, adminPaths]);
 
   // The server's live word on loads: which models are loading and how far
   // along. When one ends (loaded, unloaded, sleeping) the list is read again.
@@ -333,30 +345,35 @@ export default function ModelsSection() {
   const readList = () => {
     const cid = connectorId;
     if (!cid) return;
-    listModelsAdmin(cid)
+    listModelsAdmin(cid, connectorKind)
       .then((list) => {
         if (shownId.current === cid) setModels(list);
       })
       .catch(() => {});
   };
-  const llamaId = connectorKind === "llama" ? connectorId : undefined;
-  const liveLoads = useModelLoad(llamaId, readList);
+  // The live word is the server's own event stream: only connections whose
+  // vendor module lists one get it (llama.cpp's is /models/sse). basalt has
+  // no such endpoint, so its rows take their load state from the list itself.
+  const streamId = adminPaths?.progress ? connectorId : undefined;
+  const liveLoads = useModelLoad(streamId, readList);
   const anyListLoading = (models ?? []).some((m) => m.status === "loading");
   useEffect(() => {
-    if (!llamaId || !anyListLoading) return;
+    if (!streamId || !anyListLoading) return;
     const poll = setInterval(readList, 1000);
     return () => clearInterval(poll);
-  }, [llamaId, anyListLoading]);
+  }, [streamId, anyListLoading]);
 
   // What Hugging Face says about the downloaded models, asked once the list is
   // on screen. The list draws first and the rows fill in when this arrives; a
   // failure just leaves them as they are. Asked again only when the set of
-  // models changes, not on each load or unload.
+  // models changes, not on each load or unload. Only for the llama servers:
+  // Hugging Face describes the GGUF repos they download; a basalt server's
+  // models are not HF repos.
   const [hfDetails, setHfDetails] = useState<Record<string, ModelDetails>>({});
   const idsKey = (models ?? []).map((m) => m.id).join(",");
   useEffect(() => {
     setHfDetails({});
-    if (!connectorId || !idsKey) return;
+    if (!connectorId || connectorKind !== "llama" || !idsKey) return;
     let stale = false;
     getInstalledModelDetails(connectorId, idsKey.split(",").slice(0, 50))
       .then((d) => !stale && setHfDetails(d))
@@ -364,7 +381,7 @@ export default function ModelsSection() {
     return () => {
       stale = true;
     };
-  }, [connectorId, idsKey]);
+  }, [connectorId, connectorKind, idsKey]);
 
   // Switches the connection this page shows: remembers it, and drops what the
   // previous one left on the page (the effect above then loads the new models).
@@ -432,7 +449,7 @@ export default function ModelsSection() {
       await (load ? loadModel : unloadModel)(cid, id);
       const want = load ? "loaded" : "unloaded";
       for (let i = 0; i < 120; i++) {
-        const list = await listModelsAdmin(cid);
+        const list = await listModelsAdmin(cid, connectorKind);
         // Stop polling if the page moved on to another connection.
         if (shownId.current !== cid) break;
         setModels(list);
@@ -618,24 +635,6 @@ export default function ModelsSection() {
           changeSetting={changeSetting}
           changeDefault={changeDefault}
         />
-      </Stack>
-    );
-  }
-
-  // Model management (downloading, loading, unloading) is llama.cpp's own API.
-  // A basalt server has its own management endpoints, not built yet (its
-  // module's notes), so there is no list to fetch: say so instead of waiting
-  // on a spinner that would never end.
-  if (connector?.kind === "basalt") {
-    return (
-      <Stack spacing={2}>
-        {picker}
-        <Paper variant="outlined" sx={{ p: 4, textAlign: "center" }}>
-          <Typography color="text.secondary">
-            Managing models on basalt servers is not built yet. Pick a llama.cpp connection to download, load or
-            unload models.
-          </Typography>
-        </Paper>
       </Stack>
     );
   }
@@ -827,6 +826,12 @@ export default function ModelsSection() {
                       </Tooltip>
                     ) : null}
                   </Stack>
+                  {/* Every kind's row draws its connection's knobs through the
+                      shared ModelKnobs (and the shared ChoiceDropdown): basalt's
+                      connection gives one effort dropdown (None + the model's
+                      native levels, no Think switch — its None entry is how
+                      thinking is turned off), and the shared component draws it
+                      like every other kind's. */}
                   <ModelKnobs kind={connector?.kind} id={m.id} capabilities={m.capabilities} settings={settingsFor(m.id)!} change={changeSetting} />
                   </Stack>
                 </ListItem>
@@ -860,7 +865,10 @@ export default function ModelsSection() {
             </List>
           </Paper>
 
-          {/* Explains the Thinking picker on each model's row, so it sits right under them. */}
+          {/* Explains the Think switch on each model's row, so it sits right under them.
+              Basalt rows have no Think switch (their effort dropdown's None entry is how
+              thinking is turned off), so the note is drawn for the other kinds only. */}
+          {connectorKind !== "basalt" && (
           <Stack spacing={1}>
             <Typography variant="body2" color="text.secondary">
               <b>Thinking</b> lets a reasoning model (like Qwen) work through the problem before it writes its answer.
@@ -879,8 +887,13 @@ export default function ModelsSection() {
               want to use tools.
             </Typography>
           </Stack>
+          )}
 
-          {/* Search section */}
+          {/* Search section: Hugging Face's GGUF models, what a llama server
+              downloads. A basalt server has no download endpoint (its
+              module's admin paths carry none), so the section is not drawn
+              for it. */}
+          {connectorKind === "llama" && (
           <Paper variant="outlined">
             <Box sx={{ p: 2 }}>
               <Typography variant="h6" sx={{ mb: 1.5 }}>
@@ -1064,6 +1077,7 @@ export default function ModelsSection() {
               )}
             </Box>
           </Paper>
+          )}
         </Stack>
       )}
     </Stack>

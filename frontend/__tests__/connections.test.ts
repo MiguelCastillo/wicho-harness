@@ -139,9 +139,15 @@ describe("llama.cpp's thinking level", () => {
       expect(k.entries.slice(1).map((l: any) => l.value)).not.toContain("");
     }
   });
-  it("is basalt's too", () => {
-    expect(connection("basalt").knobs(readProps(LEVELS_PROPS))).toEqual(knob(readProps(LEVELS_PROPS)));
-    expect(connection("basalt").validate({ thinkingLevel: "low", think: true })).toEqual({ thinkingLevel: "low" });
+  it("is not basalt's: basalt draws its own effort dropdown instead", () => {
+    // Basalt's knobs come from the model's own reasoning report, not from
+    // llama's: one effort knob (None + the native levels capitalized, no
+    // Default entry), and its settings check keeps the effort and drops
+    // llama's level and the old Think. See shared/__tests__/basaltModule.test.ts.
+    const basaltKnobs = connection("basalt").knobs(readProps(LEVELS_PROPS));
+    expect(basaltKnobs.map((k) => k.key)).toEqual(["effort"]);
+    expect((basaltKnobs[0] as any).entries.map((e: any) => e.value)).toEqual(["", "low", "medium", "xhigh"]);
+    expect(connection("basalt").validate({ thinkingLevel: "low", think: true, effort: "medium" })).toEqual({ effort: "medium" });
   });
 });
 

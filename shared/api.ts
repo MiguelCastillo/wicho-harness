@@ -353,8 +353,10 @@ export async function listModels(connectorId: string): Promise<Model[]> {
 }
 
 // The model entries of a list (the OpenAI-style one, or the admin one), as
-// Models with what each says it can do.
-async function readModels(connectorId: string, data: any[]): Promise<Model[]> {
+// Models with what each says it can do. `kind` is the connection's, so the
+// entries are read by that vendor's reader (a basalt entry's reasoning
+// report is basalt's to read); left out, every registered module is tried.
+async function readModels(connectorId: string, data: any[], kind?: Kind): Promise<Model[]> {
   const models = data.map((m) => {
     // The list says what each model can do (all of it for Claude, the images
     // for llama.cpp); keep it, so a request doesn't have to ask again.
@@ -380,12 +382,14 @@ async function readModels(connectorId: string, data: any[]): Promise<Model[]> {
       ...(capabilities ? { capabilities } : {}),
     };
   });
-  // A llama.cpp model that is loaded can say more (does its template think),
-  // asked once and kept; the others can't answer without being loaded.
+  // A loaded model that the list left saying nothing about can say more
+  // (does its template think), asked once and kept — of the connection's own
+  // server, through its connector; the others can't answer without being
+  // loaded.
   await Promise.all(
     models.map(async (m, i) => {
       if (m.status !== "loaded" || m.capabilities?.thinking !== undefined || data[i].capabilities) return;
-      const caps = await getCapabilities(connectorId, m.id);
+      const caps = await getCapabilities(connectorId, m.id, kind);
       if (caps) m.capabilities = caps;
     }),
   );
@@ -451,9 +455,10 @@ export function forgetCapabilities() {
   missed.clear();
 }
 
-// Model management endpoints (per-connector, at /api/c/<id>/models)
-export function listModelsAdmin(connectorId: string): Promise<Model[]> {
-  return call<{ data: any[] }>("GET", `/api/c/${connectorId}/models`).then((r) => readModels(connectorId, r.data));
+// Model management endpoints (per-connector, at /api/c/<id>/models). `kind`
+// is the connection's, so the list is read by that vendor's reader.
+export function listModelsAdmin(connectorId: string, kind?: Kind): Promise<Model[]> {
+  return call<{ data: any[] }>("GET", `/api/c/${connectorId}/models`).then((r) => readModels(connectorId, r.data, kind));
 }
 
 /** Hugging Face's details for downloaded models, by id; an id with nothing to say is missing. */
