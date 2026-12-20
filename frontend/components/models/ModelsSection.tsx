@@ -32,6 +32,7 @@ import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import StopIcon from "@mui/icons-material/Stop";
+import StarIcon from "@mui/icons-material/Star";
 import { alpha, useTheme } from "@mui/material/styles";
 import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import VideocamOutlinedIcon from "@mui/icons-material/VideocamOutlined";
@@ -191,6 +192,73 @@ function CapabilityChips({ result }: { result: Parameters<typeof modelCapabiliti
       ))}
     </Box>
   );
+}
+
+// The name a model's row draws: the id's author (e.g. "unsloth") as a prefix
+// on the family name, and the quant next to it at the same size, so the title
+// reads "unsloth/Qwen3.8-27B Q4_K_M" (the user chose the full size). Drawn
+// once so the list rows and the starred section's name can't drift apart.
+function modelTitle(id: string): { title: string; quant?: string } {
+  const { family, quant } = modelNameParts(id);
+  const first = id.split(":")[0];
+  const author = first.includes("/") ? first.split("/")[0] : "";
+  return { title: author ? `${author}/${family}` : family, quant };
+}
+
+// A model's load control, drawn once so the starred section's row and a list
+// row can't drift apart: one spinner for a load, drawn from the click
+// (loading) and the server's own state (loadBar), so a refresh keeps it; else
+// the Unload / Load button the model's status calls for, or nothing when the
+// status says neither. The percent rides on the tooltip and aria-label (this
+// control has no status chip); the ring is determinate only when the percent
+// is known, else indeterminate.
+function LoadControl({
+  id,
+  status,
+  loading,
+  loadBar,
+  onLoaded,
+}: {
+  id: string;
+  status: string;
+  loading: boolean;
+  loadBar: { percent: number | null } | null;
+  onLoaded: (id: string, load: boolean) => void;
+}) {
+  if (loading || loadBar) {
+    return (
+      <Tooltip title={loadBar?.percent != null ? `Loading ${loadBar.percent}%` : `Loading ${id}`}>
+        {/* The box keeps the icons lined up while the spinner shows. */}
+        <Box sx={{ minWidth: "2.125rem", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <CircularProgress
+            size="1rem"
+            variant={loadBar?.percent != null ? "determinate" : "indeterminate"}
+            value={loadBar?.percent ?? 0}
+            aria-label={loadBar?.percent != null ? `Loading ${id}: ${loadBar.percent}%` : `Loading ${id}`}
+          />
+        </Box>
+      </Tooltip>
+    );
+  }
+  if (status === "loaded") {
+    return (
+      <Tooltip title="Unload model">
+        <IconButton size="small" onClick={() => onLoaded(id, false)} aria-label={`Unload ${id}`}>
+          <StopIcon fontSize="small" />
+        </IconButton>
+      </Tooltip>
+    );
+  }
+  if (status === "unloaded") {
+    return (
+      <Tooltip title="Load model">
+        <IconButton size="small" onClick={() => onLoaded(id, true)} aria-label={`Load ${id}`}>
+          <PlayArrowIcon fontSize="small" />
+        </IconButton>
+      </Tooltip>
+    );
+  }
+  return null;
 }
 
 export default function ModelsSection() {
@@ -608,6 +676,151 @@ export default function ModelsSection() {
       });
   };
 
+  // The connection's starred (default) model, when the loaded list has it:
+  // the quick-access section above the list shows it as its own card, drawn
+  // with the same row the list draws (modelRow). Nothing new is asked of the
+  // server; the list and the settings above feed it. Not drawn while the list
+  // loads (models is null then), when nothing is starred, or when the starred
+  // id is not in the list.
+  const defaultId = connector?.defaultModel;
+  const starred = models && defaultId ? (models.find((m) => m.id === defaultId) ?? null) : null;
+
+  // One model's row as drawn on Settings → Models: the name with its details
+  // and chips, the knob, and the star, delete and Load / Unload buttons. The
+  // list and the starred section both draw their rows with this, so the two
+  // can't drift apart.
+  const modelRow = (m: Model, { divider, key }: { divider: boolean; key: string }) => {
+    const merged = mergeInstalledDetails(m.details, hfDetails[m.id], m.status === "loaded");
+    // The id's author as a prefix on the name, and the quant next to it at the same size.
+    const { title, quant } = modelTitle(m.id);
+    const open = !!expanded[m.id];
+    const loadBar = loadBarFor(m.status, liveLoads[m.id]);
+    return (
+      // On a phone each model is a small card: the name on top, the
+      // buttons and Think, and the details below the name once the
+      // title is tapped. On a wider screen it's one row, as before.
+      <ListItem key={key} divider={divider} sx={MODEL_CARD_SX}>
+        <ListItemText
+          sx={{ minWidth: 0, m: 0 }}
+          primary={
+            <ModelHeader
+              // The capability chips below are the labels now, so
+              // the row's right end carries no icons of its own.
+              // On a phone the chevron sits there, at the row's right
+              // end on the name's first line; the name wraps under
+              // itself and never pushes the chevron down. On a wider
+              // screen it sits right after the name instead (below).
+              end={
+                <Box
+                  sx={{ display: { xs: "flex", sm: "none" }, alignItems: "center", cursor: "pointer" }}
+                  onClick={() => setExpanded((s) => ({ ...s, [m.id]: !open }))}
+                >
+                  {open ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
+                </Box>
+              }
+            >
+              {/* The name toggles the details below it. */}
+              <Stack
+                component="button"
+                type="button"
+                direction="row"
+                spacing={1}
+                useFlexGap
+                sx={{
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  border: 0,
+                  bgcolor: "transparent",
+                  p: 0,
+                  m: 0,
+                  font: "inherit",
+                  color: "inherit",
+                  textAlign: "left",
+                  cursor: "pointer",
+                }}
+                aria-expanded={open}
+                aria-label={`${open ? "Hide" : "Show"} details of ${title}`}
+                onClick={() => setExpanded((s) => ({ ...s, [m.id]: !open }))}
+              >
+                <Typography sx={{ overflowWrap: "anywhere" }}>{title}</Typography>
+                {/* The quant at the same size and color as the name,
+                    by the user's choice. */}
+                {quant && <Typography sx={{ overflowWrap: "anywhere" }}>{quant}</Typography>}
+                {/* On a wider screen the chevron stays next to the
+                    name, not at the row's far end. */}
+                <Box sx={{ display: { xs: "none", sm: "flex" }, alignItems: "center" }}>
+                  {open ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
+                </Box>
+              </Stack>
+              <Collapse in={open} unmountOnExit>
+                {/* Context and source on one wrapping line.
+                    n/a: unloaded and started without --ctx-size, so
+                    the server doesn't say until it's loaded (see
+                    contextSize).
+                    "preset": defined in the server's preset file; "cache": downloaded. */}
+                <Box sx={{ overflowWrap: "anywhere", mt: 0.5 }}>
+                  {[
+                    contextSummary(m.contextSize, merged.contextLength) ??
+                      (m.contextSize ? `${m.contextSize.toLocaleString()}-token context` : "Context n/a"),
+                    m.source,
+                    // Parameters and size: the server's when it says, else Hugging Face's.
+                    merged.parameters && `${merged.parameters} parameters`,
+                    // No list of the repo's other quantizations: the
+                    // quant the user downloaded is in the title, and
+                    // Hugging Face models' section covers the rest.
+                    detailLine({ sizeBytes: merged.sizeBytes }),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Box>
+              </Collapse>
+              {/* The capability chips stay visible: below the name
+                  when collapsed, below the details when expanded. */}
+              <CapabilityChips result={{ id: m.id, details: merged }} />
+            </ModelHeader>
+          }
+        />
+        {/* The dropdown first, filling the line, then star, delete
+            and Load / Unload at the end: the same line as Claude's
+            rows. Every kind's row draws its connection's knobs
+            through the shared ModelKnobs (and the shared
+            ChoiceDropdown): basalt's connection gives one effort
+            dropdown (None + the model's native levels, no Think
+            switch — its None entry is how thinking is turned off),
+            and the shared component draws it like every other
+            kind's. */}
+        <ModelRowControls
+          knobs={<ModelKnobs kind={connector?.kind} id={m.id} capabilities={m.capabilities} settings={settingsFor(m.id)!} change={changeSetting} />}
+          buttons={
+            <Stack direction="row" spacing={0.5} sx={{ flexShrink: 0 }}>
+              <DefaultButton id={m.id} current={connector?.defaultModel} change={changeDefault} />
+              {/* The server can only delete downloaded models, and not while loaded. */}
+              {m.canRemove && m.status !== "loaded" ? (
+                <Tooltip title="Delete model">
+                  <IconButton
+                    size="small"
+                    onClick={() => setDeleting(m.id)}
+                    aria-label={`Delete ${m.id}`}
+                  >
+                    <DeleteOutlinedIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              ) : null}
+              {/* The span keeps the tooltip working while the button is disabled. */}
+              <LoadControl
+                id={m.id}
+                status={m.status}
+                loading={!!loading[m.id]}
+                loadBar={loadBar}
+                onLoaded={setLoaded}
+              />
+            </Stack>
+          }
+        />
+      </ListItem>
+    );
+  };
+
   // Picks which connection's models to show; it doesn't change the active one.
   const picker = connectors && connectors.length > 0 && (
     <TextField
@@ -665,175 +878,26 @@ export default function ModelsSection() {
         !error && <CircularProgress sx={{ alignSelf: "center" }} />
       ) : (
         <Stack spacing={2}>
+          {/* Quick access to the connection's starred (default) model: the
+              same row the list draws, in its own card under a small label. */}
+          {starred && (
+            <Paper variant="outlined">
+              <Stack direction="row" spacing={0.5} sx={{ alignItems: "center", px: { xs: 2.5, sm: 3 }, pt: 2 }}>
+                <StarIcon fontSize="small" color="primary" />
+                <Typography variant="body2" color="text.secondary">
+                  Starred model
+                </Typography>
+              </Stack>
+              <List disablePadding>
+                {modelRow(starred, { divider: false, key: starred.id })}
+              </List>
+            </Paper>
+          )}
+
           {/* Model list */}
           <Paper variant="outlined">
             <List disablePadding>
-              {models.map((m, i) => {
-                const { family, quant } = modelNameParts(m.id);
-                const author = m.id.split(":")[0].includes("/") ? m.id.split(":")[0].split("/")[0] : "";
-                const merged = mergeInstalledDetails(m.details, hfDetails[m.id], m.status === "loaded");
-                // The id's author (e.g. "unsloth") as a prefix on the name, and
-                // the quant next to it at the same size, so the title reads
-                // "unsloth/Qwen3.8-27B Q4_K_M" (the user chose the full size).
-                const title = author ? `${author}/${family}` : family;
-                const open = !!expanded[m.id];
-                const loadBar = loadBarFor(m.status, liveLoads[m.id]);
-                return (
-                // On a phone each model is a small card: the name on top, the
-                // buttons and Think, and the details below the name once the
-                // title is tapped. On a wider screen it's one row, as before.
-                <ListItem
-                  key={m.id}
-                  divider={i < models.length - 1}
-                  sx={MODEL_CARD_SX}
-                >
-                  <ListItemText
-                    sx={{ minWidth: 0, m: 0 }}
-                    primary={
-                      <ModelHeader
-                        // The capability chips below are the labels now, so
-                        // the row's right end carries no icons of its own.
-                        // On a phone the chevron sits there, at the row's right
-                        // end on the name's first line; the name wraps under
-                        // itself and never pushes the chevron down. On a wider
-                        // screen it sits right after the name instead (below).
-                        end={
-                          <Box
-                            sx={{ display: { xs: "flex", sm: "none" }, alignItems: "center", cursor: "pointer" }}
-                            onClick={() => setExpanded((s) => ({ ...s, [m.id]: !open }))}
-                          >
-                            {open ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
-                          </Box>
-                        }
-                      >
-                        {/* The name toggles the details below it. */}
-                        <Stack
-                          component="button"
-                          type="button"
-                          direction="row"
-                          spacing={1}
-                          useFlexGap
-                          sx={{
-                            alignItems: "center",
-                            flexWrap: "wrap",
-                            border: 0,
-                            bgcolor: "transparent",
-                            p: 0,
-                            m: 0,
-                            font: "inherit",
-                            color: "inherit",
-                            textAlign: "left",
-                            cursor: "pointer",
-                          }}
-                          aria-expanded={open}
-                          aria-label={`${open ? "Hide" : "Show"} details of ${title}`}
-                          onClick={() => setExpanded((s) => ({ ...s, [m.id]: !open }))}
-                        >
-                          <Typography sx={{ overflowWrap: "anywhere" }}>{title}</Typography>
-                          {/* The quant at the same size and color as the name,
-                              by the user's choice. */}
-                          {quant && <Typography sx={{ overflowWrap: "anywhere" }}>{quant}</Typography>}
-                          {/* On a wider screen the chevron stays next to the
-                              name, not at the row's far end. */}
-                          <Box sx={{ display: { xs: "none", sm: "flex" }, alignItems: "center" }}>
-                            {open ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
-                          </Box>
-                        </Stack>
-                        <Collapse in={open} unmountOnExit>
-                          {/* Context and source on one wrapping line.
-                              n/a: unloaded and started without --ctx-size, so
-                              the server doesn't say until it's loaded (see
-                              contextSize).
-                              "preset": defined in the server's preset file; "cache": downloaded. */}
-                          <Box sx={{ overflowWrap: "anywhere", mt: 0.5 }}>
-                            {[
-                              contextSummary(m.contextSize, merged.contextLength) ??
-                                (m.contextSize ? `${m.contextSize.toLocaleString()}-token context` : "Context n/a"),
-                              m.source,
-                              // Parameters and size: the server's when it says, else Hugging Face's.
-                              merged.parameters && `${merged.parameters} parameters`,
-                              // No list of the repo's other quantizations: the
-                              // quant the user downloaded is in the title, and
-                              // Hugging Face models' section covers the rest.
-                              detailLine({ sizeBytes: merged.sizeBytes }),
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </Box>
-                        </Collapse>
-                        {/* The capability chips stay visible: below the name
-                            when collapsed, below the details when expanded. */}
-                        <CapabilityChips result={{ id: m.id, details: merged }} />
-                      </ModelHeader>
-                    }
-                  />
-                  {/* The dropdown first, filling the line, then star, delete
-                      and Load / Unload at the end: the same line as Claude's
-                      rows. Every kind's row draws its connection's knobs
-                      through the shared ModelKnobs (and the shared
-                      ChoiceDropdown): basalt's connection gives one effort
-                      dropdown (None + the model's native levels, no Think
-                      switch — its None entry is how thinking is turned off),
-                      and the shared component draws it like every other
-                      kind's. */}
-                  <ModelRowControls
-                    knobs={<ModelKnobs kind={connector?.kind} id={m.id} capabilities={m.capabilities} settings={settingsFor(m.id)!} change={changeSetting} />}
-                    buttons={
-                  <Stack direction="row" spacing={0.5} sx={{ flexShrink: 0 }}>
-                    <DefaultButton id={m.id} current={connector?.defaultModel} change={changeDefault} />
-                    {/* The server can only delete downloaded models, and not while loaded. */}
-                    {m.canRemove && m.status !== "loaded" ? (
-                      <Tooltip title="Delete model">
-                        <IconButton
-                          size="small"
-                          onClick={() => setDeleting(m.id)}
-                          aria-label={`Delete ${m.id}`}
-                        >
-                          <DeleteOutlinedIcon fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
-                    ) : null}
-                    {/* The span keeps the tooltip working while the button is disabled. */}
-                    {loading[m.id] || loadBar ? (
-                      /* One spinner for a load, drawn from the click (loading)
-                         and the server's own state (loadBar), so a refresh keeps
-                         it. This card has no status chip, so the percent rides on
-                         the tooltip and aria-label; the ring is determinate only
-                         when the percent is known, else indeterminate. The slot
-                         keeps the icons lined up. */
-                      <Tooltip
-                        title={loadBar?.percent != null ? `Loading ${loadBar.percent}%` : `Loading ${m.id}`}
-                      >
-                        <Box sx={{ minWidth: "2.125rem", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                          <CircularProgress
-                            size="1rem"
-                            variant={loadBar?.percent != null ? "determinate" : "indeterminate"}
-                            value={loadBar?.percent ?? 0}
-                            aria-label={
-                              loadBar?.percent != null ? `Loading ${m.id}: ${loadBar.percent}%` : `Loading ${m.id}`
-                            }
-                          />
-                        </Box>
-                      </Tooltip>
-                    ) : m.status === "loaded" ? (
-                      <Tooltip title="Unload model">
-                        <IconButton size="small" onClick={() => setLoaded(m.id, false)} aria-label={`Unload ${m.id}`}>
-                          <StopIcon fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
-                    ) : m.status === "unloaded" ? (
-                      <Tooltip title="Load model">
-                        <IconButton size="small" onClick={() => setLoaded(m.id, true)} aria-label={`Load ${m.id}`}>
-                          <PlayArrowIcon fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
-                    ) : null}
-                  </Stack>
-                    }
-                  />
-                </ListItem>
-                );
-              })}
+              {models.map((m, i) => modelRow(m, { divider: i < models.length - 1, key: m.id }))}
 
               {/* Delete confirmation dialog - outside the list */}
               {deleting && (
