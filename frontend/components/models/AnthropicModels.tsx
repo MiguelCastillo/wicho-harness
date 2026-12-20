@@ -10,6 +10,7 @@ import {
   Stack,
   Typography,
 } from "@mui/material";
+import StarIcon from "@mui/icons-material/Star";
 import DefaultButton from "../shared/DefaultButton";
 import { type ModelSettings, listModels } from "../../../shared/api";
 import type { Connector, Model } from "../../../shared/types/index";
@@ -41,6 +42,50 @@ export default function AnthropicModels({
       .catch((e) => setError(e.message));
   }, [connector.id]);
 
+  // The connection's starred (default) model, when the list has it: the
+  // quick-access section above the list shows it as its own card, drawn with
+  // the same row the list draws (modelRow), so its Effort picker is one tap
+  // away. Nothing new is asked of the server; the list and the settings above
+  // feed it. Not drawn while the list loads (models is null then), when
+  // nothing is starred, or when the starred id is not in the list. The same
+  // rule the server models page follows: the section is about the star, not
+  // about the connection's kind.
+  const starred = models && connector.defaultModel ? (models.find((m) => m.id === connector.defaultModel) ?? null) : null;
+
+  // One model's row as drawn on Settings → Models: the name with its details,
+  // the Effort knob and the star. The list and the starred section both draw
+  // their rows with this, so the two can't drift apart. (There is no load or
+  // delete here: Anthropic runs the models.)
+  const modelRow = (m: Model, { divider, key }: { divider: boolean; key: string }) => (
+    // A small card on a phone (details, then star and Effort); one row on a wider screen.
+    <ListItem key={key} divider={divider} sx={MODEL_CARD_SX}>
+      <ListItemText
+        sx={{ minWidth: 0, m: 0 }}
+        slotProps={{ primary: { sx: { overflowWrap: "anywhere" } }, secondary: { sx: { overflowWrap: "anywhere" } } }}
+        primary={<ModelHeader capabilities={m.capabilities}>{m.name ?? m.id}</ModelHeader>}
+        secondary={
+          <>
+            <Typography component="span" variant="body2" sx={{ fontFamily: "monospace" }}>
+              {m.id}
+            </Typography>
+            {m.contextSize ? ` · ${m.contextSize.toLocaleString()}-token context` : ""}
+            {lifecycleNote(m.capabilities) && (
+              <Typography component="span" variant="body2" color="warning.main" sx={{ display: "block", mt: 0.5 }}>
+                {lifecycleNote(m.capabilities)}
+              </Typography>
+            )}
+          </>
+        }
+      />
+      {/* Effort, when this model takes it (its own capabilities say),
+          then the star at the end. */}
+      <ModelRowControls
+        knobs={<ModelKnobs kind="anthropic" id={m.id} capabilities={m.capabilities} settings={settingsFor(m.id)} change={changeSetting} />}
+        buttons={<DefaultButton id={m.id} current={connector.defaultModel} change={changeDefault} />}
+      />
+    </ListItem>
+  );
+
   return (
     <Stack spacing={2}>
       <Box>
@@ -54,43 +99,29 @@ export default function AnthropicModels({
       {!models ? (
         !error && <CircularProgress sx={{ alignSelf: "center" }} />
       ) : (
-        <Paper variant="outlined">
-          <List disablePadding>
-            {models.map((m, i) => (
-              // A small card on a phone (details, then star and Effort); one row on a wider screen.
-              <ListItem
-                key={m.id}
-                divider={i < models.length - 1}
-                sx={MODEL_CARD_SX}
-              >
-                <ListItemText
-                  sx={{ minWidth: 0, m: 0 }}
-                  slotProps={{ primary: { sx: { overflowWrap: "anywhere" } }, secondary: { sx: { overflowWrap: "anywhere" } } }}
-                  primary={<ModelHeader capabilities={m.capabilities}>{m.name ?? m.id}</ModelHeader>}
-                  secondary={
-                    <>
-                      <Typography component="span" variant="body2" sx={{ fontFamily: "monospace" }}>
-                        {m.id}
-                      </Typography>
-                      {m.contextSize ? ` · ${m.contextSize.toLocaleString()}-token context` : ""}
-                      {lifecycleNote(m.capabilities) && (
-                        <Typography component="span" variant="body2" color="warning.main" sx={{ display: "block", mt: 0.5 }}>
-                          {lifecycleNote(m.capabilities)}
-                        </Typography>
-                      )}
-                    </>
-                  }
-                />
-                {/* Effort, when this model takes it (its own capabilities say),
-                    then the star at the end. */}
-                <ModelRowControls
-                  knobs={<ModelKnobs kind="anthropic" id={m.id} capabilities={m.capabilities} settings={settingsFor(m.id)} change={changeSetting} />}
-                  buttons={<DefaultButton id={m.id} current={connector.defaultModel} change={changeDefault} />}
-                />
-              </ListItem>
-            ))}
-          </List>
-        </Paper>
+        <Stack spacing={2}>
+          {/* Quick access to the connection's starred (default) model: the
+              same row the list draws, in its own card under a small label —
+              the same card the server models page puts on top. */}
+          {starred && (
+            <Paper variant="outlined">
+              <Stack direction="row" spacing={0.5} sx={{ alignItems: "center", px: { xs: 2.5, sm: 3 }, pt: 2 }}>
+                <StarIcon fontSize="small" color="primary" />
+                <Typography variant="body2" color="text.secondary">
+                  Starred model
+                </Typography>
+              </Stack>
+              <List disablePadding>{modelRow(starred, { divider: false, key: starred.id })}</List>
+            </Paper>
+          )}
+
+          {/* Model list */}
+          <Paper variant="outlined">
+            <List disablePadding>
+              {models.map((m, i) => modelRow(m, { divider: i < models.length - 1, key: m.id }))}
+            </List>
+          </Paper>
+        </Stack>
       )}
 
       {/* Explains the Effort picker on each model's row, so it sits right under them. */}
