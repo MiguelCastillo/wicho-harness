@@ -70,10 +70,10 @@
       "reason": "Read-only inspection commands that change nothing. A redirect (< or >) anywhere in the command means it writes, so it is not covered."
     },
     {
-      "pattern": "^(?:npx\\s+tsc\\s+--noEmit|npm\\s+run\\s+(?:test:affected|build:frontend))(?=\\s|$)",
+      "pattern": "^(?:npx\\s+tsc\\s+--noEmit|npm\\s+run\\s+(?:test:affected|test:integration|build:frontend)|npx\\s+vitest\\s+run)(?=\\s|$)",
       "effect": "allow",
       "label": "This project's checks",
-      "reason": "The project's own typecheck and build checks: they only read and build."
+      "reason": "The project's own typecheck, test suites and build checks: they only read, build and test."
     },
     {
       "pattern": "^git(?:\\s+-[cC]\\s+\\S+|\\s+--[\\w-]+(?:=\\S+)?)*\\s+(?:fetch|checkout|switch|branch|stash\\s+(?:list|show))(?=\\s|$)",
