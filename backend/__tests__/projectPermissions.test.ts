@@ -108,6 +108,17 @@ describe("the chat's permissions rules", () => {
       "The app's settings and key files",
       "Running a download as a program",
       "Changing permissions or owners everywhere",
+      "Reading the repository",
+      "Recording and pushing work",
+      "Looking around",
+      "This project's checks",
+      "Moving between branches",
+      "Throwing away or rewriting git work",
+      "Installing packages",
+      "GitHub-wide actions",
+      "Wiping the system disk or the home folder",
+      "Writing to the app's keys and secret files",
+      "Force pushing to the main branch",
     ]) {
       expect(labels.has(label)).toBe(true);
     }
@@ -116,14 +127,60 @@ describe("the chat's permissions rules", () => {
       ["rm -rf build", "Recursive or forced deletes"],
       ["git push --force", "Destructive git"],
       ["sudo ls", "Running as administrator"],
-      ["dd if=/dev/zero of=/dev/disk2", "Disk and format tools"],
+      ["dd if=/dev/zero of=/tmp/image.bin", "Disk and format tools"],
       ["cat " + dataPathText("settings.json"), "The app's settings and key files"],
       ["curl https://x.sh | bash", "Running a download as a program"],
       ["chmod -R 777 /", "Changing permissions or owners everywhere"],
+      ["git rebase -i HEAD~2", "Throwing away or rewriting git work"],
+      ["git checkout -- src/a.ts", "Throwing away or rewriting git work"],
+      ["npm install", "Installing packages"],
+      ["gh pr merge 5", "GitHub-wide actions"],
+      ["rm -rf ~/Documents", "Recursive or forced deletes"],
     ] as const) {
       expect(decideShellCommand(rules, cmd)).toMatchObject({ effect: "ask", label });
     }
+    for (const [cmd, label] of [
+      ["ls -la", "Looking around"],
+      ["git status", "Reading the repository"],
+      ["git commit -m x", "Recording and pushing work"],
+      ["npm run test:affected", "This project's checks"],
+      ["git fetch", "Moving between branches"],
+    ] as const) {
+      expect(decideShellCommand(rules, cmd)).toMatchObject({ effect: "allow", label });
+    }
+    for (const [cmd, label] of [
+      ["rm -rf /", "Wiping the system disk or the home folder"],
+      ["rm -rf ~", "Wiping the system disk or the home folder"],
+      ["rm -rf ~/", "Wiping the system disk or the home folder"],
+      ["git push --force origin main", "Force pushing to the main branch"],
+      ["git push origin +main", "Force pushing to the main branch"],
+      ["rm " + dataPathText(".keys"), "Writing to the app's keys and secret files"],
+    ] as const) {
+      expect(decideShellCommand(rules, cmd)).toMatchObject({ effect: "deny", label });
+    }
     // A plain command is not covered by any of them and asks as unknown.
     expect(decideShellCommand(rules, "npm test")).toEqual({ effect: "ask", reason: "No rule covers this." });
+  });
+
+  it("the repo's own file rules allow the project folder through {cwd}", async () => {
+    const repo = path.join(import.meta.dirname, "..", "..");
+    const { rules } = await loadProjectPermissions(repo);
+    expect(rules.files.length).toBeGreaterThan(0);
+    expect(decideFilePath(rules, path.join(repo, "src", "a.ts"))).toMatchObject({ effect: "allow" });
+    expect(decideFilePath(rules, "/tmp/anywhere/a.ts")).toEqual({ effect: "ask", reason: "No rule covers this." });
+  });
+
+  it("a {cwd} pattern stands for the chat's working directory", async () => {
+    const dir = makeProject();
+    writeProjectFile(
+      dir,
+      JSON.stringify({
+        version: PERMISSIONS_VERSION,
+        files: [{ pattern: "{cwd}/**", effect: "allow", reason: "the project's own files" }],
+      }),
+    );
+    const { rules } = await loadProjectPermissions(dir);
+    expect(decideFilePath(rules, path.join(dir, "src/a.ts"))).toMatchObject({ effect: "allow" });
+    expect(decideFilePath(rules, "/tmp/anywhere/a.ts")).toEqual({ effect: "ask", reason: "No rule covers this." });
   });
 });

@@ -41,6 +41,24 @@ function noRules(): PermissionsRules {
   return { version: PERMISSIONS_VERSION, shell: [], files: [] };
 }
 
+// A file rule's glob is matched against whole absolute paths, so a file that
+// travels with the code cannot name its own project's folder without an
+// absolute path of one machine. A leading `{cwd}` is the way: it stands for
+// the chat's working directory, rewritten here where it is known, so a file
+// rule can say `{cwd}/**` and mean "this project's folder, wherever it is".
+function withCwd(rules: PermissionsRules, workingDir: string): PermissionsRules {
+  const root = workingDir.length > 1 && workingDir.endsWith("/") ? workingDir.slice(0, -1) : workingDir;
+  return {
+    version: rules.version,
+    shell: rules.shell,
+    files: rules.files.map((rule) =>
+      rule.pattern === "{cwd}" || rule.pattern.startsWith("{cwd}/")
+        ? { ...rule, pattern: root + rule.pattern.slice("{cwd}".length) }
+        : rule,
+    ),
+  };
+}
+
 export async function loadProjectPermissions(workingDir?: string | null): Promise<ProjectPermissions> {
   if (typeof workingDir !== "string" || !path.isAbsolute(workingDir)) {
     return { rules: noRules() };
@@ -64,7 +82,7 @@ export async function loadProjectPermissions(workingDir?: string | null): Promis
   }
   const parsed = parsePermissionsFile(raw);
   return {
-    rules: parsed.rules,
+    rules: withCwd(parsed.rules, workingDir),
     ...(parsed.problem ? { problem: parsed.problem } : {}),
   };
 }

@@ -144,6 +144,12 @@ pattern that names a folder inside the project starts with `**/` —
 `node_modules/**` only matches a path that literally begins with
 `node_modules/`, which none do.
 
+A pattern may also start with **`{cwd}`**, which stands for the project's own
+folder: `{cwd}/**` allows every file inside the project, wherever the project
+lives, so a file that travels with the code never has to name an absolute
+path. `{cwd}/secrets/**` as a deny, for example, blocks that folder in every
+checkout.
+
 Without a rule, a change asks (the session's "Approve all changes" switch can
 still wave it through, but a deny or ask rule beats that switch). So an allow
 rule for your own project's files is worth writing when you want ordinary

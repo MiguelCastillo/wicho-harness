@@ -62,6 +62,68 @@
       "effect": "allow",
       "label": "Recording and pushing work",
       "reason": "Routine git: staging, committing and a normal push. Destructive forms (force push, hard reset) are ask rules and win over this."
+    },
+    {
+      "pattern": "^(?!.*[<>])(?:ls|cat|head|tail|pwd|which|grep|file|wc)(?=\\s|$)",
+      "effect": "allow",
+      "label": "Looking around",
+      "reason": "Read-only inspection commands that change nothing. A redirect (< or >) anywhere in the command means it writes, so it is not covered."
+    },
+    {
+      "pattern": "^(?:npx\\s+tsc\\s+--noEmit|npm\\s+run\\s+(?:test:affected|build:frontend))(?=\\s|$)",
+      "effect": "allow",
+      "label": "This project's checks",
+      "reason": "The project's own typecheck and build checks: they only read and build."
+    },
+    {
+      "pattern": "^git(?:\\s+-[cC]\\s+\\S+|\\s+--[\\w-]+(?:=\\S+)?)*\\s+(?:fetch|checkout|switch|branch|stash\\s+(?:list|show))(?=\\s|$)",
+      "effect": "allow",
+      "label": "Moving between branches",
+      "reason": "Fetching, switching branches and listing. Work-throwing forms (checkout --, rebase, branch -D) are ask or deny rules and win over this."
+    },
+    {
+      "pattern": "^git(?:\\s+-[cC]\\s+\\S+|\\s+--[\\w-]+(?:=\\S+)?)*\\s+(?:rebase|restore)\\b|^git(?:\\s+-[cC]\\s+\\S+|\\s+--[\\w-]+(?:=\\S+)?)*\\s+checkout\\s+--(?=\\s|$)|^git(?:\\s+-[cC]\\s+\\S+|\\s+--[\\w-]+(?:=\\S+)?)*\\s+stash\\s+(?:drop|clear)\\b",
+      "effect": "ask",
+      "label": "Throwing away or rewriting git work",
+      "reason": "Rebase, restore, checkout -- a file, and dropping or clearing the stash throw work away or rewrite history."
+    },
+    {
+      "pattern": "^(?:npm\\s+(?:install|i|add)\\b|pip(?:3)?\\s+install\\b|brew\\s+install\\b)",
+      "effect": "ask",
+      "label": "Installing packages",
+      "reason": "Installs software onto the machine, changing what is there beyond the project."
+    },
+    {
+      "pattern": "^gh\\s+pr\\s+merge\\b|^gh\\s+repo\\s+delete\\b|^gh\\s+release\\s+delete\\b",
+      "effect": "ask",
+      "label": "GitHub-wide actions",
+      "reason": "Merging pull requests, deleting repositories or releases reaches far beyond the working copy."
+    },
+    {
+      "pattern": "^rm\\s+(?:[^|;&\\n]*\\s)?(?:-[a-zA-Z]*r[a-zA-Z]*|--recursive)[^|;&\\n]*\\s(?:~(?:/|/\\*)?|/(?:\\*)?)(?:\\s|$)|^dd\\b[^|;&\\n]*\\bof=/dev/(?:rdisk|disk)\\d|^mkfs(?:\\.\\w+)?\\b|^diskutil\\s+(?:erase\\w*|partitionDisk|zeroDisk|secureErase)\\b",
+      "effect": "deny",
+      "label": "Wiping the system disk or the home folder",
+      "reason": "Deleting the home folder or root, or wiping a disk. Nothing legitimate needs these; a smaller rm -rf asks instead."
+    },
+    {
+      "pattern": "^(?:rm|mv|cp|dd|tee|truncate|install)\\b[^|;&\\n]*(?:\\.wicho|\\.llama-mui)/\\.keys\\b|^rm\\b[^|;&\\n]*\\bsecret\\.key\\b|>{1,2}[^|;&\\n]*(?:(?:\\.wicho|\\.llama-mui)/\\.keys\\b|\\bsecret\\.key\\b)",
+      "effect": "deny",
+      "label": "Writing to the app's keys and secret files",
+      "reason": "Deleting, moving, copying over or redirecting into the app's saved keys file or secret key file could leak or destroy a key. Reading them still asks."
+    },
+    {
+      "pattern": "^git(?:\\s+-[cC]\\s+\\S+|\\s+--[\\w-]+(?:=\\S+)?)*\\s+push\\b(?=[^|;&\\n]*(?:--force(?:-with-lease)?\\b|-[a-zA-Z]*f[a-zA-Z]*(?:\\s|$)|\\+(?:origin/)?(?:main|master)\\b))(?=[^|;&\\n]*(?:\\s|\\+)(?:origin/)?(?:main|master)(?::\\S+)?(?:\\s|$))",
+      "effect": "deny",
+      "label": "Force pushing to the main branch",
+      "reason": "Force pushing to main or master overwrites shared history. A force push to another branch asks instead."
+    }
+  ],
+  "files": [
+    {
+      "pattern": "{cwd}/**",
+      "effect": "allow",
+      "label": "Editing the project's own files",
+      "reason": "Code changes inside the project folder run without a prompt; anything outside the folder still asks."
     }
   ]
 }
