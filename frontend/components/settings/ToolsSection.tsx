@@ -23,13 +23,16 @@ import {
   type SearchSettings,
   type TestResult,
   type ToolGroup,
+  getPermissionsDefault,
   getSearchSettings,
   getTools,
   saveSearchSettings,
+  setPermissionsDefault,
   setToolEnabled,
   setToolsEnabled,
   testSearchKey,
 } from "../../../shared/api";
+import type { RuleEffect } from "../../../shared/lib/permissions";
 import SettingsOption from "../shared/SettingsOption";
 
 // Per-group icons; groups not listed here get a generic one.
@@ -44,15 +47,33 @@ const GROUP_UI: Record<string, { icon: ReactNode }> = {
 export default function ToolsSection() {
   const [state, setState] = useState<{ enabled: boolean; groups: ToolGroup[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The app-wide default permissions effect (Settings → Tools): drawn only
+  // once the server has answered, like everything else here.
+  const [permissionsDefault, setPermissionsDefaultState] = useState<RuleEffect | null>(null);
+  const [permissionsError, setPermissionsError] = useState<string | null>(null);
 
   const reload = () =>
     getTools()
       .then(setState)
       .catch((e) => setError(e.message));
 
+  const reloadPermissionsDefault = () =>
+    getPermissionsDefault()
+      .then((r) => setPermissionsDefaultState(r.effect))
+      .catch((e) => setPermissionsError(e.message));
+
   useEffect(() => {
     reload();
+    reloadPermissionsDefault();
   }, []);
+
+  const changePermissionsDefault = (effect: RuleEffect) => {
+    // Flip it right away; reload either confirms it or puts it back.
+    setPermissionsDefaultState(effect);
+    setPermissionsDefault(effect)
+      .then(reloadPermissionsDefault)
+      .catch((e) => setPermissionsError(e.message));
+  };
 
   const toggle = (name: string, enabled: boolean) => {
     // Flip it right away; reload either confirms it or puts it back.
@@ -104,6 +125,46 @@ export default function ToolsSection() {
                 onChange={(e) => toggleAll(e.target.checked)}
                 slotProps={{ input: { "aria-label": "Use tools" } }}
               />
+            }
+          />
+        </Paper>
+      )}
+
+      {permissionsError && (
+        <Alert severity="error" onClose={() => setPermissionsError(null)}>
+          {permissionsError}
+        </Alert>
+      )}
+
+      {/* Drawn only once the server has answered, like the rest of this
+          section. The default effect applies to what no rule of the project's
+          permissions file covers; a project with no file, or a file that
+          can't be used, always asks whatever this is. */}
+      {permissionsDefault && (
+        <Paper variant="outlined">
+          <SettingsOption
+            label="Default approvals"
+            description={
+              "What happens to a command or file change no rule of the project's permissions file covers. " +
+              "Ask prompts you every time — the safe default. " +
+              "Allow runs it without asking: anything no rule flags runs, including dangerous commands, " +
+              "unless the project's rules file asks or denies them. " +
+              "Deny refuses it. " +
+              "A project with no rules file, and a rules file that can't be read or parsed, always ask whatever this is set to."
+            }
+            control={
+              <TextField
+                select
+                size="small"
+                value={permissionsDefault}
+                onChange={(e) => changePermissionsDefault(e.target.value as RuleEffect)}
+                sx={{ minWidth: "7rem" }}
+                slotProps={{ select: { native: true }, htmlInput: { "aria-label": "Default approvals" } }}
+              >
+                <option value="ask">Ask</option>
+                <option value="allow">Allow</option>
+                <option value="deny">Deny</option>
+              </TextField>
             }
           />
         </Paper>

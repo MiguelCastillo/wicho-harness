@@ -21,6 +21,7 @@ export { closeOpenToolCalls } from "./harness/index.ts";
 export { EMPTY_REPLY, STREAM_ERROR } from "./connections/wires/messages.ts";
 export { readUsage } from "./connections/wires/completions.ts";
 import { closeOpenToolCalls, countBuckets, scaleBuckets, toolResultSizes, clearOldToolResults, clearedBy, cutItemsFor, keptItemTokens, oldResults, replyWindow, requestCount, rereads, resultCount, thinkingReadBacks, withStepReports, withoutOldThinking } from "./harness/index.ts";
+import type { RuleEffect } from "./lib/permissions.ts";
 import { type Connection, type Experiments, type ThinkingBack, capabilitiesFromList, connection } from "./connections/index.ts";
 import { installedDetails } from "./models/modelCapabilities.ts";
 import type { ToolCall, ChatMessage, StreamDelta, ChatRequest, ChatReply, Kind, Api, Buckets, ToolResultSize, Cleared, Model, Connector, ModelDetails, ModelOptions, Purpose, Capabilities, ToolOutcome, ToolCallContext, ToolContext, ProjectInstructionsFixed, Attachment, AttachmentTarget, Session, FolderProblem, SessionSummary, Todo, BackgroundJob, JobRegistryEntry, WorktreeStatus, Effort } from "./types/index.ts";
@@ -335,6 +336,14 @@ export const saveSearchSettings = (input: { provider: "duckduckgo" | "brave"; ap
   call<SearchSettings>("PUT", "/api/search-settings", input);
 // Checks a typed key, or the saved one when none is typed.
 export const testSearchKey = (apiKey?: string) => call<TestResult>("POST", "/api/search-settings/test", { apiKey });
+
+// The app-wide default permissions effect (Settings → Tools): what happens to
+// a command or file change no rule of the project's permissions file covers.
+// "ask" ships. It applies only to a project whose file is there and parsed
+// cleanly; a missing, unreadable or invalid file always asks whatever this is.
+export const getPermissionsDefault = () => call<{ effect: RuleEffect }>("GET", "/api/permissions/default");
+export const setPermissionsDefault = (effect: RuleEffect) =>
+  call<{ effect: RuleEffect }>("PUT", "/api/permissions/default", { effect });
 
 // What the server answers when asked for the exact size of the last request's
 // pieces (see backend/models/contextCount.ts). The page draws it and decides nothing.

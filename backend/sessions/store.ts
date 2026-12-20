@@ -11,6 +11,7 @@ import path from "node:path";
 import { dataDir } from "../platform/dataDir.ts";
 import { openKeys, sealKeys } from "../platform/secrets.ts";
 import type { Experiments } from "../../shared/api.ts";
+import { RULE_EFFECTS, type RuleEffect } from "../../shared/lib/permissions.ts";
 import type { Effort, Kind } from "../../shared/types/index.ts";
 import { DEFAULT_VERIFICATION, resolveVerification } from "./verificationKinds.ts";
 import { DEFAULT_STEP_CHECK, resolveStepCheck } from "./stepCheckKinds.ts";
@@ -136,6 +137,13 @@ export interface Store {
   // Which search provider web_search uses first (Settings → Tools, under the
   // web group). "duckduckgo" until the user picks Brave.
   searchProvider: SearchProvider;
+  // The default effect for a command or file change no rule of the project's
+  // permissions file covers (Settings → Tools): the project's rules sit on top
+  // of it and override it for what they match. "ask" ships, so a project
+  // always asks until the user chooses otherwise. It applies only to a project
+  // whose file is there and parsed cleanly; a missing, unreadable or invalid
+  // file always asks whatever this is (backend/sessions/permissions.ts).
+  defaultPermissionsEffect: RuleEffect;
   // Brave's subscription key, in memory only: filled in by load() from
   // <data folder>/.keys and sealed back by save(). Never in settings.json.
   braveApiKey: string;
@@ -172,6 +180,7 @@ const empty = (): Store => ({
   dailyTokenLimit: 0,
   otherDevices: false,
   searchProvider: "duckduckgo",
+  defaultPermissionsEffect: "ask",
   braveApiKey: "",
 });
 
@@ -265,6 +274,11 @@ async function loadNow(): Promise<Store> {
   // The search provider is a plain setting; anything but the known values
   // reads as the default.
   const searchProvider: SearchProvider = raw.searchProvider === "brave" ? "brave" : "duckduckgo";
+  // The default permissions effect is one of the three effects; anything else
+  // in the file reads as the default, ask.
+  const defaultPermissionsEffect: RuleEffect = RULE_EFFECTS.includes(raw.defaultPermissionsEffect)
+    ? raw.defaultPermissionsEffect
+    : "ask";
   // A key an older version left in the file: sealed into .keys, read back to
   // check, and only then taken out of the file (writeSettings blanks it).
   const legacyBrave = typeof raw.braveApiKey === "string" && raw.braveApiKey;
@@ -283,6 +297,7 @@ async function loadNow(): Promise<Store> {
     preferences,
     experiments,
     searchProvider,
+    defaultPermissionsEffect,
     braveApiKey: keys[BRAVE_KEY_ID] ?? "",
   };
   locked.set(store, lockedIds);

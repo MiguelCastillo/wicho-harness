@@ -385,9 +385,12 @@ async function askUser(e: Entry, ask: Ask, signal: AbortSignal): Promise<Answer>
   // first, for every approval both shell doors raise (run_command and
   // start_job alike) and for every file change, through the one matcher. A
   // deny refuses and is audited. An allow resolves without a question,
-  // audited with the matched rule. An ask rule's effect is a question with
-  // the rule's own words (below); anything no rule covers goes on exactly as
-  // before: the user answers the prompt.
+  // audited with the matched rule — or with the app's default effect when no
+  // rule covers and the user set it to allow. An ask rule's effect is a
+  // question with the rule's own words (below); anything no rule covers goes
+  // on exactly as before — the user answers the prompt — unless the app's
+  // default effect decides it (ask unless the user chose otherwise, and the
+  // project's rules file isn't missing or broken).
   if ("needsApproval" in ask) {
     const decision = await decideApproval(e.session.workingDir, ask.needsApproval);
     if (decision?.effect === "deny") {
@@ -397,14 +400,18 @@ async function askUser(e: Entry, ask: Ask, signal: AbortSignal): Promise<Answer>
         rule: decision.pattern,
         ruleReason: decision.reason,
       });
-      throw new Error(`Denied by the project's permissions rules: ${decision.reason}`);
+      throw new Error(
+        decision.pattern
+          ? `Denied by the project's permissions rules: ${decision.reason}`
+          : `Denied: ${decision.reason}`,
+      );
     }
     if (decision?.effect === "allow") {
       audit("ask.auto", {
         ...askContext(e, randomUUID()),
         ...askFacts(ask),
         approved: true,
-        approvedBy: "permissions-rule",
+        approvedBy: decision.pattern ? "permissions-rule" : "permissions-default",
         rule: decision.pattern,
         ruleReason: decision.reason,
       });

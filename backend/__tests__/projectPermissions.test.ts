@@ -14,7 +14,9 @@ import {
 
 // The loader reads the project's own rules file inside the chat's working
 // directory; it is the only source of rules — there are no shipped defaults —
-// so a missing or broken file means no rules at all, and everything asks.
+// so a missing or broken file means no rules at all. `forcedAsk` then keeps
+// every decision at ask whatever the app's default effect is: only a file
+// that is there and parsed cleanly lets the setting apply.
 // Every test works in a temp folder of its own, never the real one.
 
 const dirs: string[] = [];
@@ -32,10 +34,11 @@ afterEach(() => {
 });
 
 describe("the chat's permissions rules", () => {
-  it("no working directory: no rules, and everything asks", async () => {
+  it("no working directory: no rules, and the setting never applies", async () => {
     for (const wd of [null, undefined, "", "relative/dir"]) {
-      const { rules, problem } = await loadProjectPermissions(wd);
+      const { rules, problem, forcedAsk } = await loadProjectPermissions(wd);
       expect(problem).toBeUndefined();
+      expect(forcedAsk).toBe(true);
       expect(rules.shell).toEqual([]);
       expect(rules.files).toEqual([]);
       expect(decideShellCommand(rules, "sudo ls")).toEqual({ effect: "ask", reason: "No rule covers this." });
@@ -43,10 +46,11 @@ describe("the chat's permissions rules", () => {
     }
   });
 
-  it("a missing file means no rules: every command and every path asks", async () => {
+  it("a missing file means no rules, and the setting never applies", async () => {
     const dir = makeProject();
-    const { rules, problem } = await loadProjectPermissions(dir);
+    const { rules, problem, forcedAsk } = await loadProjectPermissions(dir);
     expect(problem).toBeUndefined();
+    expect(forcedAsk).toBe(true);
     expect(rules.shell).toEqual([]);
     expect(rules.files).toEqual([]);
     expect(decideFilePath(rules, path.join(dir, "src/a.ts"))).toEqual({ effect: "ask", reason: "No rule covers this." });
@@ -56,8 +60,9 @@ describe("the chat's permissions rules", () => {
   it("a broken file means no rules, and says what was wrong", async () => {
     const dir = makeProject();
     writeProjectFile(dir, "{not json");
-    const { rules, problem } = await loadProjectPermissions(dir);
+    const { rules, problem, forcedAsk } = await loadProjectPermissions(dir);
     expect(problem).toContain("not valid JSON");
+    expect(forcedAsk).toBe(true);
     expect(rules.shell).toEqual([]);
     expect(rules.files).toEqual([]);
     expect(decideFilePath(rules, path.join(dir, "a.ts")).effect).toBe("ask");
@@ -67,9 +72,36 @@ describe("the chat's permissions rules", () => {
   it("a file from a version this app doesn't understand is not used, and says so", async () => {
     const dir = makeProject();
     writeProjectFile(dir, JSON.stringify({ version: PERMISSIONS_VERSION + 1, shell: [] }));
-    const { rules, problem } = await loadProjectPermissions(dir);
+    const { rules, problem, forcedAsk } = await loadProjectPermissions(dir);
     expect(problem).toContain(`version ${PERMISSIONS_VERSION}`);
+    expect(forcedAsk).toBe(true);
     expect(decideFilePath(rules, path.join(dir, "a.ts")).effect).toBe("ask");
+  });
+
+  it("a file with a rule that had to be dropped is broken too", async () => {
+    const dir = makeProject();
+    writeProjectFile(
+      dir,
+      JSON.stringify({
+        version: PERMISSIONS_VERSION,
+        shell: [{ pattern: "git (", effect: "deny", reason: "bad pattern" }],
+      }),
+    );
+    const { rules, problem, forcedAsk } = await loadProjectPermissions(dir);
+    expect(problem).toContain("not usable");
+    // A dropped rule may have been a deny, so the setting must not apply.
+    expect(forcedAsk).toBe(true);
+    expect(rules.shell).toEqual([]);
+  });
+
+  it("a file that is there and parsed cleanly lets the setting apply", async () => {
+    const dir = makeProject();
+    writeProjectFile(dir, JSON.stringify({ version: PERMISSIONS_VERSION, shell: [], files: [] }));
+    const { rules, problem, forcedAsk } = await loadProjectPermissions(dir);
+    expect(problem).toBeUndefined();
+    expect(forcedAsk).toBe(false);
+    expect(rules.shell).toEqual([]);
+    expect(rules.files).toEqual([]);
   });
 
   it("the project file's rules are the only rules", async () => {

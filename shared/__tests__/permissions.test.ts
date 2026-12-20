@@ -277,3 +277,63 @@ describe('a whole-scoped rule sees across a pipe', () => {
     expect(decideShellCommand(r, 'git status').effect).toBe('ask')
   })
 })
+
+describe('the fallback when no rule covers', () => {
+  const shellRules: PermissionsRules = rules([
+    { pattern: '^git\\s', effect: 'deny', reason: 'never git' },
+    { pattern: 'npm\\s+test', effect: 'allow', reason: 'tests' },
+  ])
+  const fileRules: PermissionsRules = {
+    version: PERMISSIONS_VERSION,
+    shell: [],
+    files: [{ pattern: 'src/**', effect: 'deny', reason: 'sources' }],
+  }
+
+  it('the shell fallback follows the caller: allow, ask or deny', () => {
+    expect(decideShellCommand(shellRules, 'ls -la', 'allow')).toEqual({
+      effect: 'allow',
+      reason: "No rule covers this, and the app's default is allow.",
+    })
+    expect(decideShellCommand(shellRules, 'ls -la', 'deny')).toEqual({
+      effect: 'deny',
+      reason: "No rule covers this, and the app's default is deny.",
+    })
+    expect(decideShellCommand(shellRules, 'ls -la', 'ask')).toEqual({ effect: 'ask', reason: 'No rule covers this.' })
+  })
+
+  it('the files fallback follows the caller too', () => {
+    expect(decideFilePath(fileRules, 'README.md', 'allow').effect).toBe('allow')
+    expect(decideFilePath(fileRules, 'README.md', 'deny').effect).toBe('deny')
+    expect(decideFilePath(fileRules, 'README.md', 'ask')).toEqual({ effect: 'ask', reason: 'No rule covers this.' })
+  })
+
+  it('leaves out the fallback and still asks, as before', () => {
+    expect(decideShellCommand(shellRules, 'ls -la').effect).toBe('ask')
+    expect(decideFilePath(fileRules, 'README.md').effect).toBe('ask')
+  })
+
+  it('a matching rule still beats the fallback, whichever way', () => {
+    // A deny rule beats an allow fallback.
+    expect(decideShellCommand(shellRules, 'git status', 'allow')).toEqual({ effect: 'deny', reason: 'never git', pattern: '^git\\s' })
+    // An allow rule beats an ask or deny fallback.
+    expect(decideShellCommand(shellRules, 'npm test', 'deny').effect).toBe('allow')
+    expect(decideFilePath(fileRules, 'src/a.ts', 'allow').effect).toBe('deny')
+  })
+
+  it('a command that cannot be split asks whatever the fallback is', () => {
+    expect(decideShellCommand(shellRules, '   ', 'allow').effect).toBe('ask')
+    // A command too long to split: the same guard as an unparseable one.
+    const long = 'echo ' + 'x '.repeat(11000)
+    expect(long.length).toBeGreaterThan(20000)
+    expect(decideShellCommand(shellRules, long, 'allow').effect).toBe('ask')
+  })
+
+  it('an empty path asks whatever the fallback is', () => {
+    expect(decideFilePath(fileRules, '', 'allow').effect).toBe('ask')
+  })
+
+  it('a fallback effect this module does not know reads as ask', () => {
+    expect(decideShellCommand(shellRules, 'ls', 'maybe' as never).effect).toBe('ask')
+    expect(decideFilePath(fileRules, 'a.ts', 'maybe' as never).effect).toBe('ask')
+  })
+})

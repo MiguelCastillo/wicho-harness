@@ -22,9 +22,13 @@
 //  - Within a space, deny beats ask beats allow, whatever order the rules are
 //    in the file. The first rule of the winning effect (in file order) gives
 //    the reason.
-//  - Anything unspecified, invalid or unmatched resolves to ask: unknown is
-//    never "none". A rule that cannot be used (bad pattern, unknown effect) is
-//    dropped and named in `problem`, which only ever removes coverage.
+//  - A rule that cannot be used (bad pattern, unknown effect) is dropped and
+//    named in `problem`, which only ever removes coverage.
+//  - What no rule matches falls to the caller's fallback effect: the decider
+//    hands in the app's saved default effect (allow, ask or deny; ask ships,
+//    so a project always asks until the user chooses otherwise). A command
+//    that cannot be split, and an empty command or path, always ask whatever
+//    the fallback is: unknown is never "none".
 //
 // This is a stand-in, not a sandbox: it matches plain text, and the real
 // protection is the environment (AGENTS.md, "Safety belongs to the
@@ -33,8 +37,11 @@
 // Pure: no React, no I/O. Reading and writing the file, and where it lives,
 // belong to the server; this module only knows the format and the matching.
 //
-// There are no shipped defaults: a project with no permissions file has no
-// rules at all, and every command and path asks (unknown is never "none").
+// There are no shipped rules: a project with no permissions file has no rules
+// at all. The server hands in the app's saved default effect for what no rule
+// covers — but only when the project's file is there and parsed cleanly; a
+// missing, unreadable or invalid file always falls to ask, whatever the
+// default is (backend/sessions/permissions.ts).
 
 import { splitCommand, type CommandSplit } from './dangerousCommands.ts'
 
@@ -116,6 +123,16 @@ const ASK_UNPARSEABLE: PermissionDecision = {
   reason: 'This could not be checked piece by piece, so it asks.',
 }
 
+/** The decision when no rule covers: the caller's fallback effect. The
+ *  fallback ships as ask and only the app's saved default effect ever changes
+ *  it; an effect this module doesn't know reads as ask, like everywhere else. */
+function fallbackDecision(fallback: RuleEffect): PermissionDecision {
+  if (fallback === 'allow' || fallback === 'deny') {
+    return { effect: fallback, reason: `No rule covers this, and the app's default is ${fallback}.` }
+  }
+  return { ...ASK_NOTHING_COVERS }
+}
+
 /** Within a space, deny beats ask beats allow, in this order. */
 const STRICTER: Record<RuleEffect, number> = { deny: 0, ask: 1, allow: 2 }
 
@@ -175,14 +192,16 @@ function shellRuleCovers(
 }
 
 /** The decision for a shell command under the rules: allow only when a rule
- *  allows and covers every piece, deny when any rule denies a piece, ask
- *  otherwise — including when the command cannot be split. */
-export function decideShellCommand(rules: PermissionsRules, command: string): PermissionDecision {
+ *  allows and covers every piece, deny when any rule denies a piece, and the
+ *  `fallback` effect (ask unless the caller says otherwise) when no rule
+ *  covers it — including when the command cannot be split, which always asks
+ *  whatever the fallback is. */
+export function decideShellCommand(rules: PermissionsRules, command: string, fallback: RuleEffect = 'ask'): PermissionDecision {
   if (typeof command !== 'string' || !command.trim()) return { ...ASK_NOTHING_COVERS }
   const split = splitCommand(command)
   if (split.truncated || split.segments.length === 0) return { ...ASK_UNPARSEABLE }
   const decided = firstHit(shellRulesOf(rules), (rule) => shellRuleCovers(rule, split))
-  return decided ?? { ...ASK_NOTHING_COVERS }
+  return decided ?? fallbackDecision(fallback)
 }
 
 // Strips what a caller may pass around but a glob should not see: surrounding
@@ -269,15 +288,16 @@ export function matchesGlob(pattern: string, path: string): boolean {
 }
 
 /** The decision for a file path under the rules: the strictest effect of a
- *  rule whose glob matches the path, ask when none does. */
-export function decideFilePath(rules: PermissionsRules, path: string): PermissionDecision {
+ *  rule whose glob matches the path, the `fallback` effect (ask unless the
+ *  caller says otherwise) when no rule matches. */
+export function decideFilePath(rules: PermissionsRules, path: string, fallback: RuleEffect = 'ask'): PermissionDecision {
   if (typeof path !== 'string' || !path.trim()) return { ...ASK_NOTHING_COVERS }
   const p = normalizePath(path)
   const decided = firstHit(fileRulesOf(rules), (rule) => {
     const re = globToRegExp(rule.pattern)
     return re ? re.test(p) : false
   })
-  return decided ?? { ...ASK_NOTHING_COVERS }
+  return decided ?? fallbackDecision(fallback)
 }
 
 // ---- reading the file ----

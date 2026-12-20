@@ -24,6 +24,7 @@ import { guardNetwork, loadOtherDevices } from "../platform/lan.ts";
 import { isAllowed, isPairing, pairedSessionRoutes, setListenAddress } from "../sessions/pairedSessions.ts";
 import { preferenceRoutes } from "./preferences.ts";
 import { experimentRoutes } from "./experiments.ts";
+import { permissionsRoutes } from "./permissionsRoutes.ts";
 import { usageRoutes } from "./usageRoutes.ts";
 import { selfOrigin } from "../platform/selfOrigin.ts";
 import { contextCountRoutes } from "../models/contextCount.ts";
@@ -59,6 +60,7 @@ async function route(r: Route) {
   if (await attachmentRoutes(r)) return;
   if (await preferenceRoutes(r)) return;
   if (await experimentRoutes(r)) return;
+  if (await permissionsRoutes(r)) return;
   if (await usageRoutes(r)) return;
   if (await modelSettingRoutes(r)) return;
   if (await commandRoutes(r)) return;

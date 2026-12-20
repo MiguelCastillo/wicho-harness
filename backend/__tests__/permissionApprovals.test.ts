@@ -12,14 +12,20 @@ import { PERMISSIONS_DIR_NAME, PERMISSIONS_FILE_NAME, PERMISSIONS_VERSION } from
 // The ask path consults the project's permissions rules before any prompt
 // (backend/sessions/runners.ts askUser): allow resolves silently with an
 // audit line naming the matched rule, deny refuses, and an ask rule's
-// question carries the rule's own words (its mark on the approval); anything
-// no rule covers asks. The rules are the only source of allowances: the
-// session-wide approve-all switches are gone.
+// question carries the rule's own words (its mark on the approval). What no
+// rule covers falls to the app's saved default effect
+// (Store.defaultPermissionsEffect, "ask" until the user chooses otherwise) —
+// but only for a project whose rules file is there and parsed cleanly: a
+// missing or broken file forces ask whatever the setting is. The rules are
+// the only source of allowances: the session-wide approve-all switches are
+// gone.
 // Both shell doors (run_command, start_job) raise "command" approvals and
 // file tools raise "change" ones, so all of them meet the one matcher here.
 //
 // The home folder is a temp one, so the real audit log is never touched, and
-// each test works in a temp project folder of its own.
+// each test works in a temp project folder of its own. The settings file is
+// written into that temp home when a test needs a default effect other than
+// the shipped ask.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
@@ -83,6 +89,15 @@ let project: string;
 const writeRules = async (file: object) => {
   await mkdir(path.join(project, PERMISSIONS_DIR_NAME), { recursive: true });
   await writeFile(path.join(project, PERMISSIONS_DIR_NAME, PERMISSIONS_FILE_NAME), JSON.stringify({ version: PERMISSIONS_VERSION, ...file }));
+};
+
+// The app's saved default effect, into the temp home's settings file. The
+// store reads the file on every load, so writing it is enough; a missing file
+// reads as the shipped ask. The path goes through dataDir() so the folder
+// name is written in one place only.
+const { dataDir } = await import("../platform/dataDir.ts");
+const setDefaultEffect = async (effect: string) => {
+  await writeFile(path.join(dataDir(home.dir), "settings.json"), JSON.stringify({ defaultPermissionsEffect: effect }));
 };
 
 const cmd = (command: string, extra: object = {}) => ({ type: "command", command, cwd: project, ...extra });
@@ -307,6 +322,156 @@ describe("allow resolves without a question", () => {
     expect(auto).toHaveLength(1);
     expect(auto[0]).toMatchObject({ session: "a", approved: true, approvedBy: "permissions-rule", approval: "change", path: path.join(project, "src/a.ts"), ruleReason: "Inside this project." });
     release(true);
+    await started.done;
+  });
+});
+
+describe("the app's default effect", () => {
+  // The setting only applies to a project whose rules file is there and
+  // parsed cleanly; a missing or broken file forces ask whatever it is.
+
+  it("allow runs what no rule covers, audited as the app default", async () => {
+    await setDefaultEffect("allow");
+    await writeRules({ shell: [{ pattern: "^rm\\b", effect: "deny", reason: "deletes are refused here" }] });
+    save("a", { workingDir: project });
+    let answer: unknown = "none";
+    during = async (h) => {
+      answer = await h.askUser({ needsApproval: cmd("git status") } as any, new AbortController().signal);
+    };
+    const started = await turn("a");
+    await vi.waitFor(() => expect(answer).toBe(true));
+    expect(hub.liveRun("a")?.ask).toBeUndefined();
+    expect(await lines("ask.raised")).toHaveLength(0);
+    const auto = await lines("ask.auto");
+    expect(auto).toHaveLength(1);
+    expect(auto[0]).toMatchObject({ session: "a", approved: true, approvedBy: "permissions-default", command: "git status" });
+    release(true);
+    await started.done;
+  });
+
+  it("allow covers file changes too", async () => {
+    await setDefaultEffect("allow");
+    await writeRules({ shell: [] });
+    save("a", { workingDir: project });
+    let answer: unknown = "none";
+    during = async (h) => {
+      answer = await h.askUser({ needsApproval: change(path.join(project, "src/a.ts")) } as any, new AbortController().signal);
+    };
+    const started = await turn("a");
+    await vi.waitFor(() => expect(answer).toBe(true));
+    const auto = await lines("ask.auto");
+    expect(auto).toHaveLength(1);
+    expect(auto[0]).toMatchObject({ approvedBy: "permissions-default", approval: "change" });
+    release(true);
+    await started.done;
+  });
+
+  it("a matching rule still beats the default: deny rule, allow default", async () => {
+    await setDefaultEffect("allow");
+    await writeRules({ shell: [{ pattern: "^rm\\b", effect: "deny", reason: "deletes are refused here" }] });
+    save("a", { workingDir: project });
+    let caught: string | null = null;
+    during = async (h) => {
+      try {
+        await h.askUser({ needsApproval: cmd("rm -rf build") } as any, new AbortController().signal);
+      } catch (e: any) {
+        caught = e?.message ?? null;
+      }
+    };
+    const started = await turn("a");
+    await vi.waitFor(() => expect(caught).not.toBeNull());
+    expect(caught).toContain("deletes are refused here");
+    expect(hub.liveRun("a")?.ask).toBeUndefined();
+    release(true);
+    await started.done;
+  });
+
+  it("a matching rule still beats the default: allow rule, deny default", async () => {
+    await setDefaultEffect("deny");
+    await writeRules({ shell: [{ pattern: "^git\\s+status", effect: "allow", reason: "reading is fine" }] });
+    save("a", { workingDir: project });
+    let answer: unknown = "none";
+    during = async (h) => {
+      answer = await h.askUser({ needsApproval: cmd("git status") } as any, new AbortController().signal);
+    };
+    const started = await turn("a");
+    await vi.waitFor(() => expect(answer).toBe(true));
+    const auto = await lines("ask.auto");
+    expect(auto).toHaveLength(1);
+    expect(auto[0]).toMatchObject({ approvedBy: "permissions-rule", ruleReason: "reading is fine" });
+    release(true);
+    await started.done;
+  });
+
+  it("deny refuses what no rule covers, saying it is the app's default", async () => {
+    await setDefaultEffect("deny");
+    await writeRules({ shell: [] });
+    save("a", { workingDir: project });
+    let caught: string | null = null;
+    during = async (h) => {
+      try {
+        await h.askUser({ needsApproval: cmd("git status") } as any, new AbortController().signal);
+      } catch (e: any) {
+        caught = e?.message ?? null;
+      }
+    };
+    const started = await turn("a");
+    await vi.waitFor(() => expect(caught).not.toBeNull());
+    expect(caught).toContain("the app's default is deny");
+    expect(hub.liveRun("a")?.ask).toBeUndefined();
+    // A refusal by the app's default names no rule: the line carries the
+    // command and the reason, and no rule field at all.
+    const denied = (await lines("ask.denied"))[0];
+    expect(denied).toMatchObject({ command: "git status" });
+    expect(denied.rule).toBeUndefined();
+    release(true);
+    await started.done;
+  });
+
+  it("an invalid rules file forces ask even when the setting is allow", async () => {
+    await setDefaultEffect("allow");
+    // The file is there but is not valid JSON: nothing in it is used, and the
+    // setting must not silently allow what no rule covers.
+    await mkdir(path.join(project, PERMISSIONS_DIR_NAME), { recursive: true });
+    await writeFile(path.join(project, PERMISSIONS_DIR_NAME, PERMISSIONS_FILE_NAME), "{not json");
+    save("a", { workingDir: project });
+    during = async (h) => {
+      await h.askUser({ needsApproval: cmd("rm -rf build") } as any, new AbortController().signal);
+    };
+    const started = await turn("a");
+    const ask = await waitForAsk();
+    expect(ask.details).toMatchObject({ type: "command", command: "rm -rf build" });
+    await runners.answerAsk("a", ask.id, false);
+    release(false);
+    await started.done;
+  });
+
+  it("a missing rules file forces ask even when the setting is allow", async () => {
+    await setDefaultEffect("allow");
+    // No rules file at all: the project has no rules to layer on the setting.
+    save("a", { workingDir: project });
+    during = async (h) => {
+      await h.askUser({ needsApproval: cmd("rm -rf build") } as any, new AbortController().signal);
+    };
+    const started = await turn("a");
+    const ask = await waitForAsk();
+    expect(ask.details).toMatchObject({ type: "command", command: "rm -rf build" });
+    await runners.answerAsk("a", ask.id, false);
+    release(false);
+    await started.done;
+  });
+
+  it("the shipped default is ask: no setting, nothing allowed", async () => {
+    // No settings file in the temp home: the store reads ask.
+    save("a", { workingDir: project });
+    during = async (h) => {
+      await h.askUser({ needsApproval: cmd("git status") } as any, new AbortController().signal);
+    };
+    const started = await turn("a");
+    const ask = await waitForAsk();
+    expect(ask.details).toMatchObject({ type: "command", command: "git status" });
+    await runners.answerAsk("a", ask.id, false);
+    release(false);
     await started.done;
   });
 });
