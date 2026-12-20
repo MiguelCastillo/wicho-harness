@@ -22,9 +22,9 @@ import { FOLD_AT } from "../../lib/fold";
 // It must not show anything else. The danger is large content (steps, rounds,
 // streaming text, anything worth 30 seconds of reading) that is readable here
 // and then vanishes when the reply moves into the chat. AGENTS.md, "What's on
-// screen stays", has the principle. With `rate`, the time is followed by
-// the streaming speed (" · N tps", once the round has streamed for a second),
-// beside the arrow when open. Display only: the caller decides when to show it.
+// screen stays", has the principle. With `rate`, the time is preceded by
+// the streaming speed ("N tps · ", once the round has streamed for a second),
+// so the time stays at the right edge when the speed comes and goes. Display only: the caller decides when to show it.
 export default function LiveLineRow({
   text,
   since,
@@ -50,7 +50,7 @@ export default function LiveLineRow({
       }}
     >
       {open ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
-      <Elapsed since={since} rate={rate} variant="body1" color="text.secondary" />
+      <Elapsed since={since} rate={rate} speedFirst variant="body1" color="text.secondary" />
     </Box>
   );
   return (

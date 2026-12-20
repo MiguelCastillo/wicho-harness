@@ -93,14 +93,14 @@ describe("live status line, opened", () => {
   });
 });
 
-// The speed follows the time once the round has streamed for a
+// The speed comes before the time once the round has streamed for a
 // second, and not before.
 describe("live status line, speed", () => {
   const html = (rate?: { pieces: number; ms: number }) =>
     renderToStaticMarkup(<LiveLineRow text="Thinking" since={Date.now()} rate={rate} />);
 
   it("shows tokens per second when the round has streamed for a second", () => {
-    expect(html({ pieces: 50, ms: 2000 })).toContain("· 25 tps");
+    expect(html({ pieces: 50, ms: 2000 })).toMatch(/25 tps · \d+s/);
   });
 
   it("shows no speed before a second of streaming, or without a rate", () => {
