@@ -8,8 +8,17 @@
 //  - changes:  every file change (create, overwrite, edit) is approved.
 //  - commands: every command is approved, git or not. It runs as the user.
 //
-// A command that matches the dangerous-commands list (shared/lib/dangerousCommands.ts) is
-// never approved this way either: it always asks.
+// A command that carries a dangerous mark (shared/types/tools.ts, `dangerous`)
+// is never approved this way: it always asks. The server sets the mark from
+// the project's permissions rules — a command matching an ask rule — so a
+// switch never waves through an action a rule says to ask about. A mark that
+// arrives from elsewhere only ever causes a question, never an approval: the
+// safe direction.
+//
+// These switches are checked only after the project's permissions rules
+// (backend/sessions/permissions.ts): a rule that denies is refused whatever
+// the switches say — a switch never waves through a denied action — and a
+// rule that allows resolves without asking.
 //
 // Removing a worktree is never approved this way, and neither is a change to
 // the user's standing rules (the rules file in the data folder). What the tools check before
@@ -31,7 +40,7 @@ export function autoApproves(flags: AutoApprove | undefined, approval: Approval)
   if (!flags) return false;
   // The user's standing rules are never approved for them: they govern every later reply.
   if (approval.type === "change") return flags.changes === true && !RULES_FILE_PATH.test(approval.path);
-  // A command in the dangerous-commands list always asks (the server sets `dangerous`).
+  // A command that matches an ask rule always asks (the server sets `dangerous`).
   if (approval.type === "command") return flags.commands === true && !approval.dangerous?.length;
   return false;
 }

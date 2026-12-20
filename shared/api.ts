@@ -766,12 +766,6 @@ export interface ToolGroup {
 
 // For Settings → Tools: every group and each tool's on/off state.
 // `enabled` is the master switch: off, none of them is offered.
-// The dangerous-commands setting as the server keeps it (backend/tools/dangerousSetting.ts).
-// Send only the fields that changed; the server answers with the whole setting or a plain error.
-export type DangerousSetting = { enabled: boolean; off: string[]; custom: { id: string; label: string; pattern: string }[] };
-export const getDangerousCommands = () => call<DangerousSetting>("GET", "/api/dangerous-commands");
-export const updateDangerousCommands = (patch: Partial<DangerousSetting>) =>
-  call<DangerousSetting>("PUT", "/api/dangerous-commands", patch);
 export const getTools = () => call<{ enabled: boolean; groups: ToolGroup[] }>("GET", "/api/tools");
 export const setToolsEnabled = (enabled: boolean) => call("PUT", "/api/tools", { enabled });
 export const setToolEnabled = (name: string, enabled: boolean) => call("PUT", `/api/tools/${name}`, { enabled });

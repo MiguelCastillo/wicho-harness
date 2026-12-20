@@ -22,9 +22,8 @@ const ALLOWED: Record<string, string> = {
   "backend/platform/dataDir.ts": "builds the real paths and the one-time move; its comment shows the layout",
   "backend/__tests__/dataDir.test.ts": "its point is that the folders have exactly these names",
   "backend/__tests__/dataNames.test.ts": "its point is that the shared names have exactly these values",
-  "backend/__tests__/dangerousSetting.test.ts": "its point is that the old name, now a link, is still guarded",
-  "shared/__tests__/dangerousCommands.test.ts": "its point is that commands naming the old folder are still caught",
   "backend/prompt/skills.ts": "reads a project's own skills folder, which is named .wicho to mirror the user's folder",
+  "shared/lib/permissions.ts": "names a project repo's own .wicho folder (the permissions file's home), named to mirror the user's folder, like the skills folder",
   "backend/__tests__/skills.test.ts": "its point is that a project's skills folder is .wicho/skills",
   "backend/__tests__/dataNamesOnlyInOnePlace.test.ts": "this test names what it looks for",
 };

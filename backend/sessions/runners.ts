@@ -52,8 +52,7 @@ import { repairPlanAnchors } from "../../shared/harness/index.ts";
 import { attachedPaths, makeReply, modelLoaded } from "../../shared/harness/index.ts";
 import type { Answer, Ask, RunnerEnv, RunnerHandle } from "../../shared/harness/index.ts";
 import { autoApproves } from "../../shared/state/autoApprove.ts";
-import { matchDangerous } from "../../shared/lib/dangerousCommands.ts";
-import { readForDecision } from "../tools/dangerousSetting.ts";
+import { decideApproval } from "./permissions.ts";
 import { planState } from "./allowedActions.ts";
 import { noteAbort } from "../platform/upstreamLog.ts";
 import { audit, noteSession } from "../platform/audit.ts";
@@ -382,7 +381,52 @@ function patchStep(e: Entry, id: string, patch: Omit<PlanStep, "id" | "text">) {
 // Stores the ask and resolves with the user's answer. An aborted request
 // counts as deny. Asks wait for as long as it takes; nothing pops up.
 async function askUser(e: Entry, ask: Ask, signal: AbortSignal): Promise<Answer> {
-  ask = await withDangerMarks(ask);
+  // The project's permissions rules (backend/sessions/permissions.ts) decide
+  // first, for every approval both shell doors raise (run_command and
+  // start_job alike) and for every file change, through the one matcher. A
+  // deny refuses and is audited, and it beats the session's switches: a
+  // switch never waves through a denied action. An allow resolves without a
+  // question, audited with the matched rule. An ask rule's effect is a
+  // question with the rule's own words (below); anything no rule covers goes
+  // on exactly as before, session switches included.
+  if ("needsApproval" in ask) {
+    const decision = await decideApproval(e.session.workingDir, ask.needsApproval);
+    if (decision?.effect === "deny") {
+      audit("ask.denied", {
+        ...askContext(e, randomUUID()),
+        ...askFacts(ask),
+        rule: decision.pattern,
+        ruleReason: decision.reason,
+      });
+      throw new Error(`Denied by the project's permissions rules: ${decision.reason}`);
+    }
+    if (decision?.effect === "allow") {
+      audit("ask.auto", {
+        ...askContext(e, randomUUID()),
+        ...askFacts(ask),
+        approved: true,
+        approvedBy: "permissions-rule",
+        rule: decision.pattern,
+        ruleReason: decision.reason,
+      });
+      return true;
+    }
+    // An ask rule's words go into the question: the command carries the
+    // matched rule as its dangerous mark, so the prompt's note ("Always asks:
+    // ...") and the one-time-only answer read the rule the project wrote,
+    // never a hardcoded list, and autoApproves below never waves through an
+    // action a rule says to ask about. A mark that arrives already (an older
+    // session, a hand-built approval) is kept as it is.
+    if (decision?.effect === "ask" && decision.pattern && ask.needsApproval.type === "command" && !ask.needsApproval.dangerous?.length) {
+      ask = {
+        ...ask,
+        needsApproval: {
+          ...ask.needsApproval,
+          dangerous: [{ id: decision.pattern, label: decision.label ?? "Permissions rule", description: decision.reason }],
+        },
+      };
+    }
+  }
   // Approved for the rest of the session (see autoApprove.ts): no question.
   if ("needsApproval" in ask && autoApproves(e.session.autoApprove, ask.needsApproval)) {
     const type = ask.needsApproval.type;
@@ -419,19 +463,6 @@ async function askUser(e: Entry, ask: Ask, signal: AbortSignal): Promise<Answer>
     audit("ask.raised", { ...askContext(e, e.ask.id), ...askFacts(ask) });
     sync(e);
   });
-}
-
-// A command approval with the dangerous-commands list applied. The server decides
-// here, from the setting read now (unreadable settings mean the check is on); what
-// the tool or the model put in `dangerous` is thrown away first. A command that
-// matches carries the entries' plain reasons, so autoApproves skips it and the page
-// can say why it asks.
-async function withDangerMarks(ask: Ask): Promise<Ask> {
-  if (!("needsApproval" in ask) || ask.needsApproval.type !== "command") return ask;
-  const { dangerous: _ignored, ...approval } = ask.needsApproval;
-  const hits = matchDangerous(approval.command, await readForDecision());
-  if (!hits.length) return { needsApproval: approval };
-  return { needsApproval: { ...approval, dangerous: hits.map(({ id, label, description }) => ({ id, label, description })) } };
 }
 
 // Where an ask came from: the session, what kind of run, the step in flight.

@@ -42,7 +42,6 @@ const TO_MIGRATE: Record<string, number> = {
   "components/models/QuantDrawer.tsx": 2,
   "components/plan/PlanStepRow.tsx": 1,
   "components/plan/StatusMark.tsx": 1,
-  "components/settings/DangerousCommandsSection.tsx": 3,
   "components/settings/PairedSessionsSection.tsx": 2,
   "components/settings/PersonaPicker.tsx": 1,
   "components/settings/Settings.tsx": 3,

@@ -133,11 +133,6 @@ export interface Store {
   // Whether devices other than this computer may connect (Settings → Phone;
   // see backend/platform/lan.ts). Off until the user turns it on.
   otherDevices: boolean;
-  // Commands that always ask for approval, whatever "approve all commands" says
-  // (see backend/tools/dangerousSetting.ts, which reads and checks this). Kept as
-  // saved, unknown fields included; only a boolean false in `enabled` turns the
-  // check off.
-  dangerousCommands: Record<string, unknown>;
   // Which search provider web_search uses first (Settings → Tools, under the
   // web group). "duckduckgo" until the user picks Brave.
   searchProvider: SearchProvider;
@@ -176,7 +171,6 @@ const empty = (): Store => ({
   defaultPersona: "Builder",
   dailyTokenLimit: 0,
   otherDevices: false,
-  dangerousCommands: { enabled: true, off: [], custom: [] },
   searchProvider: "duckduckgo",
   braveApiKey: "",
 });
@@ -227,6 +221,10 @@ async function loadNow(): Promise<Store> {
   delete raw.recentFolders;
   // Older versions kept an "active" connection here; each chat picks its own now.
   delete raw.activeId;
+  // The dangerous-commands setting is gone: what a project wants asked or
+  // refused lives in its own permissions rules file. A saved one is dropped on
+  // load and never written again.
+  delete raw.dangerousCommands;
   const connectors: any[] = Array.isArray(raw.connectors) ? raw.connectors : [];
   // Merge preferences key by key so ones added later get their defaults, and
   // keep only the keys this version knows (the defaults' keys). A preference

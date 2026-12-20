@@ -19,9 +19,12 @@ export type Approval =
       reason?: string;
     }
   // readOnly: the model's own claim that the command only looks (absent when it said nothing).
-  // dangerous: set only by the server, never by a tool or the model. The entries of the
-  // dangerous-commands list this command matches; present means "always asks", and the
-  // session-wide approval is not offered. The page only draws it.
+  // dangerous: a mark that a command always asks. The server sets it from the
+  // project's permissions rules: a command matching an ask rule carries the
+  // rule (its label and reason) as the mark (askUser in
+  // backend/sessions/runners.ts). A mark that arrives from elsewhere (an
+  // older session, a hand-built approval) means "always asks" too, and the
+  // page only draws it.
   // background: set by start_job, whose command keeps running after the call returns.
   | { type: "command"; command: string; cwd: string; reason?: string; readOnly?: boolean; background?: true; dangerous?: DangerousMatch[] }
   | { type: "worktree"; action: "remove"; repo: string; branch: string; path: string; reason?: string };
@@ -29,7 +32,7 @@ export type Approval =
 // Something a tool wants to do that the user approves first: a change to a
 // file, a shell command, or a git worktree being removed (making one needs no
 // approval).
-// An entry of the dangerous-commands list that a command matched (see dangerousCommands.ts).
+// One mark on a command approval that means "always asks" (see `dangerous` above).
 export type DangerousMatch = { id: string; label: string; description: string };
 
 // Text for the model, a path outside the attachments that the user must allow

@@ -23,6 +23,14 @@ describe("autoApproves", () => {
   it("never approves removing a worktree", () => {
     expect(autoApproves({ changes: true, commands: true }, worktree)).toBe(false);
   });
+
+  it("never approves a command that carries a dangerous mark", () => {
+    // The server sets the mark from the project's permissions rules (a
+    // command matching an ask rule); a mark that arrives from anywhere else
+    // only ever causes a question.
+    expect(autoApproves({ commands: true }, command("rm -rf x"))).toBe(true);
+    expect(autoApproves({ commands: true }, { ...command("rm -rf x"), dangerous: [{ id: "a", label: "a", description: "a" }] })).toBe(false);
+  });
 });
 
 describe("withAuto", () => {

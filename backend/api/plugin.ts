@@ -23,7 +23,6 @@ import { modelSettingRoutes } from "../models/models.ts";
 import { guardNetwork, loadOtherDevices } from "../platform/lan.ts";
 import { isAllowed, isPairing, pairedSessionRoutes, setListenAddress } from "../sessions/pairedSessions.ts";
 import { preferenceRoutes } from "./preferences.ts";
-import { dangerousCommandRoutes } from "../tools/dangerousSetting.ts";
 import { experimentRoutes } from "./experiments.ts";
 import { usageRoutes } from "./usageRoutes.ts";
 import { selfOrigin } from "../platform/selfOrigin.ts";
@@ -59,7 +58,6 @@ async function route(r: Route) {
   if (await toolRoutes(r)) return;
   if (await attachmentRoutes(r)) return;
   if (await preferenceRoutes(r)) return;
-  if (await dangerousCommandRoutes(r)) return;
   if (await experimentRoutes(r)) return;
   if (await usageRoutes(r)) return;
   if (await modelSettingRoutes(r)) return;

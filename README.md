@@ -229,6 +229,9 @@ rounds of the check's own conversation, not of the step's reply.
 - [The verification loop](docs/verification-loop.md): how each chat reply is
   verified and corrected, what it costs, and exactly what reaches the model's
   context.
+- [Project permissions](docs/permissions.md): the `.wicho/permissions.json`
+  file — allow, ask and deny rules for a project's commands and files, with
+  samples.
 - Changing the code? Read [AGENTS.md](AGENTS.md) first.
 
 MIT licensed.

@@ -745,30 +745,32 @@ on, and its switches turn each off (or on, before any prompt). Only the question
 may reach and the files that are off limits (`settings.json`, the keys) are
 checked as before, and an approved change still shows its diff in the chat.
 
-**Dangerous commands always ask.** A list of dangerous kinds of command
-(`shared/lib/dangerousCommands.ts`) is checked on the server at the moment a command
-is about to be auto-approved. A command that matches an active entry is never
-covered by "Approve all commands in this session" (in a chat or a plan run): it
-raises the normal prompt, which says which entries matched and why, and the
-session-wide button is not offered on it. The built-in entries are stopping
-processes (kill, pkill, killall, service stops, kills by port), recursive or
-forced deletes, destructive git (force push, reset --hard, clean -fd, branch -D,
+**Dangerous commands: the project's rules decide.** The app ships no list of
+dangerous commands and no defaults. Rules come only from the project's
+permissions file (`.wicho/permissions.json` in the working directory; see
+`shared/lib/permissions.ts` and `backend/sessions/permissions.ts`). A project
+writes ask rules for the kinds it wants prompted by name — stopping processes
+(kill, pkill, killall, service stops, kills by port), recursive or forced
+deletes, destructive git (force push, reset --hard, clean -fd, branch -D,
 forced worktree removal), sudo/su, disk tools (dd, mkfs, diskutil erase), shell
 commands that touch `settings.json`, `.keys` or the secret key file, downloads
-piped into a shell, and recursive chmod/chown. It splits compound commands
-(`;`, `&&`, `||`, `|`, newlines, `$(...)`, backticks) and looks inside
-`sh -c` / `bash -c` / `zsh -c` strings.
-It's on by default. Settings → Tools has the master switch, an on/off for each
-built-in entry, and custom entries (an id, a plain label and a regular
-expression, with a test box that shows whether a sample command matches);
-settings keep them as `dangerousCommands { enabled, off, custom }` and ignore
-unknown fields. The server reads the setting fresh on every decision. It
-fails closed: the check is skipped only when the settings were read and
-`enabled` is exactly `false`; missing, invalid or unreadable settings keep it on.
-The model can't change it (the settings file is off limits to its tools, and
-shell commands that touch it are on the list). This is plain text matching, a
-stand-in for a real sandbox, not one: a determined or unusual command can slip
-past it.
+piped into a shell, and recursive chmod/chown — this repo's own
+`.wicho/permissions.json` is a worked example. A command an ask rule covers is
+never approved by "Approve all commands in this session" (in a chat or a plan
+run): it raises the normal prompt, which carries the rule's own label and
+reason, and the session-wide button is not offered on it. With no file, or no
+matching rule, a command asks anyway — unknown is never "none" — just without
+a rule's words. Rules are matched against the command split into its simple
+pieces (`;`, `&&`, `||`, `|`, newlines and `$(...)` or backticks split;
+`sh -c` / `bash -c` / `zsh -c` strings are unpacked and wrappers like `env`
+and `xargs` removed — `splitCommand` in `shared/lib/dangerousCommands.ts`).
+How to write that file — the effects, how patterns match, samples for common
+projects — is in `docs/permissions.md`; this section is how the app treats it.
+There is no setting of its own: no master switch, no built-in entries. The
+model can't change the rules either (the settings file is off limits to its
+tools, and a project can add an ask rule over shell commands that mention it).
+This is plain text matching, a stand-in for a real sandbox, not one: a
+determined or unusual command can slip past it.
 
 The **Terminal** group (`backend/tools/terminal.ts`) has `run_command`, which runs a
 shell command the model suggests, in the working directory, an attached folder
@@ -6120,10 +6122,10 @@ and core sentence; this is the whole text as it was.
   - the redirect guard in `inspect_page` (`backend/tools/inspect.ts`): a page on this
     computer that redirects to another site is not followed; the model calls again with
     the new address;
-  - the dangerous-commands list (`shared/lib/dangerousCommands.ts`, "Dangerous commands always ask" in the guide):
-    a command matching an active entry always asks, whatever the approval setting, and only
-    `enabled: false` read from settings skips it. Plain text matching; the real fix is sandboxing
-    the stable servers.
+  - the project's permissions rules (`.wicho/permissions.json`; "Dangerous commands: the project's rules decide" in the guide):
+    a command an ask rule covers always asks, whatever the approval setting, and a deny beats even the session's
+    approve-all switches. No defaults ship: without a file everything asks. Plain text
+    matching; the real fix is sandboxing the stable servers.
 
   Don't add to this list without saying so here.
 - **Looking at worktrees must stay cheap.** The work list and the per-chat

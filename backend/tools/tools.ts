@@ -213,8 +213,8 @@ const GROUPS: Group[] = [
     label: "Terminal",
     description:
       "Run shell commands the model suggests, in a folder attached to a chat. You see each command and approve " +
-      "it before it runs, unless you've chosen to approve all commands for a session; dangerous commands (below) " +
-      "always ask. Commands run as you, with your network access and credentials (git, gh and so on).",
+      "it before it runs, unless you've chosen to approve all commands for a session. Commands run as you, with " +
+      "your network access and credentials (git, gh and so on).",
     instructions:
       "You can run shell commands with run_command, for example git, gh or npm; it runs on the user's computer, " +
       "which has network access and their credentials even though you don't. The user approves each command " +

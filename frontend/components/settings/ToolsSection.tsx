@@ -31,7 +31,6 @@ import {
   testSearchKey,
 } from "../../../shared/api";
 import SettingsOption from "../shared/SettingsOption";
-import DangerousCommandsSection from "./DangerousCommandsSection";
 
 // Per-group icons; groups not listed here get a generic one.
 const GROUP_UI: Record<string, { icon: ReactNode }> = {
@@ -162,7 +161,6 @@ export default function ToolsSection() {
           );
         })
       )}
-      <DangerousCommandsSection />
     </Stack>
   );
 }

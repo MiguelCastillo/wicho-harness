@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "shell": [
+    {
+      "pattern": "^(?:kill|pkill|killall|killall5|skill|slay|kill-port|taskkill)(?:\\s|$)|^npx\\s+(?:-\\S+\\s+)*kill-port\\b|^launchctl\\s+(?:stop|kill|unload|remove|bootout|disable)\\b|^systemctl\\s+(?:stop|kill|restart|disable|mask)\\b|^service\\s+\\S+\\s+(?:stop|restart)\\b|^fuser\\s+(?:.*\\s)?-[a-zA-Z]*k",
+      "effect": "ask",
+      "label": "Stopping processes",
+      "reason": "Stops programs that are running (kill, pkill, killall, launchctl or service stop, killing by port). It can take down the servers the app itself runs on."
+    },
+    {
+      "pattern": "^rm\\s+(?:.*\\s)?(?:-[a-zA-Z]*[rRf][a-zA-Z]*|--recursive|--force)(?:\\s|$)|^find\\s.*(?:\\s-delete\\b|\\s-exec\\s+(?:\\S*/)?rm\\b)|^shred\\b",
+      "effect": "ask",
+      "label": "Recursive or forced deletes",
+      "reason": "Deletes files in bulk or without asking (rm -r, rm -f, find -delete, shred). Deleted files do not go to the bin."
+    },
+    {
+      "pattern": "^git(?:\\s+-[cC]\\s+\\S+|\\s+--[\\w-]+(?:=\\S+)?)*\\s+push\\b.*(?:\\s--force\\b|\\s--mirror\\b|\\s--delete\\b|\\s-[a-zA-Z]*f[a-zA-Z]*(?:\\s|$)|\\s\\+\\S)|^git(?:\\s+-[cC]\\s+\\S+|\\s+--[\\w-]+(?:=\\S+)?)*\\s+reset\\b.*\\s--hard\\b|^git(?:\\s+-[cC]\\s+\\S+|\\s+--[\\w-]+(?:=\\S+)?)*\\s+clean\\b.*\\s(?:-[a-zA-Z]*f|--force)|^git(?:\\s+-[cC]\\s+\\S+|\\s+--[\\w-]+(?:=\\S+)?)*\\s+branch\\b.*\\s(?:-[a-zA-Z]*D[a-zA-Z]*(?:\\s|$)|--delete\\s+--force|-d\\s+(?:-f|--force)|-df|-fd)|^git(?:\\s+-[cC]\\s+\\S+|\\s+--[\\w-]+(?:=\\S+)?)*\\s+worktree\\s+remove\\b.*\\s(?:-f|--force)",
+      "effect": "ask",
+      "label": "Destructive git",
+      "reason": "Git commands that throw work away or rewrite shared history (push --force, reset --hard, clean -f, branch -D, worktree remove --force)."
+    },
+    {
+      "pattern": "^(?:sudo|su|doas|pkexec)(?:\\s|$)",
+      "effect": "ask",
+      "label": "Running as administrator",
+      "reason": "sudo, su and similar run a command with full rights over the whole computer."
+    },
+    {
+      "pattern": "^(?:dd|mkfs(?:\\.\\w+)?|mke2fs|newfs\\S*|fdisk|sfdisk|gdisk|parted|wipefs|diskutil\\s+(?:erase\\w*|reformat|partitionDisk|zeroDisk|secureErase|apfs\\s+(?:delete\\w*|erase\\w*)))(?:\\s|$)",
+      "effect": "ask",
+      "label": "Disk and format tools",
+      "reason": "Writes straight to a disk or wipes one (dd, mkfs, fdisk, diskutil erase). A wrong target destroys everything on it."
+    },
+    {
+      "pattern": "(?:\\.wicho|\\.llama-mui)/(?:settings\\.json|\\.keys)|\\.config/(?:wicho|llama-mui)|secret\\.key|LLAMA_MUI_SECRET_KEY",
+      "effect": "ask",
+      "scope": "whole",
+      "label": "The app's settings and key files",
+      "reason": "A shell command that mentions the app's settings file, its saved keys or its secret key file. Changing those could leak a key, or change how the app behaves."
+    },
+    {
+      "pattern": "\\b(?:curl|wget)\\b[^|;&\\n]*\\|\\s*(?:sudo\\s+(?:-\\S+\\s+)*)?(?:\\S*/)?(?:(?:ba|z|da|k)?sh|python3?|node|perl|ruby)(?:\\s|$)|(?:^|[\\s;&|])(?:source|eval|(?:ba|z|da|k)?sh)\\s+(?:-\\S+\\s+)*[\"']?(?:<\\(|\\$\\()\\s*(?:curl|wget)\\b",
+      "effect": "ask",
+      "scope": "whole",
+      "label": "Running a download as a program",
+      "reason": "Pipes something downloaded (curl, wget) straight into a shell or interpreter, so code nobody has read gets run."
+    },
+    {
+      "pattern": "^(?:chmod|chown|chgrp)\\s+(?:.*\\s)?(?:-[a-zA-Z]*R[a-zA-Z]*|--recursive)(?:\\s|$)",
+      "effect": "ask",
+      "label": "Changing permissions or owners everywhere",
+      "reason": "chmod, chown or chgrp with -R changes a whole folder tree, which can lock you out of it."
+    }
+  ]
+}

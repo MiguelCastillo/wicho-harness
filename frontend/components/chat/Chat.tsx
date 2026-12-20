@@ -5447,7 +5447,7 @@ function ApprovalPrompt({ approval, onDecide, onAlways, canMakePlan: offerPlan }
           Approve all changes in this session
         </Button>
       )}
-      {/* Not offered for a command the server says is in the dangerous-commands list. */}
+      {/* Not offered for a command the server says matches an ask rule. */}
       {onAlways && approval.type === "command" && offersSessionWide(approval) && (
         <Tooltip title="Every command, git or not, runs as you with your network access and credentials">
           <Button size="small" color="warning" onClick={() => onAlways("commands")} sx={{ mt: 0.5, ml: "-5px" }}>
