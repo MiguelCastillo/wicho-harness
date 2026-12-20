@@ -43,15 +43,14 @@ const logLines = async () => {
   return out.filter((l) => l.event === "session.environment");
 };
 const started = [{ role: "user", content: "SECRET PROMPT" }];
-const env = { connectorId: "local", model: "m1", workingDir: "/work/a", attachments: [{ path: "/work/b" }], autoApprove: { commands: true } };
+const env = { connectorId: "local", model: "m1", workingDir: "/work/a", attachments: [{ path: "/work/b" }] };
 
 describe("the log of environment changes", () => {
-  it("names only model, connection and folder names, never approvals or persona content", () => {
-    const c = environmentChanges(env, { ...env, model: "m2", workingDir: "/secret/place/c", autoApprove: { commands: false }, persona: "p" });
+  it("names only model, connection and folder names, never persona content", () => {
+    const c = environmentChanges(env, { ...env, model: "m2", workingDir: "/secret/place/c", persona: "p" });
     expect(c).toEqual([
       { item: "model", from: "m1", to: "m2" },
       { item: "workingDir", from: "a", to: "c" },
-      { item: "autoApprove" },
       { item: "persona" },
     ]);
     expect(JSON.stringify(c)).not.toContain("/secret");

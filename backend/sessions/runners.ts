@@ -51,7 +51,7 @@ import { COMPACT_FAILED, MAX_COMPACT_TRIES, mustCompactFirst, summaryOf } from "
 import { repairPlanAnchors } from "../../shared/harness/index.ts";
 import { attachedPaths, makeReply, modelLoaded } from "../../shared/harness/index.ts";
 import type { Answer, Ask, RunnerEnv, RunnerHandle } from "../../shared/harness/index.ts";
-import { autoApproves } from "../../shared/state/autoApprove.ts";
+
 import { decideApproval } from "./permissions.ts";
 import { planState } from "./allowedActions.ts";
 import { noteAbort } from "../platform/upstreamLog.ts";
@@ -384,11 +384,10 @@ async function askUser(e: Entry, ask: Ask, signal: AbortSignal): Promise<Answer>
   // The project's permissions rules (backend/sessions/permissions.ts) decide
   // first, for every approval both shell doors raise (run_command and
   // start_job alike) and for every file change, through the one matcher. A
-  // deny refuses and is audited, and it beats the session's switches: a
-  // switch never waves through a denied action. An allow resolves without a
-  // question, audited with the matched rule. An ask rule's effect is a
-  // question with the rule's own words (below); anything no rule covers goes
-  // on exactly as before, session switches included.
+  // deny refuses and is audited. An allow resolves without a question,
+  // audited with the matched rule. An ask rule's effect is a question with
+  // the rule's own words (below); anything no rule covers goes on exactly as
+  // before: the user answers the prompt.
   if ("needsApproval" in ask) {
     const decision = await decideApproval(e.session.workingDir, ask.needsApproval);
     if (decision?.effect === "deny") {
@@ -414,8 +413,7 @@ async function askUser(e: Entry, ask: Ask, signal: AbortSignal): Promise<Answer>
     // An ask rule's words go into the question: the command carries the
     // matched rule as its dangerous mark, so the prompt's note ("Always asks:
     // ...") and the one-time-only answer read the rule the project wrote,
-    // never a hardcoded list, and autoApproves below never waves through an
-    // action a rule says to ask about. A mark that arrives already (an older
+    // never a hardcoded list. A mark that arrives already (an older
     // session, a hand-built approval) is kept as it is.
     if (decision?.effect === "ask" && decision.pattern && ask.needsApproval.type === "command" && !ask.needsApproval.dangerous?.length) {
       ask = {
@@ -426,13 +424,6 @@ async function askUser(e: Entry, ask: Ask, signal: AbortSignal): Promise<Answer>
         },
       };
     }
-  }
-  // Approved for the rest of the session (see autoApprove.ts): no question.
-  if ("needsApproval" in ask && autoApproves(e.session.autoApprove, ask.needsApproval)) {
-    const type = ask.needsApproval.type;
-    const setting = type === "command" ? "commands" : "changes";
-    audit("ask.auto", { ...askContext(e, randomUUID()), ...askFacts(ask), approved: true, approvedBy: `session-setting:${setting}` });
-    return Promise.resolve(true);
   }
   return new Promise<Answer>((resolve) => {
     if (signal.aborted) return resolve(false);

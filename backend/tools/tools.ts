@@ -139,15 +139,15 @@ const GROUPS: Group[] = [
     label: "Write",
     description:
       "Create and change files in what's attached to a chat. Each change shows as a diff, and nothing is " +
-      "written until you approve it, unless you've chosen to approve all changes for a session. Files can't be deleted or run.",
+      "written until you approve it. Files can't be deleted or run.",
     instructions:
       "You can create and change files with write_file and edit_file. The user sees each change and approves " +
       "it before it's written; if they don't, ask what they'd like instead. Read a file before editing it, and " +
       "use edit_file for changes to part of a file.",
     stepInstructions:
       "You can create and change files with write_file and edit_file. The user sees each change and approves " +
-      "it before it's written, unless they chose to approve all changes for this session; the step waits for " +
-      "the answer. If they don't approve, nothing is written: don't make the change another way, and say in your " +
+      "it before it's written; the step waits for the answer. If they don't approve, nothing is written: don't " +
+      "make the change another way, and say in your " +
       "closing reply what was refused. Read a file before editing it, and use edit_file for changes to part of a file.",
   },
   {
@@ -213,7 +213,7 @@ const GROUPS: Group[] = [
     label: "Terminal",
     description:
       "Run shell commands the model suggests, in a folder attached to a chat. You see each command and approve " +
-      "it before it runs, unless you've chosen to approve all commands for a session. Commands run as you, with " +
+      "it before it runs. Commands run as you, with " +
       "your network access and credentials (git, gh and so on).",
     instructions:
       "You can run shell commands with run_command, for example git, gh or npm; it runs on the user's computer, " +
@@ -225,7 +225,7 @@ const GROUPS: Group[] = [
     stepInstructions:
       "You can run shell commands with run_command, for example git, gh or npm; it runs on the user's computer, " +
       "which has network access and their credentials even though you don't. The user approves each command " +
-      "before it runs, unless they chose to approve all commands for this session, and the step waits for the " +
+      "before it runs, and the step waits for the " +
       "answer. Run one command at a time, explain what it's for, and never run anything destructive " +
       "(rm -rf, force pushes, resets) unless the step asks for it. Whenever a tool needs the user's approval, " +
       "always fill `reason` with one plain sentence about why, in terms of this step's work, not a " +

@@ -64,45 +64,45 @@ afterEach(async () => {
   files.clear();
 });
 
-// Runs one step that asks, with "approve all commands" on, and says how it went.
+// Runs one step that asks and says how it went: nothing approves without a
+// question anymore (the session-wide switches are gone), so every ask waits.
 async function ran(ask: any) {
-  putFile("a", { ...makeSession("a", 1), revision: 1, autoApprove: { commands: true } });
+  putFile("a", { ...makeSession("a", 1), revision: 1 });
   askOn("a", "s1", ask);
   await command("a", "run", options);
-  await vi.waitFor(() => expect(askedAnswer("a", "s1") !== undefined || hub.liveRun("a")?.ask !== undefined).toBe(true));
+  await vi.waitFor(() => expect(hub.liveRun("a")?.ask).toBeDefined());
   const pending = hub.liveRun("a")?.ask;
   return { answer: askedAnswer("a", "s1"), pending: pending?.details as any };
 }
 
 // The shipped dangerous-command list is gone with the defaults: the server
 // marks a command only when the project's own permissions rules say to ask
-// (an ask rule's match — covered in permissionApprovals.test.ts). With
-// "approve all commands" on, a command the project's rules don't cover is
-// approved like any other; a mark that arrives from elsewhere (an older
-// session, a hand-built approval) still only ever causes a question.
-describe("commands with approve-all-commands on", () => {
-  it("still auto-approves an ordinary command", async () => {
+// (an ask rule's match — covered in permissionApprovals.test.ts). A mark that
+// arrives from elsewhere (an older session, a hand-built approval) only ever
+// causes a question, never an approval.
+describe("a command always asks", () => {
+  it("asks for an ordinary command", async () => {
     const r = await ran(cmd("git status"));
-    expect(r.answer).toBe(true);
-    expect(r.pending).toBeUndefined();
+    expect(r.answer).toBeUndefined();
+    expect(r.pending).toBeDefined();
   });
 
-  it("approves a dangerous-looking command like any other: there are no built-in ask rules", async () => {
+  it("asks for a dangerous-looking command: there are no built-in ask rules", async () => {
     const r = await ran(cmd("rm -rf build"));
-    expect(r.answer).toBe(true);
-    expect(r.pending).toBeUndefined();
+    expect(r.answer).toBeUndefined();
+    expect(r.pending).toBeDefined();
   });
 
-  it("approves a dangerous part inside a wrapped or compound command like any other", async () => {
+  it("asks for a dangerous part inside a wrapped or compound command", async () => {
     const r = await ran(cmd("ls && bash -c 'rm -rf build'"));
-    expect(r.answer).toBe(true);
+    expect(r.answer).toBeUndefined();
+    expect(r.pending).toBeDefined();
   });
 
-  it("raises a question for a command that carries a dangerous mark, switches or not", async () => {
+  it("raises a question for a command that carries a dangerous mark", async () => {
     // Nothing on the server marks a command except a matched ask rule (see
     // permissionApprovals.test.ts); a mark that arrives (an older session, a
-    // hand-built approval) only ever causes a question, never an approval:
-    // autoApproves skips a marked command (safe direction).
+    // hand-built approval) only ever causes a question, never an approval.
     const r = await ran(cmd("ls", { dangerous: [{ id: "x", label: "x", description: "x" }] }));
     expect(r.answer).toBeUndefined();
     expect(r.pending).toBeDefined();

@@ -20,15 +20,12 @@
 //            card calls it Pause, a chat reply Stop. With { aside: true } it
 //            stops only the reply being answered beside the plan (the plan goes
 //            on), or is refused ("not running") if none is.
-//   approve  { askId, allow, always? }   yes or no to an access or approval question;
-//            always (changes, git or commands) also approves that kind for the
-//            rest of the session (see autoApprove.ts)
+//   approve  { askId, allow }   yes or no to an access or approval question
+//            (a no also turns down a question that asks for a path)
 //   takeover  ends another server's live run in this session now: it is settled
 //            as interrupted and its record removed (the old server stops itself
 //            at its next check-in). Refused ("not running elsewhere") when no
 //            run is live or this server holds it. Writes one audit line.
-//   autoapprove { kind, on }   turns one of those on or off
-//            (a no also turns down a question that asks for a path)
 //   answer   { askId, paths: [{ path, kind, asWorkingDir? }] }   the files or
 //            folders picked for a question that asks for a path; asWorkingDir
 //            (a folder, in a chat with no working directory) sets it as the
@@ -85,7 +82,7 @@ import * as restartState from "./restartState.ts";
 import { startAsideFromOptions, startFromOptions, startTurnFromOptions, storedModel } from "./runStart.ts";
 import { noteUserMessage } from "./jobWakeStart.ts";
 import * as runners from "./runners.ts";
-import { AUTO_KINDS, type AutoKind, withAuto } from "../../shared/state/autoApprove.ts";
+
 import { readSession, sessionFolder } from "./sessionFile.ts";
 import { takeOverSession } from "../platform/restart.ts";
 import { audit, noteSession, whoOf } from "../platform/audit.ts";
@@ -158,10 +155,7 @@ const askIdOf = (body: any): string => {
   return body.askId;
 };
 
-const autoKindOf = (v: unknown): AutoKind => {
-  if (typeof v === "string" && (AUTO_KINDS as readonly string[]).includes(v)) return v as AutoKind;
-  throw new HttpError(400, `kind must be one of ${AUTO_KINDS.join(", ")}`);
-};
+
 
 // The response a message replies to: left out, or a string. Blank is the same
 // as none, and one longer than MAX_REPLY_QUOTE is cut short with "…".
@@ -433,27 +427,13 @@ export async function commandRoutes({ req, res, parts, method }: Route, given: C
       break;
     case "approve":
       if (typeof body.allow !== "boolean") throw new HttpError(400, "allow must be true or false");
-      // `always`: also approve this kind of thing for the rest of the session.
-      // Set first, so the next question of that kind is already approved.
-      if (body.allow && body.always !== undefined) {
-        // A command that carries a dangerous mark is approved one time only.
-        const open = hub.liveRun(id)?.ask;
-        if (open?.kind === "approval" && (open.details as { dangerous?: unknown[] }).dangerous?.length) {
-          throw new HttpError(400, "This command carries a dangerous mark, so it is approved one time only. Answer without the session-wide option.");
-        }
-        const kind = autoKindOf(body.always);
-        await hub.edit(id, (s) => void (s.autoApprove = withAuto(s.autoApprove, kind, true)));
-        noteSession(id);
-        audit("autoapprove.changed", { session: id, kind, on: true, via: "always", who: whoOf(req) });
-      }
       if (body.plan !== undefined && typeof body.plan !== "boolean") throw new HttpError(400, "plan must be true or false");
       // "Make plan" is a no that asks for a plan; it can't come with a yes.
       if (body.plan === true && body.allow) throw new HttpError(400, "plan can't go with allow: true");
       {
         const askId = askIdOf(body);
         const answer = body.plan === true ? "plan" : body.allow;
-        const always = body.allow && body.always !== undefined ? autoKindOf(body.always) : undefined;
-        await answeredAsk(req, id, askId, { decision: answer === "plan" ? "plan" : answer ? "allow" : "deny", approved: answer === true, ...(always ? { always } : {}) }, () =>
+        await answeredAsk(req, id, askId, { decision: answer === "plan" ? "plan" : answer ? "allow" : "deny", approved: answer === true }, () =>
           runners.answerAsk(id, askId, answer),
         );
       }
@@ -464,15 +444,6 @@ export async function commandRoutes({ req, res, parts, method }: Route, given: C
       const { port, reason } = await takeOverSession(id);
       noteSession(id);
       audit("run.takenOver", { session: id, fromPort: port, reason, who: whoOf(req) });
-      break;
-    }
-    case "autoapprove": {
-      // Turns an approval-for-the-session on or off, from the chip in the chat.
-      const kind = autoKindOf(body.kind);
-      if (typeof body.on !== "boolean") throw new HttpError(400, "on must be true or false");
-      await hub.edit(id, (s) => void (s.autoApprove = withAuto(s.autoApprove, kind, body.on)));
-      noteSession(id);
-      audit("autoapprove.changed", { session: id, kind, on: body.on, via: "autoapprove", who: whoOf(req) });
       break;
     }
     case "answer": {

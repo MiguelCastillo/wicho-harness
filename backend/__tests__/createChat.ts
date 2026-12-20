@@ -63,22 +63,16 @@ export async function ensureChat(id: string, environment: Record<string, unknown
 
 // Creates a chat, then saves the rest of `body` with PUT, as the page does
 // after the first Send. Environment items in `body` go to the create step; the
-// persona is sent with the save too, as the page's copy carries it. Approvals
-// (autoApprove) go through their own command, since neither create nor save
-// sets them. Answers the save's answer.
+// persona is sent with the save too, as the page's copy carries it. Answers
+// the save's answer.
 export async function createAndSave(id: string, body: Record<string, unknown> = {}): Promise<Answer> {
   const environment: Record<string, unknown> = {};
   const rest: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(body)) {
     const created = (CREATE_KEYS as readonly string[]).includes(k);
     if (created) environment[k] = v;
-    if (k === "autoApprove") continue;
     if (!created || k === "persona") rest[k] = v;
   }
   await createChat(id, environment);
-  if (body.autoApprove !== undefined) {
-    const r = await sessionCall("POST", [id, "environment"], { item: "autoApprove", value: body.autoApprove });
-    if (r.status !== 200) throw new Error(`setting approvals of ${id} was refused (${r.status}): ${r.body?.error}`);
-  }
   return sessionCall("PUT", [id], { id, messages: [], ...rest });
 }

@@ -9,7 +9,6 @@ export interface EnvironmentSource {
   model?: unknown;
   workingDir?: unknown;
   attachments?: unknown;
-  autoApprove?: unknown;
   persona?: unknown;
 }
 
@@ -25,7 +24,7 @@ export interface EnvironmentItem {
   // has started (the persona).
   choose?: (v: unknown) => unknown;
   // True: once the chat exists on disk a save never changes it, started or not;
-  // only its own command does (approvals have one).
+  // only its own command could change it. No item is set this way today.
   commandOnly?: boolean;
 }
 
@@ -41,13 +40,6 @@ export const ENVIRONMENT_ITEMS: readonly EnvironmentItem[] = [
     label: "attached folders",
     read: (s) => (Array.isArray(s.attachments) ? s.attachments : undefined),
     choose: (v) => (Array.isArray(v) && v.every((a) => a && typeof a === "object" && text((a as { path?: unknown }).path)) ? v : undefined),
-  },
-  {
-    key: "autoApprove",
-    label: "approvals",
-    commandOnly: true,
-    read: (s) => (s.autoApprove && typeof s.autoApprove === "object" ? s.autoApprove : undefined),
-    choose: (v) => (v && typeof v === "object" && !Array.isArray(v) && Object.values(v).every((x) => typeof x === "boolean") ? v : undefined),
   },
   { key: "persona", label: "persona", read: (s) => text(s.persona) },
 ];
@@ -124,8 +116,7 @@ export function newChatEnvironment(input: {
 // The one check every way of creating a chat goes through (a draft's first
 // Send, a child chat for a plan): a chat needs a connection that is in Settings
 // and a model, or it isn't created. The folder, attached folders and persona
-// are taken when valid and left out otherwise; approvals are never set here
-// (they have their own command). Answers the environment to store, or a plain
+// are taken when valid and left out otherwise. Answers the environment to store, or a plain
 // refusal that says nothing was created.
 // `fields` lists every field that was wrong (the connection and the model are
 // checked apart, so both come back together), for the page to mark the pickers

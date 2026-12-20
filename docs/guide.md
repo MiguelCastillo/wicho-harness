@@ -49,7 +49,7 @@ Code both sides use (`shared/`):
 - `shared/harness/` (the turn loop and plan runner, no React) and
   `shared/connections/` (one module per vendor).
 - `shared/types/` (the types the app and the harness share), `shared/api.ts` (the page's shared client), `shared/state/` (pure rules such as
-  auto-approve, run end and the context buckets), `shared/lib/`, `shared/models/`,
+  the session defaults, the queue and the session route), `shared/lib/`, `shared/models/`,
   `shared/scroll/`, `shared/prompt/` and `shared/sessions/`.
 
 Other top-level folders:
@@ -580,7 +580,7 @@ Above the text, only when present: the card of the response you are replying
 to, and image previews.
 The text starts one line tall and grows to about eight. The bottom row has,
 on the left, the paperclip and the **folder chip**, and on the right the
-approvals marker (only while an auto-approve switch is on), the context ring
+context ring
 (the meter, with Compact session) and a round **Send**, which turns into **Stop** while a
 reply runs, or into **Stop the reply** while a message is being answered
 beside a plan (the plan goes on; see
@@ -639,11 +639,7 @@ image instead. Images work as before.
 - **A new chat starts in the folder of the chat you were in**, and you can
   change it before the first message. This is a stopgap (`folderForNewChat` in
   `frontend/state/sessionFolder.ts`); a new chat used to start with none.
-- **Approvals** (the marker next to the context ring) appears only while
-  "approve all file changes" or "approve all commands" is on, for this session
-  only (see "Approving for a session" below): a prompt's "Approve all ... in
-  this session" button turns them on, and the marker opens the two switches to
-  turn them off or on again, also while a plan or reply is running.
+
 
 Chats saved before the working directory was a setting are converted when
 they're read: their first attached folder becomes the working directory and
@@ -731,19 +727,16 @@ model gave none, the line reads "No reason given" in muted text. The reason is
 the model's own account, not something the server checks, so the command, diff
 or path under it is still what you approve.
 
-**Approving for a session.** An approval prompt has a button under Approve and
-Deny that approves the same kind of thing for the rest of that session, so a
-plan that makes ten edits or runs a dozen commands doesn't stop ten or twelve
-times: **Approve all changes in this session** (every file change the tools
-would ask about) and **Approve all commands in this session** (every command,
-git or not; it runs as you, with your network access and credentials). There is
-no special handling of git: a command is approved or it isn't. Removing a
-worktree is always asked. The choice is saved in the session (`autoApprove` in
-`session.json`), so a reload keeps it, and a new session starts without it; it
-is not inherited by a thread. The approvals marker in the message box shows what is
-on, and its switches turn each off (or on, before any prompt). Only the question is skipped: the paths a chat
-may reach and the files that are off limits (`settings.json`, the keys) are
-checked as before, and an approved change still shows its diff in the chat.
+**No session-wide approve-all.** There is no "approve all ... in this
+session" switch any more: every question is answered one time only. The one
+source of allowances is the project's permissions file
+(`.wicho/permissions.json` in the working directory; see "Dangerous commands:
+the project's rules decide" below): a rule that allows resolves without
+asking, and anything a rule does not allow asks every time. Old session files
+that still carry the saved `autoApprove` field hold it as unknown data:
+nothing reads it and it grants nothing. The paths a chat may reach and the
+files that are off limits (`settings.json`, the keys) are checked as always,
+and an approved change still shows its diff in the chat.
 
 **Dangerous commands: the project's rules decide.** The app ships no list of
 dangerous commands and no defaults. Rules come only from the project's
@@ -755,10 +748,9 @@ deletes, destructive git (force push, reset --hard, clean -fd, branch -D,
 forced worktree removal), sudo/su, disk tools (dd, mkfs, diskutil erase), shell
 commands that touch `settings.json`, `.keys` or the secret key file, downloads
 piped into a shell, and recursive chmod/chown — this repo's own
-`.wicho/permissions.json` is a worked example. A command an ask rule covers is
-never approved by "Approve all commands in this session" (in a chat or a plan
-run): it raises the normal prompt, which carries the rule's own label and
-reason, and the session-wide button is not offered on it. With no file, or no
+`.wicho/permissions.json` is a worked example. A command an ask rule covers
+always asks: it raises the normal prompt, which carries the rule's own label
+and reason. With no file, or no
 matching rule, a command asks anyway — unknown is never "none" — just without
 a rule's words. Rules are matched against the command split into its simple
 pieces (`;`, `&&`, `||`, `|`, newlines and `$(...)` or backticks split;
@@ -5166,7 +5158,8 @@ the Terminal group:
 
 - It asks you to approve each restart (restarting is your call). The approval
   shows as a command, "Restart wicho (POST http://127.0.0.1:<port>/restart)",
-  so a chat where you approved all commands restarts without asking again.
+  like every other command approval: it asks unless the project's permissions
+  rules allow it, and nothing else waves it through.
 - In a plan step it is refused with an `Error:` saying a restart belongs to
   the chat; the server checks its own run list for that, not anything the
   call says. A wicho not started by the manager (dev mode, `npm run
@@ -5498,17 +5491,18 @@ A failure to write a line never stops a reply or a request.
   facts the tool says about itself: a path, a command and its folder, a host, a
   query) and `noted` (facts found while it ran: an exit code, a timeout, or
   `approvedBy`).
-- `ask.raised`: a tool needed an answer and the page was asked. `ask.auto`: the
-  session's own setting answered for you (`approvedBy` is `session-setting:changes`
-  or `session-setting:commands`). `ask.dropped`: the ask ended with no answer
+- `ask.raised`: a tool needed an answer and the page was asked. `ask.auto`: a
+  rule in the project's permissions file answered for you (`approvedBy` is
+  `permissions-rule`). `ask.dropped`: the ask ended with no answer
   because the run was stopped. All three say what was asked (the kind, the path,
   command and folder, or host and address, and the reason text, never the diff),
   with the `session`, the kind of run, the step and an `askId`.
 - `ask.answered`: someone answered from a page: allow, deny, plan or the paths
   picked, with `approvedBy: "user"`, the `askId` and who sent it. `ask.refused`: an
   answer that didn't take (a second answer to the same ask, or the wrong kind of
-  answer), with the reason. `autoapprove.changed`: the session's automatic approval
-  was switched on or off, or "always" was chosen.
+  answer), with the reason. `autoapprove.changed` is retired: it is no longer
+  written (old files still hold it), because the session-wide approve-all
+  switches are gone.
 - `command.run`: a saved shell command run by the "check" button, which uses no
   tool and no approval: command, folder, exit code and time. `process.start` is
   retired: it is no longer written (old files still hold it), because every
@@ -5575,7 +5569,7 @@ Fields that mean the same thing in every event:
 | `why` | string | On every `io.*` line: a short constant naming the reason (`page.fetch`, `git.status`, `rules.save`). Written by the code, never from user input. |
 | `askId` | string | Ties `ask.raised`, `ask.answered`, `ask.refused` and `ask.dropped` of one question together. |
 | `approved` | boolean | Whether the action was allowed, on every line that records a decision. |
-| `approvedBy` | string | `user`, `session-setting:changes`, `session-setting:commands`, `worktree` or `approval` (see "Who approved it"). |
+| `approvedBy` | string | `user`, `permissions-rule`, `worktree` or `approval` (see "Who approved it"). |
 | `run`, `step` | string, string or null | The kind of run (`turn` or `plan`) and the plan step in flight. |
 
 The "what was asked" fields come from one place (`askFacts` in
@@ -5591,11 +5585,11 @@ a worktree has `action`, `repo`, `branch` and `path`; a page has `url` and
 |---|---|
 | `tool.call` | `session`, `call?` (a short id for this call; the same id is on the `io.*` lines the call causes), `tool`, `group`, `persona`, `outcome`, `ms`, `args` (name to `string:<size>`, `array:<size>` or a type; or `raw:<size>` if the arguments weren't JSON), `facts?` (what the tool's `audit` describer returned), `approval` (`{ type, target }` of the approval the call carried, or null), `needs?` (`{ type, target }` of what it asked for), `noted` (what the tool noted while running) |
 | `ask.raised` | `session`, `run`, `step`, `askId`, what was asked |
-| `ask.auto` | the same, plus `approved: true`, `approvedBy: "session-setting:<setting>"` |
+| `ask.auto` | the same, plus `approved: true`, `approvedBy: "permissions-rule"` |
 | `ask.dropped` | the same, plus `approved: false`, `stopRequested` |
-| `ask.answered` | `session`, `askId`, `who`, what was asked (empty if the ask was already gone), `decision` (`allow`, `deny`, `plan` or `paths`), `approved`, `always?` (the kind chosen), `paths?` (the paths picked), `approvedBy: "user"` |
+| `ask.answered` | `session`, `askId`, `who`, what was asked (empty if the ask was already gone), `decision` (`allow`, `deny`, `plan` or `paths`), `approved`, `paths?` (the paths picked), `approvedBy: "user"` |
 | `ask.refused` | `session`, `askId`, `who`, `reason`, `attempted` |
-| `autoapprove.changed` | `session`, `kind`, `on`, `via` (`always` or `autoapprove`), `who` |
+| `autoapprove.changed` | **Retired, no longer written.** Was `session`, `kind`, `on`, `via`, `who`. Never reused. The session-wide approve-all switches are gone. |
 | `command.run` | `via`, `command`, `folder`, `exit` (number or null), `ms`, `who` |
 | `process.start` | **Retired, no longer written.** Was `program`, `via`. Never reused. Replaced by `io.exec`. |
 | `io.exec` | `why`, `session?`, `call?`, `request?`, `program`, `argv` (each argument clipped), `exit` (number or null), `signal` (string or null), `ms`, `timedOut`, `error?` (an error code such as `ENOENT` if it didn't start). Never the environment, stdout or stderr. |
@@ -5652,8 +5646,8 @@ Those lines can't say which machine sent them. Not yet traced.
 `approvedBy` says which way a change got the go-ahead:
 
 - `user`: someone pressed Allow on a page (an `ask.answered` line).
-- `session-setting:changes` or `session-setting:commands`: nobody was asked; the
-  session's automatic approval setting allowed it (an `ask.auto` line).
+- `permissions-rule`: nobody was asked; a rule in the project's permissions
+  file allowed it (an `ask.auto` line).
 - `worktree`: an edit inside one of the session's own worktrees, which never asks
   (in the `noted` part of the `tool.call`).
 - `approval`: the edit or worktree was approved through an ask, so look for the
@@ -6123,8 +6117,8 @@ and core sentence; this is the whole text as it was.
     computer that redirects to another site is not followed; the model calls again with
     the new address;
   - the project's permissions rules (`.wicho/permissions.json`; "Dangerous commands: the project's rules decide" in the guide):
-    a command an ask rule covers always asks, whatever the approval setting, and a deny beats even the session's
-    approve-all switches. No defaults ship: without a file everything asks. Plain text
+    a command an ask rule covers always asks. No defaults ship: without a file
+    everything asks. Plain text
     matching; the real fix is sandboxing the stable servers.
 
   Don't add to this list without saying so here.

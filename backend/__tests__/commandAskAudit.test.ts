@@ -9,8 +9,7 @@ import type { CommandDeps } from "../sessions/commands.ts";
 import { askOn, fakeRun, handles, makeSession, resetFakes } from "../../shared/__tests__/fakeRun.ts";
 import { files, putFile } from "./memorySessions.ts";
 
-// Answers to asks, and changes to the session's auto-approve settings, leave
-// audit lines. The home folder is a temp one.
+// Answers to asks leave audit lines. The home folder is a temp one.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
@@ -128,21 +127,11 @@ describe("answers in the audit", () => {
     expect(refused[0]).toMatchObject({ session: "a", askId, reason: "stale ask", attempted: "deny", who: { agent: "tab-2" } });
   });
 
-  it("records 'always' as a settings change, and the answer with the kind", async () => {
+  it("ignores an 'always' an old page still sends: the answer is one-time, nothing is switched", async () => {
     const askId = await start();
-    await command("a", "approve", { askId, allow: true, always: "commands" });
-    expect((await lines("autoapprove.changed"))[0]).toMatchObject({ session: "a", kind: "commands", on: true, via: "always" });
-    expect((await lines("ask.answered"))[0]).toMatchObject({ always: "commands", approved: true });
-  });
-
-  it("records the autoapprove chip turning a kind on and off", async () => {
-    await start();
-    await command("a", "autoapprove", { kind: "changes", on: true });
-    await command("a", "autoapprove", { kind: "changes", on: false });
-    const changed = await lines("autoapprove.changed");
-    expect(changed.map((l) => [l.kind, l.on, l.via])).toEqual([
-      ["changes", true, "autoapprove"],
-      ["changes", false, "autoapprove"],
-    ]);
+    expect(await command("a", "approve", { askId, allow: true, always: "commands" })).toBe(200);
+    expect((await lines("ask.answered"))[0]).toMatchObject({ approved: true });
+    expect((await lines("ask.answered"))[0]).not.toHaveProperty("always");
+    expect(await lines("autoapprove.changed")).toHaveLength(0);
   });
 });

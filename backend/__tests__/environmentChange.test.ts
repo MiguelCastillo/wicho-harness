@@ -44,14 +44,12 @@ const environment = {
   model: "chosen-model",
   workingDir: "/work/a",
   attachments: [{ path: "/work/b", kind: "folder", source: "user" }],
-  autoApprove: { commands: true },
 };
 const chosen: Record<string, unknown> = {
   connectorId: "other",
   model: "new-model",
   workingDir: "/work/new",
   attachments: [],
-  autoApprove: { commands: false, changes: true },
 };
 const started = [{ role: "user", content: "hi" }];
 const change = (id: string, item: string, value: unknown) => call("POST", [id, "environment"], { item, value });
@@ -84,7 +82,7 @@ describe("changing one environment item at the user's request", () => {
     expect((await onDisk("chg2")).workingDir).toBeNull();
     expect((await change("chg2", "model", "")).status).toBe(400);
     expect((await change("chg2", "model", 5)).status).toBe(400);
-    expect((await change("chg2", "autoApprove", { commands: "yes" })).status).toBe(400);
+    expect((await change("chg2", "autoApprove", { commands: "yes" })).status).toBe(400); // not an environment item any more
     expect((await change("chg2", "attachments", ["/x"])).status).toBe(400);
     expect((await change("chg2", "persona", "other")).status).toBe(400);
     expect((await change("chg2", "title", "x")).status).toBe(400);
@@ -99,7 +97,7 @@ describe("changing one environment item at the user's request", () => {
   it("is refused while a run holds the chat, and nothing changes", async () => {
     await createAndSave("chg-run", { messages: started, ...environment });
     await hub.beginRun("chg-run");
-    for (const item of ["model", "connectorId", "workingDir", "attachments", "autoApprove"]) {
+    for (const item of ["model", "connectorId", "workingDir", "attachments"]) {
       const r = await change("chg-run", item, chosen[item]);
       expect(r.status, item).toBe(409);
       expect(r.body.error).toMatch(/running in this chat.*was not changed/);

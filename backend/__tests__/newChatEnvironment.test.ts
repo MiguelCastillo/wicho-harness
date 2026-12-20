@@ -99,8 +99,8 @@ describe("the create check (pure)", () => {
     ]);
     expect(r.error).toBe('The connection "gone" isn\'t in Settings and no model was chosen, so the chat wasn\'t created. Choose another connection and a model and send again.');
   });
-  it("takes the chosen items, never approvals, and leaves out an invalid optional one", () => {
-    const r = environmentForCreate({ connectorId: "c1", model: "m", workingDir: 5, attachments: [{ path: "/a" }], persona: "P", autoApprove: { commands: true } }, connectors);
+  it("takes the chosen items and leaves out an invalid optional one", () => {
+    const r = environmentForCreate({ connectorId: "c1", model: "m", workingDir: 5, attachments: [{ path: "/a" }], persona: "P" }, connectors);
     expect(r).toEqual({ ok: true, environment: { connectorId: "c1", model: "m", attachments: [{ path: "/a" }], persona: "P" } });
   });
 });

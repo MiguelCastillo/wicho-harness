@@ -1,4 +1,4 @@
-import type { Attachment, AutoApprove, BackgroundJob, ChatMessage, PastPlan, PlanProposalNote, PlanStep, PlanThread, ProjectInstructionsFixed, QueuedMessage, Todo, Usage, Session, EndKind } from "../../shared/types/index.ts";
+import type { Attachment, BackgroundJob, ChatMessage, PastPlan, PlanProposalNote, PlanStep, PlanThread, ProjectInstructionsFixed, QueuedMessage, Todo, Usage, Session, EndKind } from "../../shared/types/index.ts";
 import { shownFailure } from "../../shared/harness/index.ts";
 import { cleanPersona } from "../../shared/state/persona.ts";
 import { withSessionDefaults } from "../../shared/state/sessionDefaults.ts";
@@ -61,8 +61,6 @@ export interface SessionState {
   titleHint: string | null;
   // The plan came from the parent session and has not run yet.
   planMovedIn: boolean;
-  // What is approved for the rest of the session without asking.
-  autoApprove: AutoApprove;
   // Messages sent during a reply, waiting to be sent in order, and whether the
   // queue is waiting for the user (see Session). The server owns both: they are
   // held here so the chat shows them, and a save that carries them changes nothing.
@@ -99,7 +97,6 @@ export function emptySessionState(): SessionState {
     jobs: [],
     titleHint: null,
     planMovedIn: false,
-    autoApprove: {},
     queue: [],
     queuePaused: false,
   };
@@ -124,7 +121,6 @@ export function toSession(
   state: SessionState,
   { id, model, connectorId }: { id: string; model: string; connectorId?: string | null },
 ): Session {
-  const { autoApprove, ...rest } = state;
   const firstUser = state.messages.find((m) => m.role === "user")?.content ?? "New session";
   // The server puts the user's name, when there is one, ahead of this.
   return {
@@ -133,9 +129,7 @@ export function toSession(
     model,
     // Left out when the chat has no connection, so such a session is saved as before.
     ...(connectorId ? { connectorId } : {}),
-    ...rest,
-    // Left out when nothing is approved, so a session without approvals is saved as before.
-    ...(Object.keys(autoApprove).length ? { autoApprove } : {}),
+    ...state,
   };
 }
 
@@ -192,7 +186,6 @@ export function fromSession(
     jobs: s.jobs ?? [],
     titleHint: s.titleHint ?? null,
     planMovedIn: s.planMovedIn ?? false,
-    autoApprove: s.autoApprove ?? {},
     queue: s.queue ?? [],
     queuePaused: s.queuePaused ?? false,
   };

@@ -75,7 +75,6 @@ describe("sessionState", () => {
       parentId: "parent",
       titleHint: "hint",
       planMovedIn: true,
-      autoApprove: { commands: true },
       queue: [{ id: "q1", text: "later", options: { model: "m", toolsOn: true, modelOptions: {} }, queuedAt: 5 }],
       queuePaused: true,
     } as ReturnType<typeof emptySessionState>;
@@ -135,11 +134,17 @@ describe("sessionState", () => {
     expect(stateKey(a)).toBe(stateKey({ ...a }));
   });
 
-  it("saves autoApprove only when something is approved", () => {
-    const none = toSession(emptySessionState(), { id: "x", model: "m" });
-    expect("autoApprove" in none).toBe(false);
-    const some = toSession({ ...emptySessionState(), autoApprove: { changes: true } }, { id: "x", model: "m" });
-    expect(some.autoApprove).toEqual({ changes: true });
+  it("ignores a legacy autoApprove field: never saved, never changing anything", () => {
+    // Older session files may still carry the session switches' flags. The page
+    // treats the field as unknown data: it opens the same, saves without it,
+    // and it changes no comparison (approvals come from the project's rules).
+    const legacy = { ...bare, autoApprove: { changes: true, commands: true } };
+    expect(stateKey(legacy)).toBe(stateKey(bare));
+    const opened = fromSession(legacy);
+    expect(opened).toEqual(fromSession(bare));
+    expect("autoApprove" in opened).toBe(false);
+    const saved = toSession(opened, { id: "x", model: "m" });
+    expect("autoApprove" in saved).toBe(false);
   });
 
   it("carries the queue and its pause: empty and not paused for a new or old chat, as loaded for a saved one", () => {
@@ -165,7 +170,7 @@ describe("sessionState", () => {
   });
 
   it("saves every field of the state, and nothing else besides id, title and model", () => {
-    const state = { ...emptySessionState(), autoApprove: { commands: true } };
+    const state = { ...emptySessionState(), workingDir: "/w" };
     const saved = toSession(state, { id: "x", model: "m" });
     const savedKeys = Object.keys(saved).filter((k) => !["id", "title", "model", "connectorId"].includes(k));
     expect(savedKeys.sort()).toEqual(Object.keys(state).sort());
@@ -209,7 +214,6 @@ describe("sessionState", () => {
       jobs: [{ id: "job-1" }],
       titleHint: "hint",
       planMovedIn: true,
-      autoApprove: { commands: true },
       queue: [{ id: "q1", text: "later", options: { model: "m", toolsOn: false, modelOptions: {} }, queuedAt: 5 }],
       queuePaused: true,
     };
@@ -234,7 +238,6 @@ describe("sessionState", () => {
 
     it("counts a missing field as an empty one", () => {
       expect(stateKey(bare)).toBe(stateKey(saved(emptySessionState())));
-      expect(stateKey({ ...bare, autoApprove: {} })).toBe(stateKey(bare));
     });
 
     it("is the same for a state saved and opened again", () => {
@@ -253,11 +256,14 @@ describe("sessionState", () => {
       id: true, title: true, model: true, connectorId: true, messages: true, contextStart: true, attachments: true,
       workingDir: true, usage: true, failed: true, endedBy: true, plan: true, planProposal: true, planProposalNote: true, planContext: true,
       planSummary: true, planAnchor: true, planId: true, pastPlans: true, promptDir: true, persona: true, personaText: true, projectInstructions: true, modelName: true,
-      userName: true, group: true, todos: true, parentId: true, threads: true, jobs: true, autoApprove: true,
+      userName: true, group: true, todos: true, parentId: true, threads: true, jobs: true,
       titleHint: true, planMovedIn: true, revision: true, run: true, holder: true, actions: true, folderProblems: true, queue: true, queuePaused: true, draft: true,
     };
     const everySessionKey = Object.keys(all) as (keyof Session)[];
     const stateKeys = Object.keys(emptySessionState());
+    // `autoApprove` is no longer a field of Session at all: old session files
+    // that carry it hold it as unknown data (the page ignores it, see the
+    // legacy test above), so there is nothing to place here.
     for (const key of everySessionKey) {
       if (["id", "title", "model", "connectorId", ...serverOwned].includes(key)) continue;
       expect(stateKeys, key).toContain(key);

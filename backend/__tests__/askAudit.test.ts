@@ -6,7 +6,8 @@ import type { RunnerEnv, RunnerHandle } from "../../shared/harness/index.ts";
 import { handles, makeSession, resetFakes } from "../../shared/__tests__/fakeRun.ts";
 import { putFile } from "./memorySessions.ts";
 
-// Asks leave audit lines: raised, auto-approved by a session setting, dropped.
+// Asks leave audit lines: raised, dropped, and answered (see commandAskAudit
+// for the answers, permissionApprovals for the rules that resolve without one).
 // The home folder is a temp one, so the real audit log is never touched.
 const home = vi.hoisted(() => ({ dir: "" }));
 vi.mock("node:os", async (importOriginal) => {
@@ -111,20 +112,23 @@ describe("asks in the audit", () => {
     expect(askFacts({ needsAccess: { path: "/x", kind: "folder" } } as any)).toEqual({ ask: "access", path: "/x", pathKind: "folder" });
   });
 
-  it("records an auto-approved ask with the session setting that approved it", async () => {
+  it("raises a question even when an old session file carried the approve-everything field", async () => {
+    // The session-wide auto-approve feature is gone; a saved autoApprove field
+    // is unknown data and never grants anything.
     save("a", { autoApprove: { changes: true, commands: true } });
-    let answers: unknown[] = [];
     during = async (h) => {
       const s = new AbortController().signal;
-      answers = [await h.askUser({ needsApproval: change } as any, s), await h.askUser({ needsApproval: command } as any, s)];
+      await h.askUser({ needsApproval: change } as any, s);
+      await h.askUser({ needsApproval: command } as any, s);
     };
     const started = await turn("a");
-    await vi.waitFor(() => expect(answers).toEqual([true, true]));
-    const auto = await lines("ask.auto");
-    expect(auto.map((l) => l.approvedBy)).toEqual(["session-setting:changes", "session-setting:commands"]);
-    expect(auto[1]).toMatchObject({ session: "a", approved: true, command: "npm i", cwd: "/w" });
-    expect(await lines("ask.raised")).toHaveLength(0);
-    release(true);
+    await vi.waitFor(() => expect(hub.liveRun("a")?.status).toBe("waiting"));
+    expect(await lines("ask.raised")).toHaveLength(1);
+    expect(await lines("ask.auto")).toHaveLength(0);
+    await runners.answerAsk("a", hub.liveRun("a")!.ask!.id, false);
+    await vi.waitFor(async () => expect(await lines("ask.raised")).toHaveLength(2));
+    await runners.answerAsk("a", hub.liveRun("a")!.ask!.id, false);
+    release(false);
     await started.done;
   });
 

@@ -5,7 +5,7 @@ import ProjectInstructionsLine from "../settings/ProjectInstructionsLine";
 import { projectLineTurnStart } from "../../state/projectLineTurn";
 import { groupTurns, stepCompactionDone } from "../../state/messageTurns";
 import type { WorkEntry } from "../../../shared/api";
-import type { ProjectInstructionsFixed, ChatMessage, ToolCall, Attachment, AccessRequest, AttachmentTarget, Picked, Approval, ToolContext, PlanStep, AutoKind, Todo, ImageRef, QueuedMessage, Session, SessionSummary, Usage, Connector, Model, FolderProblem, EndKind, BackgroundJob } from "../../../shared/types/index";
+import type { ProjectInstructionsFixed, ChatMessage, ToolCall, Attachment, AccessRequest, AttachmentTarget, Picked, Approval, ToolContext, PlanStep, Todo, ImageRef, QueuedMessage, Session, SessionSummary, Usage, Connector, Model, FolderProblem, EndKind, BackgroundJob } from "../../../shared/types/index";
 import { StopButton } from "./StopButton";
 import AttachFileIcon from "@mui/icons-material/AttachFile";
 import { isImageFile, prepareImage, revokePreview } from "../../lib/images";
@@ -89,7 +89,7 @@ import { createEnvironmentOf, holdForSend, saveIfHeld } from "../../state/chatOn
 import { folderNotice } from "../../state/folderNotice";
 import { afterModelList, choiceFromSession, connectionForChat, connectionProblem, defaultIfListed, menuValue, shownModel, unlistedModel } from "../../models/modelChoice";
 import { getSavedModelsConnectorId, setSavedModelsConnectorId } from "../../models/modelsConnector";
-import { autoApproves } from "../../../shared/state/autoApprove";
+
 import { copyText } from "../../lib/clipboard";
 import { flatAccordionSx, formatSeconds } from "../../lib/stepFormat";
 import StepsRow from "./StepsRow";
@@ -145,8 +145,7 @@ import { keepOrTake, type SentMessage } from "../../state/keepSent";
 import { lastEditable } from "../../state/editLast";
 import { newId } from "../../../shared/lib/uuid";
 import FolderChip, { AttachmentIcon } from "./FolderChip";
-import ApprovalsMarker from "./ApprovalsMarker";
-import DangerousNote, { offersSessionWide } from "../settings/DangerousNote";
+import DangerousNote from "../settings/DangerousNote";
 import { ATTACHMENTS_LOCKED_NOTE, folderChangeUnfreezes, folderForNewChat, folderIsFrozen } from "../../state/sessionFolder";
 import { reuseOrNew } from "../../state/newSessionId";
 import SessionsPanel from "../work/SessionsPanel";
@@ -199,7 +198,6 @@ import {
   queueRemove,
   queueSend,
   sendChat,
-  setAutoApprove as sendAutoApprove,
   startRun as startRemoteRun,
   stop as stopRunner,
   stopAside,
@@ -449,7 +447,6 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     pastPlans,
     todos,
     threads,
-    autoApprove,
     planMovedIn,
     queue,
     queuePaused,
@@ -2679,16 +2676,6 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     const id = sessionId;
     void command.catch((e) => showSessionError(id, e instanceof Error ? e.message : String(e)));
   };
-  // Turns an approval for the rest of this session on or off (Session settings,
-  // Approvals). The page's copy changes at once; the server's, by a command, so
-  // a run that is going sees it too.
-  const changeAutoApprove = (kind: AutoKind, on: boolean) => {
-    updateSession((s) => {
-      const { [kind]: _old, ...rest } = s.autoApprove;
-      return { autoApprove: on ? { ...rest, [kind]: true } : rest };
-    });
-    showFailure(sendAutoApprove(sessionId, kind, on));
-  };
   // Escape stops a streaming reply (a phone has the Stop button instead). It
   // leaves alone an Escape that closes a dialog or menu, or that another
   // handler already used.
@@ -3091,7 +3078,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
           onOpen={() => openSession(t.sessionId, true, t.planId ?? "")}
           prompt={
             threadAsks[t.sessionId] && noteAskKind(threadAsks[t.sessionId].ask) === "answer" ? (
-              <PendingPrompt ask={threadAsks[t.sessionId].ask} onDecide={threadAsks[t.sessionId].decide} onAlways={threadAsks[t.sessionId].always} />
+              <PendingPrompt ask={threadAsks[t.sessionId].ask} onDecide={threadAsks[t.sessionId].decide} />
             ) : undefined
           }
           needsYou={!!threadAsks[t.sessionId] && noteAskKind(threadAsks[t.sessionId].ask) === "open"}
@@ -3148,7 +3135,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
                   onClone={canClone ? () => clonePlan(plan, planContext, planSummary) : undefined}
                   prompt={
                     promptInPlan && shownPending ? (
-                      <PendingPrompt ask={shownPending.ask} onDecide={shownPending.decide} onAlways={(k) => { shownPending.always(k); updateSession((s) => ({ autoApprove: { ...s.autoApprove, [k]: true } })); }} />
+                      <PendingPrompt ask={shownPending.ask} onDecide={shownPending.decide} />
                     ) : undefined
                   }
                 />
@@ -3617,7 +3604,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
               </Box>
             ))}
             {shownPending && !promptInPlan && (
-              <PendingPrompt ask={shownPending.ask} onDecide={shownPending.decide} runKind={runnerView?.kind} onAlways={(k) => { shownPending.always(k); updateSession((s) => ({ autoApprove: { ...s.autoApprove, [k]: true } })); }} />
+              <PendingPrompt ask={shownPending.ask} onDecide={shownPending.decide} runKind={runnerView?.kind} />
             )}
             {/* Messages sent during the reply, waiting their turn (or paused). */}
             <QueuedMessages
@@ -3768,7 +3755,6 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
                 />
               )
             }
-            approvals={<ApprovalsMarker autoApprove={autoApprove} onChange={changeAutoApprove} />}
             context={
               showIndicator && (
                 <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
@@ -3802,7 +3788,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
 // The message box: one rounded container with, above the text (only when
 // present), the reply card and image previews; then the text; then a bottom row
 // with the image button and the folder chip on
-// the left, and the approvals marker, the context ring and a round Send (Stop
+// the left, and the context ring and a round Send (Stop
 // while a reply runs) on the right. The same on every screen size. What's typed
 // lives in the chat's message box store (messageBox.ts), which only this and the
 // Edit buttons read: kept in Chat's state, every keystroke redrew the whole chat,
@@ -3821,7 +3807,6 @@ function Composer({
   disabled,
   folder,
   persona,
-  approvals,
   context,
   enterSends,
   planRunning,
@@ -3874,11 +3859,10 @@ function Composer({
   // and only it (the plan goes on). The box stays usable meanwhile (Enter still
   // sends).
   onStopAside?: () => void;
-  // The folder chip, the approvals marker and the context ring, drawn in the bottom row.
+  // The folder chip and the context ring, drawn in the bottom row.
   folder: ReactNode;
   // The persona picker, or its read-only label once the chat has started.
   persona: ReactNode;
-  approvals: ReactNode;
   context: ReactNode;
 }) {
   // The box's text and images. Opening another chat shows its draft (the chat
@@ -4284,7 +4268,7 @@ function Composer({
           }
         }}
       />
-      {/* Bottom row: image button and folder at the left; approvals, context and Send at the right. */}
+      {/* Bottom row: image button and folder at the left; context and Send at the right. */}
       <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
         {/* Attach images. Not while a plan runs (a message to it is text only), nor for a model that can't read them. */}
         <Tooltip title={attach.title}>
@@ -4310,7 +4294,6 @@ function Composer({
         <Box sx={{ minWidth: 0, flexShrink: 1 }}>{folder}</Box>
         <Box sx={{ minWidth: 0, flexShrink: 1 }}>{persona}</Box>
         <Box sx={{ flexGrow: 1 }} />
-        {approvals}
         {context}
         {/* Only while recording: throws the audio away instead of putting its text in the box. */}
         {voice.isRecording && (
@@ -5138,9 +5121,9 @@ const ToolCallView = memo(function ToolCallView({
 });
 
 // The prompt for whatever a reply is waiting on.
-function PendingPrompt({ ask, onDecide, onAlways, runKind }: { ask: Ask; onDecide: (answer: Answer) => void; onAlways?: (kind: AutoKind) => void; runKind?: string | null }) {
+function PendingPrompt({ ask, onDecide, runKind }: { ask: Ask; onDecide: (answer: Answer) => void; runKind?: string | null }) {
   if ("needsApproval" in ask) {
-    return <ApprovalPrompt approval={ask.needsApproval} onDecide={onDecide} onAlways={onAlways} canMakePlan={canMakePlan(ask.needsApproval.type, runKind)} />;
+    return <ApprovalPrompt approval={ask.needsApproval} onDecide={onDecide} canMakePlan={canMakePlan(ask.needsApproval.type, runKind)} />;
   }
   if ("needsLocation" in ask) {
     const { description, kind, canSetWorkingDir } = ask.needsLocation;
@@ -5343,7 +5326,7 @@ const CHANGE_VERB: Record<ChangeApproval["action"], string> = {
 // Shown while a reply waits on the user: a file change as a diff, or a
 // command and where it runs, with Approve (Run) / Deny. Nothing happens until
 // the user approves.
-function ApprovalPrompt({ approval, onDecide, onAlways, canMakePlan: offerPlan }: { approval: Approval; onDecide: (answer: Answer) => void; onAlways?: (kind: AutoKind) => void; canMakePlan?: boolean }) {
+function ApprovalPrompt({ approval, onDecide, canMakePlan: offerPlan }: { approval: Approval; onDecide: (answer: Answer) => void; canMakePlan?: boolean }) {
   const isCommand = approval.type === "command";
   const why = approvalWhy(approval.reason);
   return (
@@ -5440,21 +5423,6 @@ function ApprovalPrompt({ approval, onDecide, onAlways, canMakePlan: offerPlan }
           </Tooltip>
         )}
       </Stack>
-      {/* Approves this and the same kind of thing for the rest of this session;
-          Session settings, Approvals, turns it off. */}
-      {onAlways && approval.type === "change" && autoApproves({ changes: true }, approval) && (
-        <Button size="small" onClick={() => onAlways("changes")} sx={{ mt: 0.5, ml: "-5px" }}>
-          Approve all changes in this session
-        </Button>
-      )}
-      {/* Not offered for a command the server says matches an ask rule. */}
-      {onAlways && approval.type === "command" && offersSessionWide(approval) && (
-        <Tooltip title="Every command, git or not, runs as you with your network access and credentials">
-          <Button size="small" color="warning" onClick={() => onAlways("commands")} sx={{ mt: 0.5, ml: "-5px" }}>
-            Approve all commands in this session
-          </Button>
-        </Tooltip>
-      )}
     </Alert>
   );
 }

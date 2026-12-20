@@ -2,7 +2,7 @@
 // it. The run itself is on the server (backend/sessions/runners.ts); frontend/state/runClient.ts
 // keeps these views current from its events. No React in this file.
 
-import type { AutoKind, Session } from "../../shared/types/index";
+import type { Session } from "../../shared/types/index";
 import type { Answer, Ask } from "../../shared/harness/index";
 
 export type RunnerStatus = "running" | "waiting" | "stopped";
@@ -21,8 +21,7 @@ export interface RunnerView {
   status: RunnerStatus;
   // The pending ask and the way to answer it (a command to the server). The
   // same object while it is the same ask.
-  // `always` also approves that kind of thing for the rest of the session.
-  ask: { ask: Ask; decide: (answer: Answer) => void; always: (kind: AutoKind) => void } | null;
+  ask: { ask: Ask; decide: (answer: Answer) => void } | null;
   error: string | null;
   // A request is in flight (a step's reply or its check).
   streaming: boolean;

@@ -1,6 +1,6 @@
 // !! PRINCIPLE (see AGENTS.md, "THE SERVER DECIDES WHAT A PLAN CARD CAN DO") !!
 // The server decides what a plan card, the edit controls, the approval prompt
-// (Approve, Deny, Approve all) and the send box can do; the page only draws what the server lists, and draws nothing until it has
+// (Approve, Deny) and the send box can do; the page only draws what the server lists, and draws nothing until it has
 // answered. Do NOT add page-side rules or local patches (such as hiding one
 // button for one case). Unknown is never "nobody": a missing or unreadable run
 // record, or an owner that can't be told, removes every action, it never adds
@@ -30,8 +30,8 @@ export type Action =
   | "rerunStep" // the user sends the next open step back to pending (disputed, failed, waiting, or stopped); only while nothing runs the chat
   | "resend" // send the failed message again
   | "send" // type and send a message
-  | "approve" // answer an approval prompt: Approve, Deny, and both "Approve all ... in this session"
-  | "changeEnvironment" // the user changes the model, connection, folders or approvals (only while nothing runs the chat)
+  | "approve" // answer an approval prompt: Approve or Deny
+  | "changeEnvironment" // the user changes the model, connection or folders (only while nothing runs the chat)
   | "answerProposal" // accept or reject the model's proposed plan change (only while nothing runs the chat)
   | "takeOver";
 

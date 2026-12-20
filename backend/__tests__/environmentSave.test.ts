@@ -42,14 +42,12 @@ const environment = {
   model: "chosen-model",
   workingDir: "/work/a",
   attachments: [{ path: "/work/b" }],
-  autoApprove: { write: true, commands: false },
 };
 const stale = {
   connectorId: "other",
   model: "default-model",
   workingDir: "/work/other",
   attachments: [],
-  autoApprove: {},
 };
 const started = [{ role: "user", content: "hi" }];
 

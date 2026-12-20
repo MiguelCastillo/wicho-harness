@@ -4,6 +4,7 @@ import type { ChatMessage, ImageRef, Usage, EndKind } from "./chat.ts";
 import type { ModelOptions } from "./model.ts";
 import type { ProjectInstructionsFixed, Attachment } from "./tools.ts";
 
+// A saved chat: everything needed to reopen it where it was left.
 export interface Session {
   id: string;
   title: string;
@@ -95,8 +96,6 @@ export interface Session {
   // backend/work/jobs.ts). The server owns them, like the queue: a save never
   // changes them. Older saved chats don't have it.
   jobs?: BackgroundJob[];
-  // Approvals given for the rest of this session (see AutoApprove).
-  autoApprove?: AutoApprove;
   // The title until the model names the session (e.g. a plan's summary for a
   // thread's first message). Older saved chats don't have it.
   titleHint?: string | null;
@@ -126,18 +125,6 @@ export interface Session {
   // or the server restarted. Nothing in it is sent until Send next or Clear queue.
   queuePaused?: boolean;
 }
-
-// A saved chat: everything needed to reopen it where it was left.
-// What the user chose to approve for the rest of a session without being asked
-// again (see shared/state/autoApprove.ts). Missing or empty: everything asks.
-export interface AutoApprove {
-  // Every file change.
-  changes?: boolean;
-  // Every command.
-  commands?: boolean;
-}
-
-export type AutoKind = keyof AutoApprove;
 
 // A working or attached folder the server found gone or unreadable (see backend/sessions/folderProblems.ts).
 export interface FolderProblem {

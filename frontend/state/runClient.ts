@@ -25,7 +25,7 @@
 // never had one.
 
 import { ApiError, errorText, getSession, sendCommand, sessionHeaders } from "../../shared/api";
-import type { AutoKind, ImageRef, ModelOptions, Picked, Session } from "../../shared/types/index";
+import type { ImageRef, ModelOptions, Picked, Session } from "../../shared/types/index";
 import { openAppEvents, resetAppEvents } from "./appEvents";
 import { closeConnection, watchConnection } from "./connectionLog";
 import { applyPatch, type SessionPatch } from "../../shared/sessions/sessionPatch";
@@ -146,7 +146,7 @@ function askOf(l: Live): RunnerView["ask"] {
     return null;
   }
   if (l.ask?.id !== a.id) {
-    l.ask = { id: a.id, value: { ask: toAsk(a), decide: (answer) => void decide(l.id, a.id, answer), always: (kind) => void decide(l.id, a.id, true, kind) } };
+    l.ask = { id: a.id, value: { ask: toAsk(a), decide: (answer) => void decide(l.id, a.id, answer) } };
   }
   return l.ask.value;
 }
@@ -479,11 +479,8 @@ export const stopAside = (id: string): Promise<void> => quiet(sendCommand(id, "s
 // question that asks for a path).
 // `plan`: not now, make it a plan (a command approval in a chat turn); it
 // is sent as a no that also asks for a plan.
-export const approve = (id: string, askId: string, allow: boolean, always?: AutoKind, plan?: boolean) =>
-  sendCommand(id, "approve", { askId, allow, ...(always ? { always } : {}), ...(plan ? { plan: true } : {}) });
-
-// Turns an approval for the rest of the session on or off (the chip in the chat).
-export const setAutoApprove = (id: string, kind: AutoKind, on: boolean) => sendCommand(id, "autoapprove", { kind, on });
+export const approve = (id: string, askId: string, allow: boolean, plan?: boolean) =>
+  sendCommand(id, "approve", { askId, allow, ...(plan ? { plan: true } : {}) });
 
 // The files or folders picked for a question that asks for a path.
 export const answer = (id: string, askId: string, paths: Picked[]) => sendCommand(id, "answer", { askId, paths });
@@ -491,10 +488,10 @@ export const answer = (id: string, askId: string, paths: Picked[]) => sendComman
 // The answer behind a view's `ask.decide`: a refusal shows as the run's error
 // until the next event, except for a question that was answered already (the
 // first answer wins; the events show what happened).
-async function decide(id: string, askId: string, answerGiven: Answer, always?: AutoKind) {
+async function decide(id: string, askId: string, answerGiven: Answer) {
   try {
-    if (answerGiven === "plan") await approve(id, askId, false, undefined, true);
-    else if (typeof answerGiven === "boolean") await approve(id, askId, answerGiven, always);
+    if (answerGiven === "plan") await approve(id, askId, false, true);
+    else if (typeof answerGiven === "boolean") await approve(id, askId, answerGiven);
     else await answer(id, askId, answerGiven);
   } catch (e) {
     if (e instanceof ApiError && e.data.reason === "stale ask") return;

@@ -91,7 +91,7 @@ export const migrated = (): Promise<void> => (migration ??= migrateChats());
 //                  409 { error, revision } and saves nothing. While a plan runs in
 //                  the session, every PUT is a 409 (the run owns the session).
 //   POST /<id>/environment { item, value } → the user's choice of one environment
-//                  item (connectorId, model, workingDir, attachments, autoApprove);
+//                  item (connectorId, model, workingDir, attachments);
 //                  answers its summary plus `revision` and `environment`. A 409,
 //                  nothing changed, while a run holds the chat or another server owns it.
 //   PATCH /<id>  → updates only the name fields and the group, keeps updatedAt; answers with its

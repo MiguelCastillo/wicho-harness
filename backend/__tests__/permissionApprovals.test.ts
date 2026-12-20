@@ -11,10 +11,10 @@ import { PERMISSIONS_DIR_NAME, PERMISSIONS_FILE_NAME, PERMISSIONS_VERSION } from
 
 // The ask path consults the project's permissions rules before any prompt
 // (backend/sessions/runners.ts askUser): allow resolves silently with an
-// audit line naming the matched rule, deny refuses and beats the session's
-// auto-approve switches, and an ask rule's question carries the rule's own
-// words (its mark on the approval); anything no rule covers goes on as
-// before.
+// audit line naming the matched rule, deny refuses, and an ask rule's
+// question carries the rule's own words (its mark on the approval); anything
+// no rule covers asks. The rules are the only source of allowances: the
+// session-wide approve-all switches are gone.
 // Both shell doors (run_command, start_job) raise "command" approvals and
 // file tools raise "change" ones, so all of them meet the one matcher here.
 //
@@ -114,9 +114,9 @@ afterEach(async () => {
 });
 
 describe("deny", () => {
-  it("refuses a denied command with the rule's words, even with both session switches on", async () => {
+  it("refuses a denied command with the rule's words", async () => {
     await writeRules({ shell: [{ pattern: "^git\\s+push\\b", effect: "deny", reason: "never push from this repo" }] });
-    save("a", { workingDir: project, autoApprove: { commands: true, changes: true } });
+    save("a", { workingDir: project });
     let caught: string | null = null;
     let answered: unknown = "none";
     during = async (h) => {
@@ -140,9 +140,9 @@ describe("deny", () => {
     await started.done;
   });
 
-  it("refuses a denied file change over the changes switch, inside the working directory", async () => {
+  it("refuses a denied file change inside the working directory", async () => {
     await writeRules({ files: [{ pattern: `${project}/**/.env`, effect: "deny", reason: "secrets stay out" }] });
-    save("a", { workingDir: project, autoApprove: { changes: true } });
+    save("a", { workingDir: project });
     let caught: string | null = null;
     during = async (h) => {
       try {
@@ -153,8 +153,7 @@ describe("deny", () => {
     };
     const started = await turn("a");
     await vi.waitFor(() => expect(caught).not.toBeNull());
-    // The project's deny refuses it, and the session switch never sees a
-    // denied action.
+    // The project's deny refuses it before any question.
     expect(caught).toContain("secrets stay out");
     expect(hub.liveRun("a")?.ask).toBeUndefined();
     expect(await lines("ask.raised")).toHaveLength(0);
@@ -166,8 +165,8 @@ describe("deny", () => {
 
 describe("unknown falls through to ask", () => {
   it("asks for a command no rule covers, then for a file change no rule covers", async () => {
-    // No rules file: nothing covers anything (there are no defaults). No
-    // session switches either.
+    // No rules file: nothing covers anything (there are no defaults), so
+    // everything asks.
     save("a", { workingDir: project });
     during = async (h) => {
       const s = new AbortController().signal;
@@ -185,11 +184,11 @@ describe("unknown falls through to ask", () => {
     await started.done;
   });
 
-  it("asks for a worktree removal whatever the switches say", async () => {
+  it("asks for a worktree removal even under an allow rule", async () => {
     // A rule that would allow every command: it must not touch a worktree
     // removal, which has no rule space yet (unknown is never "none").
     await writeRules({ shell: [{ pattern: ".*", effect: "allow", reason: "everything, for this test" }] });
-    save("a", { workingDir: project, autoApprove: { commands: true, changes: true } });
+    save("a", { workingDir: project });
     during = async (h) => {
       await h.askUser({ needsApproval: { type: "worktree", action: "remove", repo: "/r", branch: "b", path: "/r" } } as any, new AbortController().signal);
     };
@@ -203,16 +202,15 @@ describe("unknown falls through to ask", () => {
 });
 
 describe("an ask rule prompts with the rule's words", () => {
-  it("carries the matched rule into the question, over the approve-all switch", async () => {
+  it("carries the matched rule into the question", async () => {
     await writeRules({ shell: [{ pattern: "^rm\\b", effect: "ask", reason: "deletes ask in this project", label: "Deletes" }] });
-    save("a", { workingDir: project, autoApprove: { commands: true } });
+    save("a", { workingDir: project });
     during = async (h) => {
       await h.askUser({ needsApproval: cmd("rm -rf build") } as any, new AbortController().signal);
     };
     const started = await turn("a");
     const ask = await waitForAsk();
-    // The session's switch never waves through an action a rule says to ask
-    // about, and the question carries the rule's own words: the page's note
+    // The question carries the rule's own words: the page's note
     // ("Always asks: ...") and the one-time-only answer read them, and no
     // hardcoded list is involved.
     expect(ask.kind).toBe("approval");
@@ -228,7 +226,7 @@ describe("an ask rule prompts with the rule's words", () => {
 
   it("falls back to the rule's reason when it has no label", async () => {
     await writeRules({ shell: [{ pattern: "^rm\\b", effect: "ask", reason: "deletes ask in this project" }] });
-    save("a", { workingDir: project, autoApprove: { commands: true } });
+    save("a", { workingDir: project });
     during = async (h) => {
       await h.askUser({ needsApproval: cmd("rm -rf build") } as any, new AbortController().signal);
     };

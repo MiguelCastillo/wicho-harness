@@ -88,7 +88,7 @@ Each rule has an effect:
   This is what everything does when no rule covers it.
 - **`deny`** — the action never happens. The model gets an error saying the
   rule blocked it and why, and it cannot talk its way past: a deny beats
-  everything else, including the session's "approve all" switches.
+  everything else.
 
 Every rule also has a **`reason`**: plain words shown whenever the rule
 decides, in the prompt or the error. Write it for the person reading the
@@ -150,8 +150,7 @@ lives, so a file that travels with the code never has to name an absolute
 path. `{cwd}/secrets/**` as a deny, for example, blocks that folder in every
 checkout.
 
-Without a rule, a change asks (the session's "Approve all changes" switch can
-still wave it through, but a deny or ask rule beats that switch). So an allow
+Without a rule, a change asks. So an allow
 rule for your own project's files is worth writing when you want ordinary
 edits to go through with no prompt at all. What a project file is mostly for
 is the other direction: denies and asks for paths that shouldn't change
@@ -174,9 +173,9 @@ under a wider working directory.
 
 ## What never works
 
-- **A session "approve all" switch never overrides a rule.** DENY beats the
-  switches for commands and file changes alike; the rules are checked before
-  any prompt.
+- **The rules are the whole of it.** There is no session-wide approve-all
+  switch: allowances come only from this file, and the rules are checked
+  before any prompt.
 - **Silence never means allow.** Anything unspecified, unmatched, invalid or
   uncheckable asks. If a project needs a command allowed without prompts, it
   needs a rule.
@@ -294,12 +293,11 @@ rule worth adding is one for something protected:
   ]
   ```
 
-  An ask rule keeps the prompt but gives it the rule's own words, and no
-  session switch waves through an ask; a deny refuses outright, switches
-  included.
+  An ask rule keeps the prompt but gives it the rule's own words; nothing
+  waves through an ask, and a deny refuses outright.
 - **Don't try to allow everything.** A file that allows the whole shell
-  isn't a permissions file, it's a switch you did extra work for — and the
-  session switches already do that, with a way to see and turn them off.
+  isn't a permissions file, it's a master switch you did extra work for —
+  and it waves through the very commands an ask rule was written to prompt.
 - **Commit the file with the project.** It travels with the code, so every
   clone and every CI-like checkout decides the same way. Like a project's
   skills, keep your own machine's habits elsewhere.

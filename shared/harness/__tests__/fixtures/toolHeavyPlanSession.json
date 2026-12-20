@@ -12917,9 +12917,6 @@
  "createdAt": 1796492070235,
  "updatedAt": 1796492070235,
  "promptDir": "/Users/miguelcastillo/Projects/wicho-harness",
- "autoApprove": {
-  "commands": true
- },
  "toolResultCut": {
   "from": 0,
   "count": 536,

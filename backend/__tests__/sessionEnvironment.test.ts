@@ -3,12 +3,13 @@ import { ENVIRONMENT_KEYS, environmentOf } from "../sessions/sessionEnvironment.
 
 describe("session environment", () => {
   it("lists exactly these items", () => {
-    expect(ENVIRONMENT_KEYS).toEqual(["connectorId", "model", "workingDir", "attachments", "autoApprove", "persona"]);
+    expect(ENVIRONMENT_KEYS).toEqual(["connectorId", "model", "workingDir", "attachments", "persona"]);
   });
 
-  it("reads every item that is stored", () => {
+  it("reads every item that is stored, and ignores a legacy autoApprove field", () => {
     const s = { connectorId: "c1", model: "m", workingDir: "/w", attachments: [{ path: "/a" }], autoApprove: { commands: true }, persona: "p" };
-    expect(environmentOf(s)).toEqual(s);
+    const { autoApprove: _legacy, ...items } = s;
+    expect(environmentOf(s)).toEqual(items);
   });
 
   it("leaves out what is missing or empty, but keeps a null folder", () => {
