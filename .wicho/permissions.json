@@ -50,6 +50,18 @@
       "effect": "ask",
       "label": "Changing permissions or owners everywhere",
       "reason": "chmod, chown or chgrp with -R changes a whole folder tree, which can lock you out of it."
+    },
+    {
+      "pattern": "^git(?:\\s+-[cC]\\s+\\S+|\\s+--[\\w-]+(?:=\\S+)?)*\\s+(?:status|log|diff|show|shortlog|blame|rev-parse|ls-files|describe|cat-file)(?=\\s|$)",
+      "effect": "allow",
+      "label": "Reading the repository",
+      "reason": "Read-only git commands that change nothing: status, log, diff, show, blame and friends."
+    },
+    {
+      "pattern": "^git(?:\\s+-[cC]\\s+\\S+|\\s+--[\\w-]+(?:=\\S+)?)*\\s+(?:add|commit|push)(?=\\s|$)",
+      "effect": "allow",
+      "label": "Recording and pushing work",
+      "reason": "Routine git: staging, committing and a normal push. Destructive forms (force push, hard reset) are ask rules and win over this."
     }
   ]
 }
