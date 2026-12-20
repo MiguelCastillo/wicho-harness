@@ -728,18 +728,20 @@ the model's own account, not something the server checks, so the command, diff
 or path under it is still what you approve.
 
 **No session-wide approve-all.** There is no "approve all ... in this
-session" switch any more: every question is answered one time only. The one
-source of allowances is the project's permissions file
+session" switch any more: every question is answered one time only. The
+sources of allowances are the project's permissions file
 (`.wicho/permissions.json` in the working directory; see "Dangerous commands:
-the project's rules decide" below): a rule that allows resolves without
-asking, and anything a rule does not allow asks every time. Old session files
-that still carry the saved `autoApprove` field hold it as unknown data:
-nothing reads it and it grants nothing. The paths a chat may reach and the
-files that are off limits (`settings.json`, the keys) are checked as always,
-and an approved change still shows its diff in the chat.
+the project's rules decide" below) and the app's default effect for whatever
+no rule covers (Settings → Tools; ask unless the user chooses otherwise). A
+rule that allows resolves without asking, and anything a rule does not allow
+falls to that default. Old session files that still carry the saved
+`autoApprove` field hold it as unknown data: nothing reads it and it grants
+nothing. The paths a chat may reach and the files that are off limits
+(`settings.json`, the keys) are checked as always, and an approved change
+still shows its diff in the chat.
 
 **Dangerous commands: the project's rules decide.** The app ships no list of
-dangerous commands and no defaults. Rules come only from the project's
+dangerous commands and no rules. Rules come only from the project's
 permissions file (`.wicho/permissions.json` in the working directory; see
 `shared/lib/permissions.ts` and `backend/sessions/permissions.ts`). A project
 writes ask rules for the kinds it wants prompted by name — stopping processes
@@ -750,15 +752,24 @@ commands that touch `settings.json`, `.keys` or the secret key file, downloads
 piped into a shell, and recursive chmod/chown — this repo's own
 `.wicho/permissions.json` is a worked example. A command an ask rule covers
 always asks: it raises the normal prompt, which carries the rule's own label
-and reason. With no file, or no
-matching rule, a command asks anyway — unknown is never "none" — just without
-a rule's words. Rules are matched against the command split into its simple
+and reason. What no rule covers falls to the app's **default effect**, one
+setting in Settings → Tools for the whole app (`Store.defaultPermissionsEffect`,
+`ask` until the user chooses otherwise, saved through
+`/api/permissions/default` in `backend/api/permissionsRoutes.ts`): allow runs
+the action with an audit line, deny refuses it. The default applies only where
+the project's file is there and parsed cleanly — a missing file, one that is
+not valid JSON, one with another `version`, or one where a rule was dropped
+forces ask whatever the setting is (`forcedAsk` in
+`backend/sessions/permissions.ts`), because a rule that could not be read may
+have been a deny. A command that cannot be split into pieces also always asks.
+Rules are matched against the command split into its simple
 pieces (`;`, `&&`, `||`, `|`, newlines and `$(...)` or backticks split;
 `sh -c` / `bash -c` / `zsh -c` strings are unpacked and wrappers like `env`
 and `xargs` removed — `splitCommand` in `shared/lib/dangerousCommands.ts`).
 How to write that file — the effects, how patterns match, samples for common
 projects — is in `docs/permissions.md`; this section is how the app treats it.
-There is no setting of its own: no master switch, no built-in entries. The
+The rules file has no master switch and no built-in entries of its own; the
+only setting beside it is the default effect above. The
 model can't change the rules either (the settings file is off limits to its
 tools, and a project can add an ask rule over shell commands that mention it).
 This is plain text matching, a stand-in for a real sandbox, not one: a
@@ -6117,8 +6128,10 @@ and core sentence; this is the whole text as it was.
     computer that redirects to another site is not followed; the model calls again with
     the new address;
   - the project's permissions rules (`.wicho/permissions.json`; "Dangerous commands: the project's rules decide" in the guide):
-    a command an ask rule covers always asks. No defaults ship: without a file
-    everything asks. Plain text
+    a command an ask rule covers always asks, and a deny refuses outright.
+    No rules ship: what no rule covers falls to the app's default effect
+    (Settings → Tools, ask unless the user chooses otherwise), and a missing or
+    broken file forces ask whatever it is. Plain text
     matching; the real fix is sandboxing the stable servers.
 
   Don't add to this list without saying so here.

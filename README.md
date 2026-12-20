@@ -230,8 +230,8 @@ rounds of the check's own conversation, not of the step's reply.
   verified and corrected, what it costs, and exactly what reaches the model's
   context.
 - [Project permissions](docs/permissions.md): the `.wicho/permissions.json`
-  file — allow, ask and deny rules for a project's commands and files, with
-  samples.
+  file — allow, ask and deny rules for a project's commands and files, the app
+  default for what no rule covers, and samples.
 - Changing the code? Read [AGENTS.md](AGENTS.md) first.
 
 MIT licensed.

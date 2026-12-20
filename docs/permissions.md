@@ -3,9 +3,11 @@
 A project repo can carry a file of rules that says what the model may do inside
 that project: which commands it may run without asking, which files it may
 change, and which it must never touch. You write the file; the app only reads
-it and decides with it. This page says what goes in it and how to write a good
-one. How the app decides internally is in `docs/guide.md`, "Dangerous commands:
-the project's rules decide".
+it and decides with it. What nothing in the file covers falls to the app's
+default effect, a setting in Settings → Tools. This page says what goes in the
+file, what the default does, and how to write a good one. How the app decides
+internally is in `docs/guide.md`, "Dangerous commands: the project's rules
+decide".
 
 ## Where the file lives
 
@@ -24,15 +26,35 @@ my-project/
 
 The file is read every time a prompt is about to be raised, so edits take
 effect on the next command — no restart. A chat with no working folder, or one
-that isn't an absolute path, has no project file; everything asks, like any
-unknown.
+that isn't an absolute path, has no project file.
 
-There are no shipped defaults and nothing merges: the file is the whole of it.
-A project with no file — or one whose file is broken, or a chat with no
-absolute working folder — has no rules at all, and every command and every
-file change asks, like any unknown. What a project wants allowed, asked about
-by name, or blocked, it writes down. This repo's own `.wicho/permissions.json`
-is a worked example: one ask rule per kind of dangerous command.
+There are no shipped rules and nothing merges: the file is the whole of it.
+What a project wants allowed, asked about by name, or blocked, it writes down.
+This repo's own `.wicho/permissions.json` is a worked example: one ask rule per
+kind of dangerous command.
+
+## What happens when no rule matches
+
+The file decides what a rule covers. When nothing covers an action, the app's
+**default effect** decides — a setting in Settings → Tools with three choices:
+
+- **ask** (what ships) — the normal prompt. A project with no file, or one
+  whose file is broken, behaves exactly this way: everything asks.
+- **allow** — the action runs with no prompt. An action shows in the chat and
+  an audit line says the default allowed it.
+- **deny** — the action never happens, and the model is told why.
+
+The default applies **only where the project's file is there and parsed
+cleanly**. A chat with no working folder, a missing file, one that isn't valid
+JSON, one with another `version`, or one where a rule had to be dropped all
+force ask whatever the setting says — a rule you cannot read may have been a
+deny, and with the default set to allow its commands would run.
+
+The default covers both commands and file changes. Note what that means for
+files: with the default on allow, a change anywhere outside the project — in
+another repo, in your home folder — runs without asking unless a rule says
+otherwise. If you want the loose commands and the tight files, write an ask
+rule over the paths outside the project.
 
 ## A small example
 
@@ -85,7 +107,8 @@ Each rule has an effect:
 - **`allow`** — the model does this with no prompt. The action still shows in
   the chat, and an audit line says a rule allowed it.
 - **`ask`** — the normal prompt, with the rule's reason as its words for why.
-  This is what everything does when no rule covers it.
+  This is what an action gets when no rule covers it and the app's default
+  effect is ask (see "What happens when no rule matches").
 - **`deny`** — the action never happens. The model gets an error saying the
   rule blocked it and why, and it cannot talk its way past: a deny beats
   everything else.
@@ -150,12 +173,13 @@ lives, so a file that travels with the code never has to name an absolute
 path. `{cwd}/secrets/**` as a deny, for example, blocks that folder in every
 checkout.
 
-Without a rule, a change asks. So an allow
-rule for your own project's files is worth writing when you want ordinary
-edits to go through with no prompt at all. What a project file is mostly for
-is the other direction: denies and asks for paths that shouldn't change
-(`.env`, `node_modules`, generated files), plus denies for anything reachable
-under a wider working directory.
+Without a rule, a change falls to the app's default effect (ask unless you set
+it otherwise). An allow rule for your own project's files is worth writing
+either way: it makes ordinary edits go through with no prompt even when the
+default is ask, and it says in the file that this is deliberate. What a project
+file is mostly for is the other direction: denies and asks for paths that
+shouldn't change (`.env`, `node_modules`, generated files), plus denies for
+anything reachable under a wider working directory.
 
 ## Order, and what there is instead of defaults
 
@@ -163,22 +187,25 @@ under a wider working directory.
   are in the file. The first rule of the winning effect (in file order) gives
   the reason.
 - There is nothing to merge with: the file's rules are the whole of it. A chat
-  with no file, a broken file, or a file with another `version` has no rules —
-  everything asks, like any unknown.
+  with no file, a broken file, or a file with another `version` has no rules,
+  and every action asks whatever the app's default effect is.
 - `version` must be `1`. A file with any other version is not used at all —
   everything asks. Unknown fields anywhere in the file are ignored. A rule
   that can't be used (a bad pattern, an unknown effect) is dropped, and the
-  app says which one — but dropping only ever
-  removes coverage: what a dropped rule would have allowed asks instead.
+  app says which one — and a dropped rule forces ask for the whole file, since
+  what was dropped may have been a deny.
 
 ## What never works
 
 - **The rules are the whole of it.** There is no session-wide approve-all
   switch: allowances come only from this file, and the rules are checked
   before any prompt.
-- **Silence never means allow.** Anything unspecified, unmatched, invalid or
-  uncheckable asks. If a project needs a command allowed without prompts, it
-  needs a rule.
+- **A command that cannot be checked always asks.** Unsplit-able commands ask
+  whatever the default effect is.
+- **Silence means the default, not allow.** An action no rule covers falls to
+  the app's default effect — ask unless you set it otherwise, and ask in full
+  whenever the project's file is missing or broken. A project that needs a
+  command allowed without prompts under an ask default needs a rule for it.
 - **Allow rules don't add up across pieces.** One allow rule covers a command
   only when that single rule's pattern matches every piece; two allow rules
   can't each cover one piece of the same command. `git status && npm test`
@@ -228,8 +255,8 @@ not (it changes the environment, so it keeps asking by default):
 }
 ```
 
-**A docs-only project** — file changes ask by default, so usually the only
-rule worth adding is one for something protected:
+**A docs-only project** — under an ask default, file changes ask, so usually
+the only rule worth adding is one for something protected:
 
 ```json
 {
@@ -242,9 +269,16 @@ rule worth adding is one for something protected:
 
 ## Best practices
 
+- **Install something with a rule, not by trusting the default.** Package
+  installs (`npm install`, `pip install`, `brew install`) and `npx` run code
+  nobody here has read. Under an ask default they ask anyway; if you set the
+  default to allow, write ask rules for them or they run silently.
 - **Allow narrow, boring commands.** Test runners, linters, type checkers,
-  read-only git. Every allow is a prompt the model won't show you — spend them
-  on things that can't go wrong, not on things that usually go right.
+  read-only git. Under an ask default, every allow is a prompt the model won't
+  show you — spend them on things that can't go wrong, not on things that
+  usually go right. Under an allow default the work inverts: your asks and
+  denies are the list that matters, and the allow rules are the ones you want
+  prompting even though the default would wave them through.
 - **Anchor your patterns.** `^npm test` means the command starts with
   `npm test`; `npm test` also matches something with that text in the middle.
 - **Write reasons you'd want to read.** The reason is what you see on the
@@ -255,7 +289,10 @@ rule worth adding is one for something protected:
   everything else can stay on ask, where you decide each time.
 - **Write the dangerous commands down.** Nothing ships with the app, so a
   command that needs a prompt with a named reason only gets one where you
-  write it. The usual kinds are stopping processes (kill, pkill, killall,
+  write it. Under an ask default that is a labelling nicety — the command asks
+  anyway, and the rule gives the prompt its words. Under an allow default it is
+  the whole of your protection: an unwritten dangerous command runs silently.
+  The usual kinds are stopping processes (kill, pkill, killall,
   service stops), recursive or forced deletes, destructive git (force push,
   `reset --hard`, `clean -f`, `branch -D`, forced worktree removal), sudo/su,
   disk tools (dd, mkfs, `diskutil erase`), shell commands that mention the
@@ -295,14 +332,18 @@ rule worth adding is one for something protected:
 
   An ask rule keeps the prompt but gives it the rule's own words; nothing
   waves through an ask, and a deny refuses outright.
-- **Don't try to allow everything.** A file that allows the whole shell
-  isn't a permissions file, it's a master switch you did extra work for —
-  and it waves through the very commands an ask rule was written to prompt.
+- **Don't try to allow everything.** A file that allows the whole shell isn't
+  a permissions file, it's a master switch you did extra work for — and it
+  waves through the very commands an ask rule was written to prompt. (Under an
+  allow default the app already has that master switch, in Settings; the file
+  is where you take it back for this project.)
 - **Commit the file with the project.** It travels with the code, so every
   clone and every CI-like checkout decides the same way. Like a project's
   skills, keep your own machine's habits elsewhere.
 - **Test by asking, not by reading.** Start a chat in the project and ask the
   model to run something the rules should allow (it runs with no prompt) and
   something they should block (it gets an error naming the rule). If a rule
-  misfires, remember only a drop or an allow can be the cause: a broken rule
-  asks, never allows.
+  misfires, remember which way it can fail: a broken rule or a dropped one
+  makes everything ask, so a command that should have asked and didn't is an
+  allow rule doing its job, and one that asked when it shouldn't is usually a
+  pattern that never matched.
