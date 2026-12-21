@@ -82,6 +82,20 @@ describe("the model name preference", () => {
     expect((await invoke("GET")).body).not.toHaveProperty("freshPlanSteps");
   });
 
+  it("loads a settings file that still holds the removed showContextMeter, doesn't return or accept it, and drops it on the next save", async () => {
+    const dir = dataDir(home.dir);
+    mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, "settings.json");
+    writeFileSync(file, JSON.stringify({ preferences: { showContextMeter: false, renderMarkdown: false } }));
+    const prefs = (await load()).preferences;
+    expect(prefs).not.toHaveProperty("showContextMeter");
+    expect(prefs.renderMarkdown).toBe(false);
+    expect((await invoke("GET")).body).not.toHaveProperty("showContextMeter");
+    await expect(invoke("PATCH", { showContextMeter: true })).rejects.toThrow(/Invalid preference: showContextMeter/);
+    await invoke("PATCH", { renderMarkdown: true });
+    expect(JSON.parse(readFileSync(file, "utf8")).preferences).not.toHaveProperty("showContextMeter");
+  });
+
   it("can be turned on and off through the preferences route", async () => {
     expect((await invoke("PATCH", { showModelName: true })).body.showModelName).toBe(true);
     expect((await invoke("GET")).body.showModelName).toBe(true);

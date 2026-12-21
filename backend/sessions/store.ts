@@ -54,7 +54,6 @@ export type SearchProvider = "duckduckgo" | "brave";
 export const BRAVE_KEY_ID = "brave-search";
 
 export interface Preferences {
-  showContextMeter: boolean;
   // Formatting in messages; off shows the raw text.
   renderMarkdown: boolean;
   // The model's name in the line under a finished reply.
@@ -172,7 +171,7 @@ const empty = (): Store => ({
   connectors: [],
   toolsEnabled: true,
   disabledTools: [],
-  preferences: { showContextMeter: true, renderMarkdown: true, showModelName: false, answerVerification: DEFAULT_VERIFICATION, stepCheck: DEFAULT_STEP_CHECK, smartTrimming: true, recordWire: false },
+  preferences: { renderMarkdown: true, showModelName: false, answerVerification: DEFAULT_VERIFICATION, stepCheck: DEFAULT_STEP_CHECK, smartTrimming: true, recordWire: false },
   experiments: { ...EXPERIMENT_DEFAULTS },
   models: {},
   checkCommands: {},

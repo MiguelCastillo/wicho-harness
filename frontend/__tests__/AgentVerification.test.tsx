@@ -78,7 +78,7 @@ describe("the Verification loop setting", () => {
 describe("Settings → Agent", () => {
   it("draws the switch from the server's list and saves the chosen kind", async () => {
     const calls: unknown[][] = [];
-    const saved = { showContextMeter: true, answerVerification: "singleCheck", verificationKinds: [OFF, SINGLE] };
+    const saved = { answerVerification: "singleCheck", verificationKinds: [OFF, SINGLE] };
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
       calls.push([init?.method ?? "GET", url, init?.body]);
       const body = String(url).includes("personas")

@@ -45,7 +45,7 @@ const recordSwitch = () => document.querySelector<HTMLInputElement>('input[aria-
 
 describe("Settings → Dev", () => {
   it("is in the nav, last, and its page draws the recording switch with its description", async () => {
-    await mount({ showContextMeter: true, recordWire: false });
+    await mount({ recordWire: false });
     expect(navLinks().at(-1)).toBe("Dev");
     expect(document.querySelector("h5")?.textContent).toBe("Dev");
     expect(recordSwitch()).toBeTruthy();
@@ -56,16 +56,16 @@ describe("Settings → Dev", () => {
   });
 
   it("shows the switch off when the server says off, or sends nothing for it", async () => {
-    await mount({ showContextMeter: true, recordWire: false });
+    await mount({ recordWire: false });
     expect(recordSwitch()!.checked).toBe(false);
     act(() => root?.unmount());
     host?.remove();
-    await mount({ showContextMeter: true });
+    await mount({});
     expect(recordSwitch()!.checked).toBe(false);
   });
 
   it("links to the recordings viewer, opened in a tab of its own", async () => {
-    await mount({ showContextMeter: true, recordWire: false });
+    await mount({ recordWire: false });
     const link = [...document.querySelectorAll("a")].find((a) => a.textContent?.includes("Open viewer"));
     expect(link?.getAttribute("href")).toBe("#/wire");
     expect(link?.getAttribute("target")).toBe("_blank");
@@ -74,7 +74,7 @@ describe("Settings → Dev", () => {
 
   it("saves the switch through the server's preferences", async () => {
     const calls: unknown[][] = [];
-    await mount({ showContextMeter: true, recordWire: false }, calls);
+    await mount({ recordWire: false }, calls);
     await act(async () => recordSwitch()!.click());
     await act(async () => {});
     expect(calls).toContainEqual(["PATCH", "/api/preferences", JSON.stringify({ recordWire: true })]);

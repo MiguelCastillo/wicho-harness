@@ -3,12 +3,7 @@ import {
   Alert,
   Box,
   CircularProgress,
-  FormControl,
-  FormControlLabel,
-  FormLabel,
   Paper,
-  Radio,
-  RadioGroup,
   Stack,
   Switch,
   Typography,
@@ -17,17 +12,10 @@ import SettingsOption from "../shared/SettingsOption";
 import type { Preferences } from "../../../shared/api";
 import { usePreferences } from "../../hooks/usePreferences";
 import { setShowSteps, useShowSteps } from "../../state/showSteps";
-import { setScrollMode, useScrollMode, type ScrollMode } from "../../scroll/scrollMode";
 
 // Display options for the chat screen. Add a row to OPTIONS for each new
 // boolean preference.
 const OPTIONS: { key: Exclude<keyof Preferences, "reasoningEffort" | "answerVerification" | "stepCheck" | "smartTrimming" | "recordWire">; label: string; summary: string }[] = [
-  {
-    key: "showContextMeter",
-    label: "Show context meter",
-    summary:
-      "Show how much context is left under the Send button. Click it for token counts and speed.",
-  },
   {
     key: "renderMarkdown",
     label: "Render Markdown",
@@ -45,7 +33,6 @@ export default function ChatSection() {
   const [error, setError] = useState<string | null>(null);
   const [prefs, set] = usePreferences(setError);
   const showSteps = useShowSteps();
-  const scrollMode = useScrollMode();
 
   return (
     <Stack spacing={2}>
@@ -80,44 +67,6 @@ export default function ChatSection() {
                 />
               }
             />
-            {/* Also kept in this browser (see scrollMode.ts). */}
-            <Box sx={{ px: 2, py: 1.5, borderBottom: 1, borderColor: "divider" }}>
-              <FormControl>
-                <FormLabel id="scroll-mode-label" sx={{ color: "text.primary" }}>
-                  When I send a message
-                </FormLabel>
-                <RadioGroup
-                  aria-labelledby="scroll-mode-label"
-                  value={scrollMode}
-                  onChange={(e) => setScrollMode(e.target.value as ScrollMode)}
-                >
-                  <FormControlLabel
-                    value="follow"
-                    control={<Radio />}
-                    label={
-                      <>
-                        <Typography>Keep newest text in view</Typography>
-                        <Typography variant="body2" color="text.secondary">
-                          The chat scrolls smoothly down as the reply grows. Scroll up to stop it; the arrow brings it back.
-                        </Typography>
-                      </>
-                    }
-                  />
-                  <FormControlLabel
-                    value="pin"
-                    control={<Radio />}
-                    label={
-                      <>
-                        <Typography>Move my message to the top</Typography>
-                        <Typography variant="body2" color="text.secondary">
-                          Your message sits under the top bar and the reply fills in below it, without the page moving.
-                        </Typography>
-                      </>
-                    }
-                  />
-                </RadioGroup>
-              </FormControl>
-            </Box>
             {OPTIONS.map((o, i) => (
               <SettingsOption
                 key={o.key}

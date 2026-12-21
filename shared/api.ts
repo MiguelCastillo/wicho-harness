@@ -659,7 +659,6 @@ export const updateModelSettings = (
 
 // Chat display preferences, saved with the rest of the settings.
 export interface Preferences {
-  showContextMeter: boolean;
   renderMarkdown: boolean;
   showModelName: boolean;
   // How the agent verifies its own chat replies (Settings → Agent, "Verification loop"):

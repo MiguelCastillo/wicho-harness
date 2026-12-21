@@ -3370,12 +3370,11 @@ step that was running when the page closed comes back as pending.
   re-reads where the bottom is on every frame, so text arriving in bursts
   moves the view steadily instead of in jumps. Scrolling yourself cancels it,
   and with "reduce motion" on in the system the view jumps instead.
-  Settings → Chat has a choice, "When I send a message", kept in this browser
-  like Show steps:
-  - "Keep newest text in view": sending a message, or Resend,
-    follows the bottom as the reply streams.
-  - "Move my message to the top" (the default, on any browser that hasn't
-    chosen): sending a message, or Resend, moves that
+  There is no setting for what happens when you send: sending a message, or
+  Resend, always moves that message to the top (the old "When I send a
+  message" choice is gone, and a leftover `wicho:scroll-mode` key in the
+  browser is ignored):
+  - Sending a message, or Resend, moves that
     message to just below the top bar and the reply flows in below it without
     moving the view, so you can read it from its start. The message first
     jumps to about 12rem below its place under the top bar (or stays where
@@ -3425,7 +3424,8 @@ step that was running when the page closed comes back as pending.
 - Context indicator (under Send on a phone; the share of the window used, "2%"), orange then
   red as the window fills. Click it for tokens used of the model's window and generation speed,
   and for **Compact session** (see Compaction below). There is no Clear context button any
-  more; for a new topic, start a new chat. Turn the indicator off in **Settings → Chat**.
+  more; for a new topic, start a new chat. It is always shown once the chat has context; there is no
+  setting to hide it.
 - **Thinking before answering**, per llama.cpp model in **Settings → Models**:
   a **Thinking** dropdown on the model's row (None by default; Claude models
   have **Effort** instead, if they take it, see the Anthropic connector above).
@@ -5354,7 +5354,7 @@ the `tail -f` command that follows it, when it starts. Each line has `t` (time),
   happens: `grep plan.over_guideline ~/.wicho/logs/server-*.log`.
 - `scroll.trace`: off by default. With `SCROLL_TRACE_ON` set to true in
   `shared/scroll/scrollTrace.ts`, written by the page about 4 seconds after each send
-  with "Move my message to the top" (`frontend/scroll/scrollRecorder.ts`); turn it on to
+  (the message moves to the top, `frontend/scroll/scrollRecorder.ts`); turn it on to
   track down a jump or jitter, and off again after. `frames` holds one entry per
   animation frame: the box's scroll position and sizes, `off` (where the
   message is against its place under the top bar: negative is past it),

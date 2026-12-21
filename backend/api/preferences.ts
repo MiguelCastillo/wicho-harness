@@ -10,7 +10,6 @@ import type { PreferencesAnswer } from "../../shared/api.ts";
 // Only known keys of the right type are saved, so a bad request can't put
 // junk in settings.json.
 const VALIDATORS: Record<keyof Preferences, (v: unknown) => boolean> = {
-  showContextMeter: (v) => typeof v === "boolean",
   renderMarkdown: (v) => typeof v === "boolean",
   showModelName: (v) => typeof v === "boolean",
   // One of the server's verification kinds, by id.

@@ -118,7 +118,6 @@ import { loadBarFor, loadChipLabel } from "../../../shared/lib/loadProgress";
 import { ChatLayout } from "./ChatLayout";
 import JobsTab, { JOBS_TAB_ATTR } from "../work/JobsTab";
 import { holdPin, pinSpacer } from "../../scroll/pinSent";
-import { pinsOnSend, readScrollMode } from "../../scroll/scrollMode";
 import { endsPin, type PinInput } from "../../scroll/pinRelease";
 import {
   GLIDE_START_REM,
@@ -639,14 +638,6 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   const spacerRef = useRef<number | null>(null);
   const stackRef = useRef<HTMLDivElement>(null);
   const pinSent = (key: PinKey) => {
-    // The choice is read at each send, so changing it mid-chat applies from
-    // the next send. "Keep newest text in view" pins nothing: it follows the
-    // bottom (smoothly) as the reply grows.
-    if (!pinsOnSend(readScrollMode())) {
-      if (pinRef.current || spacerRef.current !== null) unpin();
-      toBottom();
-      return;
-    }
     setFollowing(false);
     stopGlide();
     pinRef.current = { key, scrolled: false, held: true };
@@ -783,30 +774,28 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   //       (Resend), if the pin is still the one it made. [rule]
   //    d. a message queued while a reply streams (queueReply). [user]
   //    e. a side question or a note to a running plan, and Clone of a plan. [user]
-  // 3. pinSent with the "Keep newest text in view" choice: unpins and
-  //    follows instead. [rule]
-  // 4. A new send or Resend replaces the pin with a new one. [user]
-  // 5. Switching session (the effect on [sessionId]). [user]
+  // 3. A new send or Resend replaces the pin with a new one. [user]
+  // 4. Switching session (the effect on [sessionId]). [user]
   // Skips the pin (it never reaches the top, or is moved off it):
-  // 6. pinPlace used to find the message by the index it had at send time,
+  // 5. pinPlace used to find the message by the index it had at send time,
   //    which the server's copy of the session can move to another bubble or
   //    none. It now finds the index again from the pin's key in the messages
   //    shown now (pinTarget.ts); while the bubble isn't drawn, pinToTop does
   //    nothing and is tried again after every render. [layout]
-  // 7. pinToTop moves the message only once (pin.scrolled). pin.scrolled used
+  // 6. pinToTop moves the message only once (pin.scrolled). pin.scrolled used
   //    to be set only if the glide reached the stop, and holdPinInPlace runs
   //    only once it is set, so a glide that ended short (keyboard closing,
   //    spacer not drawn yet) stayed short with nothing retrying. Now the
   //    glide's end always sets pin.scrolled and calls holdPinInPlace, which
   //    puts the message at the top and keeps it there after a change above
   //    the message or in the box's height. [layout, fixed]
-  // 8. The spacer used to only shrink while pinned: sized at send for the
+  // 7. The spacer used to only shrink while pinned: sized at send for the
   //    short box (keyboard open), so the box that grew when the keyboard
   //    closed lacked the room to reach the top, and the browser clamped (path
   //    1b). While held it is now worked out afresh: at glide start and on each
   //    resize while the glide runs (freshSpacer), and once at the top on each
   //    resize (holdPin). After release it only shrinks. [layout, fixed]
-  // 9. Even sized afresh, the spacer went through state, so it was drawn a
+  // 8. Even sized afresh, the spacer went through state, so it was drawn a
   //    frame after the box grew (the keyboard closing). In that frame the
   //    browser clamped scrollTop and the message dropped ~200px, then the
   //    glide jumped it back up (seen in a scroll.trace: chat area 434 to 745px
@@ -832,7 +821,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // `want` is where the glide means the box to be: what it last asked for, not
   // what the box ended up at. The browser can cut the box short (content
   // below shrinking, the box growing), and a scroll event then records the
-  // cut-short value; the resize check puts the box back to `want` (path 9).
+  // cut-short value; the resize check puts the box back to `want` (path 8).
   const glide = useRef<{
     frame: number;
     pin: NonNullable<typeof pinRef.current>;
@@ -3148,7 +3137,6 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // A plan step's failure shows on the step, which offers Continue.
   const lastFailedTurnIndex = lastUserTurn >= 0 && !turns[lastUserTurn].parts[0].planStep ? lastUserTurn : -1;
   const hasContext = messages.length > contextStart;
-  const showIndicator = hasContext && !!prefs?.showContextMeter;
 
   // A click on the empty chat's suggestions: a starter is sent as the first
   // message of this chat; a todo is sent here too, as "Let's work on this
@@ -3756,7 +3744,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
               )
             }
             context={
-              showIndicator && (
+              hasContext && (
                 <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
                   {/* Hidden on the empty new-chat screen: there is nothing to count yet. */}
                   {loaded && messages.length > 0 && <ChatUsageButton sessionId={sessionId} refreshKey={usageKey} />}
