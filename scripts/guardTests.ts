@@ -23,6 +23,7 @@ export const guardTests = [
   "backend/__tests__/guardTestsListed.test.ts",
   "backend/__tests__/recoveryNeverReadsAudit.test.ts",
   "backend/__tests__/shellWrapperOnly.test.ts",
+  "backend/__tests__/todoHeadingsMatchHandoff.test.ts",
   "backend/__tests__/unitTestsNoRealGit.test.ts",
   "frontend/__tests__/appName.test.ts",
   "frontend/__tests__/connectionProblem.test.ts",

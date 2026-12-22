@@ -8,17 +8,46 @@
 import { ToolError, type ToolContext, type ToolSpec, fn } from "../tools/toolkit.ts";
 
 export const MAX_SUMMARY_CHARS = 80;
-// About 150 words; a longer digest is no digest.
-export const MAX_CONTEXT_CHARS = 1500;
+// A todo's notes use the plan handoff's headings, scoped to the one todo; about
+// 350 words leaves room for the headings while staying a digest. The words and
+// the characters are said together everywhere, so they agree.
+export const MAX_CONTEXT_WORDS = 350;
+export const MAX_CONTEXT_CHARS = 2400;
+
+// The heading names of a plan's handoff summary
+// (content/prompts/plan-handoff-instructions.md), word for word, minus Goal:
+// a todo's summary and description already say what it is for.
+export const TODO_NOTE_HEADINGS = [
+  "What I explicitly agreed to",
+  "Proposed by you, not confirmed by me",
+  "Where my words and your restatements differ",
+  "What I rejected",
+  "Where we are",
+  "Exact details",
+] as const;
+
+const [AGREED, PROPOSED, DIFFER, REJECTED, WHERE, DETAILS] = TODO_NOTE_HEADINGS.map((h) => `**${h}:**`);
+
+// What the notes hold, shared by the chat and step instructions and the
+// context field's description.
+const notesShape =
+  `under the same headings as a plan's handoff summary, about ${MAX_CONTEXT_WORDS} words at most, covering only ` +
+  `this one todo, not the whole conversation: ` +
+  `${AGREED} only what the user approved, chose or confirmed, in their words, word for word; ` +
+  `${PROPOSED} what you proposed or filled in that they did not approve, each an open question; ` +
+  `${DIFFER} the user's exact words next to your restatement, and whether they mean the same; the user's words win; ` +
+  `${REJECTED} what they turned down, and why; ` +
+  `${WHERE} what exists now, verified, and what is open; ` +
+  `${DETAILS} files, paths, names and numbers the work depends on. ` +
+  `Leave out a heading with nothing under it.`;
 
 type OpenTodo = ToolContext["todos"][number];
 
 export const todoInstructions =
   "When the user asks you to add, note or park something for later, call add_todo and say so in one line. " +
   "Write the summary yourself, under 80 characters; keep the user's own words in the description. " +
-  "Also write the context: your own notes, about 150 words at most, of what a new thread will need from this " +
-  "conversation (relevant files and paths, decisions, constraints, what was tried, what is unclear), since that " +
-  "thread starts without it; leave it empty only if the todo has nothing to do with what was discussed. " +
+  `Also write the context, your notes for a new thread that starts without this conversation, ${notesShape} ` +
+  "Leave the context empty only if the todo has nothing to do with what was discussed. " +
   "Todos are not the steps of the work being done now: those are create_plan. " +
   "When the user asks what is on their list, call list_todos; when one is finished, complete_todo.";
 
@@ -28,9 +57,7 @@ export const stepTodoInstructions =
   "Call add_todo only when the step says to save something for later, or for something you found that belongs " +
   "outside this step's work; say so in your closing reply. " +
   "Write the summary yourself, under 80 characters. " +
-  "Also write the context: your own notes, about 150 words at most, of what a new thread will need " +
-  "(relevant files and paths, decisions, constraints, what was tried, what is unclear), since that thread " +
-  "starts without it. " +
+  `Also write the context, your notes for a new thread that starts without this step's context, ${notesShape} ` +
   "A todo is never a way to skip this step's own work: do that now. " +
   "list_todos shows the open ones; when this step finishes one, call complete_todo.";
 
@@ -44,7 +71,10 @@ export function checkNewTodo(args: any): { summary: string; description: string;
   const description = typeof args?.description === "string" ? args.description.trim() : "";
   const context = typeof args?.context === "string" ? args.context.trim() : "";
   if (context.length > MAX_CONTEXT_CHARS) {
-    throw new ToolError(`context is ${context.length} characters; keep it to about 150 words (under ${MAX_CONTEXT_CHARS} characters) and call again`);
+    throw new ToolError(
+      `context is ${context.length} characters; keep it to about ${MAX_CONTEXT_WORDS} words ` +
+        `(under ${MAX_CONTEXT_CHARS} characters), dropping headings with little under them, and call again`,
+    );
   }
   return { summary, description, context };
 }
@@ -80,9 +110,8 @@ const addTodo: ToolSpec = {
         context: {
           type: "string",
           description:
-            "Your own notes for the thread that will work on this later, about 150 words at most: the relevant " +
-            "files and paths, decisions made, constraints, what was tried, what is unclear. Empty if the todo is " +
-            "unrelated to the conversation. Strongly encouraged.",
+            `Your notes for the thread that will work on this later, ${notesShape} ` +
+            "Empty if the todo is unrelated to the conversation. Strongly encouraged.",
         },
       },
       required: ["summary"],

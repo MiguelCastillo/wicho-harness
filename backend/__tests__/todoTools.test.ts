@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { TODO_TOOLS, checkNewTodo, completeText, listText } from "../work/todos.ts";
+import {
+  MAX_CONTEXT_CHARS,
+  MAX_CONTEXT_WORDS,
+  TODO_NOTE_HEADINGS,
+  TODO_TOOLS,
+  checkNewTodo,
+  completeText,
+  listText,
+  stepTodoInstructions,
+  todoInstructions,
+} from "../work/todos.ts";
 import { ToolError, type ToolContext } from "../tools/toolkit.ts";
 
 const ctx = (todos: ToolContext["todos"]) => ({ store: {}, chatId: "c", attachments: [], approved: null, todos }) as unknown as ToolContext;
@@ -18,9 +28,28 @@ describe("add_todo", () => {
     });
   });
 
-  it("makes the context optional, but not a long one", () => {
+  it("makes the context optional, but not a long one, and the refusal says the same limit", () => {
     expect(checkNewTodo({ summary: "Change X" }).context).toBe("");
-    expect(() => checkNewTodo({ summary: "x", context: "w".repeat(1501) })).toThrow(/about 150 words/);
+    expect(checkNewTodo({ summary: "x", context: "w".repeat(MAX_CONTEXT_CHARS) }).context).toHaveLength(MAX_CONTEXT_CHARS);
+    expect(() => checkNewTodo({ summary: "x", context: "w".repeat(MAX_CONTEXT_CHARS + 1) })).toThrow(
+      `keep it to about ${MAX_CONTEXT_WORDS} words (under ${MAX_CONTEXT_CHARS} characters)`,
+    );
+  });
+
+  it("accepts a typical note under every heading", () => {
+    const fill = (words: number) => Array.from({ length: words }, (_, i) => `word${i % 10}`).join(" ");
+    const note = TODO_NOTE_HEADINGS.map((h) => `**${h}:**\n- ${fill(40)}`).join("\n");
+    expect(checkNewTodo({ summary: "x", context: note }).context).toBe(note);
+  });
+
+  it("asks for notes under the plan handoff's headings, in all three places", () => {
+    const field = (tool("add_todo").definition as any).function.parameters.properties.context.description;
+    for (const text of [todoInstructions, stepTodoInstructions, field]) {
+      for (const h of TODO_NOTE_HEADINGS) expect(text, h).toContain(`**${h}:**`);
+      expect(text).toContain("Leave out a heading with nothing under it");
+      expect(text).toContain("this one todo");
+      expect(text).toContain(`about ${MAX_CONTEXT_WORDS} words`);
+    }
   });
 
   it("makes the description optional", () => {

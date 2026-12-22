@@ -348,6 +348,28 @@ far (`context`, written in the same call, so a thread started later has it), `li
 (`todos`), so copying that file carries them; chat applies each call to the
 session, as it does for `create_plan`, since the server never writes that file.
 
+A todo's notes use the same headings as a plan's handoff summary (see "The
+handoff summary" under [How plans work](#how-plans-work)): **What I explicitly
+agreed to**, **Proposed by you, not confirmed by me**, **Where my words and
+your restatements differ**, **What I rejected**, **Where we are** and **Exact
+details**, with any heading that has nothing under it left out. **Goal** is
+the one heading left out, because the summary and the description already say
+what the todo is for. The notes cover only that one todo, not the whole
+conversation, and are still written in the one `add_todo` call: there is no
+separate summary turn as a plan has, since a todo is a quick note taken in the
+middle of other work. Your own words stay in the description; the headings go
+only in the notes. The heading names live in one list, `TODO_NOTE_HEADINGS` in
+`backend/work/todos.ts`, which the chat instructions, the plan-step
+instructions and the `context` field's description all use;
+`backend/__tests__/todoHeadingsMatchHandoff.test.ts` fails if they drift from
+the bold headings in `content/prompts/plan-handoff-instructions.md` (Goal
+being the one allowed difference). Notes are limited to about 350 words
+(`MAX_CONTEXT_WORDS`) and 2,400 characters (`MAX_CONTEXT_CHARS`, raised from
+1,500 so six short headings fit); a longer one is refused with a message
+naming the same limit, and the model calls again. Running a todo as a
+checklist when it is started is a separate follow-up, not changed by the
+headings.
+
 In the **My Todos** list on the new-chat page, each row has plain text (tapping it
 does nothing), then **Start**, an open-chat icon, **Done** and **Remove**. A todo starts only from the **Start** button. **Done** is a state change: the todo
 stays in its chat's file with status `done` and drops off the list (the same as
