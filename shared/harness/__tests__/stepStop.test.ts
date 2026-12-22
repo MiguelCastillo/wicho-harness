@@ -14,7 +14,7 @@ vi.mock("../../api", async (importOriginal) => {
 });
 
 import { runPlan, runTurn, REASONING_ENDED_ERROR, type RunPlanCallbacks, type RunTurnCallbacks } from "../agent";
-import { cantPickUp, pickUpAt, readStepStop, STEP_STOP_KINDS, STEP_QUESTION_TOOL, STEP_VERDICT_TOOL, stopForError, stepStopMessage, stepStopNote, windowFullError } from "../index";
+import { cantPickUp, pickUpAt, readStepStop, STEP_STOP_KINDS, STEP_QUESTION_TOOL, STEP_RESULT_TOOL, STEP_VERDICT_TOOL, NO_RESULT_STEP_NOTE, stopForError, stepStopMessage, stepStopNote, windowFullError } from "../index";
 import { CHECK_ANSWER_DEFINITIONS, checkCall } from "./support/checkAnswer.ts";
 
 // The check's answers in order ("DONE" or "MISSING: ...", each given as a
@@ -37,6 +37,9 @@ interface Turn {
   verdict?: object;
   // The step question tool's question (a recovery reply asking the user).
   question?: string;
+  // The step result tool's arguments, in its own round before the text.
+  // Left out: { finished: true }; null: no report.
+  report?: { finished: boolean; question?: string } | null;
 }
 
 // Verdicts for the reply to a failed check (see STEP_VERDICT_TOOL).
@@ -71,6 +74,11 @@ function scriptReplies(turns: Turn[]) {
     if (turn.write !== undefined) {
       added.push({ role: "assistant", content: "", toolCalls: [{ id, name: "write_file", arguments: JSON.stringify({ path: "src/a.ts", content: turn.write }) }], planStep });
       added.push({ role: "tool", toolCallId: id, content: turn.write, planStep });
+    }
+    const report = turn.report === undefined ? { finished: true } : turn.report;
+    if (report && planStep) {
+      added.push({ role: "assistant", content: "", toolCalls: [{ id: `r${id}`, name: STEP_RESULT_TOOL, arguments: JSON.stringify(report) }], planStep });
+      added.push({ role: "tool", toolCallId: `r${id}`, content: "Result recorded.", planStep });
     }
     added.push(...closing(turn.text, planStep, turn, `v${id}`));
     return { ok: turn.ok !== false, messages: [...before, ...added], error: turn.error };
@@ -191,6 +199,14 @@ describe("runPlan records how a step stopped", () => {
     expect(planRef.current![0]).toMatchObject({ status: "failed", stopped: { kind: "checkMissing", missing: "c" } });
   });
 
+  it.each([true, false])("noResult: the step never reported finishing, even after the reminder (step check %s)", async (checkSteps) => {
+    const reply = scriptReplies([{ text: "Set it.", report: null }, { text: "Done.", report: null }]);
+    scriptChecks([]);
+    const { cb, planRef } = setup(one(), reply, { checkSteps });
+    await runPlan(cb);
+    expect(planRef.current![0]).toMatchObject({ status: "failed", note: NO_RESULT_STEP_NOTE, stopped: { kind: "noResult" } });
+  });
+
   it("a waiting step and a done step record no stop", async () => {
     const reply = scriptReplies([{ text: "Set the limit." }, { text: "I looked again.", verdict: agrees }, { text: "", question: "Which file?" }]);
     scriptChecks(["MISSING: a", "MISSING: a"]);
@@ -225,6 +241,7 @@ describe("readStepStop", () => {
       { kind: "userStopped" },
       { kind: "checkCommand", command: "npm test", output: "FAIL" },
       { kind: "checkMissing", missing: "the test" },
+      { kind: "noResult" },
     ];
     expect(all.map((s) => s!.kind)).toEqual([...STEP_STOP_KINDS]);
     for (const stopped of all) expect(readStepStop({ stopped })).toEqual(stopped);
@@ -259,6 +276,7 @@ describe("the note sent when a stopped step is picked up", () => {
     [{ kind: "userStopped" }, "The user stopped your last attempt."],
     [{ kind: "checkCommand", command: "npm test", output: "FAIL src/a.test.ts expected 300, got 30" }, "`npm test` still fails: FAIL src/a.test.ts expected 300, got 30."],
     [{ kind: "checkMissing", missing: "the limit isn't 300" }, "The check still says this step isn't done: the limit isn't 300."],
+    [{ kind: "noResult" }, "Your last attempt ended without reporting whether the step finished."],
   ];
 
   it("each kind in the list has its approved text, details filled in", () => {
@@ -286,6 +304,7 @@ const notesByKind: Record<(typeof STEP_STOP_KINDS)[number], NonNullable<PlanStep
   userStopped: { kind: "userStopped" },
   checkCommand: { kind: "checkCommand", command: "npm test", output: "FAIL" },
   checkMissing: { kind: "checkMissing", missing: "the test" },
+  noResult: { kind: "noResult" },
 };
 const stoppedHistory = (): ChatMessage[] => [
   { role: "user", content: "Make a plan" },
@@ -328,7 +347,12 @@ function markedReplies(texts: (string | { text: string; verdict: object })[]) {
     const { text, verdict } = typeof turn === "string" ? { text: turn, verdict: undefined } : turn;
     const planStep = opts?.planStep;
     const sent: ChatMessage = { role: "user", content: prompt, planStep, ...(opts?.opensStep ? { opensStep: true } : {}), ...(opts?.retryNote ? { retryNote: true } : {}) };
-    return { ok: true, messages: [...before, sent, ...closing(text, planStep, { text, verdict }, `v${n}`)] };
+    // Each reply reports the step finished, in its own round, as a step does.
+    const reported: ChatMessage[] = [
+      { role: "assistant", content: "", toolCalls: [{ id: `r${n}`, name: STEP_RESULT_TOOL, arguments: JSON.stringify({ finished: true }) }], planStep },
+      { role: "tool", toolCallId: `r${n}`, content: "Result recorded.", planStep },
+    ];
+    return { ok: true, messages: [...before, sent, ...reported, ...closing(text, planStep, { text, verdict }, `v${n}`)] };
   });
 }
 

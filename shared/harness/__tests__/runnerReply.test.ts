@@ -1257,6 +1257,60 @@ describe("which tools and prompt a reply sends", () => {
     });
   });
 
+  // The step result tool is how a step says it finished or is blocked, so
+  // every plan step reply gets it, whatever else it answers and whether the
+  // step check is on or off (this list doesn't depend on it); a main-chat
+  // reply never does. The check is not a reply
+  // and gets only its own tool (checkAnswerDefinitions, runners.ts).
+  describe("the step result tool", () => {
+    const RESULT = { function: { name: "report_step_result" } };
+    const withResult = {
+      ...withStep,
+      toolContext: {
+        ...withStep.toolContext,
+        step: {
+          ...withStep.toolContext.step!,
+          answerDefinitions: {
+            stepResult: [RESULT],
+            stepDispute: [{ function: { name: "report_step_verdict" } }],
+            stepRecovery: [{ function: { name: "ask_step_question" } }],
+            stepCheck: [{ function: { name: "report_step_check" } }],
+          },
+        },
+      },
+    } as RunnerEnv;
+
+    it("every kind of plan step reply gets it, after the step's tools and before its own answer tool", async () => {
+      for (const opts of [{ opensStep: true }, { retryNote: true }, {}]) {
+        mockRunTurn.mockClear();
+        expect((await sentBy({ planStep: "s1", ...opts } as any, withResult)).names).toEqual(["read_file", "report_step_result"]);
+      }
+      mockRunTurn.mockClear();
+      expect((await sentBy({ planStep: "s1", answers: "stepDispute" } as any, withResult)).names).toEqual([
+        "read_file",
+        "report_step_result",
+        "report_step_verdict",
+      ]);
+      mockRunTurn.mockClear();
+      expect((await sentBy({ planStep: "s1", answers: "stepRecovery" } as any, withResult)).names).toEqual([
+        "read_file",
+        "report_step_result",
+        "ask_step_question",
+      ]);
+    });
+
+    it("is listed once even if a reply asks for it by name", async () => {
+      expect((await sentBy({ planStep: "s1", answers: "stepResult" } as any, withResult)).names).toEqual(["read_file", "report_step_result"]);
+    });
+
+    it("a main-chat reply never gets it", async () => {
+      expect((await sentBy({}, withResult)).names).toEqual(["create_plan", "read_file"]);
+      mockRunTurn.mockClear();
+      expect((await sentBy({ answers: "stepResult" } as any, withResult)).names).toEqual(["create_plan", "read_file"]);
+    });
+
+  });
+
   // The steps' answer tool goes to a chat reply for its create_plan call's
   // steps turn only, kept apart from the reply's own tools; a plan step never
   // gets it.

@@ -1517,6 +1517,10 @@ import {
   recoveryPrompt,
   recoveryQuestion,
   stepOutput,
+  stepResult,
+  stepBlockedQuestion,
+  stepResultMissingPrompt,
+  NO_RESULT_STEP_NOTE,
   type WholeFile,
 } from "./plan.ts";
 import { withoutAsides } from "./asides.ts";
@@ -1603,8 +1607,9 @@ export interface RunPlanCallbacks {
   context?: string | null;
   // The step check setting (Settings → Agent), read when the run starts. Left
   // out means on. False skips the model check (checkStep): a step is done when
-  // its reply ends ok and the check command, if any, passes, so no dispute
-  // retry or recovery round follows.
+  // it reported finished (STEP_RESULT_TOOL) and the check command, if any,
+  // passes, so no dispute retry or recovery round follows. It never makes a
+  // step done by itself: a step that didn't report finished is never done.
   checkSteps?: boolean;
   setError: (err: string | null) => void;
   setAbort: (c: AbortController | null, kind?: "check") => void;
@@ -1723,25 +1728,57 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
         ? await reply(stepStopNote(stop), msgs, { planStep: id, from, retryNote: true, ...(stop.kind === "windowFull" ? { pickUpFull: true } : {}) })
         : await reply(stepPrompt(steps, i, changed, callbacks.context, results), msgs, { planStep: id, from, opensStep: true });
       msgs = r.messages;
+      // A step is never skipped (AGENTS.md): it is done only when its own reply
+      // reported finished with STEP_RESULT_TOOL (stepResult), and, with the
+      // step check on, the check agrees. Words in its text decide nothing. A
+      // reply with no report that counts is asked once (stepResultMissingPrompt);
+      // still none, and the step is not done and the run stops. A blocked
+      // report waits for the user's answer to its question; the run stops.
+      // A reply cut off by Stop or Pause, or ended by an error, is never ok
+      // (runTurn's turnResult): it reports nothing and goes back to pending below.
+      if (r.ok && !stepResult(msgs.slice(start))) {
+        r = await reply(stepResultMissingPrompt(), msgs, { planStep: id, from });
+        msgs = r.messages;
+      }
+      if (r.ok) {
+        const asked = stepBlockedQuestion(msgs.slice(start));
+        if (asked) {
+          setStep(id, { status: "waiting", note: asked, ms: took() });
+          break;
+        }
+        if (!stepResult(msgs.slice(start))) {
+          setStep(id, { status: "failed", note: NO_RESULT_STEP_NOTE, ms: took(), stopped: { kind: "noResult" } });
+          break;
+        }
+      }
       // Whether the step needed any retry before it passed (a failed command
       // fixed, the dispute retry, a recovery round). Only labels the result.
       let retried = false;
       let failed = r.ok ? await failedCommand(host, msgs.filter((m) => m.planStep), checkCommands, workingDir, attachments, attachedPaths, setError) : null;
       if (failed) {
         retried = true;
+        const fixStart = msgs.length;
         r = await reply(commandFailedPrompt(i, failed.command, failed.output), msgs, { planStep: id, from });
         msgs = r.messages;
+        // The fix reply may report itself blocked instead: it waits, like any.
+        const asked = r.ok ? stepBlockedQuestion(msgs.slice(fixStart)) : null;
+        if (asked) {
+          setStep(id, { status: "waiting", note: asked, ms: took() });
+          break;
+        }
         failed = r.ok ? await failedCommand(host, msgs.filter((m) => m.planStep), checkCommands, workingDir, attachments, attachedPaths, setError) : null;
         if (failed) {
           setStep(id, { status: "failed", note: `\`${failed.command}\` still fails: ${commandSummary(failed.output)}`, ms: took(), stopped: commandStop(failed) });
           break;
         }
       }
-      // With the step check off, a reply that ended ok (and passed the check
-      // command above) counts as done, so the dispute and recovery below never run.
-      // A reply cut off by Stop or Pause is never ok (runTurn's turnResult), so
-      // it is neither checked nor done: it goes back to pending below.
-      let check = !r.ok ? null : callbacks.checkSteps === false ? { done: true } : await checkStep(text, msgs.slice(start), msgs.filter((m) => m.planStep), {
+      // Here an ok reply has reported finished (above). With the step check
+      // off, that report (and the check command above) is all there is, so the
+      // dispute and recovery below never run; with it on, the check must agree.
+      // Checks off alone never makes a step done: `finished` is asked again
+      // where the step is marked done.
+      const finished = () => stepResult(msgs.slice(start))?.result.finished === true;
+      let check = !r.ok ? null : callbacks.checkSteps === false ? { done: finished() } : await checkStep(text, msgs.slice(start), msgs.filter((m) => m.planStep), {
         host, connector, model, setAbort, setError, modelLoaded,
         models, workingDir, attachments, attachedPaths, sessionId, modelOptions, toolDefinitions, checkAnswerDefinitions,
       });
@@ -1751,13 +1788,21 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
         retried = true;
         r = await reply(disputePrompt(i, missing), msgs, { planStep: id, from, answers: "stepDispute" });
         msgs = r.messages;
-        let d = r.ok ? weighDispute(msgs.slice(retryStart), msgs.slice(start)) : null;
+        // The retry may report the step blocked instead of a verdict: it
+        // waits for the user's answer, like any step reply that asks.
+        let asked = r.ok ? stepBlockedQuestion(msgs.slice(retryStart)) : null;
+        let d = r.ok && !asked ? weighDispute(msgs.slice(retryStart), msgs.slice(start)) : null;
         // No verdict call that counts: asked once more, with the tool still
         // offered. A second miss leaves no verdict, and the check looks again.
         if (d && !d.verdict) {
           r = await reply(verdictMissingPrompt(), msgs, { planStep: id, from, answers: "stepDispute" });
           msgs = r.messages;
-          d = r.ok ? weighDispute(msgs.slice(retryStart), msgs.slice(start)) : null;
+          asked = r.ok ? stepBlockedQuestion(msgs.slice(retryStart)) : null;
+          d = r.ok && !asked ? weighDispute(msgs.slice(retryStart), msgs.slice(start)) : null;
+        }
+        if (asked) {
+          setStep(id, { status: "waiting", note: asked, ms: took() });
+          break;
         }
         // Only "the check was wrong" with nothing changed is a dispute. The two
         // answers are apart: a check that was right, then a fix, is checked
@@ -1794,7 +1839,8 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
           check = null;
           break;
         }
-        const question = recoveryQuestion(msgs.slice(roundStart));
+        // Either answer tool asks: the recovery question, or a blocked report.
+        const question = recoveryQuestion(msgs.slice(roundStart)) ?? stepBlockedQuestion(msgs.slice(roundStart));
         if (question) {
           setStep(id, { status: "waiting", note: question, ms: took() });
           asking = true;
@@ -1839,6 +1885,12 @@ export async function runPlan(callbacks: RunPlanCallbacks): Promise<void> {
         setStep(id, r.error
           ? { status: "pending", note: `The reply failed: ${failureLine(r.error, connector.name || connector.kind)}`, ...keep, ...(stopped ? { stopped } : {}) }
           : { status: "pending", ...keep });
+        break;
+      }
+      // Done only with the step's own finished report and the check's agreement
+      // (or the check off). Nothing else ticks a step off.
+      if (check.done && !finished()) {
+        setStep(id, { status: "failed", note: NO_RESULT_STEP_NOTE, ms: took(), stopped: { kind: "noResult" } });
         break;
       }
       setStep(id, check.done

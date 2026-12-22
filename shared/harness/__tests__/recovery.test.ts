@@ -14,7 +14,7 @@ vi.mock("../../api", async (importOriginal) => {
 });
 
 import { runPlan, MAX_RECOVERY_ROUNDS, REASONING_ENDED_ERROR, REASONING_ENDED_STEP_NOTE, type RunPlanCallbacks } from "../agent";
-import { STEP_QUESTION_TOOL, STEP_VERDICT_TOOL, verdictMissingPrompt } from "../plan";
+import { NO_RESULT_STEP_NOTE, STEP_QUESTION_TOOL, STEP_RESULT_TOOL, STEP_VERDICT_TOOL, stepResultMissingPrompt, verdictMissingPrompt } from "../plan";
 import { CHECK_ANSWER_DEFINITIONS, checkCall } from "./support/checkAnswer.ts";
 
 // No real model: the check (checkStep → reviewStep → streamChat) answers from
@@ -46,7 +46,18 @@ interface Turn {
   // The step question tool's question: the turn's text ends with that call,
   // alone in its round.
   question?: string;
+  // The step result tool's arguments, in its own round before the turn's
+  // text. Left out: { finished: true }, as a step that finished reports; null:
+  // no report at all.
+  report?: { finished: boolean; question?: string } | null;
 }
+
+// A step reply's report that it finished, in its own round, for replies
+// built by hand.
+const reported = (planStep?: string, id = "done"): ChatMessage[] => [
+  { role: "assistant", content: "", toolCalls: [{ id, name: STEP_RESULT_TOOL, arguments: JSON.stringify({ finished: true }) }], planStep },
+  { role: "tool", toolCallId: id, content: "Result recorded.", planStep },
+];
 
 // Verdicts for the reply to a failed check.
 const agrees = { check_was_right: true, step_done_now: false, reason: "The step isn't done yet." };
@@ -77,6 +88,11 @@ function scriptReplies(turns: Turn[]) {
         planStep,
       });
       added.push({ role: "tool", toolCallId: id, content: turn.command.printed, planStep });
+    }
+    const report = turn.report === undefined ? { finished: true } : turn.report;
+    if (report && planStep) {
+      added.push({ role: "assistant", content: "", toolCalls: [{ id: `r${n}`, name: STEP_RESULT_TOOL, arguments: JSON.stringify(report) }], planStep });
+      added.push({ role: "tool", toolCallId: `r${n}`, content: "Result recorded.", planStep });
     }
     added.push({
       role: "assistant",
@@ -270,6 +286,7 @@ describe("runPlan recovery rounds", () => {
       const planStep = opts?.planStep;
       const n = reply.mock.calls.length;
       const added: ChatMessage[] = [{ role: "user", content: prompt, planStep }];
+      if (n === 1) added.push(...reported(planStep)); // n counts this call: 1 is the step's own reply
       if (n === 2) {
         added.push({
           role: "assistant",
@@ -521,6 +538,7 @@ describe("runPlan dispute path (unchanged by recovery)", () => {
       const planStep = opts?.planStep;
       const n = reply.mock.calls.length;
       const added: ChatMessage[] = [{ role: "user", content: prompt, planStep }];
+      if (n === 1) added.push(...reported(planStep)); // n counts this call: 1 is the step's own reply
       if (n === 1) {
         added.push({ role: "assistant", content: "", planStep, toolCalls: [{ id: "r1", name: "read_file", arguments: JSON.stringify({ path: file.run }) }] });
         added.push({ role: "tool", toolCallId: "r1", content: file.printed, planStep });
@@ -734,6 +752,23 @@ describe("runPlan with the step check off", () => {
     expect(mockStreamChat).not.toHaveBeenCalled();
   });
 
+  it("never marks a step done just because its reply ended ok: no report means not done", async () => {
+    // Chat 938e5d70: "Step 2 is not done — I stopped to ask" was ticked off.
+    const reply = scriptReplies([
+      { text: "Step 1 is not done — I stopped to ask.", report: null },
+      { text: "I stopped to ask.", report: null },
+    ]);
+    scriptChecks([]);
+    const { cb, planRef } = setup(twoSteps(), reply, { checkSteps: false });
+    await runPlan(cb);
+    expect(reply).toHaveBeenCalledTimes(2);
+    expect(reply.mock.calls[1][0]).toBe(stepResultMissingPrompt());
+    expect(planRef.current![0]).toMatchObject({ status: "failed", note: NO_RESULT_STEP_NOTE, stopped: { kind: "noResult" } });
+    expect(planRef.current![0].outcome).toBeUndefined();
+    expect(planRef.current![1].status).toBe("pending");
+    expect(mockStreamChat).not.toHaveBeenCalled();
+  });
+
   it("checks as before when it is on or left out", async () => {
     for (const checkSteps of [true, undefined]) {
       mockStreamChat.mockReset();
@@ -900,5 +935,95 @@ describe("runPlan never starts a recovery round after a failed reply or an abort
     expect(statuses(planRef)).toEqual(["pending", "pending"]);
     expect(reply).toHaveBeenCalledTimes(3);
     expect(cb.setError).not.toHaveBeenCalled();
+  });
+});
+
+// A step is never skipped (AGENTS.md): it is done only when its own reply
+// reported finished with the step result tool, and the check agrees when on.
+describe("runPlan counts a step done only on its own finished report", () => {
+  const checkSettings: [string, Partial<RunPlanCallbacks>][] = [["on", {}], ["off", { checkSteps: false }]];
+
+  it.each(checkSettings)("with the check %s, a blocked report waits with its question and the run stops", async (_, over) => {
+    const reply = scriptReplies([{ text: "Steps 2 and 3 can't build apart.", report: { finished: false, question: "Merge steps 2 and 3, or stop?" } }]);
+    scriptChecks([]);
+    const { cb, planRef } = setup(twoSteps(), reply, over);
+    await runPlan(cb);
+    expect(planRef.current![0]).toMatchObject({ status: "waiting", note: "Merge steps 2 and 3, or stop?" });
+    expect(planRef.current![1].status).toBe("pending");
+    // No reminder, no check.
+    expect(reply).toHaveBeenCalledTimes(1);
+    expect(mockStreamChat).not.toHaveBeenCalled();
+  });
+
+  it.each(checkSettings)("with the check %s, no report after one reminder is not done and the run stops", async (_, over) => {
+    const reply = scriptReplies([{ text: "Done, I think.", report: null }, { text: "Yes.", report: null }]);
+    scriptChecks([]);
+    const { cb, planRef } = setup(twoSteps(), reply, over);
+    await runPlan(cb);
+    expect(reply).toHaveBeenCalledTimes(2);
+    expect(reply.mock.calls[1][0]).toBe(stepResultMissingPrompt());
+    expect(reply.mock.calls[1][2]).toMatchObject({ planStep: "s1" });
+    expect(statuses(planRef)).toEqual(["failed", "pending"]);
+    expect(planRef.current![0]).toMatchObject({ note: NO_RESULT_STEP_NOTE, stopped: { kind: "noResult" } });
+    expect(mockStreamChat).not.toHaveBeenCalled();
+  });
+
+  it.each(checkSettings)("with the check %s, the reminder answered with a blocked report waits", async (_, over) => {
+    const reply = scriptReplies([{ text: "Hm.", report: null }, { text: "I need a choice.", report: { finished: false, question: "Which branch?" } }]);
+    scriptChecks([]);
+    const { cb, planRef } = setup(twoSteps(), reply, over);
+    await runPlan(cb);
+    expect(statuses(planRef)).toEqual(["waiting", "pending"]);
+    expect(planRef.current![0].note).toBe("Which branch?");
+  });
+
+  it("with the check off, the reminder answered with finished counts as done", async () => {
+    const reply = scriptReplies([{ text: "Merged.", report: null }, { text: "Reported." }, { text: "Deleted." }]);
+    scriptChecks([]);
+    const { cb, planRef } = setup(twoSteps(), reply, { checkSteps: false });
+    await runPlan(cb);
+    expect(statuses(planRef)).toEqual(["done", "done"]);
+    expect(reply).toHaveBeenCalledTimes(3);
+  });
+
+  it("with the check on, a finished report is still checked, and a check that disagrees isn't done", async () => {
+    const reply = scriptReplies([{ text: "Merged." }, { text: "I looked again.", verdict: agrees }, { text: "Tried." }, { text: "Tried again." }]);
+    scriptChecks(["MISSING: a", "MISSING: a", "MISSING: a", "MISSING: a"]);
+    const { cb, planRef } = setup(twoSteps(), reply);
+    await runPlan(cb);
+    expect(statuses(planRef)).toEqual(["failed", "pending"]);
+    expect(planRef.current![0].stopped).toEqual({ kind: "checkMissing", missing: "a" });
+  });
+
+  it("a dispute retry that reports the step blocked waits", async () => {
+    const reply = scriptReplies([{ text: "Merged." }, { text: "I can't tell.", report: { finished: false, question: "Keep or drop the change?" } }]);
+    scriptChecks(["MISSING: a"]);
+    const { cb, planRef } = setup(twoSteps(), reply);
+    await runPlan(cb);
+    expect(statuses(planRef)).toEqual(["waiting", "pending"]);
+    expect(planRef.current![0].note).toBe("Keep or drop the change?");
+    expect(reply).toHaveBeenCalledTimes(2);
+  });
+
+  it("a recovery round that reports the step blocked waits, like the question tool", async () => {
+    const reply = scriptReplies([
+      { text: "Merged." },
+      { text: "I looked again.", verdict: agrees },
+      { text: "It needs a choice.", report: { finished: false, question: "Stash or discard?" } },
+    ]);
+    scriptChecks(["MISSING: a", "MISSING: a"]);
+    const { cb, planRef } = setup(twoSteps(), reply);
+    await runPlan(cb);
+    expect(statuses(planRef)).toEqual(["waiting", "pending"]);
+    expect(planRef.current![0].note).toBe("Stash or discard?");
+  });
+
+  it("a reply cut off by Stop reports nothing and stays not done", async () => {
+    const reply = scriptReplies([{ text: "", ok: false }]);
+    scriptChecks([]);
+    const { cb, planRef } = setup(twoSteps(), reply, { checkSteps: false });
+    await runPlan(cb);
+    expect(statuses(planRef)).toEqual(["pending", "pending"]);
+    expect(reply).toHaveBeenCalledTimes(1);
   });
 });

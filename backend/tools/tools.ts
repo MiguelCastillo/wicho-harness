@@ -40,7 +40,8 @@ import { REPLY_NOTE_TOOLS, replyNoteInstructions, stepReplyNoteInstructions } fr
 import { STEP_VERDICT_TOOLS } from "./stepVerdict.ts";
 import { STEP_CHECK_TOOLS } from "./stepCheck.ts";
 import { STEP_QUESTION_TOOLS } from "./stepQuestion.ts";
-import { PLAN_STEPS_TOOL, STEP_CHECK_TOOL, STEP_QUESTION_TOOL, STEP_VERDICT_TOOL } from "../../shared/harness/index.ts";
+import { STEP_RESULT_TOOLS } from "./stepResult.ts";
+import { PLAN_STEPS_TOOL, STEP_CHECK_TOOL, STEP_QUESTION_TOOL, STEP_RESULT_TOOL, STEP_VERDICT_TOOL } from "../../shared/harness/index.ts";
 import type { AnswerReply, ChatAnswerReply, StepAnswerReply } from "../../shared/types/tools.ts";
 import { STEP_TIMEOUT_MS, TERMINAL_TOOLS, exec } from "./terminal.ts";
 import { JOB_TOOLS } from "./jobTools.ts";
@@ -245,6 +246,7 @@ const TOOLS: ToolSpec[] = withAudit([
   ...STEP_VERDICT_TOOLS,
   ...STEP_CHECK_TOOLS,
   ...STEP_QUESTION_TOOLS,
+  ...STEP_RESULT_TOOLS,
   ...TODO_TOOLS,
   ...REPLY_NOTE_TOOLS,
   ...THREAD_TOOLS,
@@ -306,8 +308,9 @@ const listedTools = (): ToolSpec[] => TOOLS.filter((t) => !t.onlyIn);
 
 // The answer tools' definitions, by the kind of reply each answers, for the
 // kinds given: a plan step's (STEP_ANSWER_KINDS) or a chat reply's
-// (CHAT_ANSWER_KINDS). Each tool goes to its own kind only.
-const STEP_ANSWER_KINDS: readonly StepAnswerReply[] = ["stepDispute", "stepCheck", "stepRecovery"];
+// (CHAT_ANSWER_KINDS). Each tool goes to its own kind only. "stepResult" is
+// the one the page adds to every plan step reply (runnerReply), not just one.
+const STEP_ANSWER_KINDS: readonly StepAnswerReply[] = ["stepDispute", "stepCheck", "stepRecovery", "stepResult"];
 const CHAT_ANSWER_KINDS: readonly ChatAnswerReply[] = ["planSteps"];
 function answerDefinitions<K extends AnswerReply>(kinds: readonly K[]): Partial<Record<K, unknown[]>> {
   const out: Partial<Record<K, unknown[]>> = {};
@@ -591,9 +594,9 @@ const missingPaths = new Map<string, number>();
 
 // Tools every persona may use, whatever its list says: the base instructions
 // tell every persona to use them.
-// The step verdict, step check and step question too: they are how the plan
-// runner reads a decision, not a persona's choice.
-export const ALWAYS_ALLOWED_TOOLS = ["add_idea", "add_action_item", STEP_VERDICT_TOOL, STEP_CHECK_TOOL, STEP_QUESTION_TOOL, PLAN_STEPS_TOOL];
+// The step verdict, step check, step question and step result too: they are
+// how the plan runner reads a decision, not a persona's choice.
+export const ALWAYS_ALLOWED_TOOLS = ["add_idea", "add_action_item", STEP_VERDICT_TOOL, STEP_CHECK_TOOL, STEP_QUESTION_TOOL, STEP_RESULT_TOOL, PLAN_STEPS_TOOL];
 
 // The persona a tool call is made under: the one saved with the chat's
 // session, else the default (the same choice the prompt makes). The chat id

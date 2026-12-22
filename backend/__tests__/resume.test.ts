@@ -178,7 +178,13 @@ describe("recoverAndResume", () => {
       handles.set(h.sessionId, h);
       return async (text: string, before: any, opts: any) => {
         asked.push({ text, opts });
-        const messages = [...before, { role: "user", content: text, planStep: opts?.planStep, ...(opts?.retryNote ? { retryNote: true } : {}) }, { role: "assistant", content: "Done.", planStep: opts?.planStep }];
+        // The step reports it finished (report_step_result, alone in its
+        // round): a step is done only on that report.
+        const report = [
+          { role: "assistant", content: "", toolCalls: [{ id: "result", name: "report_step_result", arguments: "{\"finished\":true}" }], planStep: opts?.planStep },
+          { role: "tool", content: "Result recorded.", toolCallId: "result", planStep: opts?.planStep },
+        ];
+        const messages = [...before, { role: "user", content: text, planStep: opts?.planStep, ...(opts?.retryNote ? { retryNote: true } : {}) }, ...report, { role: "assistant", content: "Done.", planStep: opts?.planStep }];
         h.edit((s: any) => ({ ...s, messages }));
         return { ok: true, messages };
       };
@@ -199,7 +205,7 @@ describe("recoverAndResume", () => {
     const out = await recoverAndResume({
       ...deps,
       start: async (id: string, o: any) => {
-        // The step check is off: the step is done once its reply ends.
+        // The step check is off: the step is done once its reply reports finished.
         await runners.startRunner(id, { ...(await buildEnv(fileOf(id), o)), checkSteps: false }, { reply: pickUpReply });
         return { sessionId: id };
       },

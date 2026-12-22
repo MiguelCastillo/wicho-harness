@@ -7,6 +7,7 @@ import { isPickUpSummaryFailed, PICK_UP_SUMMARY_FAILED, pickUpSummaryFailed, ste
 import { estimateIsFull, WINDOW_FULL_SHARE } from "../toolResults";
 import type { Host } from "../host";
 import type { ChatMessage, ChatRequest, PlanStep } from "../../types/index";
+import { reported } from "./support/stepResult.ts";
 
 // Continue on a plan step that stopped because its window was full
 // (a windowFull stop): when what it would send still doesn't fit the current
@@ -165,7 +166,7 @@ describe("runPlan on a step stopped by a full window", () => {
 
   it("asks for the pick-up on a full window only", async () => {
     for (const [stop, asked] of [[{ kind: "windowFull" }, true], [{ kind: "appRestarted" }, false]] as const) {
-      const reply = vi.fn(async (text: string, before: ChatMessage[], _opts?: { pickUpFull?: boolean }) => ({ ok: true, messages: [...before, { role: "user" as const, content: text }, { role: "assistant" as const, content: "Done." }] }));
+      const reply = vi.fn(async (text: string, before: ChatMessage[], _opts?: { pickUpFull?: boolean }) => ({ ok: true, messages: [...before, { role: "user" as const, content: text }, ...reported("s1"), { role: "assistant" as const, content: "Done." }] }));
       const { cb, planRef } = setup(step(stop), reply);
       await runPlan(cb);
       expect(reply).toHaveBeenCalledTimes(1);

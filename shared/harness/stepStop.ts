@@ -8,7 +8,7 @@
 import type { ChatMessage, StepStop } from "../types/index.ts";
 import { isWindowFull } from "./helpers.ts";
 
-export const STEP_STOP_KINDS = ["reasoningEnded", "modelError", "windowFull", "appRestarted", "userStopped", "checkCommand", "checkMissing"] as const satisfies readonly StepStop["kind"][];
+export const STEP_STOP_KINDS = ["reasoningEnded", "modelError", "windowFull", "appRestarted", "userStopped", "checkCommand", "checkMissing", "noResult"] as const satisfies readonly StepStop["kind"][];
 
 const text = (v: unknown): v is string => typeof v === "string";
 
@@ -21,7 +21,8 @@ export function readStepStop(step: { stopped?: unknown } | null | undefined): St
     case "windowFull":
     case "appRestarted":
     case "userStopped":
-      return { kind: s.kind as "reasoningEnded" | "windowFull" | "appRestarted" | "userStopped" };
+    case "noResult":
+      return { kind: s.kind as "reasoningEnded" | "windowFull" | "appRestarted" | "userStopped" | "noResult" };
     case "modelError":
       return text(s.message) ? { kind: "modelError", message: s.message } : null;
     case "checkCommand":
@@ -67,6 +68,8 @@ export function stepStopNote(stop: StepStop): string {
       return `\`${stop.command}\` still fails: ${stop.output}.`;
     case "checkMissing":
       return `The check still says this step isn't done: ${stop.missing}.`;
+    case "noResult":
+      return "Your last attempt ended without reporting whether the step finished.";
   }
 }
 

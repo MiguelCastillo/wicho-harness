@@ -127,8 +127,11 @@ export interface ToolContext {
 // with the step verdict tool. "stepCheck": the step check's own model call
 // (reviewStep), answered with the step check tool. "stepRecovery": a recovery
 // reply (recoveryPrompt), which may ask the user with the step question tool;
-// most just fix things and call nothing.
-export type StepAnswerReply = "stepDispute" | "stepCheck" | "stepRecovery";
+// most just fix things and call nothing. "stepResult": every reply of a plan
+// step (not the check's), which says it finished or is blocked with a
+// question by the step result tool. Unlike the others it is never asked for
+// with `answers`: runnerReply adds it to every plan step request.
+export type StepAnswerReply = "stepDispute" | "stepCheck" | "stepRecovery" | "stepResult";
 // The chat-reply turns answered the same way. "planSteps": the turn inside a
 // create_plan call that asks for the plan's steps after the handoff summary,
 // answered with the plan steps tool.

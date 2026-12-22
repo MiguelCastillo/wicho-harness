@@ -13,6 +13,7 @@ vi.mock("../../api", async (importOriginal) => {
 
 import { runPlan, type RunPlanCallbacks } from "../agent";
 import { CHECK_ANSWER_DEFINITIONS, checkCall } from "./support/checkAnswer.ts";
+import { reported } from "./support/stepResult.ts";
 
 // No real model: every check answers done, and every reply just answers.
 
@@ -26,7 +27,7 @@ function okReply(log?: string[]) {
     const planStep = opts?.planStep;
     return {
       ok: true,
-      messages: [...before, { role: "user", content: prompt, planStep }, { role: "assistant", content: "Done.", planStep }] as ChatMessage[],
+      messages: [...before, { role: "user", content: prompt, planStep }, ...reported(planStep), { role: "assistant", content: "Done.", planStep }] as ChatMessage[],
     };
   });
 }

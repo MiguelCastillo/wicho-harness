@@ -232,13 +232,18 @@ export const STEP_NOTES_NOTE =
   "a short result of 3-4 plain lines naming the paths, decisions and test outcome the next step needs, " +
   "without restating details it doesn't need.";
 
-// Added to every step: a step can't change the plan, so one it can't do says so.
-// The unfinished step is checked and, if blocked, recoveryPrompt lets it ask.
-// The only place a step is told this: the step framing
-// (content/prompts/plan/step-framing.md) leaves it out, so the rule sits next
-// to the task and is never said twice.
+// Added to every step: a step says how it ended with the step result tool
+// (STEP_RESULT_TOOL), finished or blocked with a question, never in words:
+// a step that wrote "I stopped to ask" was counted done. A step can't change
+// the plan, so one it can't do reports itself blocked. The only place a step
+// is told this: the step framing (content/prompts/plan/step-framing.md)
+// leaves it out, so the rule sits next to the task and is never said twice.
+export const STEP_RESULT_TOOL = "report_step_result";
 export const STEP_STUCK_NOTE =
-  "If you can't do this step as written, say why in your reply and stop, or ask the user what to do in your reply. The plan is not yours to change.";
+  `When the step's work is finished and checked, call ${STEP_RESULT_TOOL} with finished: true, on its own with no other ` +
+  "tool call beside it, then write your closing reply. If you can't do this step as written, or it needs the user's " +
+  `choice, call ${STEP_RESULT_TOOL} with finished: false and question: one short sentence for the user, with the ` +
+  "options; change nothing more, and end your reply saying why. The plan is not yours to change.";
 
 // The message that runs step i: just that step, with the plan for context.
 // Steps start with a fresh context (see runPlan), so the prompt carries what
@@ -780,6 +785,81 @@ export function readStepQuestion(args: unknown): { question: string } | { error:
   }
   return { question };
 }
+
+// The tool a plan step's own reply says how it ended with: finished, or
+// blocked with a question for the user. Offered in every plan step reply,
+// whether the step check is on or off (onlyIn "stepResult" on the server's
+// spec; runnerReply adds it to every step request), never in a main-chat
+// reply or a check. A step that stopped to ask in words
+// ("Step 2 is not done — I stopped to ask") was counted done with the check
+// off: words decide nothing, only this call does (stepResult reads it).
+// STEP_RESULT_TOOL itself is defined above STEP_STUCK_NOTE, which names it.
+export type StepResult = { finished: true } | { finished: false; question: string };
+
+// A result call's arguments, read here once for the server tool (which
+// answers the model) and the plan runner alike. Unknown fields are ignored.
+// An error says what to fix, for the model to call again.
+export function readStepResult(args: unknown): { result: StepResult } | { error: string } {
+  const a = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
+  if (typeof a.finished !== "boolean") return { error: "finished must be true or false" };
+  const hasQuestion = typeof a.question === "string" && a.question.trim() !== "";
+  if (a.finished) {
+    if (hasQuestion) {
+      return { error: "a finished step asks no question: leave question out, or set finished to false if you need the user's answer" };
+    }
+    return { result: { finished: true } };
+  }
+  const read = readStepQuestion(a);
+  if ("error" in read) {
+    return { error: read.error.startsWith("question is required") ? "question is required when finished is false: one short sentence for the user, with the options" : read.error };
+  }
+  return { result: { finished: false, question: read.question } };
+}
+
+// A plan step reply's last STEP_RESULT_TOOL call that counts, and the index
+// of the message that made it, or null when there is none. A call counts
+// when it is alone in its round (beside other calls, it may not cover what
+// they did) and its arguments read cleanly (one the tool refused was
+// answered with what to fix). No call that counts is never "finished".
+// `messages` is the step's reply, or its run.
+export function stepResult(messages: ChatMessage[]): { result: StepResult; at: number } | null {
+  for (let at = messages.length - 1; at >= 0; at--) {
+    const calls = messages[at].toolCalls ?? [];
+    if (calls.length !== 1 || calls[0].name !== STEP_RESULT_TOOL) continue;
+    let args: unknown;
+    try {
+      args = JSON.parse(calls[0].arguments || "{}");
+    } catch {
+      continue;
+    }
+    const read = readStepResult(args);
+    if ("result" in read) return { result: read.result, at };
+  }
+  return null;
+}
+
+// The question a step reply asks by reporting itself blocked (stepResult's
+// finished: false), or null: no report, or the last one says finished.
+export function stepBlockedQuestion(messages: ChatMessage[]): string | null {
+  const r = stepResult(messages)?.result;
+  return r && !r.finished ? r.question : null;
+}
+
+// Asked once when a step's reply ends with no STEP_RESULT_TOOL call that
+// counts. The tool is offered again (every step reply has it); a second miss
+// leaves the step not done (NO_RESULT_STEP_NOTE) and the run stops: a step
+// that never said it finished is never counted done.
+export function stepResultMissingPrompt(): string {
+  return (
+    `Your reply has no ${STEP_RESULT_TOOL} call on its own, so the step can't be counted done. If the step's ` +
+    `work is finished and checked, call ${STEP_RESULT_TOOL} now with finished: true. If you are blocked or ` +
+    "need the user's choice, call it with finished: false and question: one short sentence with the options. " +
+    "Call it once, with no other tool call beside it, then end your reply."
+  );
+}
+
+// The note on a step that never reported finishing, after the reminder.
+export const NO_RESULT_STEP_NOTE = `The step never reported finishing: it didn't call ${STEP_RESULT_TOOL}, even after a reminder.`;
 
 // After the dispute retry the check still says the step isn't done: the step
 // is blocked, and the model works out why from what its commands printed.

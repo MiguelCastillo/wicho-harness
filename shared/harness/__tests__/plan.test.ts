@@ -27,6 +27,8 @@ import {
   runningStep,
   recoveryQuestion,
   STEP_QUESTION_TOOL,
+  STEP_RESULT_TOOL,
+  stepResult,
   recoveryPrompt,
   stepOutput,
   REVIEW_PROMPT,
@@ -36,6 +38,7 @@ import {
 } from "../plan";
 import { runPlan, type RunPlanCallbacks } from "../agent";
 import { CHECK_ANSWER_DEFINITIONS, checkCall } from "./support/checkAnswer.ts";
+import { reported } from "./support/stepResult.ts";
 
 // ── summaries ───────────────────────────────────────────────────────────────
 
@@ -413,6 +416,57 @@ describe("recoveryQuestion", () => {
 
   it("takes the last call that counts", () => {
     expect(recoveryQuestion([ask({ question: "first?" }, "q1"), ask({ question: "second?" }, "q2")])).toBe("second?");
+  });
+});
+
+// ── stepResult ──────────────────────────────────────────────────────────────
+
+describe("stepResult", () => {
+  const report = (args: unknown, id = "r"): ChatMessage => ({
+    role: "assistant",
+    content: "",
+    toolCalls: [{ id, name: STEP_RESULT_TOOL, arguments: typeof args === "string" ? args : JSON.stringify(args) }],
+  });
+
+  it("reads a finished call alone in its round, with where it was made", () => {
+    expect(stepResult([{ role: "user", content: "Do step 1" }, report({ finished: true })])).toEqual({ result: { finished: true }, at: 1 });
+  });
+
+  it("reads a blocked call with its question on one line", () => {
+    expect(stepResult([report({ finished: false, question: " Merge steps 2\n and 3? " })])).toEqual({
+      result: { finished: false, question: "Merge steps 2 and 3?" },
+      at: 0,
+    });
+  });
+
+  it("is null without a call: words in the text decide nothing", () => {
+    expect(stepResult([{ role: "assistant", content: "Step 2 is not done — I stopped to ask." }])).toBeNull();
+    expect(stepResult([{ role: "assistant", content: "STEP DONE" }])).toBeNull();
+    expect(stepResult([])).toBeNull();
+  });
+
+  it("doesn't count a call made beside another call", () => {
+    const both: ChatMessage = {
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        { id: "e", name: "edit_file", arguments: "{}" },
+        { id: "r", name: STEP_RESULT_TOOL, arguments: JSON.stringify({ finished: true }) },
+      ],
+    };
+    expect(stepResult([both])).toBeNull();
+  });
+
+  it("doesn't count a call the tool refused, and takes a corrected one after it", () => {
+    expect(stepResult([report({ finished: false }), report({ finished: "yes" }), report("{not json"), report({ finished: true, question: "?" })])).toBeNull();
+    expect(stepResult([report({ finished: false }, "r1"), report({ finished: false, question: "Which file?" }, "r2")])).toEqual({
+      result: { finished: false, question: "Which file?" },
+      at: 1,
+    });
+  });
+
+  it("takes the last call that counts", () => {
+    expect(stepResult([report({ finished: false, question: "Which?" }, "r1"), report({ finished: true }, "r2")])?.result).toEqual({ finished: true });
   });
 });
 
@@ -899,7 +953,7 @@ describe("stepPrompt note line", () => {
     }
   });
 
-  it("tells every step to say why and stop or ask when it can't be done, and that the plan isn't its to change", () => {
+  it("tells every step to report finished or blocked with the result tool, and that the plan isn't its to change", () => {
     const steps: PlanStep[] = [
       { id: "a", text: "A", status: "pending" },
       { id: "b", text: "B", status: "pending" },
@@ -907,8 +961,11 @@ describe("stepPrompt note line", () => {
     for (const i of [0, 1]) {
       const prompt = stepPrompt(steps, i);
       expect(prompt).toContain(STEP_STUCK_NOTE);
-      expect(prompt).toContain("say why in your reply and stop, or ask the user");
+      expect(prompt).toContain(`call ${STEP_RESULT_TOOL} with finished: true`);
+      expect(prompt).toContain(`call ${STEP_RESULT_TOOL} with finished: false and question`);
       expect(prompt).toContain("The plan is not yours to change.");
+      // Asking in words is what let a step be counted done: it's no longer said.
+      expect(prompt).not.toContain("ask the user what to do in your reply");
     }
   });
 });
@@ -1049,7 +1106,7 @@ describe("runPlan hands step 1's closing reply to step 2", () => {
         const said = opts.planStep === "s1" ? "Made ~/cube-app, tests pass." : "Filled it.";
         return {
           ok: true,
-          messages: [...before, { role: "user", content: text, planStep: opts.planStep }, { role: "assistant", content: said, planStep: opts.planStep }],
+          messages: [...before, { role: "user", content: text, planStep: opts.planStep }, ...reported(opts.planStep), { role: "assistant", content: said, planStep: opts.planStep }],
         };
       },
       setError: vi.fn(),

@@ -1819,13 +1819,22 @@ and "Principles: full wording").
   the plan runs on in the server (see
   [Running in the background](#running-in-the-background)).
 - **Run** (or **Continue**) runs the first step that's pending or not done,
-  then the next, until every step is done or one stops. A disputed step (**?**)
+  then the next, until every step is done or one stops. The run moves to the
+  next step only after a **done** one, and a step is done only when its own
+  reply reported `finished: true` with `report_step_result` (and, with the
+  step check on, the check agrees; see "Who marks a step done"). Any other
+  ending, with the check on or off, leaves the step not done and stops the
+  run on it: a blocked report (**waiting**), no report after one reminder
+  (**failed**, `noResult`), a failed check command or check (**failed**), an
+  error, Pause or a restart (back to **pending**). The next step never starts
+  on top of it. A disputed step (**?**)
   waits for you, so there's no **Continue** until you press **Mark step N
   done** or **Rerun step N** at the bottom of the plan (the step's hover
   toolbar does the same).
-  A step that asked you something (**waiting**, shown with a help icon) also
-  stops the plan, but it counts as unfinished: answer it (below) or press
-  **Continue**, which reruns it without an answer.
+  A step that asked you something (**waiting**, shown with a help icon: a
+  blocked `report_step_result` or a recovery round's `ask_step_question`)
+  also stops the plan, but it counts as unfinished: answer it (below) or
+  press **Continue**, which reruns it without an answer.
 - Each step is one turn: chat sends "Do step 2 of 4: …" with the plan so far,
   and the model works on that step only, with its tools except the plan
   tool: a step's request has neither the `create_plan` definition nor the
@@ -1837,10 +1846,15 @@ and "Principles: full wording").
   between steps but not between a step and the chat. The step's system prompt
   also opens differently (step working rules and the step framing, no persona,
   no rules file; see [What the model is told](#what-the-model-is-told)). Every step's prompt also
-  ends with: "If you can't do this step as written, say why in your reply and
-  stop, or ask the user what to do in your reply. The plan is not yours to
-  change." This is the only place a step is told so: the step framing leaves
-  it out, so the rule sits next to the task and is never said twice.
+  ends with `STEP_STUCK_NOTE` (`shared/harness/plan.ts`): when the work is
+  finished and checked, call `report_step_result` with `finished: true`, on
+  its own, then write the closing reply; if the step can't be done as
+  written or needs the user's choice, call it with `finished: false` and a
+  `question`, change nothing more and say why; "The plan is not yours to
+  change." It used to say "ask the user what to do in your reply", and a
+  step that asked in words was counted done. This is the only place a step
+  is told so: the step framing leaves it out, so the rule sits next to the
+  task and is never said twice.
 - Each step always starts with a **fresh context**; there is no setting for
   it: the model gets the step, the
   plan so far (earlier steps ticked, each with its title and the result it
@@ -2087,17 +2101,31 @@ and "Principles: full wording").
     already going. To add a kind, add an entry to the list and handle its id
     there.
   - **Turned off**: the model isn't asked. A step counts as done when its
-    reply ends without an error; a reply that ends in an error leaves it
+    reply ended without an error and reported `finished: true` with
+    `report_step_result` (below); the setting alone never makes a step done.
+    A reply that ends in an error, or is cut off by Stop or Pause, leaves it
     pending. The folder's check command above still runs and still fails a
     step the same way. No retry, dispute or recovery round follows, since
     those only start after the check says a step isn't done. A reply that
     ends its reasoning without a tool call or a reply is handled by the turn
     loop the same way with the check on or off ("When a round ends on
     reasoning alone" below): asked again once, and the step fails if it
-    happens again. One difference
-    with Stop: with the check on, a step stopped mid-reply stays pending; with
-    it off, a reply that still ends cleanly after Stop counts as done, and
-    the plan stops before the next step.
+    happens again.
+  - **The step's own report**, with the check on or off, comes first
+    (`runPlan` in `shared/harness/agent.ts`). A step reply with no
+    `report_step_result` call that counts is asked once more
+    (`stepResultMissingPrompt`); still none, and the step fails with
+    `NO_RESULT_STEP_NOTE` and a `noResult` stop (Continue picks it up, with
+    "Your last attempt ended without reporting whether the step finished."),
+    and the run stops. A report with `finished: false` sets the step
+    **waiting** with its `question` as the note, and the run stops, without
+    the check command or the check. The same holds for the step's later
+    replies (the fix after a failed check command, the dispute retry, a
+    recovery round, where `ask_step_question` asks too): a blocked report
+    waits. Only a `finished: true` report goes on to the check command and
+    the check. Before this, with the check off, any reply that ended without
+    an error counted as done: in chat 938e5d70 a step that wrote "Step 2 is
+    not done — I stopped to ask" was ticked off and the plan moved on.
 - **Not done**: the model gets one retry, which starts by asking whether the
   check is right. The check is a model too, and it gets things wrong: seeing
   only diff hunks, it once called a function parameter "undefined". A small
@@ -2124,7 +2152,17 @@ and "Principles: full wording").
     `missing` required when it is false, `reason`; read by `readStepCheck`,
     `onlyIn: "stepCheck"`), offered only in the check's own model calls
     (above), and so do recovery replies, `ask_step_question`
-    (`onlyIn: "stepRecovery"`, below).
+    (`onlyIn: "stepRecovery"`, below). Every plan step reply, whatever else
+    it answers and with the step check on or off, also gets
+    `report_step_result` (`backend/tools/stepResult.ts`, `onlyIn:
+    "stepResult"`): `finished` boolean, and `question` (under 400
+    characters) required when it is false and refused when it is true. It is
+    how a step says it finished or is blocked with a question for the user;
+    `runnerReply.ts` adds it to every plan step request, right after the
+    step's tools and before the reply's own answer tool, and never to a
+    main-chat reply or the check. It counts the same way
+    (alone in its round, accepted, last wins; `stepResult` in
+    `shared/harness/plan.ts`); no call that counts is never "finished".
   - **The call counts** only when it is alone in its round (the only tool
     call in that model call) and the tool accepted it; the last such call
     wins. No call that counts: the model is asked once more
@@ -2180,7 +2218,10 @@ and "Principles: full wording").
   reversible actions (stash, switch branch, rerun). After each round the
   check command and the check run again. Not after a disputed step (**?**),
   which still waits for you as above.
-  - **Fixed**: the step is done and the plan goes on.
+  - **Fixed**: the check now says done, and the step's latest
+    `report_step_result` that counts still says `finished: true`: the step is
+    done and the plan goes on. Without that report it fails with `noResult`
+    instead, and the plan stops.
   - **A question**: if the fix would discard someone's work or needs a choice,
     the model must not act and calls `ask_step_question` (one `question`
     field, under 400 characters; `backend/tools/stepQuestion.ts`, read by
@@ -2188,7 +2229,9 @@ and "Principles: full wording").
     the verdict tool: offered only in recovery replies (`answers:
     "stepRecovery"`), never in chat, a step's other replies or Settings, and
     it counts only when it's the only call of its round. Words in the text
-    decide nothing: a `QUESTION:` line no longer stops the step. No call is
+    decide nothing: a `QUESTION:` line no longer stops the step. A
+    `report_step_result` with `finished: false` in the round asks the same
+    way (its `question`). No call is
     the normal case, a fix, and the check runs again; there's no reminder.
     The step becomes **waiting**, with the question as its note, and the plan
     stops. Type an answer under the step and press
@@ -2208,7 +2251,8 @@ and "Principles: full wording").
 - **Paused or failed**: if you press **Pause** on the card, or the reply
   fails, the step
   goes back to pending (with "The reply failed: …" if it did) and the plan
-  stops. **Continue** picks the step up where it stopped (see
+  stops. It is never counted done, with the step check on or off, and the
+  next step doesn't start. **Continue** picks the step up where it stopped (see
   [Continue or Rerun step](#continue-or-rerun-step)). A step's answer is kept.
 - While a plan runs you can still send messages in its session: they are
   answered beside the plan, and no step sees them (see
@@ -2262,6 +2306,7 @@ note (`stepStopNote`):
 | `userStopped` | You pressed **Pause** (the run's Stop) | "The user stopped your last attempt." |
 | `checkCommand` | The folder's check command still failed | "`<command>` still fails: <first lines of output>." |
 | `checkMissing` | The step check (when on) still said the step isn't done, after a dispute that didn't hold or the recovery rounds | "The check still says this step isn't done: <what's missing>." |
+| `noResult` | The step's reply never reported finishing (`report_step_result`), even after the one reminder | "Your last attempt ended without reporting whether the step finished." |
 
 Nothing is saved for a waiting, disputed or done step, or when another server
 took the run over. A kind the app doesn't know, or one
@@ -2931,8 +2976,13 @@ refusals means the browser didn't try to connect. The lines are described in
 
 ### Who marks a step done
 
-Only the check. The model writes only the steps' text: statuses it sends are
-ignored. When it makes a new plan, a step keeps its status (and its
+The step itself, and the check. A step is done only when its own reply
+reported `finished: true` with `report_step_result`, and, with the step check
+on, the check agrees; with the check off, the report alone (plus the folder's
+check command) decides. A blocked report, no report after one reminder, an
+error or a Stop leaves it not done, and the run stops there ("A plan step is
+never skipped" under "Principles: full wording"). The model writes only the
+steps' text in a plan: statuses it sends are ignored. When it makes a new plan, a step keeps its status (and its
 note and history) only if it's the same step as before: the step with
 exactly the same text. A reworded or new step starts pending. Matching
 by position once let a plan that dropped its finished steps hand their "done"
@@ -2954,9 +3004,13 @@ reset a whole plan: the reworded steps lost their "done" and the running step's
 id moved to the new first step.
 
 A step that can't do its work as written says why in its reply and stops, or
-asks you. Its own replies have no ask tool: a step that stops without
-finishing goes to the recovery round (below), which offers `ask_step_question`,
-and a call to it shows the step as **waiting** with your answer box.
+asks you, through `report_step_result` with `finished: false` and a
+`question`: every step reply has that tool, with the step check on or off.
+The step shows as **waiting** with your answer box, and the run stops there.
+A recovery round's `ask_step_question` does the same. Saying it in words
+does nothing: a step that stops without a report is reminded once, then
+fails with `noResult`. Before, a step's own replies had no ask tool, so with
+the check off a step that asked in words was counted done.
 
 A plan that's under way (some steps have run, some aren't done) isn't changed
 by the model outside a run, in a planning turn or not. Its `create_plan`
@@ -6265,6 +6319,21 @@ and core sentence; this is the whole text as it was.
   `shared/harness/__tests__/runnerReply.test.ts` (a step's request has no
   `create_plan` and no text about it), `shared/harness/__tests__/plan.test.ts`
   (the stuck-step line) and `backend/__tests__/allowedActions.test.ts`.
+- **A plan step is never skipped.** In the user's words: "it doesnt matter how
+  a step is stopped or paused, we cant skip steps". A step counts as done only
+  when it is really finished; however it ends otherwise, it is not done, and
+  the run does not move to the next step. That covers a step that is stopped
+  (by the user, a restart or an error), paused, blocked, asks the user a
+  question, gets stuck, or ends its reply without saying it finished. Such a
+  step stays not done (failed or waiting) and the run stops on it and waits;
+  the next step never starts on top of it. This holds whether step checks
+  (Settings) are on or off: turning the checks off removes the second look at
+  a "done", never the need for one. Whether a step finished is decided, like
+  every step decision, only through an answer tool's fields, never from words
+  in its text. Reason: in chat 938e5d70, with step checks off, a five-step plan
+  "finished" with every step marked done although no code changed: step 2
+  replied "Step 2 is not done — I stopped to ask", and the run counted it done
+  and went on. Enforced by `shared/harness/__tests__/noSkippedSteps.test.ts`.
 - **The session environment belongs to the server and never changes by itself.**
   It is the connection, the model, the working folder and attached folders,
   the approvals and the persona. The chat's answer from the server carries all

@@ -41,7 +41,16 @@ describe("toolCallTitle", () => {
     );
   });
 
+  it("says how a step reported it ended, with a blocked step's question", () => {
+    expect(toolCallTitle(call("report_step_result", '{"finished":true}'))).toBe("report_step_result finished");
+    expect(toolCallTitle(call("report_step_result", '{"finished":false,"question":"Merge steps 2 and 3?"}'))).toBe(
+      "report_step_result blocked: Merge steps 2 and 3?",
+    );
+    expect(toolCallTitle(call("report_step_result", '{"finished":false}'))).toBe("report_step_result blocked");
+  });
+
   it("leaves out answer fields that aren't there or aren't the right type", () => {
+    expect(toolCallTitle(call("report_step_result", '{"finished":"yes"}'))).toBe("report_step_result");
     expect(toolCallTitle(call("report_step_verdict", '{"check_was_right":"yes"}'))).toBe("report_step_verdict");
     expect(toolCallTitle(call("report_step_check", "{}"))).toBe("report_step_check");
     expect(toolCallTitle(call("ask_step_question", '{"question":3}'))).toBe("ask_step_question");

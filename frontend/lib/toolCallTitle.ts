@@ -3,10 +3,10 @@
 // steps, and what the live line says while that call runs.
 
 import type { ToolCall } from "../../shared/types/index.ts";
-import { STEP_CHECK_TOOL, STEP_QUESTION_TOOL, STEP_VERDICT_TOOL } from "../../shared/harness/index.ts";
+import { STEP_CHECK_TOOL, STEP_QUESTION_TOOL, STEP_RESULT_TOOL, STEP_VERDICT_TOOL } from "../../shared/harness/index.ts";
 
 // A plan step's answer tools say their fixed fields in words: the verdict's
-// two answers, the check's result, the question asked. A field that isn't
+// two answers, the check's result, the question asked, how the step ended. A field that isn't
 // there (or isn't the right type) is left out, as the tool refuses it anyway.
 function answerTarget(name: string, args: any): string | null {
   if (name === STEP_VERDICT_TOOL) {
@@ -20,6 +20,11 @@ function answerTarget(name: string, args: any): string | null {
     return args.done ? "done" : `not done${typeof args.missing === "string" && args.missing.trim() ? `: ${args.missing.trim()}` : ""}`;
   }
   if (name === STEP_QUESTION_TOOL) return typeof args.question === "string" ? args.question.trim() : "";
+  if (name === STEP_RESULT_TOOL) {
+    if (typeof args.finished !== "boolean") return "";
+    if (args.finished) return "finished";
+    return `blocked${typeof args.question === "string" && args.question.trim() ? `: ${args.question.trim()}` : ""}`;
+  }
   return null;
 }
 

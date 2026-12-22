@@ -268,6 +268,7 @@ describe("sessionActions: the holder is decided from the run record", () => {
       userStopped: { kind: "userStopped" },
       checkCommand: { kind: "checkCommand", command: "npm test", output: "FAIL" },
       checkMissing: { kind: "checkMissing", missing: "the test" },
+      noResult: { kind: "noResult" },
     };
     // How each kind leaves the step: failed, or back to pending with a note.
     const statusOf = (kind: string): PlanStep["status"] => (kind === "userStopped" || kind === "appRestarted" || kind === "modelError" || kind === "windowFull" ? "pending" : "failed");

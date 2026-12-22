@@ -376,7 +376,10 @@ export type StepStop =
   // The folder's check command still failed: the command and the first lines it printed.
   | { kind: "checkCommand"; command: string; output: string }
   // The model check still said the step isn't done, and what is missing.
-  | { kind: "checkMissing"; missing: string };
+  | { kind: "checkMissing"; missing: string }
+  // The step's reply never reported finishing (no report_step_result call
+  // that counts), even after one reminder.
+  | { kind: "noResult" };
 
 // Where the session's work lives: one row per worktree in its folder, from git.
 export interface WorktreeStatus {

@@ -56,6 +56,12 @@ human to catch a violation is itself a failure of the principle.
   only in the reply that needs it; never by words like DONE, MISSING, STEP DONE
   or QUESTION searched for in its text. Hiding old verdict lines from display
   is the one exception. Guard: `noTextVerdicts`.
+- **A plan step is never skipped.** "it doesnt matter how a step is stopped or
+  paused, we cant skip steps" (the user). A step that is stopped, paused,
+  blocked, asks a question or ends without finishing is not done, and the run
+  does not move to the next step, with step checks on or off. Guard:
+  `shared/harness/__tests__/noSkippedSteps.test.ts`.
+  Details: docs/guide.md, "Principles: full wording (from AGENTS.md)".
 - **The session environment belongs to the server and never changes by itself.**
   The connection, model, folders, approvals and persona are constant once set;
   only an explicit user choice changes them. A page, a list, a default, a reload,

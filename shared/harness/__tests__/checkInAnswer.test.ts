@@ -18,6 +18,7 @@ vi.mock("../../api", async (importOriginal) => {
 import { runPlan, runTurn } from "../agent";
 import { FEEDBACK_NOTE_HITS, ProgressWatch } from "../progress";
 import { CHECK_ANSWER_DEFINITIONS, checkCall } from "./support/checkAnswer.ts";
+import { reported } from "./support/stepResult.ts";
 
 // Commands that fail the same way until the same-failure signal makes a
 // check-in due: the first failure, its noted repeats, then one more.
@@ -182,8 +183,12 @@ describe("a plan step whose model answers anything at every check-in", () => {
       messages: [],
       planRef,
       setStep,
-      reply: (text: string, before: ChatMessage[], opts?: { planStep?: string }) =>
-        runTurn({ ...t.config, text, history: before, planStep: opts?.planStep }, t.cb),
+      // The step's report that it finished is added after the turn: this test
+      // is about check-ins, not the report (a step is done only on it).
+      reply: async (text: string, before: ChatMessage[], opts?: { planStep?: string }) => {
+        const r = await runTurn({ ...t.config, text, history: before, planStep: opts?.planStep }, t.cb);
+        return r.ok ? { ...r, messages: [...r.messages, ...reported(opts?.planStep)] } : r;
+      },
       setError: vi.fn(),
       setAbort: vi.fn(),
       modelLoaded: vi.fn().mockResolvedValue(true),

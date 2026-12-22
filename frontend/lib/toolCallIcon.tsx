@@ -50,6 +50,7 @@ const TOOL_ICONS: Record<string, SvgIconComponent> = {
   report_step_verdict: FactCheckOutlinedIcon,
   report_step_check: FactCheckOutlinedIcon,
   ask_step_question: HelpOutlineOutlinedIcon,
+  report_step_result: FactCheckOutlinedIcon,
   add_todo: PlaylistAddCheckOutlinedIcon,
   list_todos: PlaylistAddCheckOutlinedIcon,
   complete_todo: PlaylistAddCheckOutlinedIcon,

@@ -21,6 +21,7 @@ vi.mock("../../api", async (importOriginal) => {
 import { runPlan, runTurn } from "../agent";
 import { violationKind } from "../violations";
 import { CHECK_ANSWER_DEFINITIONS, checkCall } from "./support/checkAnswer.ts";
+import { reported } from "./support/stepResult.ts";
 
 const TOOLS = ["read_file", "edit_file", "write_file", "run_command"];
 
@@ -161,7 +162,9 @@ describe("a plan whose steps loop for a while, then finish", () => {
       reply: async (text: string, before: ChatMessage[], opts?: { planStep?: string }) => {
         const r = await runTurn({ ...t.config, text, history: before, planStep: opts?.planStep }, t.cb);
         all = r.messages;
-        return r;
+        // The step's report that it finished is added after the turn: this
+        // test is about looping, not the report (a step is done only on it).
+        return r.ok ? { ...r, messages: [...r.messages, ...reported(opts?.planStep)] } : r;
       },
       setError: vi.fn(),
       setAbort: vi.fn(),

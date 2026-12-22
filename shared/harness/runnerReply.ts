@@ -319,9 +319,21 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
     // gets the main chat's. A step reply that is an answer (`answers`, say the
     // reply to a failed check) also gets that kind's answer tools, after the
     // others; no other request has them, the main chat's never.
+    // Every plan step reply, whatever it answers and with the step check on or
+    // off, also gets the step result tool ("stepResult"), right after the
+    // step's tools and before its own answer tool: it is how a step says it
+    // finished or is blocked, so no step reply can be without it.
     const step = toolContext.step;
+    const stepAnswer = answers && answers !== "stepResult" ? answers : undefined;
     const sent = planStep && step
-      ? { ...step, definitions: answers ? [...step.definitions, ...(step.answerDefinitions?.[answers] ?? [])] : step.definitions }
+      ? {
+          ...step,
+          definitions: [
+            ...step.definitions,
+            ...(step.answerDefinitions?.stepResult ?? []),
+            ...(stepAnswer ? (step.answerDefinitions?.[stepAnswer] ?? []) : []),
+          ],
+        }
       : toolContext;
 
     const result = await guarded(() => runTurn(
