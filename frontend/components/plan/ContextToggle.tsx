@@ -44,6 +44,9 @@ export function ContextToggle({
           color="text.secondary"
           sx={{
             whiteSpace: "pre-wrap",
+            // A long unbroken run (a line of dashes, a path) scrolls inside
+            // this box instead of widening the whole page.
+            overflowX: "auto",
             mt: 0.5,
             pl: 1.5,
             borderLeft: 2,
