@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LIST_ENTRY, MODELS, PLAIN_PROPS, QWEN_PROPS } from "../../shared/__tests__/capabilityFixtures";
 import { badgesOf } from "../models/modelBadges";
-import { InvalidOptions, capabilitiesFromList, connection, optionsFor, readCapabilities, readList, readModelOptions, readProps, validateShape } from "../../shared/connections/index";
+import { InvalidOptions, connection, optionsFor, readCapabilities, readList, readModelOptions, readProps, validateShape } from "../../shared/connections/index";
 import type { Purpose } from "../../shared/types/index";
 
 // Each connection kind's module: the settings a model has, whether a settings
@@ -72,8 +72,8 @@ describe("the common facts", () => {
     expect(badgesOf(withVideo)).toEqual(["images", "video"]);
     expect(readList({ architecture: {} })).toBeUndefined();
     expect(readList({ id: "x" })).toBeUndefined();
-    expect(capabilitiesFromList(LIST_ENTRY)?.images).toBe(true);
-    expect(capabilitiesFromList(MODELS["claude-sonnet-5-5"])?.contextSize).toBe(1000000);
+    expect(connection("llama").fromList(LIST_ENTRY)?.images).toBe(true);
+    expect(connection("anthropic").fromList(MODELS["claude-sonnet-5-5"])?.contextSize).toBe(1000000);
   });
   it("reads llama.cpp's /props: vision, a thinking template, the template's effort levels", () => {
     expect(readProps(QWEN_PROPS)).toMatchObject({ images: true, thinking: true, reasoningEffortLevels: [] });

@@ -40,7 +40,7 @@ function setup(history: ChatMessage[], askUser: any) {
     flush: async () => {},
   } as unknown as RunTurnCallbacks;
   const config: RunTurnConfig = {
-    connectorId: "c", model: "m", toolsOn: true, modelOptions: {}, planning: false, planStep: "s1",
+    connectorId: "c", kind: "llama", model: "m", toolsOn: true, modelOptions: {}, planning: false, planStep: "s1",
     systemPrompt: "sys", toolDefinitions: [], toolContextUpdate: "", seenUpdate: "",
     history, forgotten: [], workingDir: "/work", attached: [], chatId: "a",
     controller: new AbortController(), started: 0, text: "Continue with step 1",

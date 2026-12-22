@@ -33,7 +33,7 @@ function setup(patch: Partial<RunTurnConfig> = {}) {
     planAnchor: null, planContext: null, planSummary: null,
   };
   const config: RunTurnConfig = {
-    connectorId: "c", model: "m", toolsOn: true, modelOptions: {}, planning: false,
+    connectorId: "c", kind: "llama", model: "m", toolsOn: true, modelOptions: {}, planning: false,
     systemPrompt: "sys", toolDefinitions: [{ type: "function", function: { name: "run_command" } }],
     toolContextUpdate: "", seenUpdate: "",
     history: [], forgotten: [], workingDir: "/w", attached: [], chatId: "a",

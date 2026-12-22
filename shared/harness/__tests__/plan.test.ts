@@ -503,7 +503,7 @@ describe("reviewStep input", () => {
     mockStreamChat.mockImplementation(async () => checkCall("DONE"));
     await reviewStep(
       testHost,
-      { connectorId: "c", model: "m", room: 10000, tools: [], answer: CHECK_ANSWER_DEFINITIONS, read: async () => "" },
+      { connectorId: "c", kind: "llama", model: "m", room: 10000, tools: [], answer: CHECK_ANSWER_DEFINITIONS, read: async () => "" },
       "Do the thing",
       messages,
       [],
@@ -1099,7 +1099,7 @@ describe("reviewStep's answer", () => {
     reviewStep(
       testHost,
       {
-        connectorId: "c",
+        connectorId: "c", kind: "llama",
         model: "m",
         room: 10000,
         tools: [{ function: { name: "read_file" } }],

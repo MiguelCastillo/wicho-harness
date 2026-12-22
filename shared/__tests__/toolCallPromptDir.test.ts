@@ -45,7 +45,7 @@ function setup() {
     planSummary: null,
   };
   const config = (over: Partial<RunTurnConfig>): RunTurnConfig => ({
-    connectorId: "c", model: "m", toolsOn: true, modelOptions: {}, planning: true,
+    connectorId: "c", kind: "llama", model: "m", toolsOn: true, modelOptions: {}, planning: true,
     systemPrompt: "sys", toolDefinitions: [], toolContextUpdate: "", seenUpdate: "",
     history: [], forgotten: [], workingDir: "/work", attached: [], chatId: "a",
     controller: new AbortController(), started: 0, text: "restart the server",

@@ -25,7 +25,7 @@ export interface Host {
   streamChat(req: ChatRequest, onDelta: (d: StreamDelta) => void, signal: AbortSignal): Promise<ChatReply>;
   // What the model can do (can it read images, …): the connection's own ask,
   // asked by the app. `undefined` is no answer, and never counts as yes.
-  capabilities?(connectorId: string, model: string, kind?: Kind): Promise<{ images?: boolean } | undefined>;
+  capabilities?(connectorId: string, model: string, kind: Kind): Promise<{ images?: boolean } | undefined>;
   // Whether the connection of this kind leaves old tool results out itself
   // (llama.cpp) rather than asking the server to (Claude). Missing, or no answer,
   // counts as no, so the fixed window applies.
@@ -36,7 +36,7 @@ export interface Host {
   // built with. The harness reads only `form`: "plain" puts a reply's thinking
   // in the size budget with the tool results (cutItemsFor in toolResults.ts).
   // Missing, or no answer, counts as results alone.
-  thinkingBack?(connectorId: string, model: string, kind: Kind | undefined, purpose: Purpose): Promise<{ form: "none" | "plain" | "signed" } | undefined>;
+  thinkingBack?(connectorId: string, model: string, kind: Kind, purpose: Purpose): Promise<{ form: "none" | "plain" | "signed" } | undefined>;
   // The text that asks for a compaction summary (the server reads it from
   // prompts/compaction-instructions.md each time). Used by a reply that
   // compacts inside itself (compact.ts); missing, or one that throws, makes
@@ -71,8 +71,9 @@ export interface Host {
     attachments: string[],
     folder: string,
   ): Promise<{ command: string; passed: boolean; output: string }>;
-  // The models a server lists, with their status.
-  listModels(connectorId: string): Promise<Model[]>;
+  // The models a server lists, with their status; `kind` says which vendor's
+  // module reads the entries.
+  listModels(connectorId: string, kind: Kind): Promise<Model[]>;
   // A new random id.
   newId(): string;
   // A new empty session nested under `parent`, with the parent's environment.

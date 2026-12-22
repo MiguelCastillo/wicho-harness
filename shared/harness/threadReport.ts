@@ -156,8 +156,8 @@ export async function askForReport(
   connectorId: string,
   model: string,
   signal: AbortSignal,
+  kind: Kind,
   api?: Api,
-  kind?: Kind,
 ): Promise<string | null> {
   const answer: string[] = [];
   try {

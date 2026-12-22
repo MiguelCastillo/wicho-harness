@@ -68,7 +68,7 @@ async function pickUp({ contextSize, smartTrimming, summary = "text", pickUpFull
     planAnchor: null, planContext: null, planSummary: null,
   };
   const config: RunTurnConfig = {
-    connectorId: "c", model: "m", toolsOn: true, modelOptions: {}, planning: false, planStep: "s1",
+    connectorId: "c", kind: "llama", model: "m", toolsOn: true, modelOptions: {}, planning: false, planStep: "s1",
     systemPrompt: "sys", toolDefinitions: [], toolContextUpdate: "", seenUpdate: "",
     history: stopped(), forgotten: [], workingDir: "/w", attached: [], chatId: "a",
     controller: new AbortController(), started: 0, text: NOTE, retryNote: true,

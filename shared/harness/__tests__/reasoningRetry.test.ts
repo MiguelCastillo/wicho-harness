@@ -38,7 +38,7 @@ function setup(planStep?: string) {
     planAnchor: null, planContext: null, planSummary: null,
   };
   const config: RunTurnConfig = {
-    connectorId: "c", model: "m", toolsOn: true, modelOptions: {}, planning: !planStep, ...(planStep ? { planStep } : {}),
+    connectorId: "c", kind: "llama", model: "m", toolsOn: true, modelOptions: {}, planning: !planStep, ...(planStep ? { planStep } : {}),
     systemPrompt: "sys", toolDefinitions: [], toolContextUpdate: "", seenUpdate: "",
     history: [], forgotten: [], workingDir: "/w", attached: [], chatId: "a",
     controller: new AbortController(), started: 0, text: "Write the solver",

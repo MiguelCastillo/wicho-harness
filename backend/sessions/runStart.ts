@@ -82,7 +82,7 @@ export async function buildEnv(session: any, options: RunOptions): Promise<Runne
   // (see makeReply); until then it is the working directory.
   const workingDir: string | null = typeof session.workingDir === "string" ? session.workingDir : null;
   const promptDir = session.promptDir === undefined ? (session.workingDir ?? null) : session.promptDir;
-  const models: Model[] = await ask(`couldn't ask ${connector.name} for its models`, listModels(connector.id));
+  const models: Model[] = await ask(`couldn't ask ${connector.name} for its models`, listModels(connector.id, connector.kind));
   const toolContext: ToolContext = await ask(
     "couldn't read the tools",
     getToolContext(

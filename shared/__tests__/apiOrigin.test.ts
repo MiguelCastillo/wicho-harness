@@ -25,11 +25,11 @@ describe("setApiOrigin", () => {
   it("sends plain requests to the given origin, and the page's own paths when it is cleared", async () => {
     serve(() => Response.json({ data: [] }));
     setApiOrigin("http://127.0.0.1:5173/");
-    await listModels("c1");
+    await listModels("c1", "llama");
     expect(urls).toEqual(["http://127.0.0.1:5173/api/c/c1/v1/models?limit=1000"]);
 
     setApiOrigin(null);
-    await listModels("c1");
+    await listModels("c1", "llama");
     expect(urls[1]).toBe("/api/c/c1/v1/models?limit=1000");
   });
 

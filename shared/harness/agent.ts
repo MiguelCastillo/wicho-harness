@@ -250,7 +250,7 @@ export interface RunTurnConfig {
   // shared/harness/planReports.ts): each request of this turn sends them in
   // place of the steps' messages. Left out, the history goes as it is.
   stepReports?: StepReport[];
-  kind?: Kind;
+  kind: Kind;
   api?: Api;
   model: string;
   toolsOn: boolean;

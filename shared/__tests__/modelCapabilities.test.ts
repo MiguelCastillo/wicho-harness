@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forgetCapabilities, getCapabilities, listModels, listModelsAdmin, requestParts, streamChat, withoutImages } from "../api";
 import type { ChatMessage } from "../types/index";
-import { LIST_ENTRY, MODELS, PLAIN_PROPS, QWEN_PROPS, modelAnswer } from "./capabilityFixtures";
+import { BASALT_LIST_ENTRY, LIST_ENTRY, MODELS, PLAIN_PROPS, QWEN_PROPS, modelAnswer } from "./capabilityFixtures";
 
 // What each model server says about its models reaches the app: the list's
 // context size and images, llama.cpp's /props (asked once per model, never
@@ -61,7 +61,7 @@ afterEach(() => {
 describe("listModels", () => {
   it("gives a Claude model's real context size, images and the rest from its list entry", async () => {
     list = [{ ...MODELS["claude-sonnet-5-5"], display_name: "Sonnet 5.5" }];
-    const [m] = await listModels("c1");
+    const [m] = await listModels("c1", "anthropic");
     expect(m.contextSize).toBe(1000000);
     expect(m.capabilities).toMatchObject({ images: true, pdf: true, contextSize: 1000000, maxOutput: 128000 });
     // The list was the whole answer: no second ask.
@@ -75,7 +75,7 @@ describe("listModels", () => {
       { ...LIST_ENTRY, id: "loaded" },
       { ...LIST_ENTRY, id: "idle", status: { value: "unloaded" } },
     ];
-    const [loaded, idle] = await listModels("c1");
+    const [loaded, idle] = await listModels("c1", "llama");
     expect(asked.filter((u) => u.includes("/props?"))).toEqual(["/api/c/c1/props?model=loaded&autoload=false"]);
     expect(loaded.capabilities).toMatchObject({ images: true, thinking: true });
     expect(idle.capabilities).toEqual({ adaptiveThinking: false, efforts: [], images: true, video: true });
@@ -90,31 +90,49 @@ describe("the Models page's list", () => {
       { ...LIST_ENTRY, id: "loaded" },
       { ...LIST_ENTRY, id: "idle", status: { value: "unloaded" } },
     ];
-    const [loaded, idle] = await listModelsAdmin("c1");
+    const [loaded, idle] = await listModelsAdmin("c1", "llama");
     expect(loaded.capabilities).toMatchObject({ images: true, thinking: true });
     expect(idle.capabilities).toMatchObject({ images: true });
+  });
+});
+
+describe("a list entry is read by the kind the connection is", () => {
+  // The collision the old kind-less loop lost to: basalt's entries look like
+  // llama.cpp's, so the loop handed them to llama's reader first and the
+  // native reasoning report was dropped. Reading is by kind now (readModels).
+  it("basalt's entry keeps its reasoning report when read as basalt", async () => {
+    list = [{ ...BASALT_LIST_ENTRY, status: { value: "unloaded" } }];
+    const [m] = await listModelsAdmin("c1", "basalt");
+    expect(m.capabilities).toMatchObject({ thinking: true, defaultEffort: "high" });
+    expect(m.capabilities?.template?.effortLevels).toEqual(["max", "high", "low", "none"]);
+  });
+  it("the same entry read as llama.cpp keeps no reasoning report", async () => {
+    list = [{ ...BASALT_LIST_ENTRY, status: { value: "unloaded" } }];
+    const [m] = await listModelsAdmin("c1", "llama");
+    expect(m.capabilities?.thinking).toBeUndefined();
+    expect(m.capabilities).toMatchObject({ images: false });
   });
 });
 
 describe("getCapabilities for llama.cpp", () => {
   it("asks once and keeps the answer", async () => {
     props = { q: PLAIN_PROPS };
-    expect(await getCapabilities("c1", "q")).toMatchObject({ images: false, thinking: false });
-    await getCapabilities("c1", "q");
+    expect(await getCapabilities("c1", "q", "llama")).toMatchObject({ images: false, thinking: false });
+    await getCapabilities("c1", "q", "llama");
     expect(asked.filter((u) => u.includes("/props?"))).toHaveLength(1);
   });
 
   it("gives what the list said when the model can't answer, and doesn't ask on every request", async () => {
     vi.useFakeTimers();
     list = [{ ...LIST_ENTRY, id: "q", status: { value: "unloaded" } }];
-    await listModels("c1");
-    expect((await getCapabilities("c1", "q"))?.images).toBe(true);
-    expect((await getCapabilities("c1", "q"))?.thinking).toBeUndefined();
+    await listModels("c1", "llama");
+    expect((await getCapabilities("c1", "q", "llama"))?.images).toBe(true);
+    expect((await getCapabilities("c1", "q", "llama"))?.thinking).toBeUndefined();
     expect(asked.filter((u) => u.includes("/props?"))).toHaveLength(1);
     // Later (the model was loaded meanwhile) it asks again and learns.
     props = { q: QWEN_PROPS };
     vi.advanceTimersByTime(20000);
-    expect((await getCapabilities("c1", "q"))?.thinking).toBe(true);
+    expect((await getCapabilities("c1", "q", "llama"))?.thinking).toBe(true);
   });
 
   // The server's first ask reads the connector's list, and the list read asks
@@ -140,7 +158,7 @@ describe("getCapabilities for llama.cpp", () => {
   });
 
   it("knows nothing about a model it was never told of and can't ask", async () => {
-    expect(await getCapabilities("c1", "nope")).toBeUndefined();
+    expect(await getCapabilities("c1", "nope", "llama")).toBeUndefined();
   });
 });
 

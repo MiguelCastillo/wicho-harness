@@ -338,7 +338,7 @@ export default function ModelsSection() {
   const downloadsRef = useRef(downloads);
   downloadsRef.current = downloads;
   useEffect(() => {
-    if (!anyDownloading || !connectorId) return;
+    if (!anyDownloading || !connectorId || !connectorKind) return;
     const cid = connectorId;
     const finish = (id: string) => {
       if (downloadsRef.current[id]?.state !== "downloading") return;
@@ -397,7 +397,7 @@ export default function ModelsSection() {
     // lists the management paths); Anthropic's has none and lists its own
     // (the branch above). If the pick changes before the answer comes, the
     // answer is dropped.
-    if (!connectorId || !adminPaths) return;
+    if (!connectorId || !adminPaths || !connectorKind) return;
     let stale = false;
     listModelsAdmin(connectorId, connectorKind)
       .then((list) => !stale && setModels(list))
@@ -413,7 +413,7 @@ export default function ModelsSection() {
   // any row says "loading" (a load started elsewhere, or before this page opened).
   const readList = () => {
     const cid = connectorId;
-    if (!cid) return;
+    if (!cid || !connectorKind) return;
     listModelsAdmin(cid, connectorKind)
       .then((list) => {
         if (shownId.current === cid) setModels(list);
@@ -518,7 +518,7 @@ export default function ModelsSection() {
       await (load ? loadModel : unloadModel)(cid, id);
       const want = load ? "loaded" : "unloaded";
       for (let i = 0; i < 120; i++) {
-        const list = await listModelsAdmin(cid, connectorKind);
+        const list = await listModelsAdmin(cid, connector.kind);
         // Stop polling if the page moved on to another connection.
         if (shownId.current !== cid) break;
         setModels(list);

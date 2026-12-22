@@ -93,8 +93,8 @@ export async function askForSessionName(
   connectorId: string,
   model: string,
   signal: AbortSignal,
+  kind: Kind,
   api?: Api,
-  kind?: Kind,
   trace?: (fields: Record<string, unknown>) => void,
 ): Promise<string | null> {
   const prompt = namingPrompt(messages);

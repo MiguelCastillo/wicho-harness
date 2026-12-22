@@ -319,8 +319,10 @@ export interface ChatRequest {
   options?: ModelOptions;
   purpose: Purpose;
   tools?: unknown[];
-  // The connector's kind and API; "llama" and "anthropic" when left out.
-  kind?: Kind;
+  // The connector's kind and API. The kind is required: the connection's own
+  // module builds the request and reads its answer; nothing guesses a vendor
+  // from a shape.
+  kind: Kind;
   api?: Api;
   // Image id → base64 data. Read per request from the server; never saved
   // into the session. Only meaningful on user messages.

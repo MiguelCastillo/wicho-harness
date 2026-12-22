@@ -107,7 +107,7 @@ export async function verifyAnswer(
     read,
   }: {
     connectorId: string;
-    kind?: Kind;
+    kind: Kind;
     api?: Api;
     model: string;
     options?: ModelOptions;

@@ -54,7 +54,7 @@ function setup(answer: object | null, toolResult: string, saved: { steps: any[];
     planSummary: state.summary,
   };
   const config: RunTurnConfig = {
-    connectorId: "c", model: "m", toolsOn: true, modelOptions: {}, planning: true,
+    connectorId: "c", kind: "llama", model: "m", toolsOn: true, modelOptions: {}, planning: true,
     systemPrompt: "sys", toolDefinitions: [], planStepsDefinitions: PLAN_STEPS_DEFINITIONS, toolContextUpdate: "", seenUpdate: "",
     history: [], forgotten: [], workingDir: "/w", attached: [], chatId: "a",
     controller: new AbortController(), started: 0, text: "go",

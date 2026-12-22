@@ -38,7 +38,7 @@ function setup(compact: boolean) {
     planSummary: null,
   };
   const config: RunTurnConfig = {
-    connectorId: "c", model: "m", toolsOn: true, modelOptions: {}, planning: false,
+    connectorId: "c", kind: "llama", model: "m", toolsOn: true, modelOptions: {}, planning: false,
     systemPrompt: "sys", toolDefinitions: tools, toolContextUpdate: "", seenUpdate: "",
     history: [{ role: "user", content: "earlier" }, { role: "assistant", content: "ok" }],
     forgotten: [], workingDir: "/work", attached: [], chatId: "a",

@@ -475,7 +475,7 @@ describe("the turn that picks a step up", () => {
       planAnchor: null, planContext: null, planSummary: null,
     } as unknown as RunTurnCallbacks;
     const r = await runTurn({
-      connectorId: "c", model: "m", toolsOn: true, modelOptions: {}, planning: false, planStep: "s1",
+      connectorId: "c", kind: "llama", model: "m", toolsOn: true, modelOptions: {}, planning: false, planStep: "s1",
       systemPrompt: "sys", toolDefinitions: [], toolContextUpdate: "", seenUpdate: "",
       history: stoppedHistory().slice(OPENS), forgotten: stoppedHistory().slice(0, OPENS), workingDir: "/w", attached: [], chatId: "a",
       controller: new AbortController(), started: 0, text: note, retryNote: true,

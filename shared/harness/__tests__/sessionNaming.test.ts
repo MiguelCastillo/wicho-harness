@@ -139,7 +139,7 @@ describe("askForSessionName", () => {
       { role: "user", content: "Hello" },
       { role: "assistant", content: "Hi there" },
     ];
-    const name = await askForSessionName(testHost, messages, "test-connector", "test-model", new AbortController().signal);
+    const name = await askForSessionName(testHost, messages, "test-connector", "test-model", new AbortController().signal, "llama");
     expect(name).toBe("Llama chat about code");
     expect(mockStreamChat).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -157,7 +157,7 @@ describe("askForSessionName", () => {
     mockStreamChat.mockRejectedValue(new Error("Network error"));
 
     const messages: ChatMessage[] = [{ role: "user", content: "Hello" }];
-    const name = await askForSessionName(testHost, messages, "test-connector", "test-model", new AbortController().signal);
+    const name = await askForSessionName(testHost, messages, "test-connector", "test-model", new AbortController().signal, "llama");
     expect(name).toBeNull();
   });
 
@@ -167,7 +167,7 @@ describe("askForSessionName", () => {
     });
 
     const messages: ChatMessage[] = [{ role: "user", content: "Hello" }];
-    const name = await askForSessionName(testHost, messages, "test-connector", "test-model", new AbortController().signal);
+    const name = await askForSessionName(testHost, messages, "test-connector", "test-model", new AbortController().signal, "llama");
     expect(name).toBeNull();
   });
 
@@ -180,7 +180,7 @@ describe("askForSessionName", () => {
     });
 
     const messages: ChatMessage[] = [{ role: "user", content: "Hello" }];
-    const name = await askForSessionName(testHost, messages, "test-connector", "test-model", new AbortController().signal);
+    const name = await askForSessionName(testHost, messages, "test-connector", "test-model", new AbortController().signal, "llama");
     expect(name).toBe("Llama chat about code");
   });
 
@@ -193,7 +193,7 @@ describe("askForSessionName", () => {
       const trace = vi.fn();
 
       const messages: ChatMessage[] = [{ role: "user", content: "Hello" }];
-      const name = await askForSessionName(testHost, messages, "test-connector", "test-model", new AbortController().signal, undefined, undefined, trace);
+      const name = await askForSessionName(testHost, messages, "test-connector", "test-model", new AbortController().signal, "llama", undefined, trace);
 
       expect(name).toBeNull();
       expect(trace).toHaveBeenCalledTimes(1);
@@ -207,7 +207,7 @@ describe("askForSessionName", () => {
       const trace = vi.fn();
 
       const messages: ChatMessage[] = [{ role: "user", content: "Hello" }];
-      const name = await askForSessionName(testHost, messages, "test-connector", "test-model", new AbortController().signal, undefined, undefined, trace);
+      const name = await askForSessionName(testHost, messages, "test-connector", "test-model", new AbortController().signal, "llama", undefined, trace);
 
       expect(name).toBeNull();
       expect(trace).toHaveBeenCalledTimes(1);
@@ -226,7 +226,7 @@ describe("askForSessionName", () => {
       const trace = vi.fn();
 
       const messages: ChatMessage[] = [{ role: "user", content: "Hello" }];
-      const name = await askForSessionName(testHost, messages, "test-connector", "test-model", new AbortController().signal, undefined, undefined, trace);
+      const name = await askForSessionName(testHost, messages, "test-connector", "test-model", new AbortController().signal, "llama", undefined, trace);
 
       expect(name).toBe("Llama chat about code");
       expect(trace).not.toHaveBeenCalled();
@@ -235,7 +235,7 @@ describe("askForSessionName", () => {
     it("stays silent without a trace, as before", async () => {
       mockStreamChat.mockRejectedValue(new Error("Network error"));
       const messages: ChatMessage[] = [{ role: "user", content: "Hello" }];
-      const name = await askForSessionName(testHost, messages, "test-connector", "test-model", new AbortController().signal);
+      const name = await askForSessionName(testHost, messages, "test-connector", "test-model", new AbortController().signal, "llama");
       expect(name).toBeNull();
     });
   });

@@ -43,7 +43,7 @@ function setup({ running, planning, steps = OLD_STEPS }: { running: boolean; pla
     planAnchor: "anchor-0", planContext: "old context", planSummary: "old summary",
   };
   const config: RunTurnConfig = {
-    connectorId: "c", model: "m", toolsOn: true, modelOptions: {}, planning,
+    connectorId: "c", kind: "llama", model: "m", toolsOn: true, modelOptions: {}, planning,
     systemPrompt: "sys", toolDefinitions: [], planStepsDefinitions: PLAN_STEPS_DEFINITIONS, toolContextUpdate: "", seenUpdate: "",
     history: [], forgotten: [], workingDir: "/work", attached: [], chatId: "a",
     controller: new AbortController(), started: 0, text: "hi",

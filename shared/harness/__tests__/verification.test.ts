@@ -77,7 +77,7 @@ describe("verifyAnswer", () => {
     { role: "tool", toolCallId: "c1", content: "shared/harness/planThread.ts:10: export function isFreshPlan" },
     { role: "assistant", content: "Yes, every plan gets a new thread." },
   ];
-  const cfg = (read: (c: { name: string }) => Promise<string>) => ({ connectorId: "c", model: "m", tools: [{ t: 1 }], read: read as any });
+  const cfg = (read: (c: { name: string }) => Promise<string>) => ({ connectorId: "c", kind: "llama" as const, model: "m", tools: [{ t: 1 }], read: read as any });
 
   it("reads with a tool, then answers FIX", async () => {
     const answers = [

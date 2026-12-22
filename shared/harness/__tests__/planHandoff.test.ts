@@ -63,7 +63,7 @@ function setup({ host, planning = true, steps = null, running = false }: { host?
     planAnchor: null, planContext: null, planSummary: null,
   };
   const config: RunTurnConfig = {
-    connectorId: "c", model: "m", toolsOn: true, modelOptions: {}, planning,
+    connectorId: "c", kind: "llama", model: "m", toolsOn: true, modelOptions: {}, planning,
     systemPrompt: "sys", toolDefinitions: [{ name: "read_file" }], planStepsDefinitions: PLAN_STEPS_DEFINITIONS, toolContextUpdate: "", seenUpdate: "",
     history: [{ role: "user", content: "earlier" }, { role: "assistant", content: "agreed" }], forgotten: [],
     workingDir: "/work", attached: [], chatId: "a", contextSize: 100_000,

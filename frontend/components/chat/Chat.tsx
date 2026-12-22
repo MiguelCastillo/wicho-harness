@@ -1892,7 +1892,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     if (!connector || !model) return false;
     let status: string | undefined;
     try {
-      const ms = await listModels(connector.id);
+      const ms = await listModels(connector.id, connector.kind);
       setModels(ms);
       status = ms.find((m) => m.id === model)?.status;
     } catch {
@@ -1914,7 +1914,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     try {
       await (load ? loadModel : unloadModel)(connector.id, id);
       for (let i = 0; i < 120; i++) {
-        const ms = await listModels(connector.id);
+        const ms = await listModels(connector.id, connector.kind);
         setModels(ms);
         if (ms.find((m) => m.id === id)?.status === want) {
           if (load && id === notLoaded) setNotLoaded(null);
@@ -1941,8 +1941,9 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     connector?.kind === "llama" ? connector.id : undefined,
     () => {
       const cid = connector?.id;
-      if (!cid) return;
-      listModels(cid)
+      const kind = connector?.kind;
+      if (!cid || !kind) return;
+      listModels(cid, kind)
         .then((ms) => {
           if (connectorNow.current === cid) setModels(ms);
         })
@@ -1955,9 +1956,10 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   const anyListLoading = models.some((m) => m.status === "loading");
   useEffect(() => {
     const cid = connector?.id;
-    if (!cid || !modelMenuOpen || !anyListLoading || modelBusy !== null) return;
+    const kind = connector?.kind;
+    if (!cid || !kind || !modelMenuOpen || !anyListLoading || modelBusy !== null) return;
     const poll = setInterval(() => {
-      listModels(cid)
+      listModels(cid, kind)
         .then((ms) => {
           if (connectorNow.current === cid) setModels(ms);
         })
@@ -1989,7 +1991,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   const [listFailed, setListFailed] = useState<string | null>(null);
   const problem = connectionProblem({ loaded, connectors, storedId: connectorId, listFailed });
   const refreshModels = (c: Connector) =>
-    listModels(c.id)
+    listModels(c.id, c.kind)
       .then((ms) => {
         if (connectorNow.current !== c.id) return;
         setListFailed(null);
@@ -2038,7 +2040,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // from that connection's list (its default, else one already loaded).
   const chooseModelFor = async (c: Connector) => {
     try {
-      const start = defaultIfListed(c.defaultModel, await listModels(c.id));
+      const start = defaultIfListed(c.defaultModel, await listModels(c.id, c.kind));
       if (start) await changeChoice("model", start, () => setModel(start));
     } catch {
       // The list can't be read: the menu shows that (see refreshModels), and the model stays as it was.

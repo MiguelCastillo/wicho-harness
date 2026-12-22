@@ -45,7 +45,7 @@ async function read(): Promise<Snapshot> {
   const connector = pickModelsConnector(l.connectors, getSavedModelsConnectorId());
   if (!connector) return { connector, connection: "failed", models: [] };
   const test = await testConnector({ id: connector.id }).catch(() => ({ ok: false as const }));
-  const models = test.ok ? await listModels(connector.id).catch(() => []) : [];
+  const models = test.ok ? await listModels(connector.id, connector.kind).catch(() => []) : [];
   return { connector, connection: test.ok ? "ok" : "failed", models };
 }
 
@@ -83,10 +83,11 @@ export default function Welcome() {
   // ends the list is read again (and, as a backup for a missed event, every
   // second while the list says loading and no load here is polling already).
   const liveId = snap?.connector?.kind === "llama" ? snap.connector.id : undefined;
+  const liveKind = snap?.connector?.kind;
   const anyLoading = !!snap?.models.some((m) => m.status === "loading");
   const readModels = () => {
-    if (!liveId) return;
-    listModels(liveId)
+    if (!liveId || !liveKind) return;
+    listModels(liveId, liveKind)
       .then((ms) => setSnap((s) => (s && s.connector?.id === liveId ? { ...s, models: ms } : s)))
       .catch(() => {});
   };
@@ -108,7 +109,7 @@ export default function Welcome() {
   const load = async (id: string) => {
     await loadModel(connector!.id, id);
     for (let i = 0; i < 120; i++) {
-      const ms = await listModels(connector!.id);
+      const ms = await listModels(connector!.id, connector!.kind);
       setSnap((s) => s && { ...s, models: ms });
       if (ms.find((m) => m.id === id)?.status === "loaded") return;
       await new Promise((r) => setTimeout(r, 1000));

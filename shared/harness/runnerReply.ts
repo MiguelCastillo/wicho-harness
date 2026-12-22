@@ -33,7 +33,7 @@ export async function modelLoaded(h: RunnerHandle): Promise<boolean> {
   if (!connector || !model) return false;
   let status: string | undefined;
   try {
-    status = (await h.env.host.listModels(connector.id)).find((m) => m.id === model)?.status;
+    status = (await h.env.host.listModels(connector.id, connector.kind)).find((m) => m.id === model)?.status;
   } catch {
     return true;
   }
@@ -484,7 +484,7 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
       const trace = h.logEvent
         ? (fields: Record<string, unknown>) => h.logEvent!("session.naming", { chat: h.sessionId, connector: connector.name, model, ...fields })
         : undefined;
-      const name = await askForSessionName(h.env.host, result.messages, connector.id, model, controller.signal, connector.api, connector.kind, trace);
+      const name = await askForSessionName(h.env.host, result.messages, connector.id, model, controller.signal, connector.kind, connector.api, trace);
       if (name) h.edit((s: Session) => ({ ...s, modelName: name, title: name }));
     }
 

@@ -34,7 +34,7 @@ function setup() {
     planAnchor: null, planContext: null, planSummary: null,
   };
   const config: RunTurnConfig = {
-    connectorId: "c", model: "m", toolsOn: true, modelOptions: {}, planning: false,
+    connectorId: "c", kind: "llama", model: "m", toolsOn: true, modelOptions: {}, planning: false,
     systemPrompt: "sys",
     toolDefinitions: TOOLS.map((name) => ({ type: "function", function: { name } })),
     toolContextUpdate: "", seenUpdate: "",

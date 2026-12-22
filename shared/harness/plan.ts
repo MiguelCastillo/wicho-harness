@@ -495,7 +495,7 @@ export async function reviewStep(
     read,
   }: {
     connectorId: string;
-    kind?: Kind;
+    kind: Kind;
     api?: Api;
     model: string;
     options?: ModelOptions;

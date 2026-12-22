@@ -41,7 +41,7 @@ function setup() {
     planSummary: null,
   };
   const config: RunTurnConfig = {
-    connectorId: "c", model: "claude-opus-5-5", toolsOn: true, modelOptions: {}, planning: false,
+    connectorId: "c", kind: "llama", model: "claude-opus-5-5", toolsOn: true, modelOptions: {}, planning: false,
     systemPrompt: "sys", toolDefinitions: [], toolContextUpdate: "", seenUpdate: "",
     history: [{ role: "user", content: "earlier" }],
     forgotten: [], workingDir: "/work", attached: [], chatId: "a",

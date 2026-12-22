@@ -48,7 +48,7 @@ export type AskReport = (input: ReportInput, env: RunnerEnv, signal: AbortSignal
 
 export const askModel: AskReport = (input, env, signal) =>
   env.connector
-    ? askForReport(env.host, input, env.connector.id, env.model, signal, env.connector.api, env.connector.kind)
+    ? askForReport(env.host, input, env.connector.id, env.model, signal, env.connector.kind, env.connector.api)
     : Promise.resolve(null);
 
 // How long the model has to write the report before the plain sentence is used.

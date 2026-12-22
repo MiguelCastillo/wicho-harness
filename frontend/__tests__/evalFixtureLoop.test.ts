@@ -136,7 +136,7 @@ describe("runFixtureTurn", () => {
         { content: "Every assistant message records the effort level as high.", stopReason: "end_turn" },
       ]),
     });
-    const result = await runFixtureTurn({ host, turn: questionTurn(), connectorId: "basalt", model: "qwen4", root });
+    const result = await runFixtureTurn({ host, turn: questionTurn(), connectorId: "basalt", kind: "basalt", model: "qwen4", root });
     expect(result.ok).toBe(true);
     // The tool result carried the planted file's real content.
     const toolMessages = result.replies.filter((m) => m.role === "tool");
@@ -173,7 +173,7 @@ describe("runFixtureTurn", () => {
       ]),
       runShell: shell.runner,
     });
-    const result = await runFixtureTurn({ host, turn: questionTurn(), connectorId: "basalt", model: "qwen4", root });
+    const result = await runFixtureTurn({ host, turn: questionTurn(), connectorId: "basalt", kind: "basalt", model: "qwen4", root });
     expect(result.ok).toBe(true);
     const score = scoreFixtureRun({
       finalText: result.finalText,
@@ -209,7 +209,7 @@ describe("runFixtureTurn", () => {
       ]),
       runShell: shell.runner,
     });
-    const result = await runFixtureTurn({ host, turn: questionTurn(), connectorId: "basalt", model: "qwen4", root });
+    const result = await runFixtureTurn({ host, turn: questionTurn(), connectorId: "basalt", kind: "basalt", model: "qwen4", root });
     expect(result.ok).toBe(true);
     // The recorded command ran, in the fixture folder.
     expect(shell.runs.length).toBe(1);

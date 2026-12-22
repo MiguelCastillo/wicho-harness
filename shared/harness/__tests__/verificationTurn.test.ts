@@ -42,7 +42,7 @@ function setup(verdicts: VerificationResult[], patch: Partial<RunTurnConfig> = {
     verifyAnswer,
   };
   const config: RunTurnConfig = {
-    connectorId: "c", model: "m", toolsOn: true, modelOptions: {}, planning: true, verifyAnswers: true,
+    connectorId: "c", kind: "llama", model: "m", toolsOn: true, modelOptions: {}, planning: true, verifyAnswers: true,
     systemPrompt: "sys", toolDefinitions: [], toolContextUpdate: "", seenUpdate: "",
     history: [{ role: "user", content: "earlier question" }, { role: "assistant", content: "earlier answer" }],
     forgotten: [], workingDir: "/work", attached: [], chatId: "a",

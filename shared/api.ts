@@ -22,7 +22,7 @@ export { EMPTY_REPLY, STREAM_ERROR } from "./connections/wires/messages.ts";
 export { readUsage } from "./connections/wires/completions.ts";
 import { closeOpenToolCalls, countBuckets, scaleBuckets, toolResultSizes, clearOldToolResults, clearedBy, cutItemsFor, keptItemTokens, oldResults, replyWindow, requestCount, rereads, resultCount, thinkingReadBacks, withStepReports, withoutOldThinking } from "./harness/index.ts";
 import type { RuleEffect } from "./lib/permissions.ts";
-import { type Connection, type Experiments, type ThinkingBack, capabilitiesFromList, connection } from "./connections/index.ts";
+import { type Connection, type Experiments, type ThinkingBack, connection } from "./connections/index.ts";
 import { installedDetails } from "./models/modelCapabilities.ts";
 import type { ToolCall, ChatMessage, StreamDelta, ChatRequest, ChatReply, Kind, Api, Buckets, ToolResultSize, Cleared, Model, Connector, ModelDetails, ModelOptions, Purpose, Capabilities, ToolOutcome, ToolCallContext, ToolContext, ProjectInstructionsFixed, Attachment, AttachmentTarget, Session, FolderProblem, SessionSummary, Todo, BackgroundJob, JobRegistryEntry, WorktreeStatus, Effort } from "./types/index.ts";
 import type { Trajectory } from "./sessions/trajectory.ts";
@@ -355,22 +355,22 @@ export function countContext(sessionId: string): Promise<CountedContext> {
   return call<CountedContext>("POST", `/api/sessions/${encodeURIComponent(sessionId)}/context-count`);
 }
 
-export async function listModels(connectorId: string): Promise<Model[]> {
+export async function listModels(connectorId: string, kind: Kind): Promise<Model[]> {
   // Anthropic's API pages by 20 unless asked; llama.cpp ignores the limit.
   const body = await call<{ data: any[] }>("GET", `/api/c/${connectorId}/v1/models?limit=1000`);
-  return readModels(connectorId, body.data);
+  return readModels(connectorId, body.data, kind);
 }
 
 // The model entries of a list (the OpenAI-style one, or the admin one), as
-// Models with what each says it can do. `kind` is the connection's, so the
-// entries are read by that vendor's reader (a basalt entry's reasoning
-// report is basalt's to read); left out, every registered module is tried.
-async function readModels(connectorId: string, data: any[], kind?: Kind): Promise<Model[]> {
+// Models with what each says it can do. `kind` is required and is the
+// connection's, so the entries are read by that vendor's reader (a basalt
+// entry's reasoning report is basalt's to read) — never guessed from a shape.
+async function readModels(connectorId: string, data: any[], kind: Kind): Promise<Model[]> {
   listsRead.add(connectorId); // the list has been read; a later ask needn't read it again
   const models = data.map((m) => {
     // The list says what each model can do (all of it for Claude, the images
     // for llama.cpp); keep it, so a request doesn't have to ask again.
-    const capabilities = capabilitiesFromList(m);
+    const capabilities = connection(kind).fromList(m);
     // Claude's list is the whole answer; llama.cpp's is the start of one.
     if (capabilities) (m.capabilities ? known : listed).set(`${connectorId}\n${m.id}`, capabilities);
     return {
@@ -435,7 +435,7 @@ const MISS_MS = 15000;
 // refuse anything: it just leaves the facts unknown, and is retried after
 // MISS_MS, like a failed ask. Asks that come while the list is being read
 // wait for that same read (listReading), so none merges without its facts.
-function ensureListFacts(connectorId: string, kind: Kind | undefined, conn: Connection): Promise<void> {
+function ensureListFacts(connectorId: string, kind: Kind, conn: Connection): Promise<void> {
   if (listsRead.has(connectorId)) return Promise.resolve();
   if (!conn.admin?.list) {
     listsRead.add(connectorId);
@@ -460,7 +460,7 @@ function ensureListFacts(connectorId: string, kind: Kind | undefined, conn: Conn
 // The list is read first, outside the ask below: the list read itself asks
 // about its loaded models (readModels), and those asks must find no ask of
 // theirs already waiting on the list, or each waits for the other forever.
-export async function getCapabilities(connectorId: string, model: string, kind?: Kind): Promise<Capabilities | undefined> {
+export async function getCapabilities(connectorId: string, model: string, kind: Kind): Promise<Capabilities | undefined> {
   const key = `${connectorId}\n${model}`;
   const have = known.get(key);
   if (have) return have;
@@ -469,7 +469,7 @@ export async function getCapabilities(connectorId: string, model: string, kind?:
 }
 
 // The ask itself, deduped per model, without reading the list first.
-function askCapabilities(connectorId: string, model: string, kind?: Kind): Promise<Capabilities | undefined> {
+function askCapabilities(connectorId: string, model: string, kind: Kind): Promise<Capabilities | undefined> {
   const key = `${connectorId}\n${model}`;
   const have = known.get(key);
   if (have) return Promise.resolve(have);
@@ -504,7 +504,7 @@ const THINKING_PURPOSES: ReadonlySet<Purpose["kind"]> = new Set(["reply", "planS
 // Thinking always goes back where the model takes it, but only in the
 // requests that carry the conversation on (THINKING_PURPOSES); checks and
 // background requests (naming, reports) send none, by their purpose.
-export async function thinkingSentBack(connectorId: string, model: string, kind: Kind | undefined, purpose: Purpose): Promise<ThinkingBack> {
+export async function thinkingSentBack(connectorId: string, model: string, kind: Kind, purpose: Purpose): Promise<ThinkingBack> {
   if (!THINKING_PURPOSES.has(purpose.kind)) return { form: "none" };
   const conn = connection(kind);
   return conn.thinkingBack(conn.needsCapabilities ? await getCapabilities(connectorId, model, kind) : undefined);
@@ -522,7 +522,7 @@ export function forgetCapabilities() {
 
 // Model management endpoints (per-connector, at /api/c/<id>/models). `kind`
 // is the connection's, so the list is read by that vendor's reader.
-export function listModelsAdmin(connectorId: string, kind?: Kind): Promise<Model[]> {
+export function listModelsAdmin(connectorId: string, kind: Kind): Promise<Model[]> {
   return call<{ data: any[] }>("GET", `/api/c/${connectorId}/models`).then((r) => readModels(connectorId, r.data, kind));
 }
 
@@ -833,7 +833,7 @@ export const getToolContext = (
 
 // Whether this model gets no tools: the connection's answer on the model's
 // capabilities. Unknown (no answer yet, a failed ask) is false.
-export async function modelWithholdsTools(connectorId: string, model: string, kind?: Kind): Promise<boolean> {
+export async function modelWithholdsTools(connectorId: string, model: string, kind: Kind): Promise<boolean> {
   const conn = connection(kind);
   return conn.needsCapabilities && conn.withholdsTools(await getCapabilities(connectorId, model, kind));
 }
@@ -1371,7 +1371,7 @@ export function withoutImages(messages: ChatMessage[]): ChatMessage[] {
 // `keepToolResults`: how many of the newest tool results go whole (toolResults.ts).
 export async function requestParts(
   connectorId: string,
-  kind: Kind | undefined,
+  kind: Kind,
   model: string,
   options: ModelOptions | undefined,
   purpose: Purpose,

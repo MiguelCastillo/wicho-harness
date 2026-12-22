@@ -70,7 +70,7 @@ async function run({ scale, contextSize = WINDOW, fixed = () => FIXED, cut = fal
     todosRef: { current: [] }, planRef: { current: null }, planRunningRef: { current: false },
   };
   const config: RunTurnConfig = {
-    connectorId: "c", model: "m", toolsOn: true, modelOptions: {}, planning: false,
+    connectorId: "c", kind: "llama", model: "m", toolsOn: true, modelOptions: {}, planning: false,
     systemPrompt: "sys", toolDefinitions: [], toolContextUpdate: "", seenUpdate: "",
     history: [], forgotten: [], workingDir: "/work", attached: [], chatId: "a",
     controller: new AbortController(), started: 0, text,

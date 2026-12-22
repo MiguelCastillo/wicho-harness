@@ -34,7 +34,7 @@ function setup(config: Partial<RunTurnConfig> = {}) {
     planSummary: null,
   };
   const full: RunTurnConfig = {
-    connectorId: "c", model: "m", toolsOn: true, modelOptions: {}, planning: false,
+    connectorId: "c", kind: "llama", model: "m", toolsOn: true, modelOptions: {}, planning: false,
     systemPrompt: "sys", toolDefinitions: [], toolContextUpdate: "", seenUpdate: "",
     history: [{ role: "user", content: "earlier" }],
     forgotten: [], workingDir: "/work", attached: [], chatId: "a",

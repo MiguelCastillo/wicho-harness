@@ -50,7 +50,7 @@ function turnCallbacks(): RunTurnCallbacks {
 
 function turnConfig(controller: AbortController, extra: Partial<RunTurnConfig> = {}): RunTurnConfig {
   return {
-    connectorId: "c", model: "m", toolsOn: true, modelOptions: {}, planning: false,
+    connectorId: "c", kind: "llama", model: "m", toolsOn: true, modelOptions: {}, planning: false,
     systemPrompt: "sys", toolDefinitions: [], toolContextUpdate: "", seenUpdate: "",
     history: [], forgotten: [], workingDir: "/work", attached: [], chatId: "a",
     controller, started: 0, text: "Do step 1 of 2: Set the limit",

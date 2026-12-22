@@ -193,7 +193,7 @@ export interface FixtureTurnOptions {
   host: Host;
   turn: RecordedTurn;
   connectorId: string;
-  kind?: Kind;
+  kind: Kind;
   api?: Api;
   model: string;
   // The model settings the recorded request carried (the thinking level and
@@ -391,7 +391,7 @@ export async function runFixtureLoop(opts: FixtureLoopOptions): Promise<FixtureV
           host,
           turn,
           connectorId: opts.connector.id,
-          kind: opts.connector.kind,
+          kind: opts.connector.kind ?? "llama",
           api: opts.connector.api,
           model: opts.model,
           ...(opts.modelOptions ? { modelOptions: opts.modelOptions } : {}),
@@ -446,7 +446,7 @@ export async function runFixtureLoop(opts: FixtureLoopOptions): Promise<FixtureV
             host,
             turn,
             connectorId: opts.connector.id,
-            kind: opts.connector.kind,
+            kind: opts.connector.kind ?? "llama",
             api: opts.connector.api,
             model: opts.model,
             ...(opts.modelOptions ? { modelOptions: opts.modelOptions } : {}),

@@ -37,7 +37,7 @@ export default function AnthropicModels({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    listModels(connector.id)
+    listModels(connector.id, connector.kind)
       .then(setModels)
       .catch((e) => setError(e.message));
   }, [connector.id]);

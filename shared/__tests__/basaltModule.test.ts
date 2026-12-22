@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { capabilitiesFromList, connection, kindSwitchOffer, optionsFor, preferenceRowsFor, validateShape, type ChoiceKnob } from "../connections/index";
+import { connection, kindSwitchOffer, optionsFor, preferenceRowsFor, validateShape, type ChoiceKnob } from "../connections/index";
 import { anthropic } from "../connections/anthropic";
 import { basalt, isBasaltHealth } from "../connections/basalt";
 import { llama, readList } from "../connections/llama";
@@ -230,23 +230,27 @@ describe("the settings a basalt message carries", () => {
   });
 });
 
-describe("capabilitiesFromList routes every registered module", () => {
-  it("reads Claude's entries and llama.cpp-shaped (so basalt's) ones", () => {
-    expect(capabilitiesFromList(MODELS["claude-sonnet-5-5"])?.contextSize).toBe(1000000);
-    expect(capabilitiesFromList(LIST_ENTRY)).toMatchObject({ images: true, video: true });
-    expect(capabilitiesFromList({ id: "x" })).toBeUndefined();
+describe("each module reads the entries of its own kind", () => {
+  it("reads Claude's entries under Claude's kind", () => {
+    expect(connection("anthropic").fromList(MODELS["claude-sonnet-5-5"])?.contextSize).toBe(1000000);
   });
-  it("reads a basalt entry's own reasoning report, not just the borrowed modality reading", () => {
-    // basalt's reader is tried before llama.cpp's: it answers the same
-    // llama.cpp-shaped entries (the modality reading is borrowed) and adds
-    // the reasoning report only basalt servers send, so the report is not
-    // lost to the borrowed reading.
-    const caps = capabilitiesFromList(BASALT_LIST_ENTRY);
+  it("reads llama.cpp-shaped entries under llama.cpp's kind", () => {
+    expect(connection("llama").fromList(LIST_ENTRY)).toMatchObject({ images: true, video: true });
+    expect(connection("llama").fromList({ id: "x" })).toBeUndefined();
+  });
+  it("reads a basalt entry's own reasoning report under basalt's kind", () => {
+    const caps = connection("basalt").fromList(BASALT_LIST_ENTRY);
     expect(caps?.thinking).toBe(true);
     expect(caps?.template?.effortLevels).toEqual(["max", "high", "low", "none"]);
     expect(caps?.defaultEffort).toBe("high");
-    // And a llama.cpp-shaped entry still reads exactly as before.
-    expect(capabilitiesFromList(LIST_ENTRY)).toEqual(llama.fromList(LIST_ENTRY));
+  });
+  it("never lets one kind read another's: a basalt entry under llama.cpp's kind keeps no reasoning report", () => {
+    // The collision the old kind-less loop lost to: basalt's entries look
+    // like llama.cpp's, so the loop handed them to llama's reader first and
+    // the native report was dropped. Reading is by kind now (readModels),
+    // and each module's reading of the entry is pinned here.
+    expect(connection("llama").fromList(BASALT_LIST_ENTRY)?.thinking).toBeUndefined();
+    expect(connection("llama").fromList(BASALT_LIST_ENTRY)).toEqual(llama.fromList(BASALT_LIST_ENTRY));
   });
 });
 

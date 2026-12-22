@@ -8,17 +8,14 @@ export * from "./types.ts";
 export { readCapabilities } from "./anthropic.ts";
 export { readList, readProps } from "./llama.ts";
 
-// Every vendor module, in the order the kind-less questions try them (the
-// model list entry's shape, capabilitiesFromList) and in the order
-// validateShape merges their answers. basalt is tried before llama.cpp: its
-// list reader answers exactly what llama.cpp's reader answers for a
-// llama.cpp-shaped entry (it borrows the modality reading) and adds the
-// reasoning report only basalt servers send, so a basalt entry keeps its
-// report instead of stopping at the borrowed reading. Built when asked, never
-// at module load: index sits in an import cycle with the vendor modules'
-// wires (see basalt.ts), so a module's object may not be evaluated yet when
-// index.ts first runs; the references inside the functions below are read at
-// call time, when every module has finished.
+// Every vendor module, in the order validateShape merges their answers. A
+// model list entry is never routed by its shape here — readModels picks the
+// module by the connection's kind (connection(kind).fromList), so a vendor is
+// answered by its own module and no order decides. Built when asked, never at
+// module load: index sits in an import cycle with the vendor modules' wires
+// (see basalt.ts), so a module's object may not be evaluated yet when index.ts
+// first runs; the references inside the functions below are read at call time,
+// when every module has finished.
 const vendorModules = (): Connection[] => [anthropic, basalt, llama];
 
 // The module for a connection kind; "llama" when left out, as everywhere.
@@ -67,17 +64,7 @@ export function optionsFor(kind: Kind | undefined, settings: ModelOptions | unde
   return connection(kind).withExperiments(out, experiments, caps);
 }
 
-// What a model list entry says about the model, whichever kind sent it: Claude's
-// entries carry `capabilities`, llama.cpp's (and basalt's, which reads like
-// llama.cpp's) an architecture. Each module reads its own shape; the first
-// module that says something wins.
-export const capabilitiesFromList = (entry: any): Capabilities | undefined => {
-  for (const m of vendorModules()) {
-    const caps = m.fromList(entry);
-    if (caps) return caps;
-  }
-  return undefined;
-};
+
 
 // The preference rows of the connection kinds in the list, each key once, in
 // the order the kinds first appear. A kind not in the list adds none, so a

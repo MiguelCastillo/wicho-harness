@@ -84,7 +84,7 @@ describe("every request piece has a bucket", () => {
     };
     const reply: ChatMessage[] = [{ role: "assistant", content: "x".repeat(400) }];
     const tools = [{ name: "read_file", description: "d".repeat(200) }];
-    await verifyAnswer({ streamChat } as any, { connectorId: "c", model: "m", tools, read: async () => "y".repeat(400) }, "q".repeat(400), "", reply, new AbortController().signal);
+    await verifyAnswer({ streamChat } as any, { connectorId: "c", kind: "llama", model: "m", tools, read: async () => "y".repeat(400) }, "q".repeat(400), "", reply, new AbortController().signal);
     expect(sent).toHaveLength(2);
     for (const conn of [connection("llama"), connection("anthropic")]) {
       const first = countRequest(sent[0].messages, sent[0].tools, undefined, conn);
