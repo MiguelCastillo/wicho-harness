@@ -206,6 +206,7 @@ import {
   type RunnerView,
   uploadImage,
 } from "../../state/runClient";
+import { threadStepAfter } from "../../state/threadStep";
 import ThreadNote from "../work/ThreadNote";
 import { StatusIcon } from "../plan/StatusMark";
 import {
@@ -2751,8 +2752,9 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // same as the thread's own view has, a command to the thread's session).
   const [threadAsks, setThreadAsks] = useState<Record<string, NonNullable<RunnerView["ask"]>>>({});
   // The step each running thread is on now (see runningStep), so its note can
-  // show the work in progress. Set only from the server's session plan;
-  // cleared when the run is stopped or the session is unknown, never guessed.
+  // show the work in progress. Set only from the server's session plan, which
+  // follows the thread's own run (see below); cleared when the run is stopped,
+  // never guessed.
   const [threadSteps, setThreadSteps] = useState<Record<string, RunningStep>>({});
   useEffect(() => {
     setThreadStatuses({});
@@ -2767,20 +2769,28 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
         return v.ask ? { ...rest, [id]: v.ask } : rest;
       });
       setThreadSteps((m) => {
-        const { [id]: _old, ...rest } = m;
-        // Only while the run is going and the server has the session: a
-        // stopped run or an unknown session shows no step.
-        if (v.status === "stopped" || !v.session) return rest;
-        const step = runningStep(v.session.plan);
+        const { [id]: old, ...rest } = m;
+        const step = threadStepAfter(old, v);
+        if (step === old) return m;
         return step ? { ...rest, [id]: step } : rest;
       });
       setThreadStatuses((m) => {
-        const { [id]: _old, ...rest } = m;
-        if (v.status !== "stopped") return { ...rest, [id]: "running" };
+        const { [id]: old, ...rest } = m;
+        if (v.status !== "stopped") return old === "running" ? m : { ...rest, [id]: "running" };
         return v.session ? { ...rest, [id]: threadStatus(withSessionDefaults(v.session)) } : rest;
       });
     };
+    // Each thread's own run is followed too, not only the app-wide list of runs:
+    // that list tells when a run starts, asks or ends, never which step it has
+    // reached, and a view from it carries no session. Following the run brings
+    // the session and each change to it (a step starting or finishing).
+    const followed: (() => void)[] = [];
     for (const t of threads) {
+      followed.push(
+        subscribe(t.sessionId, (v) => {
+          if (current) fromView(t.sessionId, v);
+        }),
+      );
       const v = getView(t.sessionId);
       if (v) {
         fromView(t.sessionId, v);
@@ -2816,6 +2826,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
     return () => {
       current = false;
       unsubscribe();
+      for (const stop of followed) stop();
     };
   }, [loaded, sessionId]);
 
