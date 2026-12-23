@@ -115,6 +115,110 @@ export function extractContext(args: string): string | null {
   }
 }
 
+// The tool a plan's steps are written with, offered only in the steps turn of
+// a create_plan call (onlyIn "planSteps" on the server's spec), never in chat
+// or a step's replies. create_plan itself carries no steps: inside its call
+// the app asks for the handoff summary first, then for the steps with that
+// summary in view, answered with this tool's fields (the goal, the steps and
+// the plan writer's notes). Step models follow a step's text over the
+// context, so the steps have to be written after the summary exists.
+export const PLAN_STEPS_TOOL = "write_plan_steps";
+
+// How long things should be: the guideline the answer tool's description
+// gives the model. The model writes every character, and the user can't
+// shorten a step, so going over is not a reason to lose the plan: it is
+// saved, the model is told, and the server log gets one line so we can see
+// how often it happens and by how much. Small models that write essays are
+// the reason the guideline exists: a long step is harder to check in one turn.
+export const MAX_PLAN_STEPS = 12;
+export const MAX_STEP_CHARS = 600;
+export const MAX_STEP_SUMMARY_CHARS = 80;
+export const MAX_PLAN_SUMMARY_CHARS = 200;
+// Past these the call is refused instead: that is not a long step but a
+// runaway (or text in the wrong field), and the model can fix it with one more call.
+export const REFUSE_STEP_CHARS = 3000;
+export const REFUSE_STEP_SUMMARY_CHARS = 400;
+export const REFUSE_PLAN_SUMMARY_CHARS = 1000;
+
+// A field that went over its guideline: where, how long, and the guideline.
+// Plain numbers only, so it can be logged without the words.
+export interface PlanOver {
+  step?: number;
+  field: "text" | "summary" | "planSummary";
+  chars: number;
+  limit: number;
+}
+
+// The steps turn's answer, read from the answer tool's arguments.
+export interface PlanStepsAnswer {
+  // The goal: one plain sentence, shown on the card and titling the thread.
+  summary: string;
+  steps: { summary: string; text: string }[];
+  // The plan writer's notes, stored under the handoff summary; null when none.
+  context: string | null;
+  // Fields over their guideline (saved anyway; the model is told).
+  over: PlanOver[];
+}
+
+// A steps answer's arguments, read here once for the server tool (which
+// answers the model) and the harness alike. Unknown fields are ignored. An
+// error says what to fix, for the model to call again; `over` is set only
+// when the refusal is for length (a runaway), so it can be logged as refused.
+export function readPlanSteps(args: unknown): { plan: PlanStepsAnswer } | { error: string; over?: PlanOver[]; steps?: number } {
+  const a = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
+  const raw = Array.isArray(a.steps) ? a.steps : null;
+  if (!raw?.length) return { error: "steps must be a non-empty list" };
+  if (raw.length > MAX_PLAN_STEPS) return { error: `at most ${MAX_PLAN_STEPS} steps; merge some` };
+  const over: PlanOver[] = [];
+  let refusal: string | undefined;
+  const steps: { summary: string; text: string }[] = [];
+  for (const [i, s] of raw.entries()) {
+    const n = i + 1;
+    const text = typeof s === "string" ? s : (s as any)?.text;
+    if (typeof text !== "string" || !text.trim()) {
+      return { error: `step ${n} has no text; give each step {summary, text}, where text is the instruction` };
+    }
+    if (text.length > MAX_STEP_CHARS) over.push({ step: n, field: "text", chars: text.length, limit: MAX_STEP_CHARS });
+    if (text.length > REFUSE_STEP_CHARS) {
+      refusal ??= `step ${n} text is ${text.length} characters, far over the ${MAX_STEP_CHARS} guideline; split it into several steps`;
+    }
+    const summary = typeof s === "string" ? undefined : (s as any)?.summary;
+    if (typeof summary !== "string" || !summary.trim()) {
+      return { error: `step ${n} has no summary; add a short imperative to-do line, e.g. "Make a stuck step retry twice"` };
+    }
+    if (summary.length > MAX_STEP_SUMMARY_CHARS) over.push({ step: n, field: "summary", chars: summary.length, limit: MAX_STEP_SUMMARY_CHARS });
+    if (summary.length > REFUSE_STEP_SUMMARY_CHARS) {
+      refusal ??= `step ${n} summary is ${summary.length} characters; make it a short to-do line of about 8 words and move detail into text`;
+    }
+    steps.push({ summary: summary.trim(), text: text.trim() });
+  }
+  // The goal is shown on the plan card and titles the thread (steps are not
+  // told it), so a plan without one is not saved.
+  const goal = a.summary;
+  if (typeof goal !== "string" || !goal.trim()) {
+    return {
+      error:
+        "the plan has no goal; add a plan-level `summary`: write one plain sentence saying what will be different " +
+        `for the user once the plan is done, then call ${PLAN_STEPS_TOOL} again`,
+    };
+  }
+  if (goal.length > MAX_PLAN_SUMMARY_CHARS) over.push({ field: "planSummary", chars: goal.length, limit: MAX_PLAN_SUMMARY_CHARS });
+  if (goal.length > REFUSE_PLAN_SUMMARY_CHARS) refusal ??= `plan summary is ${goal.length} characters; use one short sentence`;
+  if (refusal) return { error: refusal, over, steps: steps.length };
+  const context = typeof a.context === "string" && a.context.trim() ? a.context.trim() : null;
+  return { plan: { summary: goal.trim(), steps, context, over } };
+}
+
+// What the model is told about fields over their guideline, said to it and
+// not the user: what to do better next time. "" when nothing was over.
+export function planOverNote(over: PlanOver[]): string {
+  if (!over.length) return "";
+  const each = over
+    .map((o) => `${o.step ? `step ${o.step} ` : "plan "}${o.field === "planSummary" ? "summary" : o.field} ${o.chars} characters (guideline ${o.limit})`)
+    .join("; ");
+  return `Longer than the guideline (shorter is easier to check): ${each}.`;
+}
+
 // Added to the last step: its reply is the result, kept short, with a follow-up only when needed.
 export const LAST_STEP_NOTE =
   "This is the last step, so your reply is the plan's result. Say in one or two plain sentences whether it all worked. " +

@@ -1256,4 +1256,28 @@ describe("which tools and prompt a reply sends", () => {
       expect((await sentBy({ planStep: "s1", answers: "stepDispute" } as any)).names).toEqual(["read_file"]);
     });
   });
+
+  // The steps' answer tool goes to a chat reply for its create_plan call's
+  // steps turn only, kept apart from the reply's own tools; a plan step never
+  // gets it.
+  describe("the steps' answer tool", () => {
+    const PLAN_STEPS = [{ function: { name: "write_plan_steps" } }];
+    const withPlanSteps = { ...withStep, toolContext: { ...withStep.toolContext, answerDefinitions: { planSteps: PLAN_STEPS } } } as RunnerEnv;
+    const configFor = async (opts: { planStep?: string }) => {
+      await sentBy(opts, withPlanSteps);
+      return mockRunTurn.mock.calls[0][0] as RunTurnConfig;
+    };
+
+    it("a chat reply carries it for the steps turn, never in its own tools", async () => {
+      const config = await configFor({});
+      expect(config.planStepsDefinitions).toEqual(PLAN_STEPS);
+      expect((config.toolDefinitions as any[]).map((d) => d.function.name)).toEqual(["create_plan", "read_file"]);
+    });
+
+    it("a plan step gets neither it nor create_plan", async () => {
+      const config = await configFor({ planStep: "s1" });
+      expect(config.planStepsDefinitions).toBeUndefined();
+      expect((config.toolDefinitions as any[]).map((d) => d.function.name)).toEqual(["read_file"]);
+    });
+  });
 });

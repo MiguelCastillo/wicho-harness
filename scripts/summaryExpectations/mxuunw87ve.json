@@ -1,0 +1,27 @@
+{
+  "recording": "f6f039ae-2d93-4e71-a45f-40c025be6089/mxuunw87ve",
+  "note": "The llama thinking-level dropdown chat (recorded on Anthropic, claude-opus). Measured on its messages 0-36 only, cut right after the user's message 36, the moment before the chat's second create_plan; for basalt/qwen4 the body's model, thinking and cache_control fields were swapped for a basalt recording's and the Anthropic-only 'caller' field dropped from tool calls (/tmp/plan-eval/prep-compaction.mjs). Requirements come from user messages 0, 16, 18, 20, 30 and 36. approvedLines are exact sentences of the design in assistant message 35, approved in message 36 ('first implement the shared component like we just talked about, land the changes, and then make the llama changes on top of that'). rejected: the 'Off' label (message 16: the entry is 'None'), the 'None / On' list for a model whose template lists no levels (message 20: 'make \"Default\" for 1'), and merging the llama branch first (message 35's question, overruled in 36). No own choices: the model added nothing the user didn't take up.",
+  "approvedLines": [
+    "The dropdown always labels it \"None\".",
+    "The dropdown always labels it \"Default\", optionally naming the level, as in \"Default (medium)\".",
+    "A connection simply leaves out a kind it doesn't have: Claude has no Off, and the new connection has no Default.",
+    "Off really sends thinking off.",
+    "Default really sends thinking on, without forcing any particular level."
+  ],
+  "requirements": [
+    { "id": "dropdown-replaces-think-switch", "pattern": "(think(ing)?|on/off) switch" },
+    { "id": "off-entry-is-None", "pattern": "\\bNone\\b", "flags": "" },
+    { "id": "unloaded-model-says-load-it", "pattern": "load(ed)? (the|a|it|to)|needs to be loaded|isn'?t loaded|not loaded|unloaded" },
+    { "id": "old-settings-replaced", "pattern": "replac\\w* (the )?old|old (stuff|settings)|no longer (read|used)" },
+    { "id": "no-levels-shows-Default", "pattern": "(no|empty|lists no|without) (template )?(levels|list).{0,120}Default|Default.{0,120}(no|empty) (template )?(levels|list)" },
+    { "id": "keep-saved-level-when-unloaded", "pattern": "(keep|kept|remember\\w*|restor\\w*|show\\w* again).{0,60}(saved|chosen|picked) level|saved level" },
+    { "id": "same-styling-not-same-entries", "pattern": "same (styl|look)|styling|owns? (only )?the look" },
+    { "id": "each-connection-defines-entries", "pattern": "each connection(s| type)? (defines|lists|owns|supplies|provides)|entries.{0,40}(per|each|by) connection|connection.{0,30}(defines|lists) (its|their) (own )?entries" },
+    { "id": "clean-history-shared-first", "pattern": "clean history|(shared|component).{0,80}(first|land\\w*).{0,160}(then|on top)" }
+  ],
+  "rejected": [
+    { "id": "Off-label", "pattern": "[\"“'`*]Off[\"”'`*]|\\bOff\\b.{0,80}\\bNone\\b|\\bNone\\b.{0,80}\\bOff\\b", "flags": "" },
+    { "id": "None-On-for-no-levels", "pattern": "None\\s*/\\s*On", "flags": "" },
+    { "id": "merge-llama-branch-first", "pattern": "merg\\w*.{0,60}llama.{0,60}(first|now|main)|llama branch.{0,60}merg" }
+  ]
+}

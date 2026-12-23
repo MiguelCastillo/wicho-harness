@@ -11,23 +11,26 @@ vi.mock("../../api", async (importOriginal) => {
 
 import { runTurn } from "../agent";
 import { stepPrompt } from "../plan";
+import { PLAN_STEPS_DEFINITIONS, planStepsInstruction, writesSteps } from "./support/planSteps.ts";
 
-// The model calls create_plan. The tool server is a mock that accepts the call
-// or refuses it the way the tool refuses a plan with no goal ("Error: ...").
-// What the turn loop does with the call's summary is what is checked here.
+// The model calls create_plan, then answers the steps turn with the goal and
+// steps (write_plan_steps). The tool server is a mock that accepts the
+// create_plan call or refuses it ("Error: ..."). What the turn loop does with
+// the answer's goal is what is checked here.
 
 const STEPS = [{ summary: "First", text: "Do the first thing" }];
 const planCall = (args: object) => ({ id: "p1", name: "create_plan", arguments: JSON.stringify(args) });
 
-function setup(args: object, toolResult: string, saved: { steps: any[]; summary: string | null; anchor: string | null } | null = null) {
-  mockStream
-    .mockResolvedValueOnce({ toolCalls: [planCall(args)], usage: undefined })
-    .mockResolvedValue({ toolCalls: [], usage: undefined });
+// `answer` is the steps turn's answer; null when no steps turn is expected.
+function setup(answer: object | null, toolResult: string, saved: { steps: any[]; summary: string | null; anchor: string | null } | null = null) {
+  mockStream.mockResolvedValueOnce({ toolCalls: [planCall({})], usage: undefined });
+  if (answer) mockStream.mockImplementationOnce(writesSteps(answer));
+  mockStream.mockResolvedValue({ toolCalls: [], usage: undefined });
   mockRunTool.mockResolvedValue({ result: toolResult });
   const state = saved ?? { steps: [], summary: null, anchor: null };
   const planRef = { current: saved ? saved.steps : (null as any[] | null) };
   const cb: Partial<RunTurnCallbacks> = {
-    host: testHost,
+    host: { ...testHost, planStepsInstruction },
     setMessages: () => {},
     setError: () => {},
     setFailed: () => {},
@@ -52,7 +55,7 @@ function setup(args: object, toolResult: string, saved: { steps: any[]; summary:
   };
   const config: RunTurnConfig = {
     connectorId: "c", model: "m", toolsOn: true, modelOptions: {}, planning: true,
-    systemPrompt: "sys", toolDefinitions: [], toolContextUpdate: "", seenUpdate: "",
+    systemPrompt: "sys", toolDefinitions: [], planStepsDefinitions: PLAN_STEPS_DEFINITIONS, toolContextUpdate: "", seenUpdate: "",
     history: [], forgotten: [], workingDir: "/w", attached: [], chatId: "a",
     controller: new AbortController(), started: 0, text: "go",
   };
@@ -89,18 +92,18 @@ describe("what a step is told", () => {
 });
 
 describe("a plan's goal in the turn loop", () => {
-  it("stores the call's summary as the plan's summary, trimmed", async () => {
-    const t = setup({ steps: STEPS, summary: "  Plans always have a goal.  " }, "Plan saved.");
+  it("stores the steps answer's summary as the plan's summary, trimmed", async () => {
+    const t = setup({ steps: STEPS, summary: "  Plans always have a goal.  " }, "Plan requested.");
     await runTurn(t.config, t.cb);
     expect(t.state.steps.map((s) => s.text)).toEqual(["Do the first thing"]);
     expect(t.state.summary).toBe("Plans always have a goal.");
     expect(t.state.anchor).toBe("p1");
   });
 
-  it("a refused call (no goal) leaves the saved plan, its summary and its anchor as they were", async () => {
+  it("a refused create_plan call leaves the saved plan, its summary and its anchor as they were", async () => {
     const before = [{ id: "s1", text: "Old step", status: "pending" }];
-    const refusal = "Error: this plan has no goal. Write one plain sentence saying what will be different for the user once the plan is done, then call create_plan again.";
-    const t = setup({ steps: STEPS }, refusal, { steps: before, summary: "Old goal", anchor: "old-call" });
+    const refusal = "Error: create_plan is turned off.";
+    const t = setup(null, refusal, { steps: before, summary: "Old goal", anchor: "old-call" });
     const r = await runTurn(t.config, t.cb);
     expect(t.state.steps).toBe(before);
     expect(t.state.summary).toBe("Old goal");
@@ -108,9 +111,13 @@ describe("a plan's goal in the turn loop", () => {
     expect(r.messages.filter((m) => m.role === "tool").map((m) => m.content)).toEqual([refusal]);
   });
 
-  it("a refused call on a chat with no plan saves nothing", async () => {
-    const t = setup({ steps: STEPS, summary: "   " }, "Error: this plan has no goal.");
-    await runTurn(t.config, t.cb);
+  it("a steps answer with no goal is refused, and a plan never answered with one saves nothing", async () => {
+    // Each of the steps turn's tries answers without a goal.
+    const t = setup({ steps: STEPS, summary: "   " }, "Plan requested.");
+    mockStream.mockImplementationOnce(writesSteps({ steps: STEPS, summary: "" }, "w2")).mockImplementationOnce(writesSteps({ steps: STEPS }, "w3"));
+    const r = await runTurn(t.config, t.cb);
     expect(t.state).toEqual({ steps: [], summary: null, anchor: null });
+    const result = r.messages.find((m) => m.role === "tool" && m.toolCallId === "p1")!.content;
+    expect(result).toMatch(/^Error: the plan's steps weren't written \(the last answer was refused: the plan has no goal/);
   });
 });

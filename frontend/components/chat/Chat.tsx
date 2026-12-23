@@ -186,7 +186,7 @@ import { NoticeAlert } from "../shared/NoticeAlert";
 import ErrorBanner from "./ErrorBanner";
 import { drawnActions, pastPlanActions, type Action } from "../../state/actions";
 import { PlanView } from "../plan/Plan";
-import { applyThreadEvent, isJobWakeEntry, noteAskKind, noteView, onlyVerdict, planResult, runningStep, shownText, threadStatus, worktreeLines, type RunningStep, type ThreadStatus } from "../../../shared/harness/index";
+import { applyThreadEvent, handoffPart, isHandoff, isJobWakeEntry, noteAskKind, noteView, onlyVerdict, planResult, runningStep, shownText, threadStatus, worktreeLines, type RunningStep, type ThreadStatus } from "../../../shared/harness/index";
 import {
   allViews,
   dismiss,
@@ -2954,7 +2954,12 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   const lastUserTurn = turns.map((t) => t.parts[0].role === "user" && !t.parts[0].aside && !t.parts[0].compaction && !isAppWritten(t.parts[0])).lastIndexOf(true);
   // The turns that are streaming: the plan's reply is the last turn that isn't
   // a side question; a side question's, the last one that is (while one runs).
-  const lastPlainTurn = turns.map((t) => !t.parts[0].aside).lastIndexOf(true);
+  // A plan handoff's turns (shared/harness/handoff.ts: the summary, then the
+  // steps) are not drawn: while one is written, the plan reply before it is
+  // the streaming bubble, and its live line says which (handingOff).
+  const lastNonAside = turns.map((t) => !t.parts[0].aside).lastIndexOf(true);
+  const handingOff = runnerView?.streaming && lastNonAside >= 0 ? handoffPart(turns[lastNonAside].parts[0]) : null;
+  const lastPlainTurn = turns.map((t) => !t.parts[0].aside && !isHandoff(t.parts[0])).lastIndexOf(true);
   const lastAsideTurn = turns.map((t) => !!t.parts[0].aside).lastIndexOf(true);
   // One turn drawn as a bubble; `i` is its place among all turns.
   // Values that change often (the task's start, whether a reply runs, the
@@ -2978,6 +2983,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
         projectInstructions={t.start === projectLineStart ? projectInstructions : undefined}
         streaming={streaming}
         since={streaming && !t.parts[0].aside ? taskSince : null}
+        handingOff={streaming && !t.parts[0].aside ? handingOff : null}
         toolResults={t.results}
         renderMarkdown={prefs?.renderMarkdown ?? true}
         showModelName={prefs?.showModelName ?? false}
@@ -3010,7 +3016,7 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
   // the first turn shown from message N on, or after the last turn if none;
   // made after a compaction (N at or past contextStart), it's below the divider.
   // Neither (its turn is gone, as when Resend replaced it): at the end.
-  const shown = turns.filter((t) => !t.parts[0].planStep);
+  const shown = turns.filter((t) => !t.parts[0].planStep && !isHandoff(t.parts[0]));
   const slot = (anchor: string | null) => {
     if (!anchor?.startsWith("at:")) {
       const after = anchor ? callTurn.get(anchor) : undefined;
@@ -3540,7 +3546,13 @@ export default function Chat({ visible, onOpenSettings }: { visible: boolean; on
                 !t.parts[0].planStep &&
                 // The summary reply of a compaction is its own turn; the one line
                 // above stands for it, so it is not drawn.
-                !(t.parts[0].compaction && t.parts[0].role === "assistant") && (
+                !(t.parts[0].compaction && t.parts[0].role === "assistant") &&
+                // A plan handoff (shared/harness/handoff.ts) is never drawn,
+                // neither its request nor its summary: the summary shows in
+                // the plan card's Context, and the plan reply's live line
+                // says it is being written. Drawn nowhere, it can't vanish
+                // when a failed one is taken back out.
+                !isHandoff(t.parts[0]) && (
                   <Fragment key={t.start}>
                     {cardsBefore(t.start, false)}
                     {isCompactionTurn(t.parts[0]) ? (
@@ -4421,6 +4433,7 @@ export const MessageBubble = memo(function MessageBubble({
   onEdit,
   box,
   since,
+  handingOff,
   sessionId,
   replyRunning,
   onDoIt,
@@ -4476,6 +4489,10 @@ export const MessageBubble = memo(function MessageBubble({
   // While this reply streams: when the task started, for the counter beside
   // the waiting dots, and how fast the current round is streaming.
   since?: number | null;
+  // While this reply streams: it called create_plan and the model is writing
+  // the plan's handoff summary ("summary") or its steps ("steps"), turns that
+  // are not drawn (its live line says which).
+  handingOff?: "summary" | "steps" | null;
   // Session id, for building image URLs.
   sessionId?: string;
   // Whether any reply is streaming (the Do it button waits), and what the
@@ -4532,7 +4549,7 @@ export const MessageBubble = memo(function MessageBubble({
   // again, except by Show steps. The line goes away when the turn ends. It
   // shows whether or not Show steps is on: that setting only decides if the
   // "3 steps" lines are drawn.
-  const live = !isUser && streaming && since != null ? liveLine(parts, { showCalls: showSteps, hasResult: (id) => toolResults.has(id) }) : null;
+  const live = !isUser && streaming && since != null ? liveLine(parts, { showCalls: showSteps, hasResult: (id) => toolResults.has(id), handingOff }) : null;
   // A round's tool calls arrive only when its stream ends, so until then the
   // page can't tell where its steps line goes (under its text, or above the
   // answer). Its steps line is drawn once the stream has ended, and stays.

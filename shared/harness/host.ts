@@ -42,6 +42,18 @@ export interface Host {
   // compacts inside itself (compact.ts); missing, or one that throws, makes
   // that compaction fail, and the reply stops with the window-full failure.
   compactInstruction?(): Promise<string>;
+  // The text that asks for a plan's handoff summary (the server reads it from
+  // prompts/plan-handoff-instructions.md each time), sent as a conversation
+  // message right after a plan is saved. Missing, or one that throws, makes
+  // the handoff fail; the plan keeps the model's own context and says why.
+  handoffInstruction?(): Promise<string>;
+  // The text that asks for a plan's steps (the server reads it from
+  // prompts/plan-steps-instructions.md each time), sent as a conversation
+  // message after the handoff summary, inside the one plan call, with the
+  // step-writing answer tool offered in that turn only. Missing, or one that
+  // throws, means no steps can be asked for: the plan call fails and nothing
+  // is saved.
+  planStepsInstruction?(): Promise<string>;
   // After a compaction inside a reply the model no longer sees the files it
   // read before it: the app forgets those reads for the session, so a change
   // to one needs a fresh read (the chat's own compaction does the same).

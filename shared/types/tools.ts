@@ -114,7 +114,11 @@ export interface ToolContext {
   // `answerDefinitions` are the answer tools: each is added to `definitions`
   // for the one kind of reply it answers (AnswerReply), and offered nowhere
   // else. Missing from an older server, which offers none.
-  step?: { definitions: unknown[]; systemPrompt: string | null; answerDefinitions?: Partial<Record<AnswerReply, unknown[]>> };
+  step?: { definitions: unknown[]; systemPrompt: string | null; answerDefinitions?: Partial<Record<StepAnswerReply, unknown[]>> };
+  // The chat's own answer tools, for the one turn of a chat reply each
+  // answers (ChatAnswerReply), and offered nowhere else. Missing from an
+  // older server, which offers none.
+  answerDefinitions?: Partial<Record<ChatAnswerReply, unknown[]>>;
 }
 
 // The plan-step replies whose answer decides what the plan runner does next,
@@ -124,7 +128,12 @@ export interface ToolContext {
 // (reviewStep), answered with the step check tool. "stepRecovery": a recovery
 // reply (recoveryPrompt), which may ask the user with the step question tool;
 // most just fix things and call nothing.
-export type AnswerReply = "stepDispute" | "stepCheck" | "stepRecovery";
+export type StepAnswerReply = "stepDispute" | "stepCheck" | "stepRecovery";
+// The chat-reply turns answered the same way. "planSteps": the turn inside a
+// create_plan call that asks for the plan's steps after the handoff summary,
+// answered with the plan steps tool.
+export type ChatAnswerReply = "planSteps";
+export type AnswerReply = StepAnswerReply | ChatAnswerReply;
 
 // The definitions and system prompt are the same in every chat; see
 // toolsSystemPrompt in backend/tools/tools.ts.

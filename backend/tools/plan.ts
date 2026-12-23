@@ -1,175 +1,152 @@
-// create_plan: the model writes down the steps of a task that changes files.
-// Small models say they're done when they aren't, so chat runs the plan one
-// step per turn and checks each step (see frontend/components/plan/Plan.tsx). The server only
-// checks the steps' shape; chat keeps the plan and shows it. The rules for
-// when plans are made and who marks steps done are in docs/guide.md, "How plans work".
+// create_plan: the model asks for a plan for a task that changes files. Small
+// models say they're done when they aren't, so chat runs the plan one step per
+// turn and checks each step (see frontend/components/plan/Plan.tsx). The rules
+// for when plans are made and who marks steps done are in docs/guide.md, "How
+// plans work".
+//
+// The call carries no steps. Inside it the app asks the model for the handoff
+// summary first, then for the steps with that summary in view, answered with
+// write_plan_steps (PLAN_STEPS_TOOL, below), and only then saves the plan, so
+// the card and Run appear once both exist. Why that order: step models follow
+// a step's text over the plan's context, and steps written before the summary
+// lost requirements the summary carried. The step-writing guidance lives in
+// that turn's own instruction (content/prompts/plan-steps-instructions.md).
 
 import { log } from "../platform/log.ts";
+import {
+  MAX_PLAN_STEPS,
+  MAX_STEP_CHARS,
+  MAX_STEP_SUMMARY_CHARS,
+  PLAN_STEPS_TOOL,
+  type PlanOver,
+  planOverNote,
+  readPlanSteps,
+} from "../../shared/harness/index.ts";
 import { ToolError, type ToolSpec, fn } from "./toolkit.ts";
 
-const MAX_STEPS = 12;
-
-// How long things should be: the guideline the tool description gives the
-// model. The model writes every character, and the user can't shorten a step,
-// so going over is not a reason to lose the plan: it is saved, the model is
-// told in the result, and the server log gets one line (see logOver) so we can
-// see how often it happens and by how much. Small models that write essays are
-// the reason the guideline exists: a long step is harder to check in one turn.
-export const MAX_STEP_CHARS = 600;
-export const MAX_SUMMARY_CHARS = 80;
-export const MAX_PLAN_SUMMARY_CHARS = 200;
-// Past these the call is refused instead: that is not a long step but a runaway
-// (or text in the wrong field), and the model can fix it with one more call.
-export const REFUSE_STEP_CHARS = 3000;
-export const REFUSE_SUMMARY_CHARS = 400;
-export const REFUSE_PLAN_SUMMARY_CHARS = 1000;
-
-// A field that went over its guideline: where, how long, and the guideline.
-// Plain numbers only; the words themselves never go in the log.
-interface Over {
-  step?: number;
-  field: "text" | "summary" | "planSummary";
-  chars: number;
-  limit: number;
-}
-
-// One line per call that had anything over, `refused` when it was past a hard
-// limit as well. No step text, summary or context: only where and how long.
-function logOver(over: Over[], steps: number, refused: boolean): void {
+// One line per steps answer that had anything over its guideline, `refused`
+// when it was past a hard limit as well. No step text, summary or context:
+// only where and how long.
+function logOver(over: PlanOver[], steps: number, refused: boolean): void {
   if (over.length) log("plan.over_guideline", { steps, refused, over });
 }
 
 // When to plan is a matter of working style, so it is the persona's to say
 // (personas/Builder.md says it); the mechanics below stay fixed.
-// The tool that writes a plan. A plan step's request is built without it.
+// The tool that makes a plan. A plan step's request is built without it.
 export const PLAN_TOOL = "create_plan";
 
-// Why the goal, choice and splitting rules below exist: a cube-solver plan
-// locked onto one beginner algorithm the user never chose and wrote it into
-// the goal and the steps' context as if the user had asked for it, and one
-// step demanded the whole solver at once, which could not finish in a turn.
+// What create_plan's own run answers. The harness does the work inside the
+// call (the summary turn, then the steps turn, then the save) and gives the
+// model its own result in place of this one.
+export const PLAN_REQUESTED =
+  "Plan requested: the app asks you next for the handoff summary, then for the steps, and saves the plan.";
 
+// Why the plain sentences before the call: the user reads them, not the plan's
+// internals, so they say what changes for the user in the user's words.
 export const planInstructions =
   "Before calling create_plan, write two or three plain sentences to the user, as if to someone who hasn't read the code: " +
   "what is wrong or missing as they see it, what will look or work differently afterwards, and what stays the same. " +
   "Use no file names or internal names unless the user used them. " +
+  "To make a plan, call create_plan once, with no arguments: it carries no steps, and any arguments are ignored. " +
+  "Inside that call the app first asks you for a handoff summary of the conversation, then asks you for the plan's goal and steps " +
+  "with that summary in view, and saves the plan; the user sees it with Run only once both are written. " +
+  "Each step starts without the chat, and the plan's stored context is that summary. " +
+  "A create_plan call while a plan is underway goes the same way, and the new plan is a proposal the user decides on. " +
   "After the call, reply with one plain line pointing at the plan. " +
-  "Each step is one change you can make in one turn, written so " +
-  "someone could check it from the diff alone. One step is one change with one check: don't combine a change, a live run and a user approval in one step. " +
-  "Verify results yourself with the tools you have, and ask the user only for what only they can judge. When a message says \"Do step N\", do only that step, then " +
-  "reply with one line saying what you changed. A change to an underway plan is a proposal the user decides on. " +
-  "Before writing a plan, gather every requirement the user stated across ALL of their messages in the conversation, not only the most recent one: " +
-  "a requirement stated early that later messages added to or modified still counts, and the plan's goal and steps must account for all of them. " +
-  "The goal must be phrased in the user's own terms; never write a solution you picked into it. " +
-  "If writing a step needs an implementation choice the user never made, ask the user first, or write the step as end constraints — what must be true at the end, verified by a check — instead of a chosen method. " +
-  "A step that means \"build the entire complex thing from scratch\" is not one turn: split it into pieces, each with its own check. " +
-  "You may also include a `context` field: a brief description of the decisions, constraints, and other details from the conversation that each step needs (each step starts without the chat and does not see the user's messages). " +
-  "It must carry every requirement, constraint and choice the user stated that a step would need. Label decisions the plan itself made separately from what the user stated, so a decision is never presented to a step as a user requirement. Keep it short. " +
-  "Give every step a `summary`: a to-do line the user reads, a short imperative phrase of at most about 8 words " +
-  "saying what gets done in everyday words, with no file paths unless the step is about one. " +
-  "Examples: \"Make a stuck step retry twice\", \"Stop asking before making a worktree\", \"Repair chats with unfinished calls\". " +
-  "The step's `text` is the instruction for you, and can be longer. " +
-  "Every plan needs a plan-level `summary`: the goal, one plain sentence saying what will be different for the user once the plan is done. " +
-  "A call without it is refused. The goal is shown on the plan card and titles the thread; steps are not told it, so each step's text and the plan's `context` must stand on their own. " +
-  "Write it before the work, don't list steps in it, and it is not rewritten when the plan ends.";
+  "When a message says \"Do step N\", do only that step, then reply with one line saying what you changed.";
 
-const updatePlan: ToolSpec = {
+const createPlan: ToolSpec = {
   name: PLAN_TOOL,
   group: "plan",
   effect: "change",
   label: "Plan tasks",
-  summary: "Write a task's steps as a checklist that chat runs and checks one step at a time.",
+  summary: "Make a plan for a task: the app writes the handoff summary, then the steps, as a checklist that chat runs and checks one step at a time.",
   definition: fn(
     "create_plan",
-    "Write or replace the plan for the current task: the whole list of steps, in order. Chat shows it as a " +
-      "checklist, runs one step per turn and checks each step.",
-    {
-      type: "object",
-      properties: {
-        steps: {
-          type: "array",
-          description: `The steps in order, at most ${MAX_STEPS}.`,
-          items: {
-            type: "object",
-            properties: {
-              summary: {
-                type: "string",
-                description:
-                  `The to-do line the user reads: a short imperative phrase, at most about 8 words (aim for ${MAX_SUMMARY_CHARS} characters max), ` +
-                  'saying what gets done, no file paths unless the step is about one. E.g. "Make a stuck step retry twice", ' +
-                  '"Stop asking before making a worktree", "Repair chats with unfinished calls".',
-              },
-              text: {
-                type: "string",
-                description: `The instruction for this step: what it changes, written so someone could check it from the diff alone. Aim for at most ${MAX_STEP_CHARS} characters; a longer step is saved but harder to check, so split it.`,
-              },
-            },
-            required: ["summary", "text"],
-          },
-        },
-        summary: {
-          type: "string",
-          description:
-            "Required. The goal: one plain sentence saying what will be different for the user once the plan is done, phrased in the user's own terms. Written before the work; don't list steps in it. It is shown on the plan card and titles the thread; steps are not told it.",
-        },
-        context: {
-          type: "string",
-          description:
-            "Brief description of the decisions, constraints, and other details from the conversation that each step needs. Each step starts without the chat and does not see the user's messages, so this must carry every requirement, constraint and choice the user stated that a step would need, gathered across ALL of the user's messages, not only the most recent one. Label decisions the plan itself made separately from what the user stated, so a decision is never presented to a step as a user requirement.",
-        },
-      },
-      required: ["steps", "summary"],
-    },
+    "Make a plan for the current task, or propose a new one for a plan that is underway. Call it once, with no " +
+      "arguments. Inside the call the app asks you for a handoff summary of the conversation, then for the plan's " +
+      "goal and steps, and saves the plan; chat shows it as a checklist, runs one step per turn and checks each step.",
+    { type: "object", properties: {} },
   ),
-  async run(_ctx, args) {
-    const steps = Array.isArray(args.steps) ? args.steps : null;
-    if (!steps?.length) throw new ToolError("steps must be a non-empty list");
-    if (steps.length > MAX_STEPS) throw new ToolError(`at most ${MAX_STEPS} steps; merge some`);
-    const over: Over[] = [];
-    let refusal: string | undefined;
-    for (const [i, s] of steps.entries()) {
-      const n = i + 1;
-      const text = typeof s === "string" ? s : s?.text;
-      if (typeof text !== "string" || !text.trim()) {
-        throw new ToolError(`step ${n} has no text; give each step {summary, text}, where text is the instruction`);
-      }
-      if (text.length > MAX_STEP_CHARS) over.push({ step: n, field: "text", chars: text.length, limit: MAX_STEP_CHARS });
-      if (text.length > REFUSE_STEP_CHARS) {
-        refusal ??= `step ${n} text is ${text.length} characters, far over the ${MAX_STEP_CHARS} guideline; split it into several steps`;
-      }
-      const summary = typeof s === "string" ? undefined : s?.summary;
-      if (typeof summary !== "string" || !summary.trim()) {
-        throw new ToolError(
-          `step ${n} has no summary; add a short imperative to-do line, e.g. "Make a stuck step retry twice"`,
-        );
-      }
-      if (summary.length > MAX_SUMMARY_CHARS) over.push({ step: n, field: "summary", chars: summary.length, limit: MAX_SUMMARY_CHARS });
-      if (summary.length > REFUSE_SUMMARY_CHARS) {
-        refusal ??= `step ${n} summary is ${summary.length} characters; make it a short to-do line of about 8 words and move detail into text`;
-      }
-    }
-    const planSummary = args.summary;
-    // The goal is shown on the plan card and titles the thread (steps are not told it), so a plan without one is not saved.
-    if (typeof planSummary !== "string" || !planSummary.trim()) {
-      throw new ToolError(
-        "the plan has no goal; add a plan-level `summary`: write one plain sentence saying what will be different for the user once the plan is done, then call create_plan again",
-      );
-    }
-    if (planSummary.length > MAX_PLAN_SUMMARY_CHARS) over.push({ field: "planSummary", chars: planSummary.length, limit: MAX_PLAN_SUMMARY_CHARS });
-    if (planSummary.length > REFUSE_PLAN_SUMMARY_CHARS) {
-      refusal ??= `plan summary is ${planSummary.length} characters; use one short sentence`;
-    }
-    logOver(over, steps.length, !!refusal);
-    if (refusal) throw new ToolError(refusal);
-    const saved = `Plan saved: ${steps.length} step${steps.length === 1 ? "" : "s"}.`;
-    // Said to the model, not the user: what to do better next time.
-    const note = over.length
-      ? ` Longer than the guideline (shorter is easier to check): ${over
-          .map((o) => `${o.step ? `step ${o.step} ` : "plan "}${o.field === "planSummary" ? "summary" : o.field} ${o.chars} characters (guideline ${o.limit})`)
-          .join("; ")}.`
-      : "";
-    return `${saved}${note} Now tell the user in plain words what the plan changes for them, then stop; they run it.`;
+  // Whatever the call carries is ignored: the steps come from the steps turn.
+  async run() {
+    return PLAN_REQUESTED;
   },
 };
 
-export const PLAN_TOOLS = [updatePlan];
+export const PLAN_TOOLS = [createPlan];
+
+// What a steps answer that worked is told. The harness reads the plan from the
+// call itself (readPlanSteps) and saves it; this only ends the turn.
+export const PLAN_STEPS_ANSWER = "Steps received.";
+
+// write_plan_steps: the steps turn's answer, with the goal, the steps and the
+// plan writer's notes as fixed fields. An answer tool: offered only in that
+// turn (onlyIn "planSteps"), never in a chat's tool list or a step's. The
+// server only checks the call and tells the model what to fix; the harness
+// reads the plan from the call itself.
+export const PLAN_STEPS_TOOLS: ToolSpec[] = [
+  {
+    name: PLAN_STEPS_TOOL,
+    group: "plan",
+    // The server only checks the arguments; the harness saves the plan.
+    effect: "none",
+    onlyIn: "planSteps",
+    label: "Write a plan's steps",
+    summary: "Writes the goal, steps and notes of the plan a create_plan call asked for, after its handoff summary.",
+    definition: fn(
+      PLAN_STEPS_TOOL,
+      "Write the plan create_plan asked for: its goal, its steps in order, and your notes for the steps. Call it " +
+        "once, on its own with no other tool call beside it.",
+      {
+        type: "object",
+        properties: {
+          summary: {
+            type: "string",
+            description:
+              "Required. The goal: one plain sentence saying what will be different for the user once the plan is done, phrased in the user's own terms. Don't list steps in it. It is shown on the plan card and titles the thread; steps are not told it.",
+          },
+          steps: {
+            type: "array",
+            description: `The steps in order, at most ${MAX_PLAN_STEPS}.`,
+            items: {
+              type: "object",
+              properties: {
+                summary: {
+                  type: "string",
+                  description:
+                    `The to-do line the user reads: a short imperative phrase, at most about 8 words (aim for ${MAX_STEP_SUMMARY_CHARS} characters max), ` +
+                    'saying what gets done, no file paths unless the step is about one. E.g. "Make a stuck step retry twice", ' +
+                    '"Stop asking before making a worktree", "Repair chats with unfinished calls".',
+                },
+                text: {
+                  type: "string",
+                  description: `The instruction for this step: what it changes, written so someone could check it from the diff alone. Aim for at most ${MAX_STEP_CHARS} characters; a longer step is saved but harder to check, so split it.`,
+                },
+              },
+              required: ["summary", "text"],
+            },
+          },
+          context: {
+            type: "string",
+            description:
+              "Optional. What the steps need that the handoff summary leaves out, stored under it as the plan writer's notes. Label decisions the plan itself made separately from what the user stated, so a decision is never presented to a step as a user requirement.",
+          },
+        },
+        required: ["summary", "steps"],
+      },
+    ),
+    async run(_ctx, args) {
+      const read = readPlanSteps(args);
+      if ("error" in read) {
+        if (read.over) logOver(read.over, read.steps ?? 0, true);
+        throw new ToolError(read.error);
+      }
+      const { plan } = read;
+      logOver(plan.over, plan.steps.length, false);
+      const note = planOverNote(plan.over);
+      return note ? `${PLAN_STEPS_ANSWER} ${note}` : PLAN_STEPS_ANSWER;
+    },
+  },
+];

@@ -10,6 +10,8 @@ vi.mock("../../api", async (importOriginal) => {
 });
 
 import { runTurn, PLAN_RUNNING_REFUSED } from "../agent";
+import { handoffFailedContext } from "../handoff";
+import { PLAN_STEPS_DEFINITIONS, planStepsInstruction, writesSteps } from "./support/planSteps.ts";
 
 // A plan that is running cannot be changed by the model: a create_plan call
 // during a run (one reworded plan once reset every step to pending) changes
@@ -26,13 +28,14 @@ const OLD_STEPS = [
 const createPlan = (args: object) => ({ id: "p1", name: "create_plan", arguments: JSON.stringify(args) });
 
 function setup({ running, planning, steps = OLD_STEPS }: { running: boolean; planning: boolean; steps?: any[] | null }) {
-  mockRunTool.mockResolvedValue({ result: "Plan saved." });
+  mockRunTool.mockResolvedValue({ result: "Plan requested." });
   const calls = {
     setPlanProposal: vi.fn(), setPastPlans: vi.fn(), setPlanAnchor: vi.fn(), setPlanContext: vi.fn(), setPlanSummary: vi.fn(), changePlan: vi.fn(),
   };
   const planRef = { current: steps ? structuredClone(steps) : null };
+  const planStepsInstructionSpy = vi.fn(planStepsInstruction);
   const cb: Partial<RunTurnCallbacks> = {
-    host: testHost,
+    host: { ...testHost, planStepsInstruction: planStepsInstructionSpy },
     setMessages: () => {}, setError: () => {}, setFailed: () => {}, setUsage: () => {}, setAbort: () => {},
     refreshModels: () => {}, askUser: async () => true,
     ...calls,
@@ -41,11 +44,11 @@ function setup({ running, planning, steps = OLD_STEPS }: { running: boolean; pla
   };
   const config: RunTurnConfig = {
     connectorId: "c", model: "m", toolsOn: true, modelOptions: {}, planning,
-    systemPrompt: "sys", toolDefinitions: [], toolContextUpdate: "", seenUpdate: "",
+    systemPrompt: "sys", toolDefinitions: [], planStepsDefinitions: PLAN_STEPS_DEFINITIONS, toolContextUpdate: "", seenUpdate: "",
     history: [], forgotten: [], workingDir: "/work", attached: [], chatId: "a",
     controller: new AbortController(), started: 0, text: "hi",
   };
-  return { config, cb: cb as RunTurnCallbacks, calls, planRef };
+  return { config, cb: cb as RunTurnCallbacks, calls, planRef, planStepsInstruction: planStepsInstructionSpy };
 }
 
 // A round that answers in text and calls nothing: the end of the reply.
@@ -90,6 +93,9 @@ describe("a running plan is frozen", () => {
     // Nothing was archived, re-anchored, rewritten or proposed (context,
     // summary, anchor, proposal).
     for (const [name, fn] of Object.entries(t.calls)) expect(fn, name).not.toHaveBeenCalled();
+    // No summary or steps turn was asked for.
+    expect(t.planStepsInstruction).not.toHaveBeenCalled();
+    for (const [req] of mockStream.mock.calls) expect(req.tools ?? []).not.toEqual(PLAN_STEPS_DEFINITIONS);
   };
 
   for (const how of rewords) {
@@ -156,31 +162,34 @@ describe("a running plan is frozen", () => {
 
 describe("a plan that is not running still takes create_plan", () => {
   it("saves a new plan when the chat has none", async () => {
-    mockStream.mockResolvedValueOnce({
-      toolCalls: [createPlan({ steps: ["First", "Second"], context: "ctx", summary: "sum" })],
-      usage: undefined,
-    });
+    mockStream
+      .mockResolvedValueOnce({ toolCalls: [createPlan({})], usage: undefined })
+      .mockImplementationOnce(writesSteps({ steps: ["First", "Second"].map((text) => ({ summary: text, text })), context: "ctx", summary: "sum" }));
     const t = setup({ running: false, planning: true, steps: null });
     const r = await runTurn(t.config, t.cb);
-    expect(toolText(r.messages)).toEqual(["Plan saved."]);
+    expect(toolText(r.messages.filter((m) => !m.handoff))).toEqual([expect.stringMatching(/^Plan saved: 2 steps\./)]);
     expect(t.calls.changePlan).toHaveBeenCalledTimes(1);
     const steps = t.calls.changePlan.mock.calls[0][0];
     expect(steps.map((s: any) => [s.text, s.status])).toEqual([["First", "pending"], ["Second", "pending"]]);
     expect(t.calls.setPlanAnchor).toHaveBeenCalledWith("p1");
-    expect(t.calls.setPlanContext).toHaveBeenCalledWith("ctx");
+    // This host has no handoff instruction, so the plan keeps the model's own
+    // context with a line saying the handoff summary failed (planHandoff.test.ts).
+    expect(t.calls.setPlanContext).toHaveBeenLastCalledWith(handoffFailedContext("the app has no handoff instruction", "ctx"));
     expect(t.calls.setPlanSummary).toHaveBeenCalledWith("sum");
     expect(t.calls.setPlanProposal).not.toHaveBeenCalled();
-    // A saved plan ends a main-chat reply.
-    expect(mockStream).toHaveBeenCalledTimes(1);
+    // A saved plan ends a main-chat reply: the reply's round and the steps
+    // turn (this host has no handoff instruction, so no summary request).
+    expect(mockStream).toHaveBeenCalledTimes(2);
   });
 
   it("turns a change to an underway plan into a proposal for the user to decide", async () => {
     mockStream
-      .mockResolvedValueOnce({ toolCalls: [createPlan({ steps: ["Make a worktree", "Change the loop", "Add tests", "Docs"] })], usage: undefined })
+      .mockResolvedValueOnce({ toolCalls: [createPlan({})], usage: undefined })
+      .mockImplementationOnce(writesSteps({ steps: ["Make a worktree", "Change the loop", "Add tests", "Docs"].map((text) => ({ summary: text, text })), summary: "sum" }))
       .mockImplementation(stops);
     const t = setup({ running: false, planning: true });
     const r = await runTurn(t.config, t.cb);
-    expect(toolText(r.messages)[0]).toMatch(/^Proposed, not made/);
+    expect(toolText(r.messages.filter((m) => !m.handoff))[0]).toMatch(/^Proposed, not made/);
     expect(t.calls.setPlanProposal).toHaveBeenCalledTimes(1);
     const proposed = t.calls.setPlanProposal.mock.calls[0][0];
     // Steps that match by text keep their id and status; the new one is pending.

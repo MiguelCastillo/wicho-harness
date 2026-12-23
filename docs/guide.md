@@ -334,7 +334,9 @@ can load, unload, or delete them. It also lets you search Hugging Face for GGUF
 models and download them directly to the server.
 
 The **Plan** group (`backend/tools/plan.ts`) has `create_plan`, which the model
-uses to write down the steps of a task that changes files. Chat runs those
+calls (with no arguments) to make a plan for a task that changes files. Inside
+that call the app asks for a handoff summary, then for the steps, answered
+with `write_plan_steps`, a tool offered only in that turn. Chat runs those
 steps one at a time and checks each one; see [How plans work](#how-plans-work).
 
 The **Todos** group (`backend/work/todos.ts`) is for things you want to come back
@@ -1674,8 +1676,8 @@ and "Principles: full wording").
   offers **Allow**, **Deny** and **Make plan**, and so do the two questions
   about a path (one to allow, one to find). Make plan runs and writes nothing:
   the model's tool result says the user wants this as a plan, so it calls
-  `create_plan` with the steps, this command, change or removal included, and
-  stops. It is how you turn simple work into a
+  `create_plan`, includes this command, change or removal in the steps when
+  they are asked for, and stops. It is how you turn simple work into a
   plan when the model chose to do it in the chat. The button shows while the
   open run is a chat turn (`canMakePlan` in `frontend/state/approvalWhy.ts`). Approvals
   of a plan's own run, and the ones in a thread's notes, have only Allow and
@@ -1687,23 +1689,27 @@ and "Principles: full wording").
   for a 40k-token chat, at ~700 tokens/s). The note is saved with your
   message, so later requests send the same text and keep matching.
 - What happens next is the model's choice:
-  - **It calls `create_plan`**: the steps show as a checklist with **Run**,
-    and nothing has changed yet. A new plan replaces an unfinished one
+  - **It calls `create_plan`**: the app writes the handoff summary, then the
+    steps (see "How a plan is made" under [Running a plan](#running-a-plan)),
+    and the steps show as a checklist with **Run**, and nothing has changed
+    yet. A new plan replaces an unfinished one
     before it, except that a step with exactly the same text keeps its
     status; a finished one stays (see [Where plans show](#where-plans-show)). The
     turn ends as soon as the plan lands, with no reply after it: told to go
     on, a small model kept rewording its plan instead (16 `create_plan`
     calls in one turn, each slightly different, so the repeat guard never
-    fired). A call the plan tool refuses (say, over 12 steps) doesn't end
-    the turn, so the model can try again.
+    fired). A plan whose steps weren't written (say, three refused answers)
+    doesn't end the turn, so the model can try again.
   - **The model explains the plan in plain words first.** The tool's
     instructions (`planInstructions` in `backend/tools/plan.ts`) tell it to write two
     or three plain sentences before calling `create_plan`, as if to someone who
     hasn't read the code: what is wrong or missing as you see it, what will
     look or work differently afterwards, and what stays the same, with no file
     or internal names unless you used them. That text is the chat message above
-    the plan card. The plan's one-sentence summary says the same effect, and
-    step summaries use everyday words. The instructions and the tool's
+    the plan card. The plan's one-sentence summary (written in the steps turn)
+    says the same effect, and step summaries use everyday words. The
+    step-writing guidance is not in these instructions any more: it is in the
+    steps turn's own instruction. The instructions and the
     "Plan saved" result also ask for a plain wrap-up after saving, pointing at
     the plan; but because the turn ends as soon as the plan lands (above), the
     model gets no round to write it, so the explanation before the call is the
@@ -1721,24 +1727,29 @@ and "Principles: full wording").
 
 ### How many steps
 
-- **The model decides**, when it writes the plan. Its only guidance is the
-  tool's instructions: each step is "one change you can make in one turn,
-  written so someone could check it from the diff alone", and a step that
-  means "build the entire complex thing from scratch" is not one turn: the
-  model is told to split it into pieces, each with its own check.
-- **Limits**: at most 12 steps, and none empty. A plan over that, or with a
+- **The model decides**, when it writes the steps in the steps turn. Its only
+  guidance is that turn's instruction
+  (`content/prompts/plan-steps-instructions.md`): each step is "one change
+  that can be made in one turn, written so someone could check it from the
+  diff alone", and a step that means "build the entire complex thing from
+  scratch" is not one turn: the model is told to split it into pieces, each
+  with its own check.
+- **Limits**: at most 12 steps, and none empty. An answer over that, or with a
   step missing its text or summary, is refused with an error such as "at most
-  12 steps; merge some", and the model has to try again.
+  12 steps; merge some", and the model is asked again within the steps turn
+  (3 requests at most); after that, no plan is saved.
 - **Guidelines, not limits**: a step's text should be at most 600 characters, a
   step's summary at most 80 and the plan's summary at most 200. The model writes
-  every character, so going over does not lose the plan: it is saved, the
-  model's result mentions which field was long, and the server log gets one
-  `plan.over_guideline` line (the step number, the field, how many characters
-  and the guideline, never the words, and `refused: true` when the call was
-  refused too). Only a runaway is refused: a step text over 3000 characters, a
-  step summary over 400 or a plan summary over 1000. To see how often it
-  happens, search the log for `plan.over_guideline`. A refused plan that the
-  model doesn't fix shows under the reply as "The plan wasn't saved: …".
+  every character, so going over does not lose the plan: it is saved, and the
+  model's result mentions which field was long. Only a runaway is refused: a
+  step text over 3000 characters, a step summary over 400 or a plan summary
+  over 1000. The `plan.over_guideline` log line (see "The server's log") is
+  written by `write_plan_steps`'s server-side check (`logOver` in
+  `backend/tools/plan.ts`); the steps turn reads the answer itself with
+  `readPlanSteps` and doesn't run that check, so for now the line isn't
+  written when a plan is made. A plan whose steps weren't written, and that
+  the model doesn't retry, shows under the reply as "The plan wasn't saved:
+  …".
 - **Summaries**: every step also has a short `summary`, a to-do line of about
   8 words (aim for 80 characters at most) such as "Make a stuck step retry twice", in
   everyday words, and the plan must have a one-sentence summary of its own, its
@@ -1823,13 +1834,149 @@ and "Principles: full wording").
   the plan, your next message sends the session as usual. (An older settings
   file may still hold a "fresh context for each plan step" choice; it is
   ignored.)
-- The plan may also include a `context` field: a brief description of the
-  decisions, constraints, and other details from the conversation that each
-  step needs (since each step starts without the chat), gathered from every
-  message you sent. The instructions tell the model to label decisions the
-  plan itself made separately from what you stated, so a locked-in choice is
-  visible as the plan's, not yours. It shows in the plan card behind a quiet
-  "Context" line at the top, closed until you click it.
+- **How a plan is made: one call, the summary first, then the steps.** The
+  model calls `create_plan` once, with no arguments (it carries no steps;
+  anything it sends is ignored, not refused). Inside that one call, once the
+  round's calls all have results (`makePlan` in `shared/harness/agent.ts`),
+  the app:
+  1. asks for the **handoff summary** of the conversation (one model turn,
+     below);
+  2. asks for the **steps**, with the chat and that summary in view (a
+     second model turn, offered only the answer tool `write_plan_steps`);
+  3. **saves the plan** (or proposes it, for a plan that is underway), and
+     only then do the card and **Run** appear.
+
+  While the two turns run, the model's `create_plan` call has the result
+  "Plan requested: …"; afterwards that result is replaced by what came of
+  it: "Plan saved: N steps." (which ends a main-chat reply, as before), the
+  "Proposed, not made" text, or an `Error:`. The live line says "Writing the
+  handoff summary…" during the first turn and "Writing the steps…" during
+  the second. The cost is the same two model calls as when the summary was
+  written after the save, in the other order.
+
+  **Why this order.** Measured on two recorded chats where the old flow
+  (steps first, summary after the save) had written a wrong plan, 3 runs per
+  arm, qwen4 and Claude Opus 5.5 writing the plans
+  (`/tmp/plan-ab/results.md` at the time). In the chat where you had said
+  the dangerous-command patterns move out of the app into the project's
+  `.wicho` file and the model restated them as shipped defaults, Opus's
+  plans followed your words 0 of 3 times with the old order and 3 of 3 with
+  the summary first; the summary-only variant (steps written from the
+  summary without the chat) also scored 3 of 3 but sent the writer looking
+  through code first in 8 of 12 runs, so the chat stays in view. With the old
+  order every summary already said your words win, yet every plan's steps
+  still built the patterns into the app, and **step models follow a step's
+  text over the plan's context when the two disagree** (both models, read in
+  their thinking). So a correct summary stored only as context doesn't
+  rescue wrong steps: the summary has to exist before the steps are
+  written. Not fixed by this: qwen4 stayed 0 of 3 in every order, because
+  its own summaries rarely said that your words win. The other chat (approved
+  pseudo code reaching the steps) was 3 of 3 in every order, carried by the
+  stored summary.
+
+  **The steps turn** (`planStepsInReply` in `shared/harness/agent.ts`) sends
+  the reply's own request with the chat, the summary turn's messages (when
+  there is a summary) and the steps instruction, and offers only
+  `write_plan_steps` (`PLAN_STEPS_TOOLS` in `backend/tools/plan.ts`, an
+  answer tool offered only in this turn: never in a chat's tool list, never
+  to a plan step; the server hands it over as `answerDefinitions.planSteps`,
+  and `runnerReply.ts` passes it on for chat replies only). Its fields are
+  the ones `create_plan` used to carry: `summary` (the goal), `steps` (each
+  with `summary` and `text`) and optional `context`, checked by
+  `readPlanSteps` (`shared/harness/plan.ts`). The step-writing guidance
+  lives in that turn's instruction, `content/prompts/plan-steps-instructions.md`,
+  read on each use by `backend/prompt/planStepsInstruction.ts` and handed
+  over through the Host (`planStepsInstruction`), like the handoff wording.
+  It tells the model to write the steps from the chat and the summary it
+  just wrote, that your own words win over any restatement, and not to
+  contradict the summary. A call to another tool, an answer whose fields
+  are refused, or a reply with no call is told what to fix and asked again,
+  at most `MAX_PLAN_STEPS_ROUNDS` (3) requests. Its messages are marked
+  `handoff` (plus `handoffSteps`, so the live line can tell the turns
+  apart): not drawn in the chat and left out of every later request.
+  A `write_plan_steps` call anywhere else changes nothing
+  (`PLAN_STEPS_ELSEWHERE`), and a second `create_plan` in the same round
+  does nothing.
+
+  **When something fails:**
+  - **The summary fails** (below): the steps turn still runs, and the stored
+    context starts with the plain failure line.
+  - **No valid steps come back** (the instruction or answer tool missing, a
+    failed request, a reply cut at its limit, the reply stopped, or three
+    tries without a valid answer): nothing is saved, both turns' messages
+    are taken back out, and `create_plan`'s result is "Error: the plan's
+    steps weren't written (why), so no plan was saved. …". The reply goes on,
+    so the model can call `create_plan` again or tell you; if it doesn't, the
+    reply shows "The plan wasn't saved: …" under itself.
+  - **A plan step or a running plan:** `create_plan` is refused with
+    `PLAN_RUNNING_REFUSED` before either turn runs, even when no plan is
+    running at that moment (a step can never save a plan).
+  - **A plan already underway:** the same two turns run, and the new steps
+    become a proposal, not a saved plan; the summary written for it is
+    discarded and the proposal stores no context, as before.
+- The plan's stored context (what every step gets in place of the chat) is
+  written in two parts:
+  - **The handoff summary**, the first turn inside a `create_plan` call,
+    written before the steps, so it is on the card before you press Run.
+    Its wording lives in
+    `content/prompts/plan-handoff-instructions.md`, read on each use by
+    `backend/prompt/handoffInstruction.ts` and handed to the harness through
+    the Host (`handoffInstruction`), the same way the compaction wording is.
+    It asks for these headings, leaving out any with nothing under it:
+    **Goal**, **What I explicitly agreed to** (only what you approved, chose
+    or confirmed in your own words, from any message, with approved code,
+    pseudo code, wording and lists copied word for word, in full, typos
+    included, and the message it came from), **Proposed by you, not
+    confirmed by me** (everything the
+    model proposed, restated or filled in that you didn't explicitly
+    approve, including details added when playing your words back; silence
+    is not agreement, and each item is an open question, not a
+    requirement), **Where my words and your restatements differ** (your
+    exact words next to the model's restatement, especially where things
+    live, what moves where and what gets deleted; your words win),
+    **What I rejected**, **Where we are** and **Exact details**. It ends by
+    asking the model to say what it checked and what it only assumed, to use
+    no tools and to start no work. Why a separate turn: in replays of a
+    recorded plan, a word-for-word rule in the plan instructions kept pseudo
+    code but still filed the plan's own cleanup as your constraints every
+    time; the separate summary turn kept the pseudo code word for word,
+    gathered requirements from scattered messages and put the cleanup under
+    the model's own choices. Why the "not confirmed" and "differ" headings:
+    in replays of a chat where you said dangerous commands move out of the
+    app into the project's `.wicho` folder and the model restated it as
+    shipped defaults (you didn't object), plans written from the earlier
+    summary built the patterns into the app 4 of 4 times; with these
+    headings the summaries flagged the mismatch more often (3 of 3 in one
+    run, 1 of 3 in another) and kept your typos, and plans more often named
+    the conflict as their own unconfirmed decision; wording alone did not
+    make plans follow your words reliably (5 of 5, then about 1 of 8). A
+    separate "My requirements and corrections" heading was tried on top and
+    made summaries hedge, so it is left out.
+  - **The plan writer's notes.** The model's own `context` field from
+    the steps turn's `write_plan_steps` answer (decisions, constraints and details each step needs, with
+    the plan's own decisions labeled apart from what you stated) follows the
+    summary under the heading "## The plan writer's notes", or is left out if
+    the model gave none.
+  
+  The summary turn runs like a compaction inside a reply (`handoffInReply` in
+  `shared/harness/agent.ts`, rules in `shared/harness/handoff.ts`): the
+  instruction as a message through the reply's own request, tool calls
+  refused, the compaction's output limit. It is not a compaction: the
+  history start never moves. Its request and summary are marked `handoff`,
+  are not drawn in the chat (the live line says "Writing the handoff
+  summary…" meanwhile), and are left out of every later request; the summary
+  reaches the steps turn as part of its request, and the plan's steps only
+  through the stored context.
+  **If it fails** (no instruction or one that can't be read, a failed
+  request, a summary cut at its limit, no text, the reply stopped), its
+  messages are taken back out, the steps are still written, and the stored
+  context begins with one plain line, "The handoff summary failed (why), so
+  this is only the plan writer's own context.", followed by the model's
+  notes; it is never silent. A plan step and a side question never get
+  either turn (their `create_plan` is refused before it runs); a proposal for a plan already under way gets both, but stores
+  no context, as before.
+  The stored context shows in the plan card behind a quiet "Context" line at
+  the top, closed until you click it.
 - Then chat runs the **check command** of the working directory, if it has
   one, once the plan has changed files. It's set per folder in **Chat
   settings**, in the Working directory section (for this repo,
@@ -2763,7 +2910,7 @@ refusals means the browser didn't try to connect. The lines are described in
 ### Who marks a step done
 
 Only the check. The model writes only the steps' text: statuses it sends are
-ignored. When it calls `create_plan` again, a step keeps its status (and its
+ignored. When it makes a new plan, a step keeps its status (and its
 note and history) only if it's the same step as before: the step with
 exactly the same text. A reworded or new step starts pending. Matching
 by position once let a plan that dropped its finished steps hand their "done"
@@ -2791,7 +2938,8 @@ and a call to it shows the step as **waiting** with your answer box.
 
 A plan that's under way (some steps have run, some aren't done) isn't changed
 by the model outside a run, in a planning turn or not. Its `create_plan`
-becomes a **proposal**: the plan card shows "Llama suggests a change to the
+still runs the summary and steps turns, and the new steps become a
+**proposal**: the plan card shows "Llama suggests a change to the
 plan", with the step it came from if any, "Why:" and the reason (the model's
 own text from that round), new steps marked + and dropped steps struck out.
 The model is told "Proposed, not made" and that you decide. Only when no run is
@@ -4941,10 +5089,29 @@ below), and `usage` is cleared when that summary is had.
   `content/prompts/compaction-instructions.md` (in `content/`, next to `content/personas/`),
   loaded by `backend/prompt/compactInstruction.ts`. It tells the model the summary is for
   itself, with no access to the messages above, and asks for headings: Goal,
-  Where we are (the most recent part in the most detail), Decisions, Not
-  working (error messages copied exactly), Exact details, Next. It also asks to
-  say what was checked and what only assumed, and to keep what still matters of an
-  earlier summary. Everything in the file is sent, so it holds the message only.
+  What I explicitly agreed to (only what the user approved, chose or confirmed
+  in their own words, from any message; approved material copied word for word
+  in full, typos included, with the message it came from), Proposed by you, not
+  confirmed by me (everything the model proposed, restated or filled in that
+  the user didn't explicitly approve; silence is not agreement, and each item
+  is an open question, not a requirement), Where my words and your
+  restatements differ (the user's exact words next to the model's restatement;
+  the user's words win), What I rejected (and why), Where we are (the most
+  recent part in the most detail), Decisions, Not working (error messages
+  copied exactly), Exact details, Next. The agreed, not-confirmed, differ and
+  rejected headings are the plan handoff's, word for word (see "Running a
+  plan"). Before them, replays of the older wording on three recorded chats
+  lost approved text word for word, didn't list rejections as rejections and
+  never marked the model's own additions (0 of 9 runs passing the summary
+  scorer, `scripts/evalSummaryScoring.ts`); a first version with "What I
+  agreed to" and "Your own choices" kept approved pseudo code 3 of 3 but
+  marked only 2 of 6 of the model's own choices and filed an implicitly
+  approved design as the model's own, so those two headings were replaced by
+  the handoff's. It also asks to say what was checked and what only assumed,
+  and to keep what still matters of an earlier summary, carrying its
+  explicitly agreed material forward word for word and its unconfirmed items
+  as still unconfirmed. Everything in the file is sent, so it holds the
+  message only.
   It is read each time a compaction runs, so a change applies to the next one
   without a restart; if the file can't be read, no request is made and it counts
   as a failed try. The request itself isn't shown in the chat: the divider says
@@ -5345,7 +5512,9 @@ the `tail -f` command that follows it, when it starts. Each line has `t` (time),
   `grep '"tokens"' ~/.wicho/logs/server-<day>.log`. Both lines carry an `id`
   that names the request; a model reply's saved message holds the same one (see
   [Finding a saved reply in the log](#finding-a-saved-reply-in-the-log)).
-- `plan.over_guideline`: a plan call (create_plan) with a step text, step summary
+- `plan.over_guideline`: a steps answer (`write_plan_steps`, written by its
+  server-side check, which the steps turn doesn't run today, so the line is
+  currently not written when a plan is made) with a step text, step summary
   or plan summary longer than its guideline (600, 80 and 200 characters). `steps`
   is how many steps the call had, `over` lists each field that went over (`step`,
   `field` as `text`, `summary` or `planSummary`, `chars`, and the guideline as

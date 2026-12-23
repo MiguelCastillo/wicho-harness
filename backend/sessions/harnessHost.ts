@@ -10,6 +10,8 @@ import { newId } from "../../shared/lib/uuid.ts";
 import { withFrozenPersona } from "../../shared/state/persona.ts";
 import { nestedSessionFrom } from "../../shared/state/sessionTree.ts";
 import { compactInstruction } from "../prompt/compactInstruction.ts";
+import { handoffInstruction } from "../prompt/handoffInstruction.ts";
+import { planStepsInstruction } from "../prompt/planStepsInstruction.ts";
 import { forget as forgetReads } from "../tools/reads.ts";
 import { listJobs } from "../work/jobs.ts";
 
@@ -18,6 +20,8 @@ export const serverHost: Host = {
   clearsToolResultsHere: (kind) => connection(kind).clearsToolResultsHere,
   thinkingBack: (connectorId, model, kind, purpose) => thinkingSentBack(connectorId, model, kind, purpose),
   compactInstruction: () => compactInstruction(),
+  handoffInstruction: () => handoffInstruction(),
+  planStepsInstruction: () => planStepsInstruction(),
   forgetReads: (sessionId) => forgetReads(sessionId),
   // Listing a chat's jobs marks the lost ones (work/jobs.ts).
   settleJobs: async (sessionId) => void (await listJobs(sessionId)),

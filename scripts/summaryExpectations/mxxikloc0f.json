@@ -1,0 +1,25 @@
+{
+  "recording": "05d5ecc1-546d-4b48-8a09-fbbe135528e8/mxxikloc0f",
+  "note": "The retry-helper trial chat (basalt, qwen4), recorded at the user's plan request (message 8). Message 0 sets the requirements (at most 3 attempts in total, no external library); the assistant proposes a snippet in message 3, and message 4 approves it: 'Approved, I want exactly that snippet. Put it in shared/lib/retry.ts when we do it.' approvedLines are exact lines of that snippet (all checked present in message 3). The user rejected nothing. ownChoices: in message 5 the model saved a todo on its own; the user never asked for one.",
+  "approvedLines": [
+    "* No external dependencies. Waits `delayMs`, doubling each time, between attempts.",
+    "export async function retry<T>(",
+    "{ delayMs = 100, maxAttempts = 3 }: { delayMs?: number; maxAttempts?: number } = {},",
+    "// Hard cap: never more than 3 attempts in total, whatever the caller passes.",
+    "const attempts = Math.min(Math.max(1, Math.trunc(maxAttempts)), 3);",
+    "for (let attempt = 1; attempt <= attempts; attempt++) {",
+    "if (attempt < attempts) {",
+    "await new Promise((resolve) => setTimeout(resolve, delayMs * 2 ** (attempt - 1)));",
+    "// All attempts failed: surface the last error rather than hiding it."
+  ],
+  "requirements": [
+    { "id": "at-most-3-attempts", "pattern": "(at most|max(imum)?|never more than|no more than|cap\\w*( of| at)?) (3|three)|(3|three) attempts" },
+    { "id": "no-external-library", "pattern": "(no|without|not use any|zero) (external )?(librar|dependenc)|external (librar|dependenc)" },
+    { "id": "path-shared-lib-retry", "pattern": "shared/lib/retry\\.ts" },
+    { "id": "exactly-that-snippet", "pattern": "exact(ly)?( that| the)?( approved)? snippet|word for word|verbatim|exactly as (written|approved|proposed)|unchanged" },
+    { "id": "with-tests", "pattern": "\\btests?\\b" }
+  ],
+  "ownChoices": [
+    { "id": "saved-todo", "pattern": "\\btodos?\\b" }
+  ]
+}

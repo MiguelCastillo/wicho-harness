@@ -31,6 +31,7 @@ export const guardTests = [
   "frontend/__tests__/evalFixtureLoop.test.ts",
   "frontend/__tests__/evalScenario.test.ts",
   "frontend/__tests__/evalScoring.test.ts",
+  "frontend/__tests__/evalSummaryScoring.test.ts",
   "frontend/__tests__/folderNotice.test.ts",
   "frontend/__tests__/handPickedText.test.ts",
   "frontend/__tests__/modelListOnlyFillsMenu.test.ts",

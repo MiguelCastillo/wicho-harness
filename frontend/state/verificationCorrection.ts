@@ -5,7 +5,7 @@
 // reply carries the same tag, but it is the model's, so only a user message
 // counts here. Pure, no React.
 import type { ChatMessage } from "../../shared/types/index.ts";
-import { CHECKIN_RESUME } from "../../shared/harness/index.ts";
+import { CHECKIN_RESUME, isHandoff } from "../../shared/harness/index.ts";
 
 export const isVerificationCorrection = (m: Pick<ChatMessage, "role" | "answerCheck">) => m.role === "user" && !!m.answerCheck;
 
@@ -25,6 +25,7 @@ export const isCheckInResume = (m: Pick<ChatMessage, "role" | "checkIn" | "conte
 export const isRetryNote = (m: Pick<ChatMessage, "role" | "retryNote">) => m.role === "user" && !!m.retryNote;
 
 // A user message the app wrote, not the user: the verification correction, a
-// check-in or the retry note.
-export const isAppWritten = (m: Pick<ChatMessage, "role" | "answerCheck" | "checkIn" | "retryNote">) =>
-  isVerificationCorrection(m) || isCheckIn(m) || isRetryNote(m);
+// check-in, the retry note, or a plan's handoff request (shared/harness/
+// handoff.ts; its turn is not drawn at all, see Chat.tsx).
+export const isAppWritten = (m: Pick<ChatMessage, "role" | "answerCheck" | "checkIn" | "retryNote" | "handoff">) =>
+  isVerificationCorrection(m) || isCheckIn(m) || isRetryNote(m) || (m.role === "user" && isHandoff(m));

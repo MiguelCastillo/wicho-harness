@@ -1,7 +1,7 @@
 // Turn-loop helpers extracted from Chat.tsx.
 
 import type { Host } from "./host.ts";
-import type { VerificationResult, Api, ModelOptions, Purpose, Kind, ChatMessage, ReplyLog, ToolCall, Usage, Todo, AccessRequest, Approval, Attachment, AttachmentTarget, Picked, Connector, Model, PlanStep, PlanProposalNote, StepCompactionFailure, ToolCallContext, AnswerReply } from "../types/index.ts";
+import type { VerificationResult, Api, ModelOptions, Purpose, Kind, ChatMessage, ReplyLog, ToolCall, Usage, Todo, AccessRequest, Approval, Attachment, AttachmentTarget, Picked, Connector, Model, PlanStep, PlanProposalNote, StepCompactionFailure, ToolCallContext, StepAnswerReply } from "../types/index.ts";
 import type { StepReport } from "./planReports.ts";
 import { closeOpenToolCalls } from "./closeOpenToolCalls.ts";
 import { chatHistory, COMPACT_CUT_AT_LIMIT, COMPACT_REFUSAL, compactReplyLimit, MAX_COMPACT_ROUNDS, MAX_COMPACT_TRIES, nextRequestFull, stepHistory, summaryOf } from "./compact.ts";
@@ -11,9 +11,10 @@ import { estimateIsFull, itemSizes, nextResultsWindow, oldResults, replyWindow, 
 import { applyTodoCall, openTodos } from "./todos.ts";
 import { addNote, isNoteTool, noteFromCall, planNotesMessage } from "./replyNotes.ts";
 import { NOTE_KEPT_FOR_PLAN_ANSWER } from "./replyNoteKinds.ts";
-import { PLANNING_NOTE, planFromCall, extractContext, extractPlanSummary } from "./plan.ts";
+import { PLANNING_NOTE, planFromCall, PLAN_STEPS_TOOL, readPlanSteps, planOverNote, type PlanStepsAnswer } from "./plan.ts";
 import { verificationCorrectionPrompt, chatSoFar } from "./verification.ts";
 import { checkInPrompt, CHECKIN_REFUSAL, CHECKIN_RESUME } from "./checkIn.ts";
+import { HANDOFF_REFUSAL, handoffContext, handoffFailedContext, isHandoff } from "./handoff.ts";
 
 // After this many identical tool calls (same name + arguments) the repeat guard
 // hands the model an error result and the reply goes on. It does not stop the
@@ -41,17 +42,17 @@ export { CHANGES_DISK };
 
 // What the model is told when the user answers a command's or a file change's
 // approval with "Make plan": nothing ran or was written, and the work goes into
-// a plan instead.
+// a plan instead. create_plan carries no steps: they are asked for inside it.
 export const PLAN_INSTEAD_RESULT =
-  "The user doesn't want this run now; they want it as a plan. Call create_plan with the steps, this command included, then stop.";
+  "The user doesn't want this run now; they want it as a plan. Call create_plan, include this command in the steps when you are asked for them, then stop.";
 export const PLAN_INSTEAD_CHANGE_RESULT =
-  "The user doesn't want this done now; they want it as a plan. Call create_plan with the steps, this change included, then stop.";
+  "The user doesn't want this done now; they want it as a plan. Call create_plan, include this change in the steps when you are asked for them, then stop.";
 export const PLAN_INSTEAD_WORKTREE_RESULT =
-  "The user doesn't want this worktree removed now; they want it as a plan. Call create_plan with the steps, removing it included, then stop.";
+  "The user doesn't want this worktree removed now; they want it as a plan. Call create_plan, include removing it in the steps when you are asked for them, then stop.";
 export const PLAN_INSTEAD_ACCESS_RESULT =
-  "The user doesn't want to give access to this path now; they want it as a plan. Call create_plan with the steps, using that path included, then stop.";
+  "The user doesn't want to give access to this path now; they want it as a plan. Call create_plan, include using that path in the steps when you are asked for them, then stop.";
 export const PLAN_INSTEAD_LOCATION_RESULT =
-  "The user doesn't want to pick this now; they want it as a plan. Call create_plan with the steps, finding it included, then stop.";
+  "The user doesn't want to pick this now; they want it as a plan. Call create_plan, include finding it in the steps when you are asked for them, then stop.";
 
 // What create_plan answers while a plan runs: a plan that is running cannot be
 // changed by the model, and a step is not offered the tool. The call changes
@@ -59,6 +60,46 @@ export const PLAN_INSTEAD_LOCATION_RESULT =
 // the model in the chat.
 export const PLAN_RUNNING_REFUSED =
   "a running plan can't be changed, so create_plan did nothing. If you can't do your step as written, say why and stop (or ask the user); the user changes the plan in the chat.";
+
+// ── making a plan: the summary, then the steps, inside one create_plan call ──
+//
+// create_plan carries no steps. Once the round's calls all have results, the
+// app asks for the handoff summary (handoffInReply), then for the steps with
+// the chat and that summary in view (planStepsInReply), offering only the
+// answer tool (PLAN_STEPS_TOOL), and only then saves the plan (or proposes
+// it, for a plan that is underway). The create_plan call's result is then
+// replaced by what came of it, so the card and Run appear only once both
+// exist. Step models follow a step's text over the plan's context, so the
+// steps have to be written after the summary.
+
+// How many requests the steps turn makes at most: a call that is refused (the
+// wrong tool, fields to fix) or a reply with no call is asked again.
+export const MAX_PLAN_STEPS_ROUNDS = 3;
+
+// What the model is told when a steps turn's round answers without the call.
+export const PLAN_STEPS_MISSING =
+  `Your reply has no ${PLAN_STEPS_TOOL} call. Call it now, once, on its own with no other tool call beside it, with the plan's goal and steps.`;
+
+// The result a call other than the answer tool gets in the steps turn.
+export const planStepsRefusal = (name: string): string =>
+  `Error: ${name} isn't available while you write the plan's steps; call ${PLAN_STEPS_TOOL} with the goal and steps.`;
+
+// The result a write_plan_steps call gets outside the steps turn: it is
+// offered only there, so a call anywhere else changes nothing.
+export const PLAN_STEPS_ELSEWHERE =
+  `${PLAN_STEPS_TOOL} is offered only after create_plan asks for the steps, so nothing changed. To make a plan, call create_plan.`;
+
+// create_plan's result when no valid steps came back: nothing was saved.
+export const planStepsFailed = (why: string): string =>
+  `Error: the plan's steps weren't written (${why}), so no plan was saved. Call create_plan again to try once more, or tell the user what went wrong.`;
+
+// create_plan's result once the plan is saved.
+export const planSavedResult = (count: number, note: string): string =>
+  `Plan saved: ${count} step${count === 1 ? "" : "s"}.${note ? ` ${note}` : ""} Now tell the user in plain words what the plan changes for them, then stop; they run it.`;
+
+// create_plan's result for a plan that is underway: the user decides.
+export const PLAN_PROPOSED_RESULT =
+  "Proposed, not made: the user sees your change next to the plan and decides. Tell them what you changed and why.";
 
 // What the model is told when "Make plan" answers a question. Every kind can
 // be turned into a plan: nothing ran, and the work goes into one. `ask` is
@@ -263,6 +304,11 @@ export interface RunTurnConfig {
   verifyAnswers?: boolean;
   systemPrompt: string | null;
   toolDefinitions: any[];
+  // The steps turn's answer tool (PLAN_STEPS_TOOL), from the server's
+  // answerDefinitions.planSteps: offered only in that turn of a create_plan
+  // call, never in the reply's own requests. A plan step, a side question and
+  // a compaction get none. Missing: a create_plan call saves nothing and says so.
+  planStepsDefinitions?: unknown[];
   toolContextUpdate: string;
   seenUpdate: string;
   history: ChatMessage[];
@@ -399,10 +445,17 @@ export async function runTurn(
   // A round that ended with no text and no tool call is left out here, so the
   // request asked again never holds it, whatever the host does (a reply the
   // app stopped is left out by the host's streamChat, which is told of it).
+  // A plan's handoff turn (handoff.ts) is left out too: only its own request
+  // (handoffInReply) sends its messages; the summary lives in the plan's
+  // stored context.
   const toSend = (h: ChatMessage[]) =>
-    (!autoCompacts ? h : planStep ? stepHistory(h, planStep) : chatHistory(h, questionAt)).filter((m) => !m.endedEmpty);
+    (!autoCompacts ? h : planStep ? stepHistory(h, planStep) : chatHistory(h, questionAt)).filter((m) => !m.endedEmpty && !isHandoff(m));
   let error: string | undefined;
   let ok = false;
+  // Whether this reply may make a plan (create_plan, then the summary and
+  // steps turns): a chat reply, never a plan step, a side question or a
+  // compaction.
+  const makesPlans = !planStep && !config.aside && !compact;
   // What the reply returns, on every way out. A reply whose controller was
   // aborted (Stop, Pause) is never ok, whatever path it ended on: one cut off
   // in its reasoning has no text and no tool call, and would otherwise end as
@@ -585,6 +638,240 @@ export async function runTurn(
       if (controller.signal.aborted || !summaryOf(history.slice(mark))) return failed("no summary");
       host.forgetReads?.(chatId);
       return null;
+    };
+
+    // The plan handoff (handoff.ts), the first turn inside a create_plan call,
+    // before the steps are written: the
+    // instruction as a message, then the model's summary, both marked
+    // `handoff`, through the same request as the reply's, as compactInReply
+    // asks. A tool call is refused (HANDOFF_REFUSAL) and the model asked
+    // again, MAX_COMPACT_ROUNDS requests at most; the reply has the
+    // compaction's output limit. The summary, or why there is none (no
+    // instruction, one that can't be read, a failed request, a reply stopped
+    // at its limit, no text, a stop), in which case its messages are taken
+    // back out as a failed compaction's are. It is no compaction: no history
+    // start moves and no reads are forgotten.
+    const handoffInReply = async (round: number): Promise<{ summary: string } | { failed: string }> => {
+      const mark = history.length;
+      const failed = (why: string) => {
+        history = history.slice(0, mark);
+        setMessages([...forgotten, ...history]);
+        return { failed: why };
+      };
+      const stopped = "the reply was stopped";
+      if (controller.signal.aborted) return failed(stopped);
+      if (!host.handoffInstruction) return failed("the app has no handoff instruction");
+      let instruction: string;
+      try {
+        instruction = await host.handoffInstruction();
+      } catch (e: any) {
+        return failed(`its instruction couldn't be read: ${e?.message ?? String(e)}`);
+      }
+      const marked = { ...tag, handoff: true as const };
+      history = [...history, { role: "user", content: instruction, ...marked }];
+      setMessages([...forgotten, ...history]);
+      try {
+        for (let r = 0; r < MAX_COMPACT_ROUNDS; r++) {
+          const reply: ChatMessage = { role: "assistant", content: "", reasoning: "", model, ...marked };
+          const asked = [...toSend(history.slice(0, mark)), ...history.slice(mark)];
+          const sentAt = performance.now();
+          const out = await host.streamChat(
+            {
+              connectorId,
+              kind,
+              api,
+              model,
+              messages: systemPrompt ? [{ role: "system" as const, content: systemPrompt }, ...asked] : asked,
+              options: modelOptions,
+              purpose: turnPurpose(round, { planning, planStep: false, aside: false }),
+              ...(trims ? (resultsWindow ? { resultsWindow } : {}) : { keepAll: true }),
+              ...(contextSize ? { contextSize } : {}),
+              ...(fixedScale ? { fixedScale } : {}),
+              ...(stepReports?.length ? { stepReports } : {}),
+              tools: toolsOn ? toolDefinitions : undefined,
+              ...(toolsTokens !== undefined ? { toolsTokens } : {}),
+              images: imagesBase64,
+              maxOutput: compactReplyLimit(contextSize),
+            },
+            (d) => {
+              reply.content += d.content ?? "";
+              reply.reasoning += d.reasoning ?? "";
+              setMessages([...forgotten, ...history, { ...reply }]);
+            },
+            controller.signal,
+          );
+          reply.turnMs = performance.now() - sentAt;
+          if (out.usage) setUsage(out.usage);
+          if (out.cutAtLimit) return failed("the summary was cut off at its length limit");
+          if (out.blocks) reply.blocks = out.blocks;
+          if (out.toolCalls.length) reply.toolCalls = out.toolCalls;
+          const refused: ChatMessage[] = out.toolCalls.map((c) => ({ role: "tool", content: `Error: ${HANDOFF_REFUSAL}`, toolCallId: c.id, ...marked }));
+          history = [...history, reply, ...refused];
+          setMessages([...forgotten, ...history]);
+          if (!out.toolCalls.length) break;
+        }
+      } catch (e: any) {
+        return failed(controller.signal.aborted ? stopped : `the request failed: ${e?.message ?? String(e)}`);
+      }
+      if (controller.signal.aborted) return failed(stopped);
+      const summary = history
+        .slice(mark)
+        .filter((m) => m.role === "assistant" && m.content.trim())
+        .at(-1)
+        ?.content.trim();
+      return summary ? { summary } : failed("the model wrote no summary");
+    };
+
+    // The steps turn, the second inside a create_plan call: the steps
+    // instruction (Host.planStepsInstruction) as a message, then the model's
+    // answer, both marked `handoff` so no later request sends them, through
+    // the reply's own request (system prompt, step reports, limits) with the
+    // chat and the handoff's messages from `from` on (the summary, when there
+    // is one), offering only the answer tool. A call to another tool, or one
+    // whose fields don't read (readPlanSteps), is answered with what to fix,
+    // and a reply with no call is reminded (PLAN_STEPS_MISSING); the model is
+    // asked again, MAX_PLAN_STEPS_ROUNDS requests at most. The plan, or why
+    // there is none, in which case its messages are taken back out.
+    const planStepsInReply = async (round: number, from: number): Promise<{ plan: PlanStepsAnswer; note: string } | { failed: string }> => {
+      const mark = history.length;
+      const failed = (why: string) => {
+        history = history.slice(0, mark);
+        setMessages([...forgotten, ...history]);
+        return { failed: why };
+      };
+      const stopped = "the reply was stopped";
+      if (controller.signal.aborted) return failed(stopped);
+      const answer = config.planStepsDefinitions ?? [];
+      if (!answer.length) return failed(`the app offered no ${PLAN_STEPS_TOOL} tool to write them with`);
+      if (!host.planStepsInstruction) return failed("the app has no steps instruction");
+      let instruction: string;
+      try {
+        instruction = await host.planStepsInstruction();
+      } catch (e: any) {
+        return failed(`its instruction couldn't be read: ${e?.message ?? String(e)}`);
+      }
+      // Marked as the handoff's (so every later request leaves them out and
+      // the page draws none of them), plus `handoffSteps` so the live line
+      // says the steps, not the summary, are being written.
+      const marked = { ...tag, handoff: true as const, handoffSteps: true as const };
+      history = [...history, { role: "user", content: instruction, ...marked }];
+      setMessages([...forgotten, ...history]);
+      let lastWhy = "the model gave no steps";
+      try {
+        for (let r = 0; r < MAX_PLAN_STEPS_ROUNDS; r++) {
+          const reply: ChatMessage = { role: "assistant", content: "", reasoning: "", model, ...marked };
+          const asked = [...toSend(history.slice(0, from)), ...history.slice(from)];
+          const sentAt = performance.now();
+          const out = await host.streamChat(
+            {
+              connectorId,
+              kind,
+              api,
+              model,
+              messages: systemPrompt ? [{ role: "system" as const, content: systemPrompt }, ...asked] : asked,
+              options: modelOptions,
+              purpose: turnPurpose(round, { planning, planStep: false, aside: false }),
+              ...(trims ? (resultsWindow ? { resultsWindow } : {}) : { keepAll: true }),
+              ...(contextSize ? { contextSize } : {}),
+              ...(fixedScale ? { fixedScale } : {}),
+              ...(stepReports?.length ? { stepReports } : {}),
+              tools: answer,
+              images: imagesBase64,
+              maxOutput: compactReplyLimit(contextSize),
+            },
+            (d) => {
+              reply.content += d.content ?? "";
+              reply.reasoning += d.reasoning ?? "";
+              setMessages([...forgotten, ...history, { ...reply }]);
+            },
+            controller.signal,
+          );
+          reply.turnMs = performance.now() - sentAt;
+          if (out.usage) setUsage(out.usage);
+          if (out.cutAtLimit) return failed("the reply was cut off at its length limit");
+          if (out.blocks) reply.blocks = out.blocks;
+          const calls = out.toolCalls;
+          if (calls.length) reply.toolCalls = calls;
+          // Only a write_plan_steps call alone in its round counts.
+          let plan: PlanStepsAnswer | undefined;
+          const results: ChatMessage[] = [];
+          for (const c of calls) {
+            let content: string;
+            if (c.name !== PLAN_STEPS_TOOL) content = planStepsRefusal(c.name);
+            else if (calls.length > 1) content = `Error: ${PLAN_STEPS_TOOL} counts only on its own: call it again with no other tool call beside it`;
+            else {
+              let args: unknown = null;
+              try {
+                args = JSON.parse(c.arguments || "{}");
+              } catch {}
+              const read = readPlanSteps(args);
+              if ("error" in read) content = `Error: ${read.error}`;
+              else {
+                plan = read.plan;
+                const note = planOverNote(read.plan.over);
+                content = note ? `Steps received. ${note}` : "Steps received.";
+              }
+            }
+            if (content.startsWith("Error:")) lastWhy = `the last answer was refused: ${content.slice(7).trim()}`;
+            results.push({ role: "tool", content, toolCallId: c.id, ...marked });
+          }
+          // An empty reply (no text, no call) is not kept: it would be sent back empty.
+          history = [...history, ...(calls.length || reply.content.trim() ? [reply] : []), ...results];
+          if (!calls.length) {
+            lastWhy = "the model answered without the tool call";
+            history = [...history, { role: "user", content: PLAN_STEPS_MISSING, ...marked }];
+          }
+          setMessages([...forgotten, ...history]);
+          if (controller.signal.aborted) return failed(stopped);
+          if (plan) return { plan, note: planOverNote(plan.over) };
+        }
+      } catch (e: any) {
+        return failed(controller.signal.aborted ? stopped : `the request failed: ${e?.message ?? String(e)}`);
+      }
+      return failed(`${lastWhy}, after ${MAX_PLAN_STEPS_ROUNDS} tries`);
+    };
+
+    // A create_plan call, once its round's calls all have results: the
+    // summary, then the steps, then the plan saved (or proposed, when one is
+    // underway). Returns create_plan's result, which replaces the "requested"
+    // one, and whether a plan was saved or proposed. With no valid steps
+    // nothing is saved, and both turns' messages are taken back out.
+    const makePlan = async (round: number, replyText: string, callId: string): Promise<{ result: string; made: boolean }> => {
+      const from = history.length;
+      const handoff = await handoffInReply(round);
+      const steps = await planStepsInReply(round, from);
+      if ("failed" in steps) {
+        history = history.slice(0, from);
+        setMessages([...forgotten, ...history]);
+        return { result: planStepsFailed(steps.failed), made: false };
+      }
+      const { plan, note } = steps;
+      const current = planRef.current ?? [];
+      const finished = current.length > 0 && current.every((st: any) => st.status === "done");
+      const old = finished ? [] : current;
+      const made = planFromCall(host, JSON.stringify({ steps: plan.steps }), old);
+      if (!made) {
+        history = history.slice(0, from);
+        setMessages([...forgotten, ...history]);
+        return { result: planStepsFailed("its steps couldn't be read"), made: false };
+      }
+      const underway = old.some((st: any) => st.status !== "pending") && old.some((st: any) => st.status !== "done");
+      if (underway) {
+        setPlanProposal(made, { reason: replyText.trim(), stepId: planStep ?? null });
+        return { result: PLAN_PROPOSED_RESULT, made: true };
+      }
+      if (finished) {
+        setPastPlans((p: any[]) => [
+          ...p,
+          { steps: current, anchor: planAnchor, context: planContext, summary: planSummary ?? undefined, ...(callbacks.planId ? { planId: callbacks.planId } : {}) },
+        ]);
+        callbacks.setPlanId?.(null);
+      }
+      setPlanAnchor(callId);
+      changePlan(made);
+      setPlanContext("summary" in handoff ? handoffContext(handoff.summary, plan.context) : handoffFailedContext(handoff.failed, plan.context));
+      setPlanSummary(plan.summary);
+      return { result: planSavedResult(made.length, note), made: true };
     };
 
     // A step picked up after its window filled (pickUpFull): measured as it
@@ -801,6 +1088,9 @@ export async function runTurn(
         break;
       }
 
+      // This round's accepted create_plan call, made once every call has its
+      // result (makePlan, after the calls).
+      let planCall: ToolCall | null = null;
       for (const call of toolCalls) {
         if (controller.signal.aborted) return turnResult();
         // The call's whole time (callMs) runs from here and is never restarted;
@@ -871,7 +1161,12 @@ export async function runTurn(
           }
           // A running plan is frozen and a plan step isn't offered create_plan;
           // a call that comes anyway is refused before the tool runs.
-          if (call.name === "create_plan" && planRunningRef.current) throw new Error(PLAN_RUNNING_REFUSED);
+          if (call.name === "create_plan" && (planRunningRef.current || planStep)) throw new Error(PLAN_RUNNING_REFUSED);
+          // The steps' answer tool is offered only inside a create_plan call
+          // (planStepsInReply); a call anywhere else changes nothing.
+          if (call.name === PLAN_STEPS_TOOL) throw new Error(PLAN_STEPS_ELSEWHERE);
+          // One plan per round: a second create_plan beside the first does nothing.
+          if (call.name === "create_plan" && planCall) throw new Error("create_plan already ran in this round; its plan is the one made.");
           if (stopReason) {
             // The reply is stopped: nothing runs. The model is told why and
             // can answer; the loop ends after STOPPED_ROUNDS of refusals.
@@ -1030,35 +1325,11 @@ export async function runTurn(
         if (outcomeEnds && !result.startsWith("Error:") && !planStep) ended = true;
 
         // A create_plan call during a run never gets here: it was refused above
-        // and nothing in the plan changed.
-        if (call.name === "create_plan" && !result.startsWith("Error:")) {
-          const current = planRef.current ?? [];
-          const finished = current.length > 0 && current.every((st: any) => st.status === "done");
-          const old = finished ? [] : current;
-          const steps = planFromCall(host, call.arguments, old);
-          const ctx = extractContext(call.arguments);
-          const planSum = extractPlanSummary(call.arguments);
-          const underway = old.some((st: any) => st.status !== "pending") && old.some((st: any) => st.status !== "done");
-          if (steps && underway) {
-            setPlanProposal(steps, { reason: reply.content.trim(), stepId: planStep ?? null });
-            result = "Proposed, not made: the user sees your change next to the plan and decides. Tell them what you changed and why.";
-          } else if (steps) {
-            if (finished) {
-              setPastPlans((p: any[]) => [
-                ...p,
-                { steps: current, anchor: planAnchor, context: planContext, summary: planSummary ?? undefined, ...(callbacks.planId ? { planId: callbacks.planId } : {}) },
-              ]);
-              callbacks.setPlanId?.(null);
-            }
-            setPlanAnchor(call.id);
-            changePlan(steps);
-            setPlanContext(ctx);
-            setPlanSummary(planSum);
-          }
-          // In a main-chat reply a saved plan ends the turn: told to go on,
-          // a small model kept rewording the plan instead of stopping.
-          if (steps && planning) planned = true;
-        }
+        // and nothing in the plan changed. One the tool accepted is made once
+        // this round's calls all have results (makePlan, below): its
+        // "requested" result is what the model sees during the summary and
+        // steps turns, and is then replaced by what came of it.
+        if (call.name === "create_plan" && !result.startsWith("Error:") && makesPlans) planCall = call;
 
         // A signal (violations.ts) gets its kind's note with its result,
         // until that kind's score makes a check-in due.
@@ -1108,6 +1379,20 @@ export async function runTurn(
         setMessages([...forgotten, ...history]);
         // The tool has already run: a failed save here is reported by the run, and must not end the turn.
         if (records) await callbacks.flush!().catch(() => {});
+      }
+
+      // The plan this round asked for: the summary, then the steps, then the
+      // save, before the reply ends, so the card and Run appear only once
+      // both exist. The create_plan call's result becomes what came of it.
+      if (planCall) {
+        const asked = planCall;
+        const made = await makePlan(round, reply.content, asked.id);
+        history = history.map((m) => (m.role === "tool" && m.toolCallId === asked.id && !m.handoff ? { ...m, content: made.result } : m));
+        setMessages([...forgotten, ...history]);
+        if (controller.signal.aborted) return turnResult();
+        // In a main-chat reply a saved plan ends the turn: told to go on,
+        // a small model kept rewording the plan instead of stopping.
+        if (made.made && planning) planned = true;
       }
 
       if (planned || noted || ended) {
@@ -1191,7 +1476,9 @@ export async function runTurn(
     refreshModels(connectorId);
   }
 
-  const lastReply = history.map((m) => m.role).lastIndexOf("assistant");
+  // The reply's time goes on its own last round, never on a handoff summary
+  // (not drawn: the reply's bubble shows the time from its own messages).
+  const lastReply = history.map((m) => m.role === "assistant" && !isHandoff(m)).lastIndexOf(true);
   if (lastReply >= 0) {
     history = history.map((m, i) =>
       i === lastReply
@@ -1309,9 +1596,9 @@ export interface RunPlanCallbacks {
   setStep: (id: string, patch: Omit<PlanStep, "id" | "text">) => void;
   // `opensStep` and `retryNote` mark the message sent (see RunTurnConfig).
   // `pickUpFull` picks up a step that stopped on a full window (see RunTurnConfig).
-  // `answers`: this step reply is that kind of answer (AnswerReply), so its
+  // `answers`: this step reply is that kind of answer (StepAnswerReply), so its
   // request also offers that kind's answer tool; no other reply does.
-  reply: (text: string, before: ChatMessage[], opts?: { planning?: boolean; planStep?: string; from?: number; images?: { id: string; mediaType: string }[]; replyTo?: string; compact?: boolean; opensStep?: boolean; retryNote?: boolean; pickUpFull?: boolean; answers?: AnswerReply }) => Promise<{ ok: boolean; messages: ChatMessage[]; error?: string }>;
+  reply: (text: string, before: ChatMessage[], opts?: { planning?: boolean; planStep?: string; from?: number; images?: { id: string; mediaType: string }[]; replyTo?: string; compact?: boolean; opensStep?: boolean; retryNote?: boolean; pickUpFull?: boolean; answers?: StepAnswerReply }) => Promise<{ ok: boolean; messages: ChatMessage[]; error?: string }>;
   // The context for the plan, sent with each step (see stepPrompt).
   context?: string | null;
   // The step check setting (Settings → Agent), read when the run starts. Left

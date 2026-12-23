@@ -12,6 +12,7 @@
 import type { Host } from "./host.ts";
 import type { Api, ModelOptions, Kind, ChatMessage, ToolCall, VerificationResult, VerificationUsage, Usage } from "../types/index.ts";
 import { CHECK_TOOLS, reviewEntries } from "./plan.ts";
+import { isHandoff } from "./handoff.ts";
 
 // Reads verification makes before it must answer; it answers without tools then.
 export const MAX_VERIFICATION_ROUNDS = 8;
@@ -66,10 +67,10 @@ export const verificationCorrectionPrompt = (fix: string, question: string) => {
 // A short summary of the chat before the question, for verification: the last
 // few user and assistant texts, each cut short. Tool calls and results are
 // left out (verification gets this reply's own reads apart), and so are side
-// questions, plan steps and compaction turns.
+// questions, plan steps, compaction turns and plan handoff turns.
 export function chatSoFar(history: ChatMessage[], max = 6, each = 600): string {
   return history
-    .filter((m) => (m.role === "user" || m.role === "assistant") && m.content.trim() && !m.aside && !m.planStep && !m.compaction)
+    .filter((m) => (m.role === "user" || m.role === "assistant") && m.content.trim() && !m.aside && !m.planStep && !m.compaction && !isHandoff(m))
     .slice(-max)
     .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${clip(m.content.trim(), each)}`)
     .join("\n\n");

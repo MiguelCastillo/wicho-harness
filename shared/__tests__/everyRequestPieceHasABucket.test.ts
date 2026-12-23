@@ -3,7 +3,7 @@
 // If a new kind of text is added to the request (a new message role, a new
 // bucket) without being assigned, this fails.
 import { describe, expect, it } from "vitest";
-import { VERIFICATION_PROMPT, verificationCorrectionPrompt, checkInPrompt, CHECKIN_RESUME, breakdownRows, verifyAnswer, countBuckets, scaleBuckets, SKILL_TOOL, STEP_REPORTS_INTRO, withStepReports, withoutOldThinking, keptItemTokens, STEP_CONTINUE_NOTE, stepHistory, CHAT_CONTINUE_NOTE, chatHistory, REASONING_RETRY_NOTE, stepStopMessage, jobsUpdate, jobWakeEntry } from "../harness/index";
+import { VERIFICATION_PROMPT, verificationCorrectionPrompt, checkInPrompt, CHECKIN_RESUME, breakdownRows, verifyAnswer, countBuckets, scaleBuckets, SKILL_TOOL, STEP_REPORTS_INTRO, withStepReports, withoutOldThinking, keptItemTokens, STEP_CONTINUE_NOTE, stepHistory, CHAT_CONTINUE_NOTE, chatHistory, REASONING_RETRY_NOTE, stepStopMessage, jobsUpdate, jobWakeEntry, PLAN_STEPS_TOOL } from "../harness/index";
 import type { Buckets, ChatMessage } from "../types/index";
 import { countRequest } from "../api";
 import { connection } from "../connections/index";
@@ -207,6 +207,42 @@ describe("every request piece has a bucket", () => {
       expect(BUCKETS.filter((k) => after[k] > before[k])).toEqual(["conversation"]);
       const note = countRequest(sent.slice(-1), undefined, undefined, conn);
       expect(BUCKETS.filter((k) => note[k] > before[k])).toEqual(["conversation"]);
+    }
+  });
+
+  it("the plan handoff request and its summary are conversation, and nothing else, like compaction", () => {
+    // The wording (content/prompts/plan-handoff-instructions.md, read by the
+    // server and handed in through Host.handoffInstruction) goes as a user
+    // message, and the model's summary is its answer.
+    const sent: ChatMessage[] = [
+      { role: "user", content: "h".repeat(400) },
+      { role: "assistant", content: "s".repeat(400) },
+    ];
+    for (const conn of [connection("llama"), connection("anthropic")]) {
+      const before = countRequest([], undefined, undefined, conn);
+      const ask = countRequest(sent.slice(0, 1), undefined, undefined, conn);
+      expect(BUCKETS.filter((k) => ask[k] > before[k])).toEqual(["conversation"]);
+      const after = countRequest(sent, undefined, undefined, conn);
+      expect(BUCKETS.filter((k) => after[k] > before[k])).toEqual(["conversation"]);
+    }
+  });
+
+  it("the plan steps request is conversation, and the answer tool it offers is tools", () => {
+    // The wording (content/prompts/plan-steps-instructions.md, read by the
+    // server and handed in through Host.planStepsInstruction) goes as a user
+    // message after the handoff summary; the model answers with one tool call,
+    // whose arguments are conversation, and the tool's definition is tools.
+    const ask: ChatMessage = { role: "user", content: "p".repeat(400) };
+    const answer: ChatMessage = { role: "assistant", content: "", toolCalls: [{ id: "a1", name: PLAN_STEPS_TOOL, arguments: JSON.stringify({ summary: "g".repeat(100), steps: [{ summary: "s", text: "t".repeat(300) }] }) }] };
+    const tool = [{ name: PLAN_STEPS_TOOL, description: "d".repeat(400) }];
+    for (const conn of [connection("llama"), connection("anthropic")]) {
+      const before = countRequest([], undefined, undefined, conn);
+      const asked = countRequest([ask], undefined, undefined, conn);
+      expect(BUCKETS.filter((k) => asked[k] > before[k])).toEqual(["conversation"]);
+      const answered = countRequest([ask, answer], undefined, undefined, conn);
+      expect(BUCKETS.filter((k) => answered[k] > asked[k])).toEqual(["conversation"]);
+      const offered = countRequest([ask], tool, undefined, conn);
+      expect(BUCKETS.filter((k) => offered[k] > asked[k])).toEqual(["tools"]);
     }
   });
 

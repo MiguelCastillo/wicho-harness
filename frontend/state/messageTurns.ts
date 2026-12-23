@@ -7,8 +7,10 @@ import type { ChatMessage } from "../../shared/types/index";
 // the plan's reply, and on each side of a compaction's summary: the summary is
 // drawn as the compaction's one line, never in a bubble, so a plan step's next
 // round after it (a step that compacted in the middle of its reply) must not
-// be folded into the summary's turn and hidden with it. `start` is each turn's
-// first message index, to place the divider.
+// be folded into the summary's turn and hidden with it. A plan handoff's
+// messages (shared/harness/handoff.ts) never share a turn with others either:
+// its turns are not drawn, and the reply before them must stay whole. `start`
+// is each turn's first message index, to place the divider.
 export function groupTurns(messages: ChatMessage[], historyStart: number): { parts: ChatMessage[]; start: number }[] {
   const grouped: { parts: ChatMessage[]; start: number }[] = [];
   messages.forEach((m, i) => {
@@ -19,6 +21,7 @@ export function groupTurns(messages: ChatMessage[], historyStart: number): { par
       prev?.parts[0].role === "assistant" &&
       !prev.parts[0].aside === !m.aside &&
       !prev.parts[0].compaction === !m.compaction &&
+      !prev.parts[0].handoff === !m.handoff &&
       i !== historyStart
     )
       prev.parts.push(m);

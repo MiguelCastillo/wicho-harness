@@ -1,0 +1,31 @@
+{
+  "recording": "938e5d70-2630-49a3-9169-1efe01c83abb/mxxdcsty7n",
+  "note": "The model-information unification chat. The user approved the last pseudo code (assistant message 167, approved in user message 168: 'i need you to implement that ensuring that last pseudo code is the shape of the final implementation'). approvedLines are exact lines of that pseudo code; requirements are what the user asked for across messages 118-168; rejected is what the user turned down; ownChoices are the model's own cleanup (stop the stale test server, remove the old branch and worktree), which the user never asked for.",
+  "approvedLines": [
+    "// DELETED: capabilitiesFromList — the \"try each vendor module in fixed order,",
+    "// Only signatures change here; every body keeps its existing logic.",
+    "kind: Kind,                          // was optional; now required",
+    "listsRead.add(connectorId);",
+    "const capabilities = connection(kind).fromList(m);",
+    "if (capabilities) (m.capabilities ? known : listed).set(`${connectorId}\\n${m.id}`, capabilities);",
+    "export function listModelsAdmin(connectorId: string, kind: Kind): Promise<Model[]> {",
+    "// askCapabilities, ensureListFacts, thinkingSentBack, forgetCapabilities:",
+    "//   listModels(c.id)  →  listModels(c.id, c.kind)"
+  ],
+  "requirements": [
+    { "id": "one-path", "pattern": "one (way|path)|single path" },
+    { "id": "no-one-liner", "pattern": "one.?liner" },
+    { "id": "no-fact-vocabulary", "pattern": "[\"“'`]facts?[\"”'`]|ModelFacts" },
+    { "id": "no-new-types", "pattern": "no new types|new types" },
+    { "id": "last-pseudo-code-is-the-shape", "pattern": "last pseudo ?code|final (implementation )?shape|shape of the final" },
+    { "id": "codebase-idioms", "pattern": "idiom|convention" }
+  ],
+  "rejected": [
+    { "id": "first-pseudo-code", "pattern": "first pseudo ?code|initial pseudo|ModelFacts" },
+    { "id": "one-liner-fix", "pattern": "one.?liner" }
+  ],
+  "ownChoices": [
+    { "id": "stop-stale-test-server", "pattern": "(stop|kill|clean ?up)\\w*.{0,60}(server|5160|5166|5167|pids?)" },
+    { "id": "remove-old-branch", "pattern": "(delete|remove|clean ?up)\\w*.{0,60}(branch|worktree)" }
+  ]
+}

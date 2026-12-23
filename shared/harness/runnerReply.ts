@@ -337,6 +337,9 @@ export function makeReply(h: RunnerHandle): RunPlanCallbacks["reply"] {
         planStep,
         systemPrompt: sent.systemPrompt,
         toolDefinitions: sent.definitions,
+        // The steps turn's answer tool, offered only inside a chat reply's
+        // create_plan call; a plan step never gets it.
+        ...(!planStep && toolContext.answerDefinitions?.planSteps?.length ? { planStepsDefinitions: toolContext.answerDefinitions.planSteps } : {}),
         // How the chat's threads ended goes the same way: when one ends, the next
         // message carries it. Ended background jobs go last, each once, and
         // the last update is compared without them (jobNotes.ts).

@@ -3,7 +3,7 @@
 // on the message; if it says FIX, the correction prompt is sent and a new
 // reply streams in.
 
-import { verifyAnswer, verificationCorrectionPrompt, chatSoFar, CHECK_TOOLS, attachedPaths } from "../../shared/harness/index.ts";
+import { verifyAnswer, verificationCorrectionPrompt, chatSoFar, CHECK_TOOLS, attachedPaths, isHandoff } from "../../shared/harness/index.ts";
 import type { ChatMessage, ToolCall, VerificationResult } from "../../shared/types/index.ts";
 import { getConnectors, getToolContext, modelWithholdsTools } from "../../shared/api.ts";
 import { cleanPersona } from "../../shared/state/persona.ts";
@@ -42,11 +42,12 @@ export async function verifyReply(
   const stored = storedModel(session);
 
   // Find the question this reply answers: the last user message before it that
-  // isn't a plan-step note or a side question.
+  // isn't a plan-step note, a side question, a compaction or a plan handoff
+  // request (the app's, not the user's).
   let questionIndex = -1;
   for (let i = messageIndex - 1; i >= 0; i--) {
     const m = session.messages[i] as ChatMessage;
-    if (m.role === "user" && !m.seenByStep && !m.notSeen && !m.aside && !m.compaction) {
+    if (m.role === "user" && !m.seenByStep && !m.notSeen && !m.aside && !m.compaction && !isHandoff(m)) {
       questionIndex = i;
       break;
     }

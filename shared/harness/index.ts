@@ -9,13 +9,14 @@ export { NOT_STARTED_CALL, MAY_HAVE_RUN_CALL, SAFE_TO_REPEAT_CALL, UNFINISHED_CA
 export { CHAT_CONTINUE_NOTE, chatHistory, COMPACT_FAILED, COMPACT_SHARE, MAX_COMPACT_TRIES, mustCompactFirst, STEP_CONTINUE_NOTE, stepHistory, summaryOf } from "./compact.ts";
 export { exactBuckets, breakdownRows, toolResultSizes, countBuckets, scaleBuckets, calibrationScale, SKILL_TOOL } from "./contextBuckets.ts";
 export { CONTEXT_FULL_AT, CONTEXT_WARN_AT, contextShare } from "./contextShare.ts";
+export { handoffPart, isHandoff } from "./handoff.ts";
 export { INTERRUPTED, failureLine, commandSummary, shownFailure, windowFullError } from "./helpers.ts";
 export type { Host } from "./host.ts";
 export { JOB_WAKE_INTRO, JOBS_UPDATE_INTRO, isJobWakeEntry, jobReported, jobStatusText, jobsUpdate, jobWakeEntry, parseJobWakeEntry, withoutJobsUpdate } from "./jobNotes.ts";
 export type { JobWakeInfo } from "./jobNotes.ts";
 export { resultUnusable } from "./progress.ts";
-export { filesChanged, stepOutput, planFromCall, stepPrompt, weighDispute, PLANNING_NOTE, CHECK_TOOLS, checkRoom, reviewStep, commandFailedPrompt, disputePrompt, verdictMissingPrompt, disputeHolds, disputeNote, checkNote, canMarkDone, stepLine, runningStep, STEP_VERDICT_TOOL, MAX_VERDICT_REASON_CHARS, readStepVerdict, STEP_CHECK_TOOL, MAX_CHECK_MISSING_CHARS, readStepCheck, STEP_QUESTION_TOOL, MAX_STEP_QUESTION_CHARS, readStepQuestion } from "./plan.ts";
-export type { WholeFile, Dispute, RunningStep, StepVerdict, StepCheckAnswer } from "./plan.ts";
+export { filesChanged, stepOutput, planFromCall, stepPrompt, weighDispute, PLANNING_NOTE, CHECK_TOOLS, checkRoom, reviewStep, commandFailedPrompt, disputePrompt, verdictMissingPrompt, disputeHolds, disputeNote, checkNote, canMarkDone, stepLine, runningStep, STEP_VERDICT_TOOL, MAX_VERDICT_REASON_CHARS, readStepVerdict, STEP_CHECK_TOOL, MAX_CHECK_MISSING_CHARS, readStepCheck, STEP_QUESTION_TOOL, MAX_STEP_QUESTION_CHARS, readStepQuestion, PLAN_STEPS_TOOL, readPlanSteps, planOverNote, MAX_PLAN_STEPS, MAX_STEP_CHARS, MAX_STEP_SUMMARY_CHARS, MAX_PLAN_SUMMARY_CHARS, REFUSE_STEP_CHARS, REFUSE_STEP_SUMMARY_CHARS, REFUSE_PLAN_SUMMARY_CHARS } from "./plan.ts";
+export type { WholeFile, Dispute, RunningStep, StepVerdict, StepCheckAnswer, PlanOver, PlanStepsAnswer } from "./plan.ts";
 export { repairPlanAnchors } from "./planAnchors.ts";
 export { STEP_REPORTS_INTRO, stepReports, withStepReports } from "./planReports.ts";
 export type { StepReport } from "./planReports.ts";

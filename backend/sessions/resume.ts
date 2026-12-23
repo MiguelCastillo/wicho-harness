@@ -33,6 +33,7 @@
 
 import { readdir } from "node:fs/promises";
 import type { ModelOptions } from "../../shared/types/index.ts";
+import { isHandoff } from "../../shared/harness/index.ts";
 import { sessionsDir } from "../tools/disk.ts";
 import { settleSession } from "../platform/restart.ts";
 import { planState } from "./allowedActions.ts";
@@ -90,12 +91,14 @@ async function choicesFor(session: any, record: any): Promise<RunOptions | null>
 }
 
 // The cut-off reply's text: the last user message, which is the one the reply
-// was answering. Null when that can't be read plainly.
+// was answering; a plan handoff request (the app's, shared/harness/handoff.ts)
+// is passed over, so a reply cut during its handoff never sends that request
+// as the user's message. Null when that can't be read plainly.
 function cutOffText(session: any): string | null {
   const messages: any[] = Array.isArray(session?.messages) ? session.messages : [];
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
-    if (m?.role === "user" && typeof m.content === "string" && m.content) return m.content;
+    if (m?.role === "user" && !isHandoff(m) && typeof m.content === "string" && m.content) return m.content;
   }
   return null;
 }

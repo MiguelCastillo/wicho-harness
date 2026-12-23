@@ -87,7 +87,7 @@ describe("Make plan on a command approval", () => {
     expect(t.ran).toEqual([]);
     expect(toolText(r.messages)).toEqual([PLAN_INSTEAD_CHANGE_RESULT]);
     expect(PLAN_INSTEAD_CHANGE_RESULT).toBe(
-      "The user doesn't want this done now; they want it as a plan. Call create_plan with the steps, this change included, then stop.",
+      "The user doesn't want this done now; they want it as a plan. Call create_plan, include this change in the steps when you are asked for them, then stop.",
     );
   });
 

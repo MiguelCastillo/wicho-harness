@@ -172,6 +172,19 @@ export interface ChatMessage {
   // On the message that asks the model for a compaction summary, and on its
   // reply (see shared/harness/compact.ts). The chat's history start points at the request.
   compaction?: boolean;
+  // On the message that asks the model for a plan's handoff summary, and on
+  // its reply and any refused calls (see shared/harness/handoff.ts): the app's
+  // request, not something the user wrote. Not a compaction: the history start
+  // never moves for it. Its text is sent like any message (conversation); this
+  // field itself never is.
+  handoff?: true;
+  // Besides `handoff`, on the messages of the steps turn that follows the
+  // summary inside a create_plan call (its request, the model's answer, its
+  // results and reminders): they are treated as the handoff's in every way,
+  // and this only tells the two turns apart (handoffPart, shared/harness/
+  // handoff.ts), so the live line can say which one is being written. Never
+  // sent.
+  handoffSteps?: true;
   // On a user message: the response it replies to (its text). Shown in the
   // chat, so the history keeps what was answered; never sent to the model,
   // which only gets the message's own text.

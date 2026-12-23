@@ -25,7 +25,7 @@ import {
 } from "./toolkit.ts";
 import { FETCH_TOOLS } from "./fetch.ts";
 import { INSPECT_TOOLS, IMAGE_TOOLS } from "./inspect.ts";
-import { PLAN_TOOL, PLAN_TOOLS, planInstructions } from "./plan.ts";
+import { PLAN_STEPS_TOOLS, PLAN_TOOL, PLAN_TOOLS, planInstructions } from "./plan.ts";
 import { personaForChat } from "../prompt/personaChoice.ts";
 import { type ProjectInstructions, readProjectInstructions } from "../prompt/projectInstructions.ts";
 import { BUILDER_NAME, type Persona, loadPersonas, personaPromptText } from "../prompt/personas.ts";
@@ -40,8 +40,8 @@ import { REPLY_NOTE_TOOLS, replyNoteInstructions, stepReplyNoteInstructions } fr
 import { STEP_VERDICT_TOOLS } from "./stepVerdict.ts";
 import { STEP_CHECK_TOOLS } from "./stepCheck.ts";
 import { STEP_QUESTION_TOOLS } from "./stepQuestion.ts";
-import { STEP_CHECK_TOOL, STEP_QUESTION_TOOL, STEP_VERDICT_TOOL } from "../../shared/harness/index.ts";
-import type { AnswerReply } from "../../shared/types/tools.ts";
+import { PLAN_STEPS_TOOL, STEP_CHECK_TOOL, STEP_QUESTION_TOOL, STEP_VERDICT_TOOL } from "../../shared/harness/index.ts";
+import type { AnswerReply, ChatAnswerReply, StepAnswerReply } from "../../shared/types/tools.ts";
 import { STEP_TIMEOUT_MS, TERMINAL_TOOLS, exec } from "./terminal.ts";
 import { JOB_TOOLS } from "./jobTools.ts";
 import { WEB_TOOLS } from "./web.ts";
@@ -241,6 +241,7 @@ export const isAudited = (t: ToolSpec): boolean => wrapped.has(t);
 // Built-in tools; those of the extra sources are added by loadExtraTools.
 const TOOLS: ToolSpec[] = withAudit([
   ...PLAN_TOOLS,
+  ...PLAN_STEPS_TOOLS,
   ...STEP_VERDICT_TOOLS,
   ...STEP_CHECK_TOOLS,
   ...STEP_QUESTION_TOOLS,
@@ -303,10 +304,17 @@ const isOffered = (ctx: ToolContext, t: ToolSpec) => ctx.store.toolsEnabled && !
 // only the plan-step reply of their kind adds (answerDefinitions).
 const listedTools = (): ToolSpec[] => TOOLS.filter((t) => !t.onlyIn);
 
-// The answer tools' definitions, by the kind of step reply each answers.
-function answerDefinitions(): Partial<Record<AnswerReply, unknown[]>> {
-  const out: Partial<Record<AnswerReply, unknown[]>> = {};
-  for (const t of TOOLS) if (t.onlyIn) (out[t.onlyIn] ??= []).push(t.stepDefinition ?? t.definition);
+// The answer tools' definitions, by the kind of reply each answers, for the
+// kinds given: a plan step's (STEP_ANSWER_KINDS) or a chat reply's
+// (CHAT_ANSWER_KINDS). Each tool goes to its own kind only.
+const STEP_ANSWER_KINDS: readonly StepAnswerReply[] = ["stepDispute", "stepCheck", "stepRecovery"];
+const CHAT_ANSWER_KINDS: readonly ChatAnswerReply[] = ["planSteps"];
+function answerDefinitions<K extends AnswerReply>(kinds: readonly K[]): Partial<Record<K, unknown[]>> {
+  const out: Partial<Record<K, unknown[]>> = {};
+  for (const t of TOOLS) {
+    const kind = t.onlyIn as K | undefined;
+    if (kind && kinds.includes(kind)) (out[kind] ??= []).push(t.stepDefinition ?? t.definition);
+  }
   return out;
 }
 
@@ -520,10 +528,15 @@ export async function toolContextAnswer(body: any, host: unknown) {
             // The answer tools, for the one step reply of each kind
             // (runnerReply.ts adds them there). None when no tool could run:
             // without tools, or with all of them off in Settings.
-            answerDefinitions: withoutTools || !ctx.store.toolsEnabled ? {} : answerDefinitions(),
+            answerDefinitions: withoutTools || !ctx.store.toolsEnabled ? {} : answerDefinitions(STEP_ANSWER_KINDS),
           },
         }
       : {}),
+    // The chat's answer tools: the plan steps tool, which only the steps turn
+    // inside a create_plan call adds to its request. None when no tool could
+    // run, or when create_plan itself isn't offered (no plan, so no steps turn).
+    answerDefinitions:
+      withoutTools || !ctx.store.toolsEnabled || !offered.includes(PLAN_TOOL) ? {} : answerDefinitions(CHAT_ANSWER_KINDS),
     offered,
     // What the prompt was built with, for the chat to fix at its first reply.
     projectInstructions: project,
@@ -580,7 +593,7 @@ const missingPaths = new Map<string, number>();
 // tell every persona to use them.
 // The step verdict, step check and step question too: they are how the plan
 // runner reads a decision, not a persona's choice.
-export const ALWAYS_ALLOWED_TOOLS = ["add_idea", "add_action_item", STEP_VERDICT_TOOL, STEP_CHECK_TOOL, STEP_QUESTION_TOOL];
+export const ALWAYS_ALLOWED_TOOLS = ["add_idea", "add_action_item", STEP_VERDICT_TOOL, STEP_CHECK_TOOL, STEP_QUESTION_TOOL, PLAN_STEPS_TOOL];
 
 // The persona a tool call is made under: the one saved with the chat's
 // session, else the default (the same choice the prompt makes). The chat id

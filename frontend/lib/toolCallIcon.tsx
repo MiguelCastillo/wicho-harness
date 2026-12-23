@@ -46,6 +46,7 @@ const TOOL_ICONS: Record<string, SvgIconComponent> = {
   page_screenshot: PhotoCameraOutlinedIcon,
   read_image: ImageOutlinedIcon,
   create_plan: ChecklistOutlinedIcon,
+  write_plan_steps: ChecklistOutlinedIcon,
   report_step_verdict: FactCheckOutlinedIcon,
   report_step_check: FactCheckOutlinedIcon,
   ask_step_question: HelpOutlineOutlinedIcon,

@@ -3,6 +3,11 @@
 //   - a tool call is running: "Running" and that call's title (see
 //     toolCallTitle.ts), or "Working…" when Show steps is off, since a call is
 //     a step;
+//   - the reply called create_plan and the app is writing the plan's two
+//     turns (`handingOff`: shared/harness/handoff.ts, handoffPart; neither
+//     turn is drawn, so the plan reply's own line says which one runs):
+//     "Writing the handoff summary…" during the first, "Writing the steps…"
+//     during the second, with `writingAnswer` false;
 //   - the server puts the "verifying" mark on the newest round (`answerChecking`,
 //     set by the harness only while verification runs):
 //     "Verifying response…", with `writingAnswer` false so the speed is hidden;
@@ -23,6 +28,8 @@ export const THINKING_TEXT = "Thinking…";
 export const WRITING_TEXT = "Model is replying…";
 export const WORKING_TEXT = "Working…";
 export const CHECKING_TEXT = "Verifying response…";
+export const HANDOFF_TEXT = "Writing the handoff summary…";
+export const STEPS_TEXT = "Writing the steps…";
 
 export interface LiveLine {
   text: string;
@@ -34,10 +41,15 @@ export interface LiveLineOptions {
   showCalls?: boolean;
   // Whether a call has its result yet.
   hasResult?: (callId: string) => boolean;
+  // Which of the plan's two turns (not drawn) is being written after this
+  // reply's create_plan call: the handoff summary, then the steps.
+  handingOff?: "summary" | "steps" | null;
 }
 
 // `parts` are the messages of one reply; only assistant messages are rounds.
 export function liveLine(parts: ChatMessage[], opts: LiveLineOptions = {}): LiveLine {
+  if (opts.handingOff === "summary") return { text: HANDOFF_TEXT, writingAnswer: false };
+  if (opts.handingOff === "steps") return { text: STEPS_TEXT, writingAnswer: false };
   const rounds = parts.filter((m) => m.role === "assistant");
   const newest = rounds[rounds.length - 1];
   if (newest?.answerChecking) return { text: CHECKING_TEXT, writingAnswer: false };
